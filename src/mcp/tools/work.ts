@@ -142,7 +142,8 @@ const refOf = (value: string) => {
 
 const id = z.string().min(1).max(64);
 const listWorkArgs = z.object({
-  tab: z.enum(["waiting", "active", "approved"]),
+  // Optional (#721): a call without a tab lists Waiting for me, as the page opens on it.
+  tab: z.enum(["waiting", "active", "approved"]).default("waiting"),
   issue: z.string().min(1).max(200).optional(),
   agentId: id.optional(),
   repository: z.string().min(1).max(200).optional(),
@@ -215,15 +216,20 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     _meta: { ui: { resourceUri: DOCUMENT_CARD_URI } },
     description:
       "The work index: sets and documents you can read, as rows with their state, who they wait on, the issue they are on and any agent working on them. " +
-      "tab is waiting (needs you), active (with a quiet list of work untouched for 14 days) or approved (the Done tab: closed work, paged; its first page also lists stopped work). " +
+      "tab is waiting (needs you; the default when left out), active (with a quiet list of work untouched for 14 days) or approved (the Done tab: closed work, paged; its first page also lists stopped work). " +
       "Filters: issue (a ref), agentId, repository, label (a loop label set on one of its documents), q (searches titles and issues). A q that is an issue key returns { issue } with that ref instead of rows: call again with issue. " +
-      "On the waiting tab it also returns summary and summaryText, as the page's Waiting for me shows them: summary.needs (the rows that need you, equal to counts.waiting) and summary.newest (the newest of them and when it was asked); summary.moving, your features moving on without you (open projects whose first stage has a document you own and that ask nothing of you, newest activity first: name, setName, href to the project, stages up to the current one, waitingOn, and open, the current stage's document); and summary.reviewed, documents waiting on others (your verdict on the current version, still in review or with changes requested, asking nothing of you: title, setName, linkText, pagePath, verdict, version, approvedBy, requestedBy, waitingFor and router, named once every verdict is in, with routerStartsSoon true while the router waits out the minute after the last verdict, when a note saved on a verdict still reaches it). " +
+      "On the waiting tab it also returns summary and summaryText, as the page's Waiting for me shows them: summary.needs (the rows that need you, equal to counts.waiting) and summary.newest (the newest of them and when it was asked); summary.moving, your features moving on without you (open projects whose first stage has a document you own and that ask nothing of you, newest activity first: name, setName, href to the project, stages up to the current one, waitingOn, and open, the current stage's document); and summary.reviewed, documents waiting on others (your verdict on the current version, still in review or with changes requested, asking nothing of you: title, setName, linkText, pagePath, verdict (yours), version, approvedBy, requestedBy and waitingFor (the other reviewers: you are never among them) and router, named once every verdict is in and until it has acted on the last one, with routerStartsSoon true while the router waits out the minute after the last verdict, when a note saved on a verdict still reaches it). " +
       'Each row document\'s linkText is how the page links it: "<feature> · <title>" unless the title already holds the feature (text, in titlesText). ' +
       `Returns rows, quiet, stopped, next (pass as cursor), counts per tab (counts.projects is null: list_projects gives openCount) and the agent and repository filters on offer. ${UNTRUSTED_NOTE}`,
     inputSchema: {
       type: "object",
       properties: {
-        tab: { type: "string", enum: ["waiting", "active", "approved"] },
+        tab: {
+          type: "string",
+          enum: ["waiting", "active", "approved"],
+          default: "waiting",
+          description: "Which tab to list; waiting (Waiting for me) when left out.",
+        },
         issue: ISSUE_PROP,
         agentId: { type: "string" },
         repository: { type: "string" },
@@ -231,10 +237,9 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
         q: { type: "string" },
         cursor: { type: "string" },
       },
-      required: ["tab"],
     },
     handler: async (args: unknown, ctx) => {
-      const input = listWorkArgs.parse(args);
+      const input = listWorkArgs.parse(args ?? {});
       const q = input.q ?? "";
       const issue = input.issue !== undefined ? refOf(input.issue) : undefined;
       const result = await mapped(() =>

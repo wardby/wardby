@@ -86,7 +86,7 @@ directory.
 | `wait_for_review`                                            | `documents:read`  | Wait for a state change, a comment by someone else, or a timeout (default 300 s, max 600 s)                                                                                                   |
 | `request_work`                                               | `runs:trigger`    | Ask for work in plain words: ranks the routers you can run and the exposed tools you can call (`tools`), or starts a router (`router`) with your request                                      |
 | `export_document`                                            | `documents:read`  | Export a design (board HTML, prototype HTML, PNG, PDF) or a document as PDF                                                                                                                   |
-| `list_work`                                                  | `documents:read`  | The work index as rows (`tab`, `issue`, `agentId`, `repository`, `label`, `q`); see Work index                                                                                                |
+| `list_work`                                                  | `documents:read`  | The work index as rows (`tab`, default `waiting`; `issue`, `agentId`, `repository`, `label`, `q`); see Work index                                                                             |
 | `list_projects`                                              | `documents:read`  | Open projects, or finished ones with `done: true`                                                                                                                                             |
 | `get_project`                                                | `documents:read`  | One project (`issue` or `work`): strip, sets, child tickets, `status` pages with an excerpt, `pinned` documents                                                                               |
 | `pin_document`, `unpin_document`                             | `documents:write` | Pin a document to its issue's Wardby page (`documentId`, `issue`, `note`), or take it off; see Pinned documents                                                                               |
@@ -130,10 +130,18 @@ See the help article `documents-in-claude`.
 
 `get_document` with `omitContent: true` leaves the text out of the result: no
 `documentText` (a design keeps `kind`, `files` with path and bytes, and
-`warnings`), with the version number, links, review fields and `planSet` as
-usual. The card's data is unchanged, so the card still shows the body or the
+`warnings`), with the version number, links, review fields and `planSet` (or
+`set`) as usual. The card's data is unchanged, so the card still shows the body or the
 boards. Use it to show the card, or check a document's state, without sending
 its text to the model.
+
+A document of a writer's set (such as a Directions overview and its directions)
+also gets `set` from `get_document`: `setId` and the set's documents the caller
+can read (`id`, `kind`, `reviewState`, `versionNumber`, `removed`, and
+`thisDocument` on the one asked for). The set's name, its stage label and each
+document's title are text someone chose, so they come only as `Set` lines in
+the wrapped `reviewText`. An assistant opens the other documents of the set
+from there. A plan document gets `planSet` instead.
 
 For a design, `get_document` with `paths` (1 to 50 file paths, such as
 `boards/home.html` or `manifest.json`) puts only those files in
@@ -281,9 +289,13 @@ shown only when it has rows, newest first, five at a time with **Show all
   document gets an outcome; whatever the router starts next arrives in Waiting
   for me as usual.
 
-`list_work` with `tab: "waiting"` returns the same: `summary` (`needs`,
-`newest`, `moving`, `reviewed`) and the line as `summaryText` (in
-`titlesText`, with the names).
+`list_work` with `tab: "waiting"` (the default when `tab` is left out) returns
+the same: `summary` (`needs`, `newest`, `moving`, `reviewed`) and the line as
+`summaryText` (in `titlesText`, with the names). In `reviewed`, `verdict` is the
+caller's own; `approvedBy`, `requestedBy` and `waitingFor` name only the other
+reviewers, so they are empty when nobody else has given a verdict or owes one,
+and `router` is null while a verdict is still owed and once the router has
+acted on the last one.
 
 **Recently opened by you** shows the last 5 documents a person opened. It is
 private to that person; Wardby keeps their latest 200 and records an open at
@@ -1047,7 +1059,10 @@ reviewer's last verdict was on an older version vM. Only when the page cannot
 show the newer version (unsaved edits or a save conflict) does it offer
 **Review vN** instead, to see what changed. A reviewer is offered only the verdict they have not already given on
 the current version (on a document every reviewer approved, only **Request
-changes on vN**; on a force approval, nothing). Repeating a verdict records no
+changes on vN**; on a force approval, nothing). To change a verdict, give the
+other one on the same version (`review_document` with the other verdict and the
+same `versionNumber`, as its description says): it replaces the earlier one,
+which stays in the history. Repeating a verdict records no
 event and starts no review router: without a note it changes nothing; with a
 note (`review_document` with the same verdict and `note`) it sets the note on
 that verdict, in the reviewers list and on the verdict's own history event (an

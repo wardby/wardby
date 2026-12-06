@@ -402,6 +402,66 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       /result\.summaryText: "(Nothing needs you right now\.|\d+ things? needs? you\.)/,
     );
     expect((await asOwner("list_work", { tab: "active" })).json).not.toHaveProperty("summary");
+    // tab is optional (#721 MC): left out, it lists Waiting for me.
+    const bare = await asOwner("list_work", {});
+    expect(bare.isError).toBe(false);
+    expect(bare.json.counts).toEqual(waiting.json.counts);
+    expect(bare.json.rows.map((r: any) => r.id)).toEqual(waiting.json.rows.map((r: any) => r.id));
+    expect(bare.json.summary.needs).toBe(summary.needs);
+  });
+
+  it("get_document gives a writer's set and the documents of it the caller can read, names and titles as text (#721 MC)", async () => {
+    const sibSet = (
+      await db.documentSet.create({
+        data: { agentId: writer, ownerId: owner.id, name: "Wm sib set", stage: "Directions" },
+      })
+    ).id;
+    const mk = async (title: string) =>
+      (
+        await createDocument(db, cipher, {
+          ownerId: owner.id,
+          title,
+          markdown: `# ${title}\n`,
+          agentId: writer,
+          setId: sibSet,
+        })
+      ).id;
+    const overview = await mk("Wm sib overview");
+    const direction = await mk("Wm sib direction");
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: overview,
+        granteeKind: "principal",
+        granteePrincipalId: reader.id,
+        granteeKey: `principal:${reader.id}`,
+        level: "read",
+      },
+    });
+    const mine = await (await connect(owner))("get_document", { documentId: overview, omitContent: true });
+    expect(mine.isError).toBe(false);
+    expect(mine.json.set.setId).toBe(sibSet);
+    expect(mine.json.set.documents.map((d: any) => d.id).sort()).toEqual([overview, direction].sort());
+    expect(mine.json.set.documents.find((d: any) => d.id === overview)).toMatchObject({
+      reviewState: "draft",
+      thisDocument: true,
+    });
+    expect(mine.json.set.documents.find((d: any) => d.id === direction)).not.toHaveProperty("thisDocument");
+    expect(mine.json.reviewText).toContain('Set "Wm sib set" · stage "Directions"');
+    expect(mine.json.reviewText).toContain(`Set document ${direction} "Wm sib direction": draft`);
+    expect(mine.json.reviewText).toContain(`Set document ${overview} "Wm sib overview": draft (this one)`);
+    // Names and titles are text: only inside the wrapped reviewText (the outline holds its own heading, wrapped).
+    expect(JSON.stringify({ ...mine.json, reviewText: "", outlineText: "" })).not.toMatch(/Wm sib|Directions/);
+    // A reader of the overview only sees the overview.
+    const theirs = await (await connect(reader))("get_document", { documentId: overview, omitContent: true });
+    expect(theirs.isError).toBe(false);
+    expect(theirs.json.set.documents.map((d: any) => d.id)).toEqual([overview]);
+    expect(theirs.json.reviewText).not.toContain("Wm sib direction");
+    expect(theirs.json.reviewText).not.toContain(direction);
+    // A document outside any set gets none.
+    expect(
+      (await (await connect(owner))("get_document", { documentId: lone, omitContent: true })).json,
+    ).not.toHaveProperty("set");
   });
 
   it("list_work returns only what the caller can read, with titles inside the untrusted block", async () => {
@@ -591,6 +651,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       ["detach_issue", { setId: secretSet, issue: ref(3) }],
       ["list_documents", { issue: ref(1) }],
       ["list_documents", {}],
+      // The set name and option are text a writer chose: get_document's Set lines carry them redacted (#721 MC).
+      ["get_document", { documentId: created.id, omitContent: true }],
     ];
     let sawBlock = false;
     for (const [name, args] of calls) {
@@ -607,5 +669,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     const active = await asOwner("list_work", { tab: "active" });
     expect(active.json.titlesText).toContain("Wm secret set");
     expect(active.json.titlesText).toContain("Wm issue title");
+    const read = await asOwner("get_document", { documentId: created.id, omitContent: true });
+    expect(read.json.reviewText).toContain('Set "Wm secret set');
   });
 });

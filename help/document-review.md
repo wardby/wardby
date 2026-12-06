@@ -17,6 +17,7 @@ tags:
     comment link,
     submit_for_review,
     review_document,
+    change my verdict,
     wait_for_review,
     force approve,
     reviewNote,
@@ -62,6 +63,10 @@ A requested reviewer whose access is comment sees **Reviewer** in the page's top
 A named reviewer can also request changes on a document every reviewer approved: the Review tab offers only **Request changes on vN** (no Approve). It moves the document to Changes requested and unlocks it, so a new version can be published. A force approval is final: reviewers are offered no verdict on it, `review_document` is refused with `document_review_state_invalid`, and a writer reopens the document for review.
 
 **Force approve**: while the document is in review or has changes requested, the owner or the final approver approves the current version over missing verdicts and requested changes. A note is required, and the history records who was overridden.
+
+### Change my verdict
+
+To change your verdict, give the other one on the same version: after approving, **Request changes on vN** (or `review_document` with `request_changes` and the same `versionNumber`); after requesting changes, **Approve vN** (or `approve`). The newer verdict replaces yours, with its own note; your earlier verdict stays in History. To change only the note, save a new one under your verdict (or give the same verdict again with `note`). On a routed document a verdict changed before the router starts moves its start a minute later; after it started, the change is a new verdict the router hears about. A verdict cannot be changed on a force approved document, and a verdict on an older version counts for nothing until you give one on the current version.
 
 ## Reject
 
@@ -134,7 +139,7 @@ If you still owe a verdict on the current version, the page opens on the **Revie
 | `archive_document`       | owner                                                                   | `archived: true` or `false`                                                                                                                                                                                                                                                    |
 | `wait_for_review`        | `documents:read`                                                        | waits until the state differs from `state`, someone else comments, or `timeoutSeconds` (default 300, at most 600) passes; returns `changed` and `reason`                                                                                                                       |
 
-`get_document` and `list_documents` include `reviewState`; `get_document` and the review tools also return `superState`, `outcome`, `declinedBy`, `replacedBy` (the newer document's id), the `inputChanged` and `runFailed` flags (ids and versions only) and, for an agent's close, its level and tier. `get_document` also returns the reviewers, the final approver and the last 20 review events. Only the owner gets the ids of people: each reviewer's `ref`, each event's `actorRef`, `finalApproverId`, and `reviewCandidates` (the people and guests that can be named); everyone else gets names and verdicts. Names and review notes come back only in `reviewText`, wrapped as untrusted tool output. Review notes are stored with the linked agent's secret values redacted.
+`get_document` and `list_documents` include `reviewState`; `get_document` and the review tools also return `superState`, `outcome`, `declinedBy`, `replacedBy` (the newer document's id), the `inputChanged` and `runFailed` flags (ids and versions only) and, for an agent's close, its level and tier. `get_document` also returns the reviewers, the final approver and the last 20 review events. For a document of a writer's set it also returns `set`: the set's documents you can read (ids, review states and versions; the set's name, stage label and titles as `Set` lines in `reviewText`), so you can open the other documents of the set. Only the owner gets the ids of people: each reviewer's `ref`, each event's `actorRef`, `finalApproverId`, and `reviewCandidates` (the people and guests that can be named); everyone else gets names and verdicts. Names and review notes come back only in `reviewText`, wrapped as untrusted tool output. Review notes are stored with the linked agent's secret values redacted.
 
 ## Make an agent session wait for approval
 
