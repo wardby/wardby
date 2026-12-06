@@ -250,7 +250,9 @@ while editing too, unless text is selected.
 a review router), each document of the set shows **Based on: <brief>** beside
 its title and lists the brief first under **Inputs**, for a viewer who can read
 the brief. `get_document` returns it as `basedOn.documentId`, with a
-"Based on:" line in `reviewText`.
+"Based on:" line in `reviewText`. A closed document whose points went on to a
+later stage you can read shows **Next: <title>** beside it too, a link to that
+stage's document.
 
 ## Work index
 
@@ -264,15 +266,17 @@ agent is not named on rows or offered as a filter; its documents stay.
 The tabs are grouped as **Documents** (Waiting for me, Active, Done) and
 **Projects** (a click on a group's caption opens its first tab); on a phone the groups stack, the strip scrolls sideways instead of
 wrapping, and a row's actions take their own line with the **⋯** menu at its
-right end. A set waiting with nothing closed yet reads `Waiting 1` (no zero
-count).
+right end. A set reads a count only while it is in review: `In review` (one document's
+own line, such as `In review · 1 of 2 verdicts in`, when it is the only one),
+or `In review · 3 documents`; with nothing in review it reads `Working`, and
+once everything in it has ended, `Done`.
 
 | Tab            | Shows                                                                                                                                                                                                                                                                                                                                                                                                |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Waiting for me | Work where a review, a choice or a reply waits on the viewer.                                                                                                                                                                                                                                                                                                                                        |
 | Active         | Work in progress, parked work included, and closed work while an agent is at work on it (its router deciding what starts next, or the agent it started), while its router is about to decide (the minute after the last verdict), or while a finished brief is still with its router (until the agent it started writes the first stage). Work untouched for 14 days is listed under **Gone quiet**. |
-| Done           | Closed work, 25 rows a page; stopped work under **Stopped**. Its id in `list_work` stays `approved`.                                                                                                                                                                                                                                                                                                 |
-| Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Finished projects** (never while a router run for the project is going or about to start). Its first line says what the tab lists and when to use it.                                                                                                                                                       |
+| Done           | Ended work, 25 rows a page; stopped work under **Stopped**. Its id in `list_work` stays `approved`.                                                                                                                                                                                                                                                                                                  |
+| Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Done projects** (never while a router run for the project is going or about to start). Its first line says what the tab lists and when to use it.                                                                                                                                                           |
 
 The index opens on Waiting for me when it has anything to show (work waiting
 on the viewer, or a row in one of its quieter sections below), and on Active
@@ -464,13 +468,13 @@ document for a reviewer asked on it who has not approved its current version
 and **Open to review** opens its Review tab for a current reviewer, only while the document is Waiting or has changes
 requested; anyone else (the owner, a final approver who may only reject, a
 reader) gets no extra button, since the title link opens the document, and a
-Closed or Archived document's title link is enough too. Reading comes
+Done or Archived document's title link is enough too. Reading comes
 first: where both appear, **Open to review** is the primary (filled) button and
 comes first, and **Approve v`n`** is the secondary one beside it; the project
 view's rows are the same. For the last reviewer who owes a verdict on a
 document with a review router, the button reads **Approve v`n`…** and opens
-the document's "You're the last reviewer" step, so a note can go to the router
-with the approval. **Choose…** on
+the document's Review tab with the note box ready, so a note can go to the
+router with the approval. **Choose…** on
 a row that is choosing between options opens the first undecided option with its
 choice step open, for someone who may choose. The rare and destructive actions
 sit in the row's **⋯** (More actions) menu at its far right: **Attach to
@@ -568,9 +572,9 @@ help article `pinned-documents`.
 ### Review states on the work index and project page
 
 Rows and the project page show the review states in the fixed words **Working**,
-**Waiting**, **Closed** (with **Accepted**, **Declined** or **Not chosen**,
-**Finished** or **Replaced**) and **Archived**, then the loop label (`Closed ·
-Finished — QA: Fail`). A set's strip reads `n of m done` (left out while none is), counting Closed
+**Waiting**, **Done** (with **Accepted**, **Declined** or **Not chosen**,
+**Finished** or **Replaced**) and **Archived**, then the loop label (`Done ·
+Finished — QA: Fail`). A set's strip reads `n of m done` (left out while none is), counting Done
 documents. The index has a **Label** filter (`label` in the address and in
 `/web/api/work`). A Waiting row shows `Waiting · 3 days`, highlighted once it is
 past the router's `waitingThresholdDays`; any other row names the documents
@@ -724,11 +728,11 @@ Parking an issue skips a set a person parked on its own; a set linked later to a
 parked issue starts parked; unparking or reopening an issue clears only the sets
 it parked.
 **Mark project done** (`complete_work` with `issue`, or with `work` for work
-started from a brief with no issue) wraps up a whole project as **Finished**,
+started from a brief with no issue) wraps up a whole project as **Done**,
 whatever is still open in it: it is offered on the project view (beside
 **Stop…**), on an issue-less project's Projects tab row and on the project's
 card under Your projects in progress, to anyone with Stop's write access, while
-any stage of it has not ended. The runs still going for the project are
+any stage of it has not ended (an ended project is not offered it again). The runs still going for the project are
 stopped as Stop stops them (`runsStopped`, `runsNotStopped`), reviews still
 open are closed, and each reviewer who still owed a verdict is told on Waiting
 for me under **No longer needed** ("Closed by <name>; your review is no longer
@@ -738,7 +742,7 @@ finished, and is refused with `work_not_done` (409), changing nothing, while
 any document of it is a draft, in review or sent back with changes requested,
 or an agent is working on it now (its router included, also in the minute
 after the last verdict). Both take an optional reason; `complete_work` returns
-`finishedText`, the dialog's words ("Finished: no one is asked any more and
+`finishedText`, the dialog's words ("Done: no one is asked any more and
 nothing new starts. No agent was working on it.", or how many runs it
 stopped). `park_work`, `stop_work` and `reopen_work` take `work` too.
 `list_work` rows carry `canComplete` (a set's Mark done), `get_project` has
@@ -748,10 +752,11 @@ the target to pass to `complete_work`. Finished work is held like stopped work
 (left out of Waiting for me and Active, listed on the Done tab, new work
 refused with `work_parked`, the router told once per set with a `completed`
 event); its strip marks the stage done, and its documents' state reads
-**Finished** with "No one is being asked any more." ("No one is being asked
+**Done** with "No one is being asked any more." ("No one is being asked
 any more: open reviews are no longer needed." for a document whose review was
 still open; the documents of a stopped stage read **Stopped** with the same
-sentences). `reopen_work` (**Reopen**) undoes it. Work search also matches the
+sentences). A stage a person stopped before the wrap-up stays **Stopped**, and ended
+work never shows **Run failed**. `reopen_work` (**Reopen**) undoes it. Work search also matches the
 feature a set belongs to (the brief's name).
 Errors: `work_parked` and `work_not_done` (409), `work_reason_required` and
 `work_reason_too_long` (400). See the help article `park-and-stop-work`.
@@ -850,7 +855,7 @@ lets every signed-in user read and comment on the plans it produces.
 **Plan rail.** Each page of a set shows the plan as an outline (left of a
 document; at the top of a design's left panel): "Plan N · X of Y documents approved"
 (once every document is closed without all being approved, the outcome as the
-Work row shows it instead: "Closed · 4 of 4 done", or "Finished" for a set
+Work row shows it instead: "Done · 4 of 4 done", or "Finished" for a set
 finished without review) over
 the documents the viewer can read, grouped as `plan.md`, one group per option
 set (alternatives the planner names `<set>-<letter>-<slug>`, such as
@@ -1220,10 +1225,10 @@ states, and for a closed document an outcome:
 | ------------ | ------------ | -------------------------------------------------------------------------------------------- |
 | **Working**  |              | A draft, a document with changes requested, or a status page.                                |
 | **Waiting**  |              | Submitted: verdicts on the current version are awaited.                                      |
-| **Closed**   | **Accepted** | Approved: all reviewers approved, a person force approved, or an agent closed a tiered gate. |
-| **Closed**   | **Declined** | Rejected by a person; **Not chosen** when another option was chosen.                         |
-| **Closed**   | **Finished** | Marked finished without review (see Finishing and replacing).                                |
-| **Closed**   | **Replaced** | A newer document replaced it.                                                                |
+| **Done**     | **Accepted** | Approved: all reviewers approved, a person force approved, or an agent closed a tiered gate. |
+| **Done**     | **Declined** | Rejected by a person; **Not chosen** when another option was chosen.                         |
+| **Done**     | **Finished** | Marked finished without review (see Finishing and replacing).                                |
+| **Done**     | **Replaced** | A newer document replaced it.                                                                |
 | **Archived** |              | Set aside by the owner.                                                                      |
 
 The stored `reviewState` keeps its values (`draft`, `in_review`,
@@ -1231,10 +1236,10 @@ The stored `reviewState` keeps its values (`draft`, `in_review`,
 `archived`); `superState` (`working`, `waiting`, `closed`, `archived`),
 `outcome` (`accepted`, `declined`, `finished`, `replaced`, `null`) and
 `declinedBy` (`person` or `choice`; `null` for a stage close, which reads
-Closed · Declined) come with it on `get_document`,
+Done · Declined) come with it on `get_document`,
 `list_documents`, `list_work`, the review tools and the viewer API. A loop
 label (see Loop labels) sits after the state and changes nothing. The list
-below describes the review mechanics behind Working, Waiting and Closed ·
+below describes the review mechanics behind Working, Waiting and Done ·
 Accepted or Declined.
 
 A whole document or design has a review state, separate from its comment
@@ -1314,14 +1319,13 @@ have typed one, and with an empty box first opens "What needs to change? (the
 author and the next agent will read it)" in place (a box that grows to show the
 whole reason), recording the request only on **Send request for changes**. A Work row's **Approve** stays one click, without a note.
 When your approval would be the last verdict owed on the current version of a
-document with a review router, **Approve vN** does not record on click: it
-opens "You're the last reviewer" in place, with "Your approval hands this to
-<router>. Add anything it should know first.", the note box with anything
-already typed, **Approve and hand to <router>** and **Cancel**. The note may
-be empty; it is recorded with the verdict, so the router reads it. Everyone
-else's **Approve vN** stays one click. On the Work index the same reviewer's
-row button reads **Approve v`n`…** and opens the document's Review tab on that
-step instead of approving from the row. `review_document` is unchanged: it
+document with a review router, the button reads **Approve and hand to
+<router>**, under "You're the last reviewer. Your approval hands this to
+<router>. Add anything it should know first." It is still one click: the note
+box's text (it may be empty) is recorded with the verdict, so the router reads
+it. On the Work index the same reviewer's row button reads **Approve v`n`…**
+and opens the document's Review tab with the note box ready instead of
+approving from the row. `review_document` is unchanged: it
 sends the note and the verdict together.
 Until the reviewer has given a verdict on the version, short quiet lines under
 the buttons say what each does, one line each: "Approve: you're fine with this
@@ -1442,7 +1446,7 @@ and what the router did with the group), **Mark
 replaced by…** (a newer document of the same set or by the same agent, picked or
 pasted as a link), the Input changed chip with **Dismiss flag** in its popover, a label picker (the labels the
 document's router declares for its state), and for the person who owns the set a
-gate toggle and tier. A gate an agent closed shows as **Closed · Accepted by
+gate toggle and tier. A gate an agent closed shows as **Done · Accepted by
 agent <name> (level n, tier t)** with its evidence in History. Errors:
 `document_finish_refused`, `document_replace_refused`, `label_unknown` and
 `label_mismatch` (409).
@@ -1493,10 +1497,10 @@ Each stored state and the badge people see:
 | `draft`               | Working (Part of _the document in review_ when its set has moved on)                                                   |
 | `in_review`           | Waiting (In review · _n_ of _m_ verdicts in on a routed document)                                                      |
 | `changes_requested`   | Working · changes requested (In review · _n_ of _m_ verdicts in while a routed round is open; With _agent_ · revising) |
-| `approved`            | Closed · Accepted (Closed · Accepted by agent _name_ when an agent closed a gate)                                      |
-| `rejected`            | Closed · Declined (Not chosen when another option was chosen)                                                          |
+| `approved`            | Done · Accepted (Done · Accepted by agent _name_ when an agent closed a gate)                                          |
+| `rejected`            | Done · Declined (Not chosen when another option was chosen)                                                            |
 | `finished`            | Finished by author                                                                                                     |
-| `replaced`            | Closed · Replaced by _the newer document_ (Carried into _it_ after a stage close; Carried forward in lists)            |
+| `replaced`            | Done · Replaced by _the newer document_ (Carried into _it_ after a stage close; Carried forward in lists)              |
 | `archived`            | Archived                                                                                                               |
 
 A loop label is shown after the badge ("Finished by author — QA: Fail").
@@ -1570,7 +1574,7 @@ the drafts read **Working** again and **Finish and hand to <router>** is back.
 | changes_requested                                                 | A new version                                    | in_review                     | Anyone who can write it                                                                      | Verdicts on older versions stop counting. The first such version is recorded as **revised**.                                                                                                                                                                                                                                                                     |
 | in_review, changes_requested                                      | Approve                                          | approved                      | Named reviewers                                                                              | Every reviewer's verdict on the current version is approve.                                                                                                                                                                                                                                                                                                      |
 | in_review, changes_requested                                      | Force approve                                    | approved                      | The owner, or the final approver with comment access                                         | Needs a note. Final: reviewers' verdicts no longer change it.                                                                                                                                                                                                                                                                                                    |
-| in_review                                                         | Agent closes a gate                              | approved                      | An agent at or above the gate's tier                                                         | Gate sets only. Shown as Closed · Accepted by agent _name_.                                                                                                                                                                                                                                                                                                      |
+| in_review                                                         | Agent closes a gate                              | approved                      | An agent at or above the gate's tier                                                         | Gate sets only. Shown as Done · Accepted by agent _name_.                                                                                                                                                                                                                                                                                                        |
 | in_review, changes_requested, approved                            | Decline (Reject)                                 | rejected                      | The owner, or a named member reviewer or the final approver with comment access              | Only a document of a set, never a plan's `plan.md`. Choosing another option declines its alternatives (Not chosen).                                                                                                                                                                                                                                              |
 | approved, rejected, replaced                                      | Reopen                                           | in_review                     | A person with write access                                                                   | Starts a new version, a copy of the current one. A rejected document goes back into its plan; a replaced one loses its link to the newer document.                                                                                                                                                                                                               |
 | draft, changes_requested, finished, approved, rejected            | Replace (`replaces`)                             | replaced                      | An agent with write on it, through its own newer document's `replaces`                       | The newer document is in the same set or by the same agent. Never a plan's document or a status page.                                                                                                                                                                                                                                                            |
@@ -1610,7 +1614,7 @@ sent for review this way; its set is still never built from.
 A newer document **replaces** older ones (QA round 2 by round 3): `replaces`
 (an array of ids, at most 20) on `doc_create` and on `doc_publish_version`,
 `replace_document` (`documentIds`, `byDocumentId`; a person may also replace
-one that is in review), or **Mark replaced by…**. Each becomes **Closed ·
+one that is in review), or **Mark replaced by…**. Each becomes **Done ·
 Replaced**, read-only, linking to the newer one, and the router is told once.
 They must be in the same set as the newer document, or written by the same
 agent, and writable by the caller. With `replace_document` a refusal replaces
@@ -1641,15 +1645,15 @@ whose changes requested were input for the next agent. A **stage close** closes
 every open document of the set (draft, changes requested, in review) at once:
 
 - `outcome: "replaced"` with a document of **another** set of the same loop
-  (the same router) that carries the work on: each becomes **Closed · Carried
+  (the same router) that carries the work on: each becomes **Done · Carried
   into** that document, and its page says "This stage is closed; its points
   were carried into <title>." Lists that do not name the later document (Work
   rows, a project's view and pins, the issue's tracker block, `list_work`'s
-  `carried`, the MCP App cards, a set's **Inputs** rail) read **Closed · Carried
+  `carried`, the MCP App cards, a set's **Inputs** rail) read **Done · Carried
   forward**. The lock banner says the same as the state card, the save state
   reads "Read only: carried forward", and History reads "<router> carried v1
   into <title>" (`get_document` marks that event `carried: true`). A label
-  that repeats the badge ("Carried into critique") is not shown twice. **Closed ·
+  that repeats the badge ("Carried into critique") is not shown twice. **Done ·
   Replaced by** is kept for a real replacement (**Mark replaced by…**,
   `replace_document`, `replaces`). A named reviewer of a carried document can
   still change their verdict on its current version (the Review tab's **Your
@@ -1662,7 +1666,7 @@ every open document of the set (draft, changes requested, in review) at once:
   another document of the set that started nothing while that document's
   reviewers still owed a verdict (that document's own log says who it was
   waiting for).
-- `outcome: "declined"` (a pivot): each becomes **Closed · Declined**. This is
+- `outcome: "declined"` (a pivot): each becomes **Done · Declined**. This is
   the only way a draft becomes declined.
 
 The set's router closes it in its **own** run with `doc_close_stage` (`set` by
@@ -1675,8 +1679,8 @@ A document in review never closes as replaced or declined: it needs every
 reviewer's verdict on its current version (which makes it approved or changes
 requested) or `force` (which approves it). A declined close records its
 `rejected` events as a stage close, so agent levels never count it as a
-person's decline; the documents read Closed · Declined and the events read
-`declinedBy` null. `label` is a Closed
+person's decline; the documents read Done · Declined and the events read
+`declinedBy` null. `label` is a Done
 loop label the router declares that fits the outcome (`label_unknown`,
 `label_mismatch`), set on every document closed; `note` is stored with each
 event, redacted against each document agent's and the router's secret values.
@@ -2127,8 +2131,8 @@ start nothing. The short guide is the help article
 ### Loop labels
 
 A label is a short name for where a document stands in a loop, such as "QA:
-Fail". Each label is tied to one super state (Working, Waiting or Closed) and,
-for Closed, one outcome (Accepted, Declined, Finished or Replaced), so a label
+Fail". Each label is tied to one super state (Working, Waiting or Done) and,
+for Done, one outcome (Accepted, Declined, Finished or Replaced), so a label
 only names a state a document can be in. Labels are for people and routers to
 read and to filter on; **they never change behaviour**.
 
@@ -2481,7 +2485,7 @@ not people-only kind (`gate_people_only`, 403), the work is not parked
 `gate_stop_signal`, 409, naming `no_input_changed`, `no_run_failed`,
 `no_changes_requested` or `no_open_threads`) and the agent's level is at least
 the tier or the floor when higher (`gate_level_insufficient`, 403). It closes
-as **Closed · Accepted by agent <name>** with its evidence in History; the
+as **Done · Accepted by agent <name>** with its evidence in History; the
 agent's level and the gate's tier are the badge's tooltip and accessible
 description (in MCP and router text, a sentence of their own: "Agent level n,
 gate tier t.").

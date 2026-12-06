@@ -694,7 +694,7 @@ export const verdictsInLabel = (given: number, total: number): string =>
 /** The agent writing (or, after a send-back, revising) this document. */
 export const withAgentLabel = (agent: string, revising = false): string =>
   `With ${agent}${revising ? " · revising" : ""}`;
-/** A stage the loop closed and carried on: the stage it continues in, never "Closed ·" first. */
+/** A stage the loop closed and carried on: the stage it continues in, never "Done ·" first. */
 export const carriedLabel = (into: string | null | undefined): string =>
   into ? `${CARRIED_INTO_TEXT} ${into}` : CARRIED_FORWARD_TEXT;
 /** A finished brief handed to its router, before and after the first stage starts. */

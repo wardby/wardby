@@ -792,7 +792,7 @@ Wardby 0.12.0 or later.
 ```
 
 Send it with `update_agent`. Each label is tied to a super state and, for
-Closed, an outcome, and labels never change behaviour.
+Done, an outcome, and labels never change behaviour.
 
 ### The loop
 
@@ -805,7 +805,7 @@ Closed, an outcome, and labels never change behaviour.
    fits them.
 3. A person approves. The router labels it `Signed off`. When QA round 2
    replaces round 1, the writer passes `replaces` on `doc_create`, and the
-   older document becomes **Closed · Replaced**, labelled `Superseded`.
+   older document becomes **Done · Replaced**, labelled `Superseded`.
 4. Working notes the next stage reads, such as a research outline, are finished
    with `doc_finish` instead of being submitted.
 

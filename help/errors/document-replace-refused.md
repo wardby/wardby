@@ -9,7 +9,7 @@ appliesTo: ">=0.12.0"
 
 # document_replace_refused
 
-`document_replace_refused` (HTTP 409). A newer document may replace older ones (the older become **Closed · Replaced**). The request was refused with one reason, and then **nothing** is replaced. From `replaces` on `doc_create` or `doc_publish_version` the new document or version is already stored, and the result carries the reason as `replaceRefused` instead of failing:
+`document_replace_refused` (HTTP 409). A newer document may replace older ones (the older become **Done · Replaced**). The request was refused with one reason, and then **nothing** is replaced. From `replaces` on `doc_create` or `doc_publish_version` the new document or version is already stored, and the result carries the reason as `replaceRefused` instead of failing:
 
 | Reason        | Meaning                                                                                                                                  |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |

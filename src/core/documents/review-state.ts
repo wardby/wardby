@@ -242,7 +242,7 @@ export const labelledText = (text: string, label: string | null | undefined): st
   label && !text.toLowerCase().includes(label.trim().toLowerCase()) ? `${text} — ${label}` : text;
 
 /**
- * A replaced document's badge where its replacement is named (the document page, the MCP App card): "Closed ·
+ * A replaced document's badge where its replacement is named (the document page, the MCP App card): "Done ·
  * Carried into <title>" for a stage the loop carried on, "Done · Replaced by <title>" otherwise. The title is text
  * the caller keeps as text.
  */

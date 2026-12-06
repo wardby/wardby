@@ -21,7 +21,7 @@ appliesTo: ">=0.12.0"
 
 # Loop labels
 
-A label is a short name for where a document stands in a loop, such as "QA: Fail". Each loop names its own labels, and each label is tied to a super state (Working, Waiting or Closed) and, for Closed, an outcome (Accepted, Declined, Finished or Replaced). **Labels never change behaviour**: they are for reading and filtering.
+A label is a short name for where a document stands in a loop, such as "QA: Fail". Each loop names its own labels, and each label is tied to a super state (Working, Waiting or Done) and, for Closed, an outcome (Accepted, Declined, Finished or Replaced). **Labels never change behaviour**: they are for reading and filtering.
 
 ## Declare them on the router
 

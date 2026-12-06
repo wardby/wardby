@@ -523,7 +523,7 @@ plan's documents (see [Documents](documents.md#plan-sets)).
 **Report mode.** With `review: "none"` the agent publishes knowledge rather
 than a plan to approve: a code search, an architecture map, an audit. The
 folder, layout, numbering, store and versions work as above, but no reviewers
-are added and nothing is submitted: every document is published **Closed ·
+are added and nothing is submitted: every document is published **Done ·
 Finished** and stays finished when a later run versions it. A report never
 waits in anyone's Waiting list, is never approved, so a `buildFromPlan` builder
 refuses it with `plan_not_approved`, and has no `onApproved` hand-off. Its set

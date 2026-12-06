@@ -36,7 +36,7 @@ A **stage close** says the loop has moved on. One call closes every open documen
 | `outcome`  | Each open document becomes                                                             | Use it when                                                                    |
 | ---------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | `replaced` | **Carried into** _a document of another set of the same loop_ (the stage carrying on). | A later stage builds on this one: the critique carries the directions forward. |
-| `declined` | **Closed · Declined**.                                                                 | A pivot: nothing builds on this stage, and the loop goes another way.          |
+| `declined` | **Done · Declined**.                                                                   | A pivot: nothing builds on this stage, and the loop goes another way.          |
 
 Open means **draft**, **changes requested** and **in review**. Documents already closed (approved, finished, declined, replaced) and archived ones keep their state, label and history. A stage close is the only way a draft becomes declined.
 
@@ -49,7 +49,7 @@ Open means **draft**, **changes requested** and **in review**. Documents already
 
 - `by` / `byDocumentId`: required for `replaced`, not allowed for `declined`. A document in **another** set whose router is the same router, not itself replaced, declined or archived, and not a status page.
 - `set` by name is looked up only among the router's own sets, so a set of another loop with the same name is never reached. When several of the router's sets share the name, the call asks for the set's id (`invalid_arguments`, field `set`).
-- `label` (optional): a Closed [loop label](loop-labels.md) the router declares whose outcome fits (Replaced for `replaced`, Declined for `declined`), set on every document closed. An undeclared label is `label_unknown`, one that does not fit is `label_mismatch`; then nothing changes.
+- `label` (optional): a Done [loop label](loop-labels.md) the router declares whose outcome fits (Replaced for `replaced`, Declined for `declined`), set on every document closed. An undeclared label is `label_unknown`, one that does not fit is `label_mismatch`; then nothing changes.
 - `note` (optional): the reason, stored with each document's event, redacted against the secret values of each document's agent and of the router.
 
 The result lists `closed` (the ids closed) and the `reviewState` they now have (`replaced` or `rejected`). A set with nothing open changes nothing and returns an empty `closed`, so calling it again is safe, even when the `by` document has closed since.
@@ -62,7 +62,7 @@ A stage close never cuts a review short. A document with **changes requested** c
 
 Sometimes a reviewer is away and the loop must move on anyway. A person can close the stage with `close_stage` and `force: true`, plus a `note` saying why (without one the call is `invalid_arguments`, field `note`):
 
-- Each document that would otherwise refuse with `review_pending` is **force-approved** in the same call, exactly as `force_approve_document` does: a `force_approved` event with your note, the reviewers who had not approved the current version recorded as overridden, and the document **Closed · Accepted**. It is approved, not replaced or declined.
+- Each document that would otherwise refuse with `review_pending` is **force-approved** in the same call, exactly as `force_approve_document` does: a `force_approved` event with your note, the reviewers who had not approved the current version recorded as overridden, and the document **Done · Accepted**. It is approved, not replaced or declined.
 - The set's other open documents close as replaced or declined, as asked.
 - You must own each of those documents or be its final approver. If you can't force any one of them, the whole call is refused with `document_review_forbidden` and nothing changes.
 - Only people can force: `doc_close_stage` has no `force`, and an agent never force-approves.
@@ -81,7 +81,7 @@ Reopen for review takes a force-approved document back, as any approved one.
 
 ## Declined is not a judgement
 
-A declined stage close says the loop went another way, not that the work was poor. Its events are recorded as a stage close, so [agent levels](agent-levels-and-gate-tiers.md) skip them, and read with `declinedBy` null; the documents read **Closed · Declined**: it never counts as a person's decline, and an agent that recommended accepting such a document is not marked down for it.
+A declined stage close says the loop went another way, not that the work was poor. Its events are recorded as a stage close, so [agent levels](agent-levels-and-gate-tiers.md) skip them, and read with `declinedBy` null; the documents read **Done · Declined**: it never counts as a person's decline, and an agent that recommended accepting such a document is not marked down for it.
 
 ## What happens next
 
@@ -135,4 +135,4 @@ Related: [Document review states and transitions](document-states.md) · [Route 
 
 ## Changing your verdict on a carried stage
 
-A named reviewer of a document whose stage was carried on can still change their verdict on its current version: on the Review tab under **Your review**, or with `review_document`. The change is recorded and shown in its Reviewers list and History; the document stays **Carried into …**, and its router is not started again. The documents written from it list the change as a late verdict change under **Comments on inputs**, and a change to request changes after an approval puts them on hold until their owner rewrites them or sends them to review as is (see [Hold and rerun](hold-and-rerun.md)). A document closed by a real replacement (**Closed · Replaced by**) takes no verdict.
+A named reviewer of a document whose stage was carried on can still change their verdict on its current version: on the Review tab under **Your review**, or with `review_document`. The change is recorded and shown in its Reviewers list and History; the document stays **Carried into …**, and its router is not started again. The documents written from it list the change as a late verdict change under **Comments on inputs**, and a change to request changes after an approval puts them on hold until their owner rewrites them or sends them to review as is (see [Hold and rerun](hold-and-rerun.md)). A document closed by a real replacement (**Done · Replaced by**) takes no verdict.
