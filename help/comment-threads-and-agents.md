@@ -16,6 +16,9 @@ tags:
     version conflict,
     reconcile,
     merge,
+    instruction,
+    send note,
+    resolve,
   ]
 appliesTo: ">=0.10.0"
 ---
@@ -42,14 +45,14 @@ A [design](designs.md) links to a repository **directory** instead of a file: `k
 
 ## Sending
 
-A person with `write` access selects open threads in the page and chooses "send to agent" (or ticks **Send to agent** when writing a new comment or a reply, or types **@agent** in it, which ticks the box and is offered first in the @ list with the agent's name: the reply is posted first, then the thread is sent with it; where sending is not possible the comment is posted with a note that it was not sent), or calls `send_threads_to_agent` with `documentId` and `threadIds` (up to 50). Open comments on the document's inputs can be sent too, from the panel's **Comments on inputs** section or with `inputThreadIds`: see the help article `input-comments` (Comments on a document's inputs). Wardby starts one coding run with trigger `comment`, gives the agent the current Markdown, the threads and the file path (all wrapped as untrusted content), and asks it to edit the file. The task text is redacted against the agent's current secret values at send time. A document that is approved, rejected or archived cannot be sent (`document_locked`). A deleted comment with replies after it goes in the task as "Comment deleted", with no text or author; a thread whose comments were all deleted cannot be sent ([`comment_not_found`](errors/comment-not-found.md)), and if that happens while the agent works, the agent's reply on it is not posted.
+A person with `write` access selects open threads in the page and chooses "send to agent" (or ticks **Send to agent** when writing a new comment or a reply, or types **@agent** in it, which ticks the box and is offered first in the @ list with the agent's name: the reply is posted first, then the thread is sent with it; where sending is not possible the comment is posted with a note that it was not sent), or calls `send_threads_to_agent` with `documentId` and `threadIds` (up to 50). Open comments on the document's inputs can be sent too, from the panel's **Comments on inputs** section or with `inputThreadIds`: see the help article `input-comments` (Comments on a document's inputs). In the page, **✦ Send selected to _agent_ (N)** first shows what goes: "Send N comments to _agent_:" with each thread's number and first words, and a box "Anything else it should know? (optional)". **Send** sends them with that note; **Cancel** or Escape sends nothing. The page then says "Sent N comments to _agent_. It will reply here." Over MCP the same note is `send_threads_to_agent`'s optional `instruction` (up to 2,000 characters). The note goes to the agent after the threads, wrapped as untrusted content and redacted against the agent's secret values like the rest of the task; it is not posted as a comment. Wardby starts one coding run with trigger `comment`, gives the agent the current Markdown, the threads and the file path (all wrapped as untrusted content), and asks it to edit the file. The task text is redacted against the agent's current secret values at send time. A document that is approved, rejected or archived cannot be sent (`document_locked`). A deleted comment with replies after it goes in the task as "Comment deleted", with no text or author; a thread whose comments were all deleted cannot be sent ([`comment_not_found`](errors/comment-not-found.md)), and if that happens while the agent works, the agent's reply on it is not posted.
 
 When the run ends:
 
 1. Wardby reads the file at the run's head ref and publishes it as the next version, if the document is still at the version that was sent. If someone published meanwhile, see [When the document changed while the agent worked](#when-the-document-changed-while-the-agent-worked).
 2. The agent replies on each thread, and resolves the ones it addressed. Where it could not do what a thread asked, its task tells it to say so in the reply, never that it is done. A failed run posts one fixed reply; the threads stay open.
 
-Open pages show the new version, the agent's replies and the resolved threads as they land, without a refresh (see [live updates](documents.md#live-updates)). A sent thread reads **✦ working** in the comments panel ("Agent is working on it…" in the thread) until the agent replies, then **✦ replied** ("Agent replied" in the thread's header).
+Open pages show the new version, the agent's replies and the resolved threads as they land, without a refresh (see [live updates](documents.md#live-updates)). A thread's **Resolve** button says what it does (also as a line under the reply box): "Resolving closes this thread for everyone who can read the document. It moves to Resolved, and can be reopened." A comment's **⋯** button is named for screen readers by its thread ("More actions for comment #3"). A sent thread reads **✦ working** in the comments panel ("Agent is working on it…" in the thread) until the agent replies, then **✦ replied** ("Agent replied" in the thread's header).
 
 ## When the document changed while the agent worked
 

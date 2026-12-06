@@ -21,6 +21,9 @@ tags:
     comments,
     critique,
     late_note,
+    already in,
+    send again,
+    closed document comments,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -44,6 +47,10 @@ The **Comments** tab counts them, for example **Comments (0 · 2 from inputs)**,
 - **✦ Send to _agent name_**: shown when you can send this document's own threads now (you have `write` access, the document is not locked, and it has an agent link a send can use).
 
 One line under the heading says what a send does: "Send starts _agent_ on this document with that comment. If _agent_ publishes a new version while this document is in review, verdicts given so far stay on the version they were given on, and the new one needs review again." When you can't send from here, the line says why instead: "Only the owner or a writer can send these to _agent_." for a reader, otherwise the refusal the send would give (for example "This document isn't linked to an agent.").
+
+An entry whose comment this document's text already quotes is marked **Already in _title_**, and its **Send** asks first: "_title_ already quotes this comment. Send it to _agent_ again?", with **Send again** and **Cancel**. The check compares the comment's text (at least a sentence of it) with this version's text; it is a hint, not a record of what was sent.
+
+On a closed document (approved, rejected, replaced or carried into a later stage) its own open comments go to no agent. The Comments panel says so, "This document is closed: its open comments go to no agent from here.", and points to the stage its work went on to: "Send it from _next document_'s Comments on inputs." The link opens that document's Comments panel at this section. An open comment's popover shows the same line.
 
 The section updates live when a thread or comment on an input changes, as the document's own threads do.
 
