@@ -802,7 +802,10 @@ elements, pins) is in [Editing designs](#editing-designs).
 ## Edits and restore
 
 The side panel of a document page has the same tabs as a design page's:
-**Comments**, **Review** and **History**. The History tab lists every version, newest first, with who made it, how and
+**Comments**, **Review** and **History**. It opens on Comments (a design you
+can edit, on Style), except for a reviewer who still owes a verdict on the
+current version of a document in review: their page opens on Review. A link
+that names a tab (`?tab=history`) opens that tab. The History tab lists every version, newest first, with who made it, how and
 when:
 
 - Saves from the browser editor by the same person, each within 5 minutes of

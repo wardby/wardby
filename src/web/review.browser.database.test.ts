@@ -104,6 +104,24 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await o.locator(".save").textContent()).toBe("Saved");
     }, 90_000);
 
+    it("a reviewer who owes a verdict lands on Review; anyone else on Comments; an address naming a tab wins", async () => {
+      const d = await server.design({ title: "Landing", kind: "document", markdown: "# L\n\nx\n", access: "comment" });
+      await submitForReview(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: owner(d.principalIds),
+        reviewers: [d.principalIds.first],
+      });
+      const selected = (p: Page) => p.locator('[role="tab"][aria-selected="true"]').first().textContent();
+      const a = await open(d.cookie, d.documentId);
+      await expect.poll(() => selected(a)).toBe("Review");
+      const o = await open(d.ownerCookie, d.documentId);
+      await expect.poll(() => selected(o)).toMatch(/^Comments/);
+      await a.goto(`${server.origin}/d/${d.documentId}?tab=history`);
+      await expect.poll(() => selected(a)).toBe("History");
+      await a.context().close();
+      await o.context().close();
+    }, 60_000);
+
     it("the last reviewer is told the router starts in about a minute; a note saved then is in what it reads", async () => {
       const d = await server.design({ title: "Critique", kind: "document", markdown: "# C\n\nx\n", access: "comment" });
       const router = await server.db.agent.create({

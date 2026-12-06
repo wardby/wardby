@@ -11,7 +11,7 @@ appliesTo: ">=0.10.0"
 
 ## The History tab
 
-The side panel of a document page has **Comments**, **Review** and **History** tabs, as a design page does. History lists every version, newest first: who made it, how and when.
+The side panel of a document page has **Comments**, **Review** and **History** tabs, as a design page does. It opens on Comments, except for a reviewer who still owes a verdict on the current version: their page opens on **Review**. A link that names a tab (`?tab=history`) opens that tab. History lists every version, newest first: who made it, how and when.
 
 - Editor saves by the same person, each within 5 minutes of the one before, share one row ("v4–v5 · Name · 2 edits").
 - An agent's version reads "Agent · via <the person who sent the threads>", with "for thread #N" links that open those threads in the Comments tab.

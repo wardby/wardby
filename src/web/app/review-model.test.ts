@@ -3,6 +3,7 @@ import type { ReviewPayload, ReviewerPayload } from "./api.js";
 import {
   bannerText,
   isReopenCopy,
+  owesVerdict,
   myCurrentVerdict,
   myVerdictVersion,
   newerNote,
@@ -686,5 +687,18 @@ describe("agent-closed gates never read as approvals", () => {
       },
     };
     expect(eventText(ev)).toBe("accepted it as an agent (level 3, tier 2)");
+  });
+});
+
+describe("owesVerdict (the page opens on Review)", () => {
+  const rv = (me: boolean, verdict: "none" | "approved", current: boolean) => ({ me, verdict, current });
+  it("a reviewer still owing a verdict on this version, while the document waits on reviewers", () => {
+    const r = (state: string, reviewers: ReturnType<typeof rv>[]) =>
+      owesVerdict({ state, reviewers } as unknown as Parameters<typeof owesVerdict>[0]);
+    expect(r("in_review", [rv(true, "none", false)])).toBe(true);
+    expect(r("changes_requested", [rv(true, "approved", false)])).toBe(true);
+    expect(r("in_review", [rv(true, "approved", true)])).toBe(false);
+    expect(r("in_review", [rv(false, "none", false)])).toBe(false);
+    expect(r("approved", [rv(true, "none", false)])).toBe(false);
   });
 });

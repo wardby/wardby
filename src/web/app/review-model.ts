@@ -497,3 +497,12 @@ export function pendingLines(r: ReviewPayload): string[] {
         : `${x.name} has not reviewed v${r.currentVersion}`,
     );
 }
+
+/**
+ * Whether the viewer owes a verdict on the current version: a named reviewer whose verdict does not count now, on a
+ * document in review or with changes requested. Such a reviewer's page opens on Review, not Comments (#721 RT).
+ */
+export function owesVerdict(r: Pick<ReviewPayload, "state" | "reviewers">): boolean {
+  if (r.state !== "in_review" && r.state !== "changes_requested") return false;
+  return r.reviewers.some((x) => x.me && !(x.current && x.verdict !== "none"));
+}
