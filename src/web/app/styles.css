@@ -2284,6 +2284,15 @@ button.ic-chip .icon {
   margin: 0.2rem 0 0.4rem;
   font-weight: 600;
 }
+/* A verdict change's one-sentence answer (#721 R6-5) and the next stage written from another version (R6-3). */
+.rv-change-answer {
+  margin: 0.2rem 0;
+  font-weight: 600;
+}
+.rv-stage-from {
+  margin: 0.2rem 0 0.4rem;
+  font-size: 0.88rem;
+}
 /* Send selected's confirm (E1), the "Already in" marker and Send again (E13), Resolve's line (D6), E6's pointer. */
 .tp-send-confirm {
   margin: 0.5rem 0.9rem 0;

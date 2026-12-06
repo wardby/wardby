@@ -20,6 +20,9 @@ tags:
     send_threads_to_agent rewrite,
     clear_input_change,
     verdict changed,
+    stageFrom,
+    which version counts,
+    review a new version while the critique is written,
     out of date,
   ]
 appliesTo: ">=0.12.0"
@@ -48,6 +51,16 @@ Its inputs are the ones its **Comments on inputs** lists ([Comments on a documen
 - **Force approve** and **Reject** are refused (`document_on_hold`) and not offered, for everyone but the document's owner. The owner keeps **Force approve** as a deliberate override: its confirm says `This is on hold because Directions overview changed. Approving now hands the old version on.` While its agent rewrites it, nobody can force approve or reject it.
 - The input's own page shows the hold too, at the end of its status line in the top bar and on its Review tab: `Critique: On hold · input changed · waiting for Frank` (`· waiting for you` to the owner), or `Critique: With loop-critic · rewriting` while its agent rewrites it, so the input never reads as only waiting on its reviewers. Only people who can read the held document see it; `get_document` and `review_document` give the same line in `reviewText`.
 - Before a reviewer of the input changes an approval, the warning under the verdict buttons adds `<document> will be put on hold for <owner>.` After the change, the reviewer's line on the input (and in `get_document`'s and `review_document`'s `reviewText`) reads, while that hold lasts, `Too late for the run already started. <document> is on hold for <owner>, who will see your change.`
+
+## Reviewing a new version while the next stage uses an older one
+
+A reviewer asked about a new version of the input (say Directions overview v2) while the next stage is being written, or was written, from another version is told on the input's Review tab, above the verdict buttons, which version that stage uses, that it does not wait for this review, and what a verdict on the new version changes. `get_document` and `review_document` give the same line in `reviewText`, and `stageFrom` (`fromVersion`, `status`: `writing`, `held`, `rewriting` or `written`) in their result. For example:
+
+- `frank-critic is writing the next stage from v1, not this v2: it does not wait for your review. Once it's in review it goes on hold for its owner, who decides whether it is rewritten from v2.`
+- `Critique was written from v1, not this v2: it does not wait for your review. It is on hold for Frank, who decides whether it is rewritten from v2; until then an approval here starts nothing new.`
+- `loop-critic is rewriting Critique from this v2 now: it does not wait for your review. If you request changes and a newer version follows, Critique goes on hold again for Dana.` (or, once written, `Critique was written from this v2 without waiting for your review. …`)
+
+Only reviewers of the input see it, while the input is in review or sent back, and only for a document they can read (before the stage exists, it is named "the next stage").
 
 ## The owner decides
 

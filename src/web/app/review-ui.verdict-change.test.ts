@@ -130,3 +130,19 @@ describe("ReviewPanel: the lock banner carries Request changes (#721 R6-6)", () 
     expect(step!.value).toBe("");
   });
 });
+
+describe("ReviewPanel: the next stage written from another version (#721 R6-3)", () => {
+  it("a reviewer asked about v2 while the Critique is written from v1 is told which counts", () => {
+    const panel = mount({
+      state: "in_review",
+      currentVersion: 2,
+      reviewers: [{ ...base.reviewers[0], verdict: "none", versionNumber: null, current: false, note: null }],
+      routing: { router, jobs: [] },
+      myChange: null,
+      stageFrom: { title: null, agent: "frank-critic", owner: null, from: 1, status: "writing" },
+    });
+    expect(panel.querySelector(".rv-stage-from")?.textContent).toBe(
+      "frank-critic is writing the next stage from v1, not this v2: it does not wait for your review. Once it's in review it goes on hold for its owner, who decides whether it is rewritten from v2.",
+    );
+  });
+});

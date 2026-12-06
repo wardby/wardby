@@ -1348,6 +1348,36 @@ export function verdictChangeAnswerText(i: {
     : `${started} ${next.owner} can send it on from ${next.title}.`;
 }
 
+/**
+ * The next stage written from a version of this document other than the one a reviewer is asked about (#721 R6-3):
+ * its title (null before it exists, or when the viewer cannot read it), its agent, its owner, the version it uses and
+ * where it stands: being written, on hold, being rewritten, or written.
+ */
+export interface StageFromFacts {
+  title: string | null;
+  agent: string | null;
+  owner: string | null;
+  from: number;
+  status: "writing" | "held" | "rewriting" | "written";
+}
+/**
+ * To a reviewer asked about v`current` while the next stage is written from another version (#721 R6-3): which
+ * version it uses, that it does not wait for this review, and what a verdict on v`current` changes. The review panel
+ * and review_document / get_document say it.
+ */
+export function stageFromText(f: StageFromFacts, current: number): string {
+  const stage = f.title ?? "the next stage";
+  const owner = f.owner ?? "its owner";
+  const agent = f.agent ?? "Its agent";
+  if (f.status === "writing")
+    return `${agent} is writing ${stage} from v${f.from}, not this v${current}: it does not wait for your review. Once it's in review it goes on hold for ${owner}, who decides whether it is rewritten from v${current}.`;
+  if (f.status === "held")
+    return `${stage} was written from v${f.from}, not this v${current}: it does not wait for your review. It is on hold for ${owner}, who decides whether it is rewritten from v${current}; until then an approval here starts nothing new.`;
+  if (f.status === "rewriting")
+    return `${agent} is rewriting ${stage} from this v${current} now: it does not wait for your review. If you request changes and a newer version follows, ${stage} goes on hold again for ${owner}.`;
+  return `${stage} was written from this v${current} without waiting for your review. If you request changes and a newer version follows, ${stage} goes on hold for ${owner}.`;
+}
+
 /** The owner actions' one-line explanations (#721 D3): who is asked, what starts or stops. */
 export const forceExplainText = (router: string | null): string =>
   `Approves the current version now, over the reviewers who have not approved; needs a note. No one else is asked.${

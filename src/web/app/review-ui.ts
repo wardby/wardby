@@ -75,6 +75,7 @@ import {
   reopenedByText,
   verdictChangeText,
   verdictChangeAnswerText,
+  stageFromText,
   doThisAfterText,
 } from "../../core/work/state.js";
 import { helpLink } from "./help-link.js";
@@ -735,6 +736,10 @@ export class ReviewPanel {
       });
       if (until) box.append(h("p", { class: "rv-change-until muted" }, until));
     }
+    // The next stage written from another version of this one (#721 R6-3): which version it uses, that it does not
+    // wait for this review, and what a verdict here changes.
+    if (r.stageFrom)
+      box.append(h("p", { class: "rv-stage-from", role: "note" }, stageFromText(r.stageFrom, r.currentVersion)));
     if (!c.review && !c.approve && !c.changes) return box;
     // Review order (#721 E3): the input still in review to do first, above the verdict buttons, linked. The server
     // gives it only to a reviewer who still owes a verdict on this version.

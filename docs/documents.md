@@ -2677,6 +2677,20 @@ document's dependents go on hold in turn; nothing reruns by itself.
 refused with `document_not_on_hold` (409). See the help article
 `hold-and-rerun`.
 
+A reviewer of the input asked about a new version of it while the next stage is
+being written, or was written, from another version reads one line above the
+verdict buttons (and in `get_document`'s and `review_document`'s `reviewText`,
+with `stageFrom`: `fromVersion` and `status`, one of `writing`, `held`,
+`rewriting` or `written`): which version the stage uses, that it does not wait
+for this review, and what a verdict on the new version changes, for example
+"frank-critic is writing the next stage from v1, not this v2: it does not wait
+for your review. Once it's in review it goes on hold for its owner, who decides
+whether it is rewritten from v2." or "Critique was written from v1, not this
+v2: it does not wait for your review. It is on hold for Frank, who decides
+whether it is rewritten from v2; until then an approval here starts nothing
+new." Only reviewers see it, while the input is open to verdicts, and only for a
+stage document they can read.
+
 ### Sending design threads
 
 A design links to a repository **directory** holding `manifest.json` (`path`;

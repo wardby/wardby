@@ -7,6 +7,7 @@ import {
   basedOnText,
   verdictChangeText,
   verdictChangeAnswerText,
+  stageFromText,
   finishHandsToText,
   noteAddedAfterText,
   verdictChangedAfterText,
@@ -368,6 +369,8 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
   if (view.takeBackTooLate) lines.push(view.takeBackTooLate);
   // Review order (#721 E3) and a document written from this one on hold (#721 E6): the page's lines (titles are text).
   if (view.doAfter) lines.push(`${doThisAfterText(view.doAfter.title)} (documentId ${view.doAfter.documentId})`);
+  // The next stage written from another version (#721 R6-3): the panel's line (titles and names are text).
+  if (view.stageFrom) lines.push(stageFromText(view.stageFrom, view.currentVersion));
   if (view.dependentHold) {
     const d = view.dependentHold;
     lines.push(`${dependentHoldText(d.title, d.owner, d.rewriting)} (documentId ${d.documentId})`);
@@ -537,6 +540,8 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
     routerStartsSoon: view.routing?.lastVerdict?.settling === true && !lateChange,
     // The caller's own verdict change on this version (#721 R6-5): in time or late (names are in reviewText).
     verdictChange: change ? { to: change.to, late: change.late } : null,
+    // The next stage written from another version of this one (#721 R6-3): the version it uses and where it stands.
+    stageFrom: view.stageFrom ? { fromVersion: view.stageFrom.from, status: view.stageFrom.status } : null,
     reviewText: wrapUntrusted(
       UNTRUSTED_TOOL_OUTPUT_TAG,
       [...lines, ...(routerLine ? [routerLine] : []), ...extraLines].join("\n"),

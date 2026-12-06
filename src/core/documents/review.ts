@@ -71,7 +71,9 @@ import {
   type StateLine,
   type WrittenFrom,
   type VerdictChangeFacts,
+  type StageFromFacts,
 } from "../work/state.js";
+import { stageFromOf } from "./stage-from.js";
 import { handoffFacts, listedStateFacts } from "./state-facts.js";
 import { writtenFrom } from "./late-notes.js";
 import { dependentHoldOf, doAfterOf, type DependentHold, type LinkedDocument } from "./review-order.js";
@@ -297,6 +299,12 @@ export interface ReviewView {
    * run already read). The panel and review_document answer it in one sentence (state.ts verdictChangeAnswerText).
    */
   myChange?: VerdictChangeFacts | null;
+  /**
+   * To a reviewer of this document while it is open to verdicts (#721 R6-3, stage-from.ts): the next stage written
+   * from another version of it (or from this one before its review ended), what it uses and where it stands. The panel
+   * and review_document / get_document say it (state.ts stageFromText). Null otherwise.
+   */
+  stageFrom?: StageFromFacts | null;
   /**
    * The one state line (#721 proposal 2, work/state.ts documentStateLine): the label every surface shows and the review
    * panel's one sentence.
@@ -2587,6 +2595,7 @@ export async function getReviewView(
         : null,
     dependentHold: visitor ? null : await dependentHoldOf(db, documentId, viewer),
     myChange,
+    stageFrom: !visitor && reviewerViews.some((r) => r.me) ? await stageFromOf(db, documentId, viewer) : null,
     workState: endedWork,
     can: {
       submit: (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) && SUBMITTABLE.has(state),
