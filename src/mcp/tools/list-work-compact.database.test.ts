@@ -9,7 +9,8 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import type { Principal } from "#prisma";
 import { createPrismaClient } from "../../core/db.js";
-import { createDocument } from "../../core/documents/service.js";
+import { createDocument, publishVersion } from "../../core/documents/service.js";
+import { heldWaitingText } from "../../core/work/state.js";
 import { reopenDocument, reviewDocument, submitForReview } from "../../core/documents/review.js";
 import { principalNames } from "../../core/documents/comments.js";
 import type { McpProviders, McpRequestContext } from "../context.js";
@@ -173,6 +174,50 @@ describe.skipIf(!process.env.DATABASE_URL)("list_work compact rows (database)", 
     expect(out.json.titlesText).toContain(
       `${id}.reopenedText: ${JSON.stringify(`Reopened by ${ownerName}. Your approval is on v1.`)}`,
     );
+    // Only the viewer's own asks carry it: the owner (who reopened it, and reviews nothing) lists it without one.
+    const mine = await (await connect(people.owner))("list_work", { tab: "active" });
+    expect(mine.json.rows.some((r: { id: string }) => r.id === id)).toBe(true);
+    expect(mine.json.titlesText ?? "").not.toContain(`${id}.reopenedText`);
+    // Once the reviewer has given their verdict on the reopened version, the notice is gone.
+    const current = await db.documentVersion.findFirstOrThrow({
+      where: { documentId: id },
+      orderBy: { number: "desc" },
+      select: { number: true },
+    });
+    await reviewDocument(db, cipher, {
+      documentId: id,
+      viewer: { kind: "principal", principalId: people.sam.id },
+      verdict: "approve",
+      versionNumber: current.number,
+    });
+    const after = await (await connect(people.sam))("list_work", { tab: "active" });
+    expect(after.json.titlesText ?? "").not.toContain(`${id}.reopenedText`);
+  });
+
+  it("a held row's waitingFor names its owner, as waitingOn does (#721 E6)", async () => {
+    const asOwner = { kind: "principal" as const, principalId: people.owner.id };
+    const input = (await createDocument(db, cipher, { ownerId: people.owner.id, title: "Held in", markdown: "# A" }))
+      .id;
+    const held = (
+      await createDocument(db, cipher, {
+        ownerId: people.owner.id,
+        title: "Held out",
+        markdown: `# B\n\nFrom [the input](/d/${input}).`,
+      })
+    ).id;
+    await submitForReview(db, cipher, { documentId: held, viewer: asOwner, reviewers: [people.lee.id] });
+    await publishVersion(db, cipher, {
+      documentId: input,
+      markdown: "# A again",
+      via: "editor",
+      createdById: people.owner.id,
+    });
+    const out = await (await connect(people.lee))("list_work", { tab: "active" });
+    const row = out.json.rows.find((r: { id: string }) => r.id === held);
+    expect(row).toBeDefined();
+    const ownerName = (await principalNames(db, [people.owner.id])).get(people.owner.id)!;
+    expect(out.json.titlesText).toContain(`${held}.waitingFor[0]: ${JSON.stringify(ownerName)}`);
+    expect(out.json.titlesText).toContain(`${held}.waitingOn: ${JSON.stringify(heldWaitingText(ownerName))}`);
   });
 
   it("review order: the input's row first, the later one with after and afterText in titlesText (#721 E3)", async () => {

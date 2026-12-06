@@ -827,11 +827,14 @@ export async function movingFeatures(
   const bySet = new Map(rows.flatMap((r) => (r.setId ? [[r.setId, r] as const] : [])));
   const out: MovingFeature[] = [];
   // The viewer's own documents on hold (#721 E6): an owner item (Waiting for me's held rows), so never a feature
-  // that needs nothing from them.
+  // that needs nothing from them. A hold its agent is rewriting asks nothing of them yet (held.ts skips it too), so
+  // its feature stays here.
   const heldMine = new Set(
     rows
       .flatMap((l) =>
-        l.row.documents.filter((d) => d.onHold && l.docs.some((x) => x.id === d.id && x.ownerId === principalId)),
+        l.row.documents.filter(
+          (d) => d.onHold && !d.holdRewriting && l.docs.some((x) => x.id === d.id && x.ownerId === principalId),
+        ),
       )
       .map((d) => d.id),
   );

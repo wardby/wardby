@@ -554,14 +554,19 @@ strip stage. A row's `waitingOn` line (rows, the project page and
 by <reviewers>` after a send-back, naming the reviewers whose current verdict
 asked for changes); it is empty for parked or stopped work. A document on hold
 waits on its owner, not its reviewers: `On hold · input changed · waiting for
-<owner>` (`· waiting for you` to the owner), and a feature with the viewer's
-own document on hold is never under Your features in progress. On Waiting for me, an item written from another listed item
+<owner>` (`· waiting for you` to the owner; `waitingFor` in `list_work` names
+the owner too), and a feature with the viewer's own document on hold is never
+under Your features in progress. While its agent rewrites it, it waits on that
+agent instead: `With <agent> · rewriting`, and the feature is back under Your
+features in progress until the run ends. On Waiting for me, an item written from another listed item
 (one of its inputs) comes right after it, whatever the sort, with `Do this
 after <input title>.` (`afterText` and `after.documentId` in `list_work`;
 display only). A document a
-person reopened says so under the viewer's row: `Reopened by <name>. Your
-approval is on v<n>.` (`reopenedText` in `list_work`; the second sentence only
-when the viewer approved an earlier version). A finished brief's badge detail
+person reopened says so under the viewer's row while it asks the viewer for a
+verdict: `Reopened by <name>. Your approval is on v<n>.` (`reopenedText` in
+`list_work`; the second sentence only when the viewer approved an earlier
+version). The owner and other readers do not get the line, and it goes once
+the viewer gives a verdict on the reopened version. A finished brief's badge detail
 says what its hand-off did (`stateDetail`). After a send-back
 while other reviewers still owe a verdict on the current version, it waits on
 them instead when the work has a review router (the router acts once every

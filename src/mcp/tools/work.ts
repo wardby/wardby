@@ -298,7 +298,16 @@ const reopenedLine = (r: { by: string; approvedVersion: number | null }) => reop
 function compactRow(r: WorkRow, x: Awaited<ReturnType<typeof rowExtras>>) {
   const nextStage = r.kind === "set" ? (x.next.get(r.id) ?? null) : null;
   const counted = r.documents.filter((d) => !d.statusPage && d.state !== "archived");
-  const who = r.waitingFor && "who" in r.waitingFor ? r.waitingFor.who : [];
+  // Who it waits on, as names: a held row's owner and a rewriting row's agent too (#721 E6), as waitingOn says.
+  const who = !r.waitingFor
+    ? []
+    : "who" in r.waitingFor
+      ? r.waitingFor.who
+      : r.waitingFor.on === "hold"
+        ? [r.waitingFor.owner]
+        : r.waitingFor.on === "rewriting"
+          ? [r.waitingFor.agent]
+          : [];
   return {
     id: r.id,
     ...(r.kind === "set" ? { setId: r.id } : { documentId: r.id }),
@@ -374,7 +383,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       'A row\'s decision (in titlesText) is what the newest router run on its set decided, in the document Routing log\'s words ("Moved on: … (<router> decided).", "<router> is deciding what starts next…"); absent when no router acted on it. ' +
       'Each row document\'s linkText is how the page links it: "<feature> · <title>" unless the title already holds the feature (text, in titlesText). ' +
       'Rows are compact by default: id, setId or documentId, state (label, super, outcome: read state.label first), asksYou (review, choose, spot_check or null), waitingFor (names, in titlesText), usuallyNext.stageLabel and usuallyNextText ("Usually next in this loop: …", never a promise; summary.*.nextStage is something else: the agent working now), href, and a set\'s documents with their state. Pass detail: true for the full rows described below. Lists of names (approvedBy, requestedBy, waitingFor) are given in titlesText as <id>.<field>[i] and left out of the structure. ' +
-      'A row document can carry changesWaiting true (sent back, nobody working on it yet) and carried true (a replaced document the loop carried into a later stage, not a replacement); its stateLabel (in titlesText) is the label the page shows, from one function on every surface (e.g. "In review · 1 of 3 verdicts in", "Carried into Critique"). On the waiting tab a row whose document was written from the document of another listed row (one of its inputs) comes right after that row, whatever the sort, and carries after (documentId of the input) and afterText (in titlesText): "Do this after <input title>.". A document back in your list because a person reopened it carries reopenedText (in titlesText; on a compact lone-document row, the row carries it): "Reopened by <name>. Your approval is on v<n>." (the second sentence only when you approved an earlier version); each document of a full row has reopened (by, approvedVersion). A finished brief handed to its router carries stateDetail (in titlesText), what the hand-off did, e.g. "<router> started <agent>.". ' +
+      'A row document can carry changesWaiting true (sent back, nobody working on it yet) and carried true (a replaced document the loop carried into a later stage, not a replacement); its stateLabel (in titlesText) is the label the page shows, from one function on every surface (e.g. "In review · 1 of 3 verdicts in", "Carried into Critique"). On the waiting tab a row whose document was written from the document of another listed row (one of its inputs) comes right after that row, whatever the sort, and carries after (documentId of the input) and afterText (in titlesText): "Do this after <input title>.". A document back in your list because a person reopened it carries reopenedText while it asks you for a verdict (in titlesText; on a compact lone-document row, the row carries it): "Reopened by <name>. Your approval is on v<n>." (the second sentence only when you approved an earlier version); each document of a full row has reopened (by, approvedVersion). A finished brief handed to its router carries stateDetail (in titlesText), what the hand-off did, e.g. "<router> started <agent>.". ' +
       `Returns rows, quiet, stopped, next (pass as cursor), counts per tab (counts.projects is null: list_projects gives openCount) and the agent and repository filters on offer. ${UNTRUSTED_NOTE}`,
     inputSchema: {
       type: "object",

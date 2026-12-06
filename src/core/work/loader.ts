@@ -165,6 +165,8 @@ export interface WorkRow {
     inputChangeCount: number;
     /** On hold (#721 hold and rerun, hold.ts): in review, an input changed after it was written; its owner decides. */
     onHold: boolean;
+    /** On hold and its agent is rewriting it now (hold.ts `rewriting`): it waits on that run, not on its owner. */
+    holdRewriting?: true;
     /** A status page (#721 §4): never counted, never waiting; the project page badges it "Status". */
     statusPage: boolean;
     /** While an agent's close decides it (#721 §11): who closed it, at which level and tier; else null. */
@@ -834,12 +836,20 @@ export async function loadWork(
   const keyOf = (r: { principalId: string | null; guestId: string | null }) =>
     r.principalId ?? (r.guestId ? `guest:${r.guestId}` : null);
   const nameOfKey = (k: string) => (k.startsWith("guest:") ? (guestNames.get(k) ?? "Guest") : nameOf(k));
-  // Reopened (#721 E-5): a document in review that the viewer reviews, whose current round a person's reopen started.
-  const reopenCandidates = loadedDocs.filter((d) => d.state === "in_review" && isListed(d.id)).map((d) => d.id);
+  // Reopened (#721 E-5): a document in review whose current version the viewer still owes a verdict on, whose current
+  // round a person's reopen started. Only the current version's round events are read (the reopen that matters made
+  // it), so a long review history is never loaded; the row shows it only while it asks the viewer (asksYou).
+  const reopenCandidates = loadedDocs.filter((d) => {
+    const mine = d.state === "in_review" ? mineOf(d) : undefined;
+    return !!mine && !countsNow(mine, d);
+  });
   const reopenedOf = new Map<string, { by: string; approvedVersion: number | null }>();
   if (reopenCandidates.length) {
     const rounds = await db.documentReviewEvent.findMany({
-      where: { documentId: { in: reopenCandidates }, kind: { in: ["submitted", "revised", "updated", "reopened"] } },
+      where: {
+        OR: reopenCandidates.map((d) => ({ documentId: d.id, versionNumber: d.version })),
+        kind: { in: ["submitted", "revised", "updated", "reopened"] },
+      },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       distinct: ["documentId"],
       select: { documentId: true, kind: true, versionNumber: true, actorPrincipalId: true },
@@ -1127,12 +1137,17 @@ export async function loadWork(
         for (const d of members)
           if (!d.statusPage && superState(d.state) === "waiting" && !holds.has(d.id))
             for (const p of owedOn(d)) who.add(p);
-        // Only held documents wait (#721 E6): on their owner, said with the hold, never "Waiting for reviewers".
-        const held = members.find((d) => holds.has(d.id) && !d.statusPage);
+        // Only held documents wait (#721 E6): on their owner, said with the hold, never "Waiting for reviewers". A hold
+        // whose agent is rewriting it waits on that agent, as its state line says, not on the owner.
+        const heldOn = members.filter((d) => holds.has(d.id) && !d.statusPage);
+        const held = heldOn.find((d) => !holds.get(d.id)!.rewriting);
+        const rewriting = heldOn.map((d) => holds.get(d.id)!.rewriting).find((rw) => rw !== null);
         waitingFor =
           who.size === 0 && held
             ? { on: "hold", owner: nameOf(held.ownerId) }
-            : { on: "review", who: [...who].map(nameOfKey) };
+            : who.size === 0 && rewriting
+              ? { on: "rewriting", agent: rewriting.name }
+              : { on: "review", who: [...who].map(nameOfKey) };
       } else {
         // The agent working on it now (a live WorkingMark) has it, not the set's first writer (#721 MC4).
         const mark = setId ? working.get(setId) : undefined;
@@ -1241,6 +1256,7 @@ export async function loadWork(
           inputChanged: changedBy.has(d.id) && !holds.has(d.id),
           inputChangeCount: holds.has(d.id) ? 0 : (changedBy.get(d.id)?.length ?? 0),
           onHold: holds.has(d.id),
+          ...(holds.get(d.id)?.rewriting ? { holdRewriting: true as const } : {}),
           statusPage: d.statusPage,
           acceptedByAgent: acceptedBy.get(d.id) ?? null,
           ...(partOf.has(d.id) ? { partOf: partOf.get(d.id)! } : {}),
@@ -1250,7 +1266,7 @@ export async function loadWork(
           ...(d.state === "finished" && facts.get(d.id)?.handoff
             ? { stateDetail: handoffDetailText(facts.get(d.id)!.handoff!) }
             : {}),
-          ...(reopenedOf.has(d.id) ? { reopened: reopenedOf.get(d.id)! } : {}),
+          ...(reopenedOf.has(d.id) && asking.has(d.id) ? { reopened: reopenedOf.get(d.id)! } : {}),
         })),
       rejectedCount: members.length - visible.length,
       canArchive: canArchiveAll(members, viewer.actsFor),

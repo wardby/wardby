@@ -17,6 +17,7 @@ import { mapped, reviewPayload } from "../../mcp/tools/documents.js";
 import { createPrismaClient } from "../db.js";
 import { startRouterRun } from "../review-routing/start.js";
 import { attachSecret, createSecret } from "../secrets.js";
+import { listProjects } from "../work/projects.js";
 import { listWork, type WorkList } from "../work/rows.js";
 import { heldRowText } from "../work/waiting-summary-text.js";
 import {
@@ -164,6 +165,19 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
   const newVersion = (documentId: string, markdown: string, by: Principal = owner) =>
     publishVersion(db, cipher, { documentId, markdown, via: "editor", createdById: by.id });
   const waiting = async (p: Principal) => (await listWork(db, p.id, { tab: "waiting", cipher })) as WorkList;
+  /**
+   * The Waiting for me badge is one count on every tab (#721 E1): the other tabs only count the asks (no cipher, no
+   * per-item checks), and still agree with the list Waiting for me builds.
+   */
+  const sameCount = async (p: Principal) => {
+    const w = await waiting(p);
+    const sum = w.summary!;
+    expect(w.counts.waiting).toBe(
+      sum.needs + sum.briefs.length + (sum.lateVerdicts?.length ?? 0) + (sum.held?.length ?? 0),
+    );
+    for (const tab of ["active", "approved"] as const)
+      expect(((await listWork(db, p.id, { tab, cipher })) as WorkList).counts.waiting).toBe(w.counts.waiting);
+  };
 
   it("a new input version holds a document in review: one label and sentence, no verdict (web and MCP), reviewers not asked, only the owner asked", async () => {
     const x = await overview(`Directions overview A ${s.slice(0, 4)}`);
@@ -210,6 +224,8 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
       }),
     );
     expect(ask.canRewrite).toBe(true);
+    await sameCount(owner);
+    await sameCount(rev);
     // Work rows (and so Projects and the feature card) say the hold and its owner, never "Waiting for reviewers"
     // (#721 E6): "…waiting for you" to the owner, the owner's name to anyone else.
     const rowOf = (l: WorkList) => [...l.rows, ...(l.quiet ?? [])].find((r) => r.documents.some((doc) => doc.id === d));
@@ -365,6 +381,68 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
     expect(holdSentence({ inputs: [{ title: "A", from: 1, to: 2, inReview: false }], verdicts: [] })).toBe(
       "On hold: A changed after this was written (v1 → v2).",
     );
+  });
+
+  it("a held stage of the owner's feature: Projects says the hold; the feature leaves Your features until its agent rewrites it, then reads rewriting (#721 E6)", async () => {
+    const x = await overview(`Directions overview R ${s.slice(0, 4)}`);
+    const setId = (
+      await db.documentSet.create({
+        data: { agentId, ownerId: owner.id, name: `Feature R ${s.slice(0, 4)}`, stage: "Critique" },
+        select: { id: true },
+      })
+    ).id;
+    const d = (
+      await createDocument(db, cipher, {
+        ownerId: owner.id,
+        title: `Critique R ${s.slice(0, 4)}`,
+        markdown: `Opening line.\n\nSee [the overview](/d/${x}) here.`,
+        agentId,
+        setId,
+      })
+    ).id;
+    await grant("document", d, rev, "read");
+    await submitForReview(db, cipher, { documentId: d, viewer: as(owner), reviewers: [rev.id, owner.id] });
+    const moving = async () => (await waiting(owner)).summary?.moving.some((m) => m.id === setId) ?? false;
+    const activeRow = async (p: Principal) =>
+      ((await listWork(db, p.id, { tab: "active", cipher })) as WorkList).rows.find((r) => r.id === setId);
+    const projectRow = async (p: Principal) =>
+      (await listProjects(db, p.id, { done: false })).rows.find((r) => r.id === setId);
+    // Not held: while it asks its owner (a reviewer) it is theirs to do; once they approve it waits on rev, and the
+    // feature moves on without them.
+    expect(await moving()).toBe(false);
+    await verdict(d, owner, "approve", 1);
+    expect(await moving()).toBe(true);
+
+    await newVersion(x, "Go south.\n\nThen west.");
+    expect(await documentHold(db, d)).not.toBeNull();
+    // Held: an owner item (Waiting for me's held rows), so not a feature moving without them; rows and Projects say
+    // the hold and its owner.
+    expect(await moving()).toBe(false);
+    expect((await activeRow(owner))?.waitingOn).toBe(heldWaitingText(YOU));
+    expect((await projectRow(owner))?.waitingOn).toBe(heldWaitingText(YOU));
+    expect((await projectRow(rev))?.waitingOn).toBe(heldWaitingText(ownerName));
+    await sameCount(owner);
+
+    // Its agent rewriting it: it waits on that run, as the state line says, and the feature is back under Your
+    // features (nothing asks the owner until the run ends).
+    const out = await sendWithInputThreads(db, deps, {
+      documentId: d,
+      viewer: as(owner),
+      threadIds: [],
+      rewrite: true,
+    });
+    expect((await activeRow(owner))?.waitingOn).toBe(rewritingLabel(agentName));
+    expect((await activeRow(rev))?.waitingOn).toBe(rewritingLabel(agentName));
+    expect((await projectRow(owner))?.waitingOn).toBe(rewritingLabel(agentName));
+    expect(await moving()).toBe(true);
+    expect((await waiting(owner)).summary?.held?.some((a) => a.documentId === d)).toBe(false);
+    await sameCount(owner);
+
+    // The run ends without a version: on hold again, waiting for its owner.
+    await db.run.update({ where: { id: out.runId }, data: { status: "failed", finishedAt: new Date() } });
+    expect((await activeRow(owner))?.waitingOn).toBe(heldWaitingText(YOU));
+    expect(await moving()).toBe(false);
+    await sameCount(owner);
   });
 
   it("an approval of the input starts no router while a document written from it is held; the input's routing says why", async () => {
@@ -633,6 +711,8 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
     expect(hold?.verdicts.map((v) => v.reviewer)).toEqual([frankieName]);
     const list = await waiting(owner);
     expect((list.summary?.held ?? []).some((a) => a.documentId === d)).toBe(true);
+    await sameCount(owner);
+    await sameCount(frankie);
     // Only a listed reviewer: anyone else is still refused.
     await expect(verdict(x, reader, "approve", 1)).rejects.toThrow();
     // A closed stage that was not carried (a real replacement) takes no verdict.

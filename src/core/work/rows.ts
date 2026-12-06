@@ -48,7 +48,8 @@ export interface WorkList {
   filters: WorkFilters;
   /**
    * Waiting for me only (#721 X): the top line's counts and the two quiet sections, from the same rows as the list:
-   * `summary.needs` is `rows.length` is `counts.waiting`.
+   * `summary.needs` is `rows.length`, and `counts.waiting` is waitingCount(summary): the rows plus the briefs, late
+   * verdict changes and documents on hold it lists (#721 E1).
    */
   summary?: WaitingSummary;
 }
@@ -214,30 +215,33 @@ async function tabList(
     .filter(fresh)
     .sort((a, b) => Number(isLive(b.working)) - Number(isLive(a.working)) || byNewest(a, b));
   const quiet = open.filter((r) => !fresh(r)).sort(byNewest);
+  // Review order is shown on Waiting for me only: the other tabs count these rows, they do not list them.
+  const asking = rows.filter((r) => r.ask !== null && !r.state.archived && !isStopped(r));
   const waiting = sortWaiting(
-    await withReviewOrder(
-      db,
-      rows.filter((r) => r.ask !== null && !r.state.archived && !isStopped(r)),
-    ),
+    opts.tab === "waiting" ? await withReviewOrder(db, asking) : asking,
     opts.sort ?? DEFAULT_WAITING_SORT,
   );
   const approved = rows.filter(done);
 
   // What else asks the viewer (their briefs, late verdict changes, their documents on hold): counted with the rows in
-  // the Waiting for me badge on every tab, as the top line counts them (#721 E1: one count, waitingCount).
+  // the Waiting for me badge on every tab, as the top line counts them (#721 E1: one count, waitingCount). Waiting for
+  // me builds each ask; the other tabs only count them (waitingAskCounts: no secrets read, no per-item checks).
   const shown = loaded.rows.filter(matches);
   const principalId = workViewer(who).principalId;
-  const asks = await waitingAsks(db, principalId, shown, opts.cipher, now);
+  const asks = opts.tab === "waiting" ? await waitingAsks(db, principalId, shown, opts.cipher, now) : null;
+  const askCounts = asks
+    ? { briefs: asks.briefs.asks, lateVerdicts: asks.lateVerdicts, held: asks.held }
+    : await waitingAskCounts(db, principalId, shown, now);
   // The Projects count needs every project's chains walked: it comes with the Projects list only (listProjects).
   const counts: WorkCounts = {
-    waiting: waitingCount({ needs: waiting.length, ...asks, briefs: asks.briefs.asks }),
+    waiting: waitingCount({ needs: waiting.length, ...askCounts }),
     active: active.length,
     projects: null,
     approved: approved.length,
     stopped: stopped.length,
   };
   const filters = filtersOf(loaded.rows);
-  if (opts.tab === "waiting") {
+  if (asks) {
     return {
       rows: waiting,
       next: null,
@@ -368,6 +372,30 @@ async function waitingAsks(
     heldAsks(db, shown, principalId),
   ]);
   return { briefs, lateVerdicts, held };
+}
+
+/**
+ * What waitingAsks would list, for the Waiting for me count on the other tabs (#721 E1): the same asks, each built only
+ * as far as deciding it counts. The briefs without a cipher (their next stage, read from the router's secrets, is
+ * display only), the late verdict changes without their send checks, and the viewer's documents on hold from the
+ * loaded rows (on hold, not being rewritten: the documents heldAsks lists).
+ */
+async function waitingAskCounts(
+  db: PrismaClient,
+  principalId: string,
+  shown: LoadedRow[],
+  now: Date,
+): Promise<{ briefs: readonly unknown[]; lateVerdicts: readonly unknown[]; held: readonly unknown[] }> {
+  const [briefs, lateVerdicts] = await Promise.all([
+    ownBriefs(db, shown, principalId, undefined, now),
+    lateVerdictAsks(db, principalId, now, { sendChecks: false }).then((asks) => withoutHeld(db, asks)),
+  ]);
+  const held = shown.flatMap((l) =>
+    l.row.documents.filter(
+      (d) => d.onHold && !d.holdRewriting && l.docs.some((x) => x.id === d.id && x.ownerId === principalId),
+    ),
+  );
+  return { briefs: briefs.asks, lateVerdicts, held };
 }
 
 /** Late verdict changes, less those to request changes whose document is on hold (the hold says it). */

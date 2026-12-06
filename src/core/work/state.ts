@@ -221,7 +221,9 @@ export type WaitingOn =
   | { on: "author"; who: string; changesRequested: boolean; requestedBy?: string[] }
   | { on: "children"; detail: string }
   /** On hold (#721 E6): its reviewers are not asked; its owner (YOU for the viewer) decides. */
-  | { on: "hold"; owner: string };
+  | { on: "hold"; owner: string }
+  /** On hold while its agent rewrites it (#721 E6): it waits on that agent's run, said as the state line says it. */
+  | { on: "rewriting"; agent: string };
 
 /** The viewer, as the loader names them among the people a row waits on. */
 export const YOU = "you";
@@ -261,6 +263,8 @@ export function waitingOnText(w: WaitingOn, opts: { author?: string | null } = {
       return `Waiting for children · ${w.detail}`;
     case "hold":
       return heldWaitingText(w.owner);
+    case "rewriting":
+      return rewritingLabel(w.agent);
   }
 }
 
