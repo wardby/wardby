@@ -775,6 +775,40 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
     await expect(verdict(d, owner, "approve", 1)).rejects.toThrow("document_on_hold");
   });
 
+  it("a set on hold never reads its router deciding while a router job waits on it: Work and Active agree (#721 R7)", async () => {
+    const x = await overview(`Directions overview W ${s.slice(0, 4)}`);
+    const d = await critique(x, `Critique W ${s.slice(0, 4)}`);
+    const setId = (
+      await db.documentSet.create({
+        data: { agentId, ownerId: owner.id, name: `held-${s}`, routerAgentId: agentId, stage: "Critique" },
+        select: { id: true },
+      })
+    ).id;
+    await db.document.update({ where: { id: d }, data: { setId, routerAgentId: agentId } });
+    // A verdict arrived and its router job waits to settle: before the hold, the row says the router is deciding.
+    const event = await db.documentReviewEvent.create({
+      data: { documentId: d, kind: "approved", fromState: "in_review", toState: "in_review", versionNumber: 1 },
+    });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: event.id,
+        setId,
+        routerAgentId: agentId,
+        outcome: "settling",
+        settleUntil: new Date(Date.now() + 60_000),
+      },
+    });
+    const row = async () =>
+      ((await listWork(db, owner.id, { tab: "active", cipher })) as WorkList).rows.find((r) => r.id === setId);
+    expect((await row())?.decision).toMatch(/is deciding what starts next…$/u);
+    // The input changes: the Critique is on hold. Its owner decides, so no surface says the router is deciding.
+    await newVersion(x, "Go south.\n\nThen west.");
+    expect(await documentHold(db, d)).not.toBeNull();
+    const held = await row();
+    expect(held?.decision ?? "").not.toMatch(/is deciding/u);
+    expect(held?.working?.stage?.kind).not.toBe("deciding");
+  });
+
   it("on hold: Force approve and Reject are the owner's override only, nobody's while rewriting; a guest reviewer gets the title-free line (S-2, S-3)", async () => {
     const x = await overview(`Directions overview O ${s.slice(0, 4)}`);
     const d = await critique(x, `Critique O ${s.slice(0, 4)}`);

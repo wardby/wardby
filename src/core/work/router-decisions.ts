@@ -8,7 +8,7 @@
  */
 import type { PrismaClient } from "#prisma";
 import { liveAgentWhere } from "../live-agent.js";
-import { DOCUMENT_ON_HOLD_OUTCOME } from "../documents/hold.js";
+import { DOCUMENT_ON_HOLD_OUTCOME, documentHolds } from "../documents/hold.js";
 import { decisionText, routerDecidingNowText, routerDecisionOf, routerHeldText } from "./state.js";
 import { routerPendingOnSets } from "./working.js";
 
@@ -38,9 +38,18 @@ export async function setDecisions(db: PrismaClient, sets: readonly DecisionSet[
     routerPendingOnSets(db, setIds),
   ]);
   const ended = new Set(endedRows.map((x) => x.id));
-  for (const [setId, mark] of pending) out.set(setId, routerDecidingNowText(mark.agentName));
   const docs = await db.document.findMany({ where: { setId: { in: setIds } }, select: { id: true, setId: true } });
   const setOfDoc = new Map(docs.map((d) => [d.id, d.setId as string]));
+  // A set with a document on hold waits on that document's owner (#721 R7, Work vs Active): a router job queued on it
+  // is held when it runs, never a decision, so its row never says the router is deciding.
+  const held = heldSets(
+    await documentHolds(
+      db,
+      docs.map((d) => d.id),
+    ),
+    setOfDoc,
+  );
+  for (const [setId, mark] of pending) if (!held.has(setId)) out.set(setId, routerDecidingNowText(mark.agentName));
   const jobs = await db.reviewJob.findMany({
     where: {
       outcome: { in: DECIDED },
@@ -140,4 +149,12 @@ export async function setDecisions(db: PrismaClient, sets: readonly DecisionSet[
     out.set(x.id, decisionText(router, decision));
   }
   return out;
+}
+
+/** The sets among `setOfDoc`'s values with a document in `holds` (documentHolds' result). */
+export function heldSets(
+  holds: ReadonlyMap<string, unknown>,
+  setOfDoc: ReadonlyMap<string, string | null>,
+): Set<string> {
+  return new Set([...holds.keys()].flatMap((id) => (setOfDoc.get(id) ? [setOfDoc.get(id)!] : [])));
 }

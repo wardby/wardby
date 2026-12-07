@@ -6,7 +6,7 @@
  */
 import { docFeatureName, docLinkText } from "./stage-title.js";
 import { briefFeatureNames } from "./feature-names.js";
-import { setDecisions } from "./router-decisions.js";
+import { heldSets, setDecisions } from "./router-decisions.js";
 import { draftPartOf, partOfTitle } from "../documents/draft-part-of.js";
 import type { PrismaClient } from "#prisma";
 import { actsForOwner, atLeast, grantedAccessMap, type Acting } from "../grants.js";
@@ -620,6 +620,12 @@ export async function loadWork(
   const changedBy = await inputChanged(db, docIds);
   // On hold (#721 hold and rerun, hold.ts): its reviewers are not asked; it shows On hold instead of Input changed.
   const holds = await documentHolds(db, docIds);
+  // A set on hold waits on its owner, not its router (#721 R7, Work vs Active): a router job queued on it is held when
+  // it runs, so the set has no "deciding" mark, as its decision line has none (router-decisions.ts).
+  for (const setId of heldSets(holds, new Map(docs.map((d) => [d.id, d.setId])))) {
+    const mark = working.get(setId);
+    if (mark?.status === "starting" && mark.stage?.kind === "deciding") working.delete(setId);
+  }
   const failedBy = await runFailed(db, setIds);
   const failedAgents = [...new Set([...failedBy.values()].flatMap((f) => (f ? [f.agentId] : [])))];
   const executable = new Set<string>();
