@@ -1324,6 +1324,11 @@ export async function rejectDocument(
   if (!docRow) throw new Error("document_not_found");
   // Parked, stopped or done work is decided by no one (#721 R8-3).
   await assertWorkWritable(db, { documentId: input.documentId });
+  // An approved document whose next stage started is built on (#721 R8-3): the view offers no Reject, and the server
+  // agrees, so a stale page or an MCP client cannot take it out from under that stage. Reopen it instead.
+  const current = await db.document.findUnique({ where: { id: input.documentId }, select: { reviewState: true } });
+  if (current?.reviewState === "approved" && (await stageAfterUnchecked(db, input.documentId)) !== null)
+    throw new Error("document_review_state_invalid");
   await assertHoldOverride(db, input.documentId, access === "owner");
   if (input.note.trim() === "") invalid();
   const note = await storedNote(db, cipher, docRow.agentId, input.note);
@@ -1388,6 +1393,8 @@ export async function chooseOption(
     invalid();
   }
   await requireDocumentAccess(db, input.documentId, viewer, "comment");
+  // Parked, stopped or done work is decided by no one (#721 R8-3): no choice, as no Reject.
+  await assertWorkWritable(db, { documentId: input.documentId });
   const rows = await db.document.findMany({
     where: { id: { in: [input.documentId, ...rejectIds] } },
     select: { id: true, agentId: true, planPath: true, option: true, setId: true, planSetId: true },

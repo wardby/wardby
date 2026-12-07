@@ -1933,6 +1933,23 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       const { brief } = await handedOff("Unlinked first stage", { linkBrief: false });
       await routesAgain(brief);
     });
+    // A draft is never held (final review I6): it holds an edit only while its writer may still submit it.
+    it("a first stage left as a draft with no writer running: finishing v2 routes as before", async () => {
+      install();
+      const { brief, overview } = await handedOff("Draft first stage");
+      await db.document.update({ where: { id: overview }, data: { reviewState: "draft" } });
+      await routesAgain(brief);
+    });
+    it("a first stage still a draft while its writer runs: finishing v2 forks nothing", async () => {
+      install();
+      const { brief, overview, set } = await handedOff("Draft writing");
+      await db.document.update({ where: { id: overview }, data: { reviewState: "draft" } });
+      const made = await db.documentSet.findUniqueOrThrow({ where: { id: set }, select: { createdByRunId: true } });
+      await db.run.update({ where: { id: made.createdByRunId! }, data: { status: "running" } });
+      const before = calls.length;
+      await finishV2(brief);
+      expect(calls.length).toBe(before);
+    });
     it("a parked project: finishing v2 routes as before", async () => {
       install();
       const { brief, set } = await handedOff("Parked brief");

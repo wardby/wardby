@@ -8,7 +8,14 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import type { Viewer } from "./access.js";
-import { forceApprove, getReviewView, rejectDocument, reviewDocument, submitForReview } from "./review.js";
+import {
+  chooseOption,
+  forceApprove,
+  getReviewView,
+  rejectDocument,
+  reviewDocument,
+  submitForReview,
+} from "./review.js";
 import { createDocument } from "./service.js";
 import { rejectWindowText, STOPPED_RESUME_TEXT } from "../work/state.js";
 import { reviewJson } from "../../web/api.js";
@@ -147,6 +154,30 @@ describe.skipIf(!process.env.DATABASE_URL)(
       view = await getReviewView(db, d.id, asOwner, cipher);
       expect(view.can.reject).toBe(false);
       expect(view.rejectWindow ?? null).toBeNull();
+      // The server agrees (final review I4): an MCP client or a stale page cannot reject it either.
+      await expect(rejectDocument(db, cipher, { documentId: d.id, viewer: asOwner, note: "late" })).rejects.toThrow(
+        "document_review_state_invalid",
+      );
+      expect((await db.document.findUnique({ where: { id: d.id }, select: { reviewState: true } }))?.reviewState).toBe(
+        "approved",
+      );
+    });
+
+    it("choose_plan_option on stopped work is refused with work_parked (final review I4)", async () => {
+      const d = await inReview();
+      const other = (
+        await createDocument(db, cipher, {
+          ownerId: owner,
+          title: "Other",
+          markdown: "# X",
+          agentId: writer,
+          setId: d.setId,
+        })
+      ).id;
+      await stop(d.setId);
+      await expect(
+        chooseOption(db, cipher, { documentId: d.id, viewer: asOwner, versionNumber: 1, reject: [other] }),
+      ).rejects.toThrow("work_parked");
     });
   },
 );

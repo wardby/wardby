@@ -169,6 +169,21 @@ describe.skipIf(!process.env.DATABASE_URL)("stage after a document (database)", 
     expect((await stageAfter(db, b, as(owner)))?.documentId).toBe(inReview);
   });
 
+  it("next_after_never_a_status_page (final review I8)", async () => {
+    const b = await brief(`Brief: status ${s}`);
+    const lead = await startedFrom({ documentId: b });
+    // The started agent's own status page, in a set it made first.
+    const statusSet = await stage(`status-own-${s}`, lead);
+    const own = await doc("Run status", { setId: statusSet });
+    await db.document.update({ where: { id: own }, data: { statusPage: true } });
+    // The stage's set, with a status page written before the overview.
+    const set = await stage(`status-stage-${s}`, lead);
+    const inSet = await doc("Stage status", { setId: set });
+    await db.document.update({ where: { id: inSet }, data: { statusPage: true } });
+    const overview = await doc("Overview status", { setId: set });
+    expect(await stageAfter(db, b, as(owner))).toEqual({ setId: set, documentId: overview, title: "Overview status" });
+  });
+
   it("next_after_none_before_any_document", async () => {
     const b = await brief(`Brief: empty ${s}`);
     await stage(`empty-${s}`, await startedFrom({ documentId: b }));

@@ -54,8 +54,29 @@ export async function setsStartedBy(
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, createdAt: true, createdByRunId: true },
   });
+  // A set holding only status pages is a run's progress note, never a stage (final review I8).
+  const statusOnly = new Set<string>();
+  if (made.length) {
+    const ids = made.map((m) => m.id);
+    const withStatus = await db.document.findMany({
+      where: { setId: { in: ids }, statusPage: true },
+      select: { setId: true },
+      distinct: ["setId"],
+    });
+    const withWork = new Set(
+      (
+        await db.document.findMany({
+          where: { setId: { in: ids }, statusPage: false },
+          select: { setId: true },
+          distinct: ["setId"],
+        })
+      ).map((d) => d.setId),
+    );
+    for (const d of withStatus) if (d.setId && !withWork.has(d.setId)) statusOnly.add(d.setId);
+  }
   const rank = new Map(routerRunIds.map((r, i) => [r, i]));
   return made
+    .filter((m) => !statusOnly.has(m.id))
     .map((m) => ({ setId: m.id, at: m.createdAt, routerRunId: rootOf.get(m.createdByRunId!)! }))
     .sort((a, b) => rank.get(a.routerRunId)! - rank.get(b.routerRunId)!);
 }
@@ -92,7 +113,7 @@ async function routerRunsOf(db: Db, documentId: string, setId: string | null): P
  */
 async function reviewedDocumentOf(db: Db, setId: string): Promise<{ id: string; title: string } | null> {
   const docs = await db.document.findMany({
-    where: { setId, option: null, reviewState: { notIn: CLOSED_FOR_GOOD } },
+    where: { setId, option: null, statusPage: false, reviewState: { notIn: CLOSED_FOR_GOOD } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, title: true, reviewState: true },
   });
@@ -215,6 +236,8 @@ export async function briefEditLanding(
     return (await running()) ? { label: first.stage ?? BRIEF_WORK_LABEL, setId: first.id, documentId: null } : null;
   const doc = await db.document.findUnique({ where: { id: reviewed.id }, select: { reviewState: true } });
   if (!doc || !OPEN_FOR_EDIT.has(doc.reviewState)) return null;
+  // A draft is never held (final review I6): it lands only while an agent the router started may still submit it.
+  if (doc.reviewState === "draft" && !(await running())) return null;
   const members = (await db.document.findMany({ where: { setId: first.id }, select: { id: true } })).map((m) => m.id);
   if (!(await setInputIds(db, members)).includes(briefId)) return null;
   return { label: first.stage ?? reviewed.title, setId: first.id, documentId: reviewed.id };
