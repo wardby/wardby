@@ -196,6 +196,8 @@ export async function briefCurrentStage(
 export interface BriefStage extends StageAfter {
   /** Its set's stage label, else its reviewed document's title. */
   label: string;
+  /** The brief's version its reviewed document's current version was written from, when it links the brief. */
+  briefVersion: number | null;
 }
 
 /**
@@ -217,7 +219,18 @@ export async function briefStages(db: Db, briefId: string): Promise<BriefStage[]
     select: { id: true, stage: true },
   });
   const label = new Map(sets.map((x) => [x.id, x.stage]));
-  return out.map((s) => ({ ...s, label: label.get(s.setId) ?? s.title }));
+  const docs = await db.document.findMany({
+    where: { id: { in: out.map((s) => s.documentId) } },
+    select: { id: true, currentVersion: { select: { inputVersions: true } } },
+  });
+  const read = new Map(
+    docs.map((d) => {
+      const v = d.currentVersion?.inputVersions;
+      const n = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>)[briefId] : undefined;
+      return [d.id, typeof n === "number" ? n : null];
+    }),
+  );
+  return out.map((s) => ({ ...s, label: label.get(s.setId) ?? s.title, briefVersion: read.get(s.documentId) ?? null }));
 }
 
 /** The stage after `documentId`, without an access check: for core callers that already decided access. */

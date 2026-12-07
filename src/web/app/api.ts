@@ -334,6 +334,10 @@ export interface ReviewPayload {
     finishRoutes?: boolean;
     /** A draft brief whose project still runs (#721 critic check G4): its first stage; finishing asks first. */
     finishProject?: string;
+    /** With finishProject: its stages so far, first to current, each with the brief version it was written from. */
+    finishStages?: { setId: string; label: string; briefVersion: number | null }[];
+    /** Finishes its owner redid a stage from: their event ids, each with the stage being built again. */
+    redoneFinishes?: { eventId: string; stage: string }[];
     /** Finishes its owner kept the running project for: their event ids (no router ran). */
     keptFinishes?: string[];
     /** What usually follows in its router's loop (#721 change 7 item 7); null or absent without one. */
@@ -400,7 +404,7 @@ export type ReviewAction =
   | { action: "choose"; versionNumber: number; reject: string[]; note?: string }
   | { action: "reopen" }
   | { action: "archive"; archived: boolean }
-  | { action: "finish"; note?: string; then?: "start_over" | "keep" }
+  | { action: "finish"; note?: string; then?: "start_over" | "keep" | "redo"; redoFrom?: string }
   | { action: "hand_again" }
   | { action: "take_back" }
   | { action: "stop_handoff" }

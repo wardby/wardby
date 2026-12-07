@@ -90,7 +90,7 @@ import { loadContent } from "./files.js";
 import { formatFor } from "./formats/index.js";
 import { DOCUMENT_WRITE_ATTEMPTS, MAX_REVIEW_EVENTS, MAX_REVIEW_NOTE_CHARS, MAX_REVIEWERS } from "./limits.js";
 import { BRIEF_EDIT_HELD_OUTCOME, briefHandoffs, type BriefHandoff } from "./brief-handoff.js";
-import { briefLiveProject, stageAfterUnchecked } from "./next-stage.js";
+import { briefLiveProject, briefStages, stageAfterUnchecked } from "./next-stage.js";
 import { assertWorkWritable } from "../work/work-state.js";
 import { briefAdditionOf } from "./brief-addition.js";
 import { documentSecretValues, redactForDocumentAgent } from "./redact.js";
@@ -431,6 +431,17 @@ export interface ReviewRoutingView {
    * label. Finishing asks its owner first: stop it and start over, or keep it running (finishRoutes is then false).
    */
   finishProject?: string;
+  /**
+   * With finishProject: the stages of that project so far, first to current (next-stage.ts briefStages), for the
+   * choice of the stage to build again from the new version (finish then "redo"). Each with the brief version it
+   * was written from, when it links the brief.
+   */
+  finishStages?: { setId: string; label: string; briefVersion: number | null }[];
+  /**
+   * The finishes of a brief its owner chose to redo a stage from (start-over.ts): their event ids, each with the
+   * label of the stage being built again. Never also in keptFinishes.
+   */
+  redoneFinishes?: { eventId: string; stage: string }[];
   /** The finishes of a brief its owner kept the running project for (no router ran): their event ids. */
   keptFinishes?: string[];
   /**
@@ -1987,6 +1998,14 @@ async function routingView(
     router !== null && !doc.planSet && !doc.set && doc.reviewState === "draft"
       ? ((await briefLiveProject(db, documentId))?.label ?? null)
       : null;
+  const finishStages =
+    finishProject !== null
+      ? (await briefStages(db, documentId)).map((s) => ({
+          setId: s.setId,
+          label: s.label,
+          briefVersion: s.briefVersion,
+        }))
+      : null;
   const keptFinishes =
     router !== null && !doc.planSet && !doc.set
       ? (
@@ -1996,6 +2015,8 @@ async function routingView(
           })
         ).map((j) => j.reviewEventId)
       : [];
+  const redoneFinishes = keptFinishes.length ? await redoneFinishesOf(db, documentId, keptFinishes) : [];
+  const keptOnly = keptFinishes.filter((id) => !redoneFinishes.some((r) => r.eventId === id));
   const finishRoutes =
     router !== null &&
     finishProject === null &&
@@ -2099,7 +2120,9 @@ async function routingView(
     handoff,
     finishRoutes,
     ...(finishProject !== null ? { finishProject } : {}),
-    ...(keptFinishes.length ? { keptFinishes } : {}),
+    ...(finishStages?.length ? { finishStages } : {}),
+    ...(keptOnly.length ? { keptFinishes: keptOnly } : {}),
+    ...(redoneFinishes.length ? { redoneFinishes } : {}),
     finishJobEventId,
     lastVerdict,
     now: new Date(),
@@ -2950,4 +2973,33 @@ async function routerStartedAt(db: PrismaClient, documentId: string, version: nu
   });
   if (!job?.routerRunId) return null;
   return (await db.run.findUnique({ where: { id: job.routerRunId }, select: { startedAt: true } }))?.startedAt ?? null;
+}
+
+/**
+ * Of a brief's held finishes, those its owner redid a stage from (start-over.ts): a brief_changed event recorded for
+ * the brief at that finish's version, with the label of the stage it built again.
+ */
+async function redoneFinishesOf(
+  db: PrismaClient,
+  briefId: string,
+  heldEventIds: readonly string[],
+): Promise<{ eventId: string; stage: string }[]> {
+  const asked = await db.documentReviewEvent.findMany({
+    where: { kind: "brief_changed", evidence: { path: ["briefId"], equals: briefId } },
+    select: { evidence: true },
+  });
+  const stageAt = new Map<number, string>();
+  for (const a of asked) {
+    const e = a.evidence as Record<string, unknown> | null;
+    if (e && typeof e.version === "number" && typeof e.stage === "string") stageAt.set(e.version, e.stage);
+  }
+  if (stageAt.size === 0) return [];
+  const held = await db.documentReviewEvent.findMany({
+    where: { id: { in: [...heldEventIds] } },
+    select: { id: true, versionNumber: true },
+  });
+  return held.flatMap((h) => {
+    const stage = stageAt.get(h.versionNumber);
+    return stage === undefined ? [] : [{ eventId: h.id, stage }];
+  });
 }

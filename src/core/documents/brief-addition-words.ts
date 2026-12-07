@@ -29,7 +29,7 @@ export const handAgainAfterEditText = (o: { router: string; agent: string; versi
  * owner to stop that project and start over, or keep it running. `stage` is its first stage's label.
  */
 export const briefEditHoldText = (stage: string): string =>
-  `${stage} is still running from this brief. To add to it, edit the brief: when you finish the new version, you choose to stop ${stage} and start over from it, or keep ${stage} running.`;
+  `${stage} is still running from this brief. To add to it, edit the brief: when you finish the new version, you choose to keep going, redo from a stage, or start over from it.`;
 
 /**
  * A brief edited while its project is still running, back in draft (#721 critic check G4, round 10): finishing it
@@ -37,15 +37,47 @@ export const briefEditHoldText = (stage: string): string =>
  * any); `version` is the edit's version.
  */
 export const briefHeldDraftText = (stage: string, version: number): string =>
-  `${stage === "the work" ? "The work already started" : stage} is still running from an earlier version. Finishing v${version} asks you first: stop it and start over from v${version}, or keep it running as it is and start nothing new.`;
+  `${stage === "the work" ? "The work already started" : stage} is still running from an earlier version. Finishing v${version} asks you first: keep going, redo from a stage, or start over from v${version}.`;
 
-/** The finish step's heading and line for a brief whose project still runs (#721 critic check G4). */
-export const finishProjectRunningText = (stage: string, version: number): string =>
-  `${stage} is still running from an earlier version of this brief. Stop it and start over from v${version}, or keep it running and start nothing new?`;
+/** A brief version as the finish step says it: "v1", or "an earlier version" when the stage never linked the brief. */
+const fromText = (version: number | null): string => (version === null ? "an earlier version" : `v${version}`);
 
-/** The two answers (web buttons; MCP finish_document then: "start_over" | "keep"). */
-export const startOverText = (version: number): string => `Stop it and start over from v${version}`;
-export const KEEP_RUNNING_TEXT = "Keep it running";
+/** Names in a sentence: "A", "A and B", "A, B and C". */
+const listText = (names: readonly string[]): string =>
+  names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+
+/**
+ * The finish step's line for a brief whose project still runs (#721 critic check G4): the stage running now and the
+ * brief version it was written from (null: it never linked the brief).
+ */
+export const finishProjectRunningText = (stage: string, from: number | null): string =>
+  `${stage} is still running from ${fromText(from)} of this brief.`;
+
+/** The three answers (web; MCP finish_document then: "keep" | "redo" | "start_over"). Keep going is the default. */
+export const KEEP_GOING_TEXT = "Keep going";
+export const keepGoingText = (stage: string, from: number | null, version: number): string =>
+  `Keep going: ${stage} continues as is from ${fromText(from)}; stages after it use v${version}. Reviews already given still count.`;
+export const REDO_FROM_TEXT = "Redo from";
+export const REDO_BUTTON_TEXT = "Redo from this stage";
+/** Redo from `stages[at]` (labels, first to current): what is kept, what is written again, what is stopped. */
+export const redoText = (stages: readonly string[], at: number, version: number): string => {
+  const kept = stages.slice(0, at);
+  const after = stages.slice(at + 1);
+  const keeps = kept.length
+    ? `keeps ${listText(kept)} and the reviews given on ${kept.length === 1 ? "it" : "them"}`
+    : "nothing is kept";
+  const rest = after.length
+    ? `, and ${listText(after)} after it ${after.length === 1 ? "is" : "are"} stopped and built again`
+    : "";
+  return `Redo ${stages[at]} with v${version}: ${keeps}; ${stages[at]} is written and reviewed again${rest}.`;
+};
+export const startOverButtonText = (version: number): string => `Start over with v${version}`;
+export const startOverText = (version: number): string =>
+  `Start over with v${version}: stops everything, including approved stages, and runs the whole loop again. Reviews already given no longer count.`;
+
+/** A finish its owner redid a stage from: what its card says in place of a hand-off. */
+export const redoneText = (stage: string): string =>
+  `Building ${stage} again from this version; the stages before it were kept.`;
 
 /** A finish its owner kept the running project for: what its card says in place of a hand-off. */
 export const KEPT_RUNNING_TEXT = "Kept the earlier work running: nothing new started from this version.";

@@ -118,11 +118,12 @@ async function stopStages(
 
 /**
  * Asks the router of the stage before the redone one again (the shared routing path): a `brief_changed` event on its
- * reviewed document, carrying the brief and its new version, so its router starts the redone stage from it.
+ * reviewed document, carrying the brief, its new version and the redone stage's label, so its router starts the
+ * redone stage from it.
  */
 async function askAgain(
   db: PrismaClient,
-  input: { before: BriefStage; briefId: string; viewer: Viewer },
+  input: { before: BriefStage; stage: BriefStage; briefId: string; viewer: Viewer },
 ): Promise<void> {
   const [doc, brief] = await Promise.all([
     db.document.findUniqueOrThrow({
@@ -143,7 +144,8 @@ async function askAgain(
       fromState: doc.reviewState,
       toState: doc.reviewState,
       versionNumber: doc.currentVersion?.number ?? 1,
-      evidence: { briefId: input.briefId, version: brief.currentVersion?.number ?? 1 },
+      // The redone stage's label too: the brief's card says which stage is being built again.
+      evidence: { briefId: input.briefId, version: brief.currentVersion?.number ?? 1, stage: input.stage.label },
     },
     select: { id: true },
   });
@@ -177,6 +179,7 @@ export async function finishBrief(
   // Redo keeps the project (its first stages stay): the finish is held as Keep's, and the stage before is asked again.
   const { redoFrom: _, ...finish } = input;
   const view = await finishDocument(db, cipher, { ...finish, then: redo ? "keep" : (then as "start_over" | "keep") });
-  if (redo) await askAgain(db, { before: redo.before, briefId: input.documentId, viewer: input.viewer });
+  if (redo)
+    await askAgain(db, { before: redo.before, stage: redo.stages[0], briefId: input.documentId, viewer: input.viewer });
   return { view, ...stopped };
 }

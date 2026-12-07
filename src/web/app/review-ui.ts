@@ -84,8 +84,14 @@ import {
 import {
   ADD_TO_BRIEF_TEXT,
   finishProjectRunningText,
-  KEEP_RUNNING_TEXT,
+  KEEP_GOING_TEXT,
+  keepGoingText,
   KEPT_RUNNING_TEXT,
+  redoneText,
+  REDO_BUTTON_TEXT,
+  REDO_FROM_TEXT,
+  redoText,
+  startOverButtonText,
   startOverText,
 } from "../../core/documents/brief-addition-words.js";
 import { helpLink } from "./help-link.js";
@@ -293,6 +299,8 @@ export class ReviewPanel {
   private rejectNote = "";
   /** The Mark finished note and the Mark replaced by… target as typed: kept across re-renders. */
   private finishNote = "";
+  /** The stage the finish step's redo builds again from (a set id of routing.finishStages); null: the current one. */
+  private redoFrom: string | null = null;
   private replaceBy = "";
   /** The documents ticked in the "Choose this option" checklist (ids), and its optional note. */
   private chooseState: ChooseStepState = { ticks: new Set(), note: "" };
@@ -1414,6 +1422,8 @@ export class ReviewPanel {
       return { lines: [job.decision ?? ROUTING_REFUSAL[job.outcome] ?? "Not routed."], pending: false };
     }
     // Kept the brief's running project (#721 critic check G4): no router ran for this finish.
+    const redone = routing.redoneFinishes?.find((r) => r.eventId === event.id);
+    if (redone) return { lines: [redoneText(redone.stage)], pending: false };
     if (routing.keptFinishes?.includes(event.id)) return { lines: [KEPT_RUNNING_TEXT], pending: false };
     const name = routing.router.name;
     // Routed with its group, but that job is past the view's newest jobs: no outcome to show.
@@ -1761,24 +1771,79 @@ export class ReviewPanel {
     this.render();
   }
 
-  /** Finishing a brief whose project still runs: stop it and start over from this version, or keep it running. */
-  private finishProjectForm(stage: string): HTMLElement {
+  /**
+   * Finishing a brief whose project still runs (critic round 10): keep going (the default), redo from a stage (the
+   * stages before it are kept), or start over (dangerous, never the default). Each says what happens to reviews.
+   */
+  private finishProjectForm(running: string): HTMLElement {
     const v = this.review.currentVersion;
+    const stages = this.review.routing?.finishStages ?? [];
+    const current = stages[stages.length - 1];
+    const stage = current?.label ?? running;
     const title = `Finish v${v}`;
     const form = h("div", { class: "rv-form", role: "group", aria: { label: title } });
-    const finish = (then: "start_over" | "keep") =>
-      void this.act({ action: "finish", then, ...(this.finishNote.trim() ? { note: this.finishNote } : {}) });
+    const note = this.finishNote.trim() ? { note: this.finishNote } : {};
+    const finish = (then: "start_over" | "keep") => void this.act({ action: "finish", then, ...note });
+    const choice = (line: string, ...controls: HTMLElement[]) =>
+      h("div", { class: "rv-choice" }, h("p", {}, line), h("div", { class: "rv-actions" }, ...controls));
     append(
       form,
       h("h3", {}, title),
-      h("p", {}, finishProjectRunningText(stage, v)),
+      h("p", {}, finishProjectRunningText(stage, current?.briefVersion ?? null)),
+      choice(
+        keepGoingText(stage, current?.briefVersion ?? null, v),
+        this.button(KEEP_GOING_TEXT, () => finish("keep"), "primary", "finish"),
+      ),
+    );
+    // Redo keeps the stages before the chosen one: with one stage so far there is nothing to keep.
+    if (stages.length > 1) {
+      const chosen = stages.some((s) => s.setId === this.redoFrom) ? this.redoFrom! : current.setId;
+      const at = stages.findIndex((s) => s.setId === chosen);
+      const id = "rv-redo-stage";
+      const pick: HTMLSelectElement = h(
+        "select",
+        {
+          class: "rv-redo-stage",
+          attrs: { id },
+          disabled: this.busy,
+          onChange: () => {
+            this.redoFrom = pick.value;
+            this.render();
+          },
+        },
+        ...stages.map((s) => h("option", { attrs: { value: s.setId } }, s.label)),
+      );
+      pick.value = chosen;
+      append(
+        form,
+        choice(
+          redoText(
+            stages.map((s) => s.label),
+            at,
+            v,
+          ),
+          h("label", { attrs: { for: id } }, REDO_FROM_TEXT),
+          pick,
+          this.button(
+            REDO_BUTTON_TEXT,
+            () => void this.act({ action: "finish", then: "redo", redoFrom: chosen, ...note }),
+            "neutral",
+          ),
+        ),
+      );
+    }
+    append(
+      form,
+      choice(
+        startOverText(v),
+        this.button(startOverButtonText(v), () => finish("start_over"), "danger"),
+      ),
       h(
         "div",
         { class: "rv-actions" },
-        this.button(startOverText(v), () => finish("start_over"), "primary", "finish"),
-        this.button(KEEP_RUNNING_TEXT, () => finish("keep"), "neutral"),
         this.button("Cancel", () => {
           this.form = "none";
+          this.redoFrom = null;
           this.render();
         }),
       ),

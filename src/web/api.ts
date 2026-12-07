@@ -646,7 +646,9 @@ export function reviewJson(view: ReviewView) {
           finishRoutes: view.routing.finishRoutes,
           // A brief's finish while its project runs (#721 R8-4, critic check G4): stage labels and event ids only.
           ...(view.routing.finishProject ? { finishProject: view.routing.finishProject } : {}),
+          ...(view.routing.finishStages ? { finishStages: view.routing.finishStages } : {}),
           ...(view.routing.keptFinishes ? { keptFinishes: view.routing.keptFinishes } : {}),
+          ...(view.routing.redoneFinishes ? { redoneFinishes: view.routing.redoneFinishes } : {}),
           // What usually follows in its router's loop (redacted against the router's secret values; null without).
           usuallyNext: view.routing.usuallyNext,
           finishJobEventId: view.routing.finishJobEventId,
@@ -759,6 +761,8 @@ export async function postReview(
       if (body.note !== undefined && typeof body.note !== "string") return invalid();
       // A brief whose project still runs: its owner's answer (start-over.ts), else refused with project_running.
       if (body.then !== undefined && !FINISH_THEN.includes(body.then as FinishThen)) return invalid();
+      // Redo names the stage to build again (a set id from routing.finishStages); nothing else takes one.
+      if ((body.then === "redo") !== (typeof body.redoFrom === "string")) return invalid();
       const r = await finishBrief(
         deps.db,
         deps.cipher,
@@ -767,11 +771,13 @@ export async function postReview(
           viewer,
           ...(typeof body.note === "string" && body.note.trim() ? { note: body.note } : {}),
           ...(body.then !== undefined ? { then: body.then as FinishThen } : {}),
+          ...(typeof body.redoFrom === "string" ? { redoFrom: body.redoFrom } : {}),
         },
         { runStopper: deps.runStopper },
       );
       view = r.view;
-      if (body.then === "start_over") stopped = { runsStopped: r.runsStopped, runsNotStopped: r.runsNotStopped };
+      if (body.then === "start_over" || body.then === "redo")
+        stopped = { runsStopped: r.runsStopped, runsNotStopped: r.runsNotStopped };
       break;
     }
     case "hand_again":

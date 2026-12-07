@@ -2105,6 +2105,13 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       expect(task).toContain(`brief ${p.brief}`);
       expect(task).toContain("version 2");
       expect(await db.reviewJob.count({ where: { setId: p.set, routerRunId: { not: null } } })).toBe(jobsBefore + 1);
+      // The brief's card reads the redo, never "kept the earlier work running".
+      const finish = await db.documentReviewEvent.findFirstOrThrow({
+        where: { documentId: p.brief, kind: "finished", versionNumber: 2 },
+      });
+      const view = await getReviewView(db, p.brief, as(owner), cipher);
+      expect(view.routing?.redoneFinishes).toEqual([{ eventId: finish.id, stage: "Critique" }]);
+      expect(view.routing?.keptFinishes ?? []).not.toContain(finish.id);
     });
     it("redo from the first stage is start over", async () => {
       install();

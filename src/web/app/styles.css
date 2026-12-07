@@ -1460,6 +1460,18 @@ a.plan-review:hover .plan-state {
   margin: 0.25rem 0;
   font-size: 0.95rem;
 }
+/* A finish step's choices (a brief whose project still runs): each its line, then its controls. */
+.rv-form .rv-choice {
+  margin: 0.5rem 0;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--border, #ddd);
+}
+.rv-form .rv-choice p {
+  margin: 0 0 0.3rem;
+}
+.rv-form .rv-redo-stage {
+  max-width: 14rem;
+}
 .rv-form .rv-search,
 .rv-form .rv-link {
   flex: 1;

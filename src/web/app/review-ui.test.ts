@@ -1243,42 +1243,102 @@ describe("ReviewPanel: review states", () => {
       expect(button(panel, "Mark finished")!.className).toBe("neutral");
     });
 
-    // Critic check G4: a brief whose project still runs is never handed on beside it; its owner chooses.
-    it("a brief whose project still runs: finishing asks to start over or keep it running", async () => {
-      const review = vi.fn().mockResolvedValue({ review: { ...payload(3), state: "finished", reviewers: [] } });
-      const { panel } = mountPanel(
+    // Critic check G4: a brief whose project still runs is never handed on beside it; its owner chooses (round 10:
+    // keep going, redo from a stage, or start over; each says what happens to reviews already given).
+    type Stage = { setId: string; label: string; briefVersion: number | null };
+    const stages: Stage[] = [
+      { setId: "set-dirs", label: "Directions", briefVersion: 1 },
+      { setId: "set-crit", label: "Critique", briefVersion: 1 },
+    ];
+    const runningBrief = (review: Parameters<typeof mountPanel>[1], o: { stages?: Stage[] } = { stages }) =>
+      mountPanel(
         {
           state: "draft",
           reviewers: [],
-          currentVersion: 3,
-          routing: { router, finishRoutes: false, finishProject: "Directions", jobs: [] },
+          currentVersion: 2,
+          routing: {
+            router,
+            finishRoutes: false,
+            finishProject: "Critique",
+            ...(o.stages ? { finishStages: o.stages } : {}),
+            jobs: [],
+          },
           can: draft,
         },
         review,
       );
+    const finished = () => vi.fn().mockResolvedValue({ review: { ...payload(2), state: "finished", reviewers: [] } });
+    it("a brief whose project still runs: finishing names the stage running now and offers Keep going first", async () => {
+      const review = finished();
+      const { panel } = runningBrief(review);
       button(panel, "Mark finished")!.click();
+      expect(panel.textContent).toContain("Critique is still running from v1 of this brief.");
       expect(panel.textContent).toContain(
-        "Directions is still running from an earlier version of this brief. Stop it and start over from v3, or keep it running and start nothing new?",
+        "Keep going: Critique continues as is from v1; stages after it use v2. Reviews already given still count.",
       );
       expect(panel.textContent).not.toContain("hands it to");
-      button(panel, "Keep it running")!.click();
+      expect(button(panel, "Keep going")!.className).toBe("primary");
+      button(panel, "Keep going")!.click();
       await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "finish", then: "keep" }));
     });
-    it("the start-over answer sends then: start_over", async () => {
-      const review = vi.fn().mockResolvedValue({ review: { ...payload(3), state: "finished", reviewers: [] } });
-      const { panel } = mountPanel(
-        {
-          state: "draft",
-          reviewers: [],
-          currentVersion: 3,
-          routing: { router, finishRoutes: false, finishProject: "Directions", jobs: [] },
-          can: draft,
-        },
-        review,
-      );
+    it("redo from the stage running now: keeps the stages before it, and sends then: redo with that stage", async () => {
+      const review = finished();
+      const { panel } = runningBrief(review);
       button(panel, "Mark finished")!.click();
-      button(panel, "Stop it and start over from v3")!.click();
+      const pick = panel.querySelector<HTMLSelectElement>("select.rv-redo-stage")!;
+      expect([...pick.options].map((o) => o.textContent)).toEqual(["Directions", "Critique"]);
+      expect(pick.value).toBe("set-crit");
+      expect(panel.textContent).toContain(
+        "Redo Critique with v2: keeps Directions and the reviews given on it; Critique is written and reviewed again.",
+      );
+      button(panel, "Redo from this stage")!.click();
+      await vi.waitFor(() =>
+        expect(review).toHaveBeenCalledWith({ action: "finish", then: "redo", redoFrom: "set-crit" }),
+      );
+    });
+    it("redo from an earlier stage says the stages after it are stopped and built again", () => {
+      const { panel } = runningBrief(finished(), {
+        stages: [...stages, { setId: "set-plan", label: "Plan", briefVersion: null }],
+      });
+      button(panel, "Mark finished")!.click();
+      expect(panel.textContent).toContain("Plan is still running from an earlier version of this brief.");
+      const pick = panel.querySelector<HTMLSelectElement>("select.rv-redo-stage")!;
+      pick.value = "set-crit";
+      pick.dispatchEvent(new Event("change"));
+      expect(panel.textContent).toContain(
+        "Redo Critique with v2: keeps Directions and the reviews given on it; Critique is written and reviewed again, and Plan after it is stopped and built again.",
+      );
+      pick.value = "set-dirs";
+      pick.dispatchEvent(new Event("change"));
+      expect(panel.textContent).toContain(
+        "Redo Directions with v2: nothing is kept; Directions is written and reviewed again, and Critique and Plan after it are stopped and built again.",
+      );
+    });
+    it("start over is never the default: styled as dangerous, it says reviews already given no longer count", async () => {
+      const review = finished();
+      const { panel } = runningBrief(review);
+      button(panel, "Mark finished")!.click();
+      expect(panel.textContent).toContain(
+        "Start over with v2: stops everything, including approved stages, and runs the whole loop again. Reviews already given no longer count.",
+      );
+      expect(button(panel, "Start over with v2")!.className).toBe("danger");
+      button(panel, "Start over with v2")!.click();
       await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "finish", then: "start_over" }));
+    });
+    it("with one stage so far there is nothing to keep: no redo, only keep going or start over", () => {
+      const { panel } = runningBrief(finished(), { stages: [stages[0]] });
+      button(panel, "Mark finished")!.click();
+      expect(panel.querySelector("select.rv-redo-stage")).toBeNull();
+      expect(button(panel, "Keep going")).toBeTruthy();
+      expect(button(panel, "Start over with v2")).toBeTruthy();
+    });
+    it("Cancel finishes nothing", () => {
+      const review = finished();
+      const { panel } = runningBrief(review);
+      button(panel, "Mark finished")!.click();
+      button(panel, "Cancel")!.click();
+      expect(review).not.toHaveBeenCalled();
+      expect(panel.querySelector("select.rv-redo-stage")).toBeNull();
     });
     it("a kept finish's card says the earlier work kept running, never that its router is deciding", () => {
       const { panel } = mountPanel({
@@ -1290,6 +1350,24 @@ describe("ReviewPanel: review states", () => {
       });
       expect(panel.textContent).toContain("Kept the earlier work running: nothing new started from this version.");
       expect(panel.textContent).not.toContain("deciding");
+    });
+
+    it("a redone finish's card names the stage being built again, never that the earlier work kept running", () => {
+      const { panel } = mountPanel({
+        state: "finished",
+        reviewers: [],
+        events: [{ ...payload(2).events[0], id: "ev-redo", kind: "finished", createdAt: new Date().toISOString() }],
+        routing: {
+          router,
+          finishRoutes: true,
+          redoneFinishes: [{ eventId: "ev-redo", stage: "Critique" }],
+          jobs: [],
+          now: new Date().toISOString(),
+        },
+        can: draft,
+      });
+      expect(panel.textContent).toContain("Building Critique again from this version; the stages before it were kept.");
+      expect(panel.textContent).not.toContain("Kept the earlier work running");
     });
 
     it("an alternative whose group is still open: no hand-off promised, and Mark finished stays under Manage", () => {
