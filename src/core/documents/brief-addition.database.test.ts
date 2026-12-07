@@ -176,7 +176,7 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
     });
     let view = await getReviewView(db, id, asOwner, cipher);
     expect(view.addToBrief).toBe(briefEditHoldText("Directions"));
-    expect(view.addToBrief).toContain("stop Directions and start over");
+    expect(view.addToBrief).toContain("keep going, redo from a stage, or start over");
     expect(reviewPayload(view).reviewText).toContain(view.addToBrief!);
     await publishVersion(db, cipher, {
       documentId: id,
