@@ -395,7 +395,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
-  it("a project row opens the project view with its strip and child rows; the Finished projects fold holds finished ones", async () => {
+  it("a project row opens the project view with its strip and child rows; the Done projects fold holds finished ones", async () => {
     const me = await person("Jo Projector");
     const a = await agent(me.principalId);
     const epic = await issue(1, "Lead-to-cash");
@@ -423,7 +423,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await expect.poll(() => p.locator(".work-panel .p-name").allTextContents()).toEqual(["Lead-to-cash"]);
     const strip = p.locator(".work-panel .strip").first();
     expect(await strip.getAttribute("aria-label")).toMatch(/^Concepts done, Stories /);
-    const done = p.getByRole("button", { name: /^Finished projects/ });
+    const done = p.getByRole("button", { name: /^Done projects/ });
     expect(await done.getAttribute("aria-expanded")).toBe("false");
     await done.click();
     await expect.poll(() => p.locator(".done-group .p-name").allTextContents()).toEqual(["Release notes"]);
@@ -1921,7 +1921,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await idx.context().close();
   }, 90_000);
 
-  it("report_set_display: a report reads Report #N everywhere, counts both documents, names its agent as pinner and offers no gate", async () => {
+  it("report_set_display: a report reads Report #N everywhere, reads Done once ended, names its agent as pinner and offers no gate", async () => {
     const me = await person("Rhea Reporter");
     const repo = `rep-${run}/audit`;
     const number = 142;
@@ -1983,14 +1983,15 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(plan.pin).toEqual({ pinned: true });
     const planMd = plan.documents.find((d) => d.path === "plan.md")!.id;
     try {
-      // The project page: the row and the strip say Report #142, the row counts both documents, the pin names the agent.
+      // The project page: the row and the strip say Report #142, the ended row reads Done (no count once nothing is in
+      // review, #721 R7-7), the pin names the agent.
       const p = await open(me.cookie, `/d/?issue=${encodeURIComponent(`github:${key}`)}`);
       await p.locator(".project-view").waitFor();
       await expect
         .poll(() => p.locator(".project-view .w-row .w-title").allTextContents())
         .toEqual([`Report #${number}`]);
       expect(await p.locator(".project-view .p-strip .stage-name").allTextContents()).toEqual([`Report #${number}`]);
-      expect(await p.locator(".project-view .w-row").first().textContent()).toContain("2 of 2 done");
+      expect(await p.locator(".project-view .w-row").first().textContent()).toContain("Done");
       const pin = p.locator(".pin-row");
       expect(await pin.count()).toBe(1);
       expect(await pin.textContent()).toContain("Card-on-file checkout: code audit");

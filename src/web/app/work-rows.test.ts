@@ -978,7 +978,7 @@ describe("review states on a row", () => {
     expect(host.querySelector(".w-reason")?.textContent).toBe(` — ${evil}`);
     // The badge's text, then its detail for screen readers (detailBadge's sr-only span).
     expect(host.querySelector(".w-doc-state")?.textContent).toBe(
-      `Finished by author — ${evil}, Its author closed it. It didn't go through review.`,
+      `Finished by author — ${evil}, Its author finished it without asking for review.`,
     );
   });
 
