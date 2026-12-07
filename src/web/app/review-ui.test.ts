@@ -1272,7 +1272,7 @@ describe("ReviewPanel: review states", () => {
       const review = finished();
       const { panel } = runningBrief(review);
       button(panel, "Mark finished")!.click();
-      expect(panel.textContent).toContain("Critique is still running from v1 of this brief.");
+      expect(panel.textContent).toContain("The project is at Critique, written from v1 of this brief.");
       expect(panel.textContent).toContain(
         "Keep going: Critique continues as is from v1; stages after it use v2. Reviews already given still count.",
       );
@@ -1301,7 +1301,7 @@ describe("ReviewPanel: review states", () => {
         stages: [...stages, { setId: "set-plan", label: "Plan", briefVersion: null }],
       });
       button(panel, "Mark finished")!.click();
-      expect(panel.textContent).toContain("Plan is still running from an earlier version of this brief.");
+      expect(panel.textContent).toContain("The project is at Plan, written from an earlier version of this brief.");
       const pick = panel.querySelector<HTMLSelectElement>("select.rv-redo-stage")!;
       pick.value = "set-crit";
       pick.dispatchEvent(new Event("change"));
@@ -1311,7 +1311,7 @@ describe("ReviewPanel: review states", () => {
       pick.value = "set-dirs";
       pick.dispatchEvent(new Event("change"));
       expect(panel.textContent).toContain(
-        "Redo Directions with v2: nothing is kept; Directions is written and reviewed again, and Critique and Plan after it are stopped and built again.",
+        "Redo Directions with v2: nothing is kept, and reviews given so far no longer count; Directions is written and reviewed again, and Critique and Plan after it are stopped and built again.",
       );
     });
     it("start over is never the default: styled as dangerous, it says reviews already given no longer count", async () => {

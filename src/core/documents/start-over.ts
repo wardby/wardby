@@ -14,6 +14,7 @@ import { documentAccess, requireDocumentAccess, type Viewer } from "./access.js"
 import { finishDocument, stopIfAllowed } from "./finish.js";
 import { briefLiveProject, briefStages, stagesRunningRunIds, type BriefStage } from "./next-stage.js";
 import { runReviewHooks } from "./review-hooks.js";
+import { REDO_REASON } from "./brief-addition-words.js";
 import type { Cipher, ReviewView } from "./review.js";
 import { walkChains } from "../work/chains.js";
 import { setWorkState, type WorkStateTarget } from "../work/work-state.js";
@@ -26,8 +27,7 @@ export const FINISH_THEN: readonly FinishThen[] = ["start_over", "keep", "redo"]
 
 /** The reason a started-over project's stages record (shown as their Stopped reason). */
 export const START_OVER_REASON = "Started over from a new version of its brief";
-/** The reason each redone stage records (shown as its Stopped reason). */
-export const REDO_REASON = "Built again from a new version of its brief";
+export { REDO_REASON } from "./brief-addition-words.js";
 
 /**
  * Stops the project the brief started that is still running: each live first stage's whole chain (its issue, when

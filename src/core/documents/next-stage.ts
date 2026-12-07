@@ -8,6 +8,7 @@
  * Every surface that names what came next reads this one rule (the page's Next, the too-late line, the hold line), so
  * they cannot disagree. Ids and titles only: titles are stored text, shown as text by callers.
  */
+import { REDO_REASON } from "./brief-addition-words.js";
 import type { PrismaClient, RunStatus } from "#prisma";
 import { documentAccess, type Viewer } from "./access.js";
 import { REVIEWED, reviewedDocumentOf } from "./started-from.js";
@@ -279,6 +280,8 @@ export interface BriefLiveProject {
   running: boolean;
   /** Those runs (the agents its router started still going), for Start over to stop. */
   runningRunIds: string[];
+  /** The stage running now was stopped by a redo and is being built again from a new version of the brief. */
+  rebuilding: boolean;
 }
 
 /** Work states a project is still running in: none (live) or parked (paused, not ended). */
@@ -327,12 +330,15 @@ export async function briefLiveProject(db: Db, briefId: string): Promise<BriefLi
   const reviewed = first ? await reviewedDocumentOf(db, first.id) : null;
   const end =
     first && reviewed ? await chainEnd(db, { setId: first.id, documentId: reviewed.id, title: reviewed.title }) : null;
-  const endSet =
-    end && end.setId !== first?.id
-      ? await db.documentSet.findUnique({ where: { id: end.setId }, select: { stage: true } })
-      : first;
+  const endSet = end
+    ? await db.documentSet.findUnique({
+        where: { id: end.setId },
+        select: { stage: true, workState: true, workStateReason: true },
+      })
+    : null;
   const label = end ? (endSet?.stage ?? end.title) : BRIEF_WORK_LABEL;
-  return { label, setIds: [...new Set(live.map((x) => x.id))], running, runningRunIds };
+  const rebuilding = endSet?.workState === "stopped" && endSet.workStateReason === REDO_REASON;
+  return { label, setIds: [...new Set(live.map((x) => x.id))], running, runningRunIds, rebuilding };
 }
 
 const RUNNING_RUN: RunStatus[] = ["pending", "running"];

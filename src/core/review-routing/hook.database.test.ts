@@ -24,6 +24,7 @@ import {
 import { documentSecretValues } from "../documents/redact.js";
 import { finishDocument } from "../documents/finish.js";
 import { briefStages, finishBrief } from "../documents/start-over.js";
+import { briefRebuildingText } from "../documents/brief-addition-words.js";
 import { groupFinishJobEventId } from "../documents/alternative-group.js";
 import { replaceDocuments } from "../documents/replace.js";
 import { closeStage } from "../documents/close-stage.js";
@@ -2108,12 +2109,22 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       expect(task).toContain(`Critique (set ${p.critiqueSet}`);
       expect(task).toContain("do not build it or its stage again");
       expect(await db.reviewJob.count({ where: { setId: p.set, routerRunId: { not: null } } })).toBe(jobsBefore + 1);
+      // The stopped Critique says it is being built again (critic round 11).
+      expect((await getReviewView(db, p.critique, as(owner), cipher)).workRebuilt).toBe(true);
       // The brief's card reads the redo, never "kept the earlier work running".
       const finish = await db.documentReviewEvent.findFirstOrThrow({
         where: { documentId: p.brief, kind: "finished", versionNumber: 2 },
       });
+      // As in a real redo, the Directions' router is still deciding: the project is open, not done.
+      const asking = await db.reviewJob.findFirstOrThrow({
+        where: { setId: p.set, routerRunId: { not: null } },
+        orderBy: { createdAt: "desc" },
+      });
+      await db.run.update({ where: { id: asking.routerRunId! }, data: { status: "running" } });
       const view = await getReviewView(db, p.brief, as(owner), cipher);
       expect(view.routing?.redoneFinishes).toEqual([{ eventId: finish.id, stage: "Critique" }]);
+      // Its add-to-brief line says the Critique is being built again, not that it still runs (critic round 11).
+      expect(view.addToBrief).toBe(briefRebuildingText("Critique"));
       expect(view.routing?.keptFinishes ?? []).not.toContain(finish.id);
     });
     it("redo from the first stage is start over", async () => {

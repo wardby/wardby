@@ -15,6 +15,7 @@ import {
   addToBriefText,
   briefEditHoldText,
   briefHeldDraftText,
+  briefRebuildingText,
   handAgainAfterEditText,
 } from "./brief-addition-words.js";
 import { briefLiveProject } from "./next-stage.js";
@@ -44,7 +45,11 @@ export async function briefAdditionOf(
     const h = input.handoff;
     if (!h?.firstAgent) return NONE;
     const stage = await liveStage(db, input.documentId, h);
-    if (stage) return { addToBrief: briefEditHoldText(stage), handAgainAfterEdit: null };
+    if (stage)
+      return {
+        addToBrief: stage.rebuilding ? briefRebuildingText(stage.label) : briefEditHoldText(stage.label),
+        handAgainAfterEdit: null,
+      };
     const version = await finishVersion(db, h.finishedEventId);
     return version === null
       ? NONE
@@ -63,7 +68,7 @@ export async function briefAdditionOf(
       select: { currentVersion: { select: { number: true } } },
     });
     const n = current?.currentVersion?.number;
-    if (n !== undefined) return { addToBrief: null, handAgainAfterEdit: briefHeldDraftText(stage, n) };
+    if (n !== undefined) return { addToBrief: null, handAgainAfterEdit: briefHeldDraftText(stage.label, n) };
   }
   const version = await finishVersion(db, h.finishedEventId);
   return version === null
@@ -85,6 +90,11 @@ async function finishVersion(db: PrismaClient, eventId: string): Promise<number 
  * finish then routes as before, and the earlier words hold. The hand-off is unused (the rule reads the routing facts
  * itself); kept for the signature.
  */
-async function liveStage(db: PrismaClient, briefId: string, _h: BriefHandoff): Promise<string | null> {
-  return (await briefLiveProject(db, briefId))?.label ?? null;
+async function liveStage(
+  db: PrismaClient,
+  briefId: string,
+  _h: BriefHandoff,
+): Promise<{ label: string; rebuilding: boolean } | null> {
+  const live = await briefLiveProject(db, briefId);
+  return live ? { label: live.label, rebuilding: live.rebuilding } : null;
 }

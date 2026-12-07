@@ -31,6 +31,10 @@ export const handAgainAfterEditText = (o: { router: string; agent: string; versi
 export const briefEditHoldText = (stage: string): string =>
   `${stage} is still running from this brief. To add to it, edit the brief: when you finish the new version, you choose to keep going, redo from a stage, or start over from it.`;
 
+/** A finished brief whose owner redid a stage from it (critic round 11): that stage is being built again. */
+export const briefRebuildingText = (stage: string): string =>
+  `${stage} is being built again from this version of the brief. To add to it, edit the brief: when you finish the new version, you choose to keep going, redo from a stage, or start over from it.`;
+
 /**
  * A brief edited while its project is still running, back in draft (#721 critic check G4, round 10): finishing it
  * asks first. Kept, nothing goes on hold and nothing new starts. `stage` is the stage running now ("the work" before
@@ -51,7 +55,7 @@ const listText = (names: readonly string[]): string =>
  * brief version it was written from (null: it never linked the brief).
  */
 export const finishProjectRunningText = (stage: string, from: number | null): string =>
-  `${stage} is still running from ${fromText(from)} of this brief.`;
+  `The project is at ${stage}, written from ${fromText(from)} of this brief.`;
 
 /** The three answers (web; MCP finish_document then: "keep" | "redo" | "start_over"). Keep going is the default. */
 export const KEEP_GOING_TEXT = "Keep going";
@@ -65,7 +69,7 @@ export const redoText = (stages: readonly string[], at: number, version: number)
   const after = stages.slice(at + 1);
   const keeps = kept.length
     ? `keeps ${listText(kept)} and the reviews given on ${kept.length === 1 ? "it" : "them"}`
-    : "nothing is kept";
+    : "nothing is kept, and reviews given so far no longer count";
   const rest = after.length
     ? `, and ${listText(after)} after it ${after.length === 1 ? "is" : "are"} stopped and built again`
     : "";
@@ -74,6 +78,9 @@ export const redoText = (stages: readonly string[], at: number, version: number)
 export const startOverButtonText = (version: number): string => `Start over with v${version}`;
 export const startOverText = (version: number): string =>
   `Start over with v${version}: stops everything, including approved stages, and runs the whole loop again. Reviews already given no longer count.`;
+
+/** The reason each stage a redo stopped records (start-over.ts); its page reads it as being built again. */
+export const REDO_REASON = "Built again from a new version of its brief";
 
 /** A finish its owner redid a stage from: what its card says in place of a hand-off. */
 export const redoneText = (stage: string): string =>

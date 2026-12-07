@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ReviewPayload, ReviewerPayload } from "./api.js";
 import {
+  REBUILT_BANNER_TEXT,
   bannerTail,
   bannerText,
   isReopenCopy,
@@ -448,6 +449,18 @@ describe("native sets", () => {
 });
 
 describe("lockBannerText", () => {
+  it("a stage stopped by a redo says it is being built again, never to reopen it (critic round 11)", () => {
+    const b = lockBannerText({
+      state: "in_review",
+      version: 1,
+      canAct: false,
+      agentName: null,
+      workEnded: "stopped",
+      rebuilt: true,
+    });
+    expect(b?.text).toBe(REBUILT_BANNER_TEXT);
+    expect(b?.text).not.toContain("Reopen");
+  });
   const say = (b: ReturnType<typeof lockBannerText>) =>
     b ? `${b.text}${b.action ? ` [${b.action.label}]${b.action.after}` : ""}` : null;
 

@@ -91,6 +91,7 @@ import { formatFor } from "./formats/index.js";
 import { DOCUMENT_WRITE_ATTEMPTS, MAX_REVIEW_EVENTS, MAX_REVIEW_NOTE_CHARS, MAX_REVIEWERS } from "./limits.js";
 import { BRIEF_EDIT_HELD_OUTCOME, briefHandoffs, type BriefHandoff } from "./brief-handoff.js";
 import { briefLiveProject, briefStages, stageAfterUnchecked } from "./next-stage.js";
+import { REDO_REASON } from "./brief-addition-words.js";
 import { assertWorkWritable } from "../work/work-state.js";
 import { briefAdditionOf } from "./brief-addition.js";
 import { documentSecretValues, redactForDocumentAgent } from "./redact.js";
@@ -257,6 +258,8 @@ export interface ReviewView {
   state: ReviewState;
   /** Its set's work was stopped or marked done (#721 recovery 4): the state line says so. Absent otherwise. */
   workState?: "stopped" | "completed" | null;
+  /** Stopped by a redo (start-over.ts): its stage is being built again from a new version of its brief. */
+  workRebuilt?: boolean;
   /** Reject on an approved loop document: until when it is offered (#721 R8-3, rejectWindowText). Absent otherwise. */
   rejectWindow?: string;
   /**
@@ -2592,9 +2595,10 @@ export async function getReviewView(
   const written = await writtenFrom(db, documentId, viewer);
   // Its set's work, when a person ended it (#721 recovery 4).
   const setWork = doc.set
-    ? await db.documentSet.findUnique({ where: { id: doc.set.id }, select: { workState: true } })
+    ? await db.documentSet.findUnique({ where: { id: doc.set.id }, select: { workState: true, workStateReason: true } })
     : null;
   const endedWork = isEndedWork(setWork?.workState) ? setWork.workState : null;
+  const workRebuilt = endedWork === "stopped" && setWork?.workStateReason === REDO_REASON;
   // Parked, stopped or done work (#721 R8-3): no Force approve, Submit (or reviewer edit) or Reject is offered; the
   // server refuses them with work_parked.
   const workBlocked = asWorkHold(setWork?.workState ?? null) !== null;
@@ -2736,6 +2740,7 @@ export async function getReviewView(
     myChange,
     stageFrom: !visitor && reviewerViews.some((r) => r.me) ? await stageFromOf(db, documentId, viewer) : null,
     workState: endedWork,
+    ...(workRebuilt ? { workRebuilt } : {}),
     ...(rejectWindow ? { rejectWindow } : {}),
     can: {
       submit:

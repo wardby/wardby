@@ -408,6 +408,7 @@ export class ReviewPanel {
       reviewerMayUnlock: reviewerMayUnlock(r),
       replacedBy: r.state === "replaced" ? (r.replacedBy ?? null) : null,
       ...(r.workEnded ? { workEnded: r.workEnded } : {}),
+      ...(r.workRebuilt ? { rebuilt: true } : {}),
     });
     clear(el);
     el.hidden = b === null;

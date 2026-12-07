@@ -42,6 +42,10 @@ export const isLockedState = (s: ReviewState) => isLocked(s);
 export const isLockedReview = (r: { state: ReviewState; workEnded?: "stopped" | "completed" }): boolean =>
   isLockedState(r.state) || r.workEnded !== undefined;
 
+/** The lock banner of a stage a redo stopped (critic round 11): it is being built again, nothing to reopen. */
+export const REBUILT_BANNER_TEXT =
+  "This stage was stopped so it can be built again from a new version of the brief. The new one will be its own document; this one can't be edited.";
+
 /** The lock banner of a page whose work ended (#721 critic check G5). */
 export const workEndedBannerText = (ended: "stopped" | "completed"): string =>
   `This work was ${ended === "stopped" ? "stopped" : "marked done"}, so it can't be edited. ${STOPPED_RESUME_TEXT}`;
@@ -411,8 +415,11 @@ export function lockBannerText(i: {
   replacedBy?: { title: string; carried?: boolean } | null;
   /** Its work was stopped or marked done: locked whatever its review state (#721 critic check G5). */
   workEnded?: "stopped" | "completed";
+  /** Stopped by a redo: being built again. */
+  rebuilt?: boolean;
 }): { text: string; action: { kind: "reopen" | "unarchive" | "changes"; label: string; after: string } | null } | null {
-  if (i.workEnded && i.state !== "archived") return { text: workEndedBannerText(i.workEnded), action: null };
+  if (i.workEnded && i.state !== "archived")
+    return { text: i.rebuilt ? REBUILT_BANNER_TEXT : workEndedBannerText(i.workEnded), action: null };
   if (!isLockedState(i.state)) return null;
   const archived = i.state === "archived";
   if (i.state === "replaced" && i.replacedBy?.carried) {
