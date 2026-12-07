@@ -27,6 +27,8 @@ import { briefStages, finishBrief } from "../documents/start-over.js";
 import { briefCurrentStage } from "../documents/next-stage.js";
 import { setWorkState } from "../work/work-state.js";
 import { loadWork, workViewerOf } from "../work/loader.js";
+import { listProjects } from "../work/projects.js";
+import { REBUILDING_STAGE_TEXT, REBUILT_STAGE_TEXT } from "../work/strip.js";
 import { briefRebuildingText } from "../documents/brief-addition-words.js";
 import { groupFinishJobEventId } from "../documents/alternative-group.js";
 import { replaceDocuments } from "../documents/replace.js";
@@ -2139,6 +2141,12 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       // Next never names the stopped Critique (critic round 12): the Directions until the new one is written.
       expect((await briefCurrentStage(db, p.brief, as(owner)))?.setId).toBe(p.set);
       expect((await getReviewView(db, p.critique, as(owner), cipher)).rebuiltInto).toBeUndefined();
+      // On Projects the stopped Critique reads Being built again, never a bare Stopped beside the router (round 13).
+      const stageOf = async (setId: string) =>
+        (await listProjects(db, owner.id, { done: false })).rows
+          .flatMap((r) => r.strip.stages)
+          .find((x) => x.setId === setId);
+      expect((await stageOf(p.critiqueSet))?.sub).toBe(REBUILDING_STAGE_TEXT);
       // The router started the critic again; its new Critique is Next, and the stopped one links to it.
       const again = await db.run.create({
         data: { agentId: writer, status: "succeeded", parentRunId: asking.routerRunId! },
@@ -2172,6 +2180,12 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
         documentId: newCritique,
         title: "Critique",
       });
+      expect((await stageOf(p.critiqueSet))?.sub).toBe(REBUILT_STAGE_TEXT);
+      // The new Critique says it was built again from v2, linking back to the stopped one (critic round 13).
+      const fresh = await getReviewView(db, newCritique, as(owner), cipher);
+      expect(fresh.rebuiltFrom).toMatchObject({ documentId: p.critique, version: 2 });
+      expect((await getReviewView(db, p.critique, as(owner), cipher)).rebuiltFrom).toBeUndefined();
+      expect((await getReviewView(db, p.overview, as(owner), cipher)).rebuiltFrom).toBeUndefined();
       // The brief says where the project is once the new Critique is in review, never "still running" (round 13).
       const after = await getReviewView(db, p.brief, as(owner), cipher);
       expect(after.addToBrief).toContain("The project is at Critique");

@@ -52,7 +52,7 @@ A design is edited [live](live-editing.md), like a document, and the save state 
 
 When the page cannot join (no WebSocket through a proxy), edits save by themselves as a new version that holds only the changed files, as before.
 
-The top bar ends with **Help** (this article, in a new tab). As on a document page, a design whose work started from a brief you can read shows **Based on: _brief_** beside its title, and **vN is new: show what changed** appears when someone else published since your last visit (see [Documents](documents.md)).
+The top bar's page actions end with **Help** (this article, in a new tab), and your initials at its right end open the account menu (who is signed in, and **Sign out**). As on a document page, a design whose work started from a brief you can read shows **Based on: _brief_** beside its title, and **vN is new: show what changed** appears when someone else published since your last visit (see [Documents](documents.md)).
 
 ## Comment with pins
 

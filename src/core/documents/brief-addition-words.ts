@@ -94,3 +94,12 @@ export const redoneHistoryText = (stage: string): string => `and asked for ${sta
 
 /** A finish its owner kept the running project for: what its card says in place of a hand-off. */
 export const KEPT_RUNNING_TEXT = "Kept the earlier work running: nothing new started from this version.";
+
+/** A stage a redo stopped, on its own page (critic round 12): it is being built again as a new document. */
+export const REBUILT_BANNER_TEXT =
+  "This stage was stopped so it can be built again from a new version of the brief. The new one will be its own document; this one can't be edited.";
+
+/** On a stage built again (critic round 13): where it came from, then a link to the stopped copy. */
+export const rebuiltFromText = (version: number): string =>
+  `Built again from v${version} of its brief, in place of an earlier copy that was stopped.`;
+export const openEarlierText = (title: string): string => `Open the earlier ${title}`;

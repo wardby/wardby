@@ -915,45 +915,6 @@ button.w-more {
   align-items: center;
   justify-content: center;
 }
-.w-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 20;
-  min-width: 11rem;
-  display: flex;
-  flex-direction: column;
-  padding: 0.25rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
-}
-.w-menu[hidden] {
-  display: none;
-}
-button.w-menu-item {
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-  padding: 0.35rem 0.6rem;
-  font: inherit;
-  font-size: 0.85rem;
-  min-height: 28px;
-  white-space: nowrap;
-}
-button.w-menu-item:hover,
-button.w-menu-item:focus-visible {
-  background: var(--bg);
-  outline: none;
-  box-shadow: inset 0 0 0 2px var(--accent);
-}
-button.w-menu-item.danger {
-  color: var(--bad);
-}
-
 /* Waiting for me: the row leads with the viewer's task; their own documents come first, with a left accent and a
    "Needs you" tag, and the rest of the set is muted and folded under "N more in this set". */
 .w-task {

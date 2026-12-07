@@ -599,6 +599,10 @@ export function reviewJson(view: ReviewView) {
     ...(view.rebuiltInto
       ? { rebuiltInto: { ...view.rebuiltInto, pagePath: `/d/${view.rebuiltInto.documentId}` } }
       : {}),
+    // A stage built again, on its new copy (critic round 13): the stopped copy it replaced and the brief version.
+    ...(view.rebuiltFrom
+      ? { rebuiltFrom: { ...view.rebuiltFrom, pagePath: `/d/${view.rebuiltFrom.documentId}` } }
+      : {}),
     // Why a finished brief can no longer be taken back (#721 X3): the owner's, agent names only.
     ...(view.takeBackTooLate ? { takeBackTooLate: view.takeBackTooLate } : {}),
     // Adding to a finished brief once too late to take back, and what finishing its edit does (#721 R6-8): the owner's.

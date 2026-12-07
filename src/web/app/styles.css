@@ -197,12 +197,86 @@ a {
   color: var(--muted);
 }
 .save,
-.who-am-i {
-  font-size: 0.82rem;
-  color: var(--muted);
+/* The shared menu (overflow-menu.ts): a row's "⋯" on the work page, and the account menu on every page. */
+.w-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  min-width: 11rem;
   display: flex;
+  flex-direction: column;
+  padding: 0.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+}
+.w-menu[hidden] {
+  display: none;
+}
+button.w-menu-item {
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 0.35rem 0.6rem;
+  font: inherit;
+  font-size: 0.85rem;
+  min-height: 28px;
+  white-space: nowrap;
+}
+button.w-menu-item:hover,
+button.w-menu-item:focus-visible {
+  background: var(--bg);
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+button.w-menu-item.danger {
+  color: var(--bad);
+}
+
+.w-menu-header {
+  padding: 0.35rem 0.6rem 0.45rem;
+  margin-bottom: 0.2rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+/* The account menu (account-menu.ts): a round initials button at the top bar's right end, never squeezed. */
+.topbar .account {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.topbar .account .w-overflow {
+  margin-left: 0;
+}
+.account .w-overflow {
+  position: relative;
+  display: inline-flex;
+}
+button.account-button {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  justify-content: center;
+}
+button.account-button:hover,
+button.account-button[aria-expanded="true"] {
+  border-color: var(--accent);
 }
 /* The save state keeps one width ("Saved", "Saving…", "Unsaved changes" alike), so the top bar never shifts as it
    changes; a longer read-only note is cut with an ellipsis (full text on hover). An error with Reload may grow. */
@@ -1054,8 +1128,11 @@ img.ProseMirror-separator {
 .topbar .review-banner {
   position: relative;
   flex-wrap: nowrap;
-  /* Never squeezed past its state word ("Stopped", "In review"): the title and crumbs give way first (round 13). */
-  min-width: min(8.5rem, 100%);
+  /* Never squeezed: the title and crumbs give way first, so "In review · 0 of 3 verdicts in" and "Stopped" show
+     whole (critic round 13, Review tab feedback). Only a status longer than the pill's own cap is cut, with the full
+     text on hover; a narrow screen wraps the top bar instead (max-width: 900px). */
+  flex-shrink: 0;
+  min-width: 0;
   padding: 0;
   border: 0;
   background: transparent;
@@ -1446,12 +1523,36 @@ a.plan-review:hover .plan-state {
   color: var(--muted);
   font-size: 0.85rem;
 }
+/* A long reviewer note (review-ui.ts reviewerNote): its first two lines, then more; less closes it again. */
+.rv-note.clamped .rv-note-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.rv-note-more,
+.rv-reviewers-toggle {
+  font-size: 0.82rem;
+}
+.rv-reviewers-toggle {
+  display: block;
+  margin: -0.4rem 0 0.75rem;
+}
 .rv-when {
   color: var(--muted);
 }
 .rv-race {
   font-weight: 600;
   margin: 0.4rem 0;
+}
+/* A stage built again, on its new copy (critic round 13): where it came from, with the stopped copy linked. */
+.rv-rebuilt-from {
+  margin: 0.4rem 0 0.6rem;
+  padding: 0.4rem 0.6rem;
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  font-size: 0.85rem;
 }
 .rv-pick {
   display: flex;

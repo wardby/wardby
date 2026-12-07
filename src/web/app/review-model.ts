@@ -47,11 +47,31 @@ export const isLockedReview = (r: { state: ReviewState; workEnded?: "stopped" | 
 export const redoAskedText = (router: string, stage: string, version: number): string =>
   `Redo from ${stage} with v${version} of this brief: ${router} was asked to build it again.`;
 
+/** How many reviewers the Review tab lists before Show all N reviewers (Review tab feedback). */
+export const REVIEWERS_SHOWN = 5;
+export const showAllReviewersText = (n: number): string => `Show all ${n} reviewers`;
+export const SHOW_FEWER_TEXT = "Show fewer";
+/** A reviewer's note longer than this shows its first lines and more. */
+export const NOTE_FOLD_CHARS = 160;
+
+/**
+ * Reviewers as the Review tab lists them: who is still to answer first (no verdict, or one on an older version that
+ * no longer counts), then changes requested, then approved; the server's order within each.
+ */
+export function reviewerOrder<T extends { verdict: string; current: boolean }>(reviewers: readonly T[]): T[] {
+  const rank = (x: T) => (x.verdict === "none" || !x.current ? 0 : x.verdict === "changes_requested" ? 1 : 2);
+  return reviewers
+    .map((x, i) => ({ x, i }))
+    .sort((a, b) => rank(a.x) - rank(b.x) || a.i - b.i)
+    .map((e) => e.x);
+}
+
 /** The link to a redone stage's new copy, on its banner and its work row (critic rounds 12, 13). */
 export const openRebuiltText = (title: string): string => `Open the new ${title}`;
 
-export const REBUILT_BANNER_TEXT =
-  "This stage was stopped so it can be built again from a new version of the brief. The new one will be its own document; this one can't be edited.";
+import { REBUILT_BANNER_TEXT } from "../../core/documents/brief-addition-words.js";
+export { REBUILT_BANNER_TEXT };
+export { rebuiltFromText, openEarlierText } from "../../core/documents/brief-addition-words.js";
 
 /** The lock banner of a page whose work ended (#721 critic check G5). */
 export const workEndedBannerText = (ended: "stopped" | "completed"): string =>

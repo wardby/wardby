@@ -42,6 +42,7 @@ import {
   type StripStage,
 } from "./strip.js";
 import { REDO_REASON } from "../documents/brief-addition-words.js";
+import { rebuiltCopyOf } from "../documents/next-stage.js";
 import { isOverdue } from "./waiting-age.js";
 import { issueViewTitle, stageIndex } from "./stage-title.js";
 import { liveAgentWhere } from "../live-agent.js";
@@ -490,12 +491,16 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
       })
     ).map((x) => x.id),
   );
+  // Of those, the ones whose new copy is written: their stage reads Built again, not Being built again (round 13).
+  const copied = new Set<string>();
+  for (const id of rebuilt) if (await rebuiltCopyOf(db, id)) copied.add(id);
   const withWorking = (stages: StripStage[]) =>
     workingOnRebuilt(
       stages.map((s) =>
         s.setId && stageInfo.get(s.setId)?.readable ? { ...s, working: working.get(s.setId) ?? null } : s,
       ),
       rebuilt,
+      copied,
     );
 
   // The brief each project started from (#721 proposal 1, brief-handoff.ts: its first set's root run is the run of a

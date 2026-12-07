@@ -126,6 +126,13 @@ import {
   stateControls,
   ASK_TO_REOPEN,
   openRebuiltText,
+  openEarlierText,
+  rebuiltFromText,
+  NOTE_FOLD_CHARS,
+  REVIEWERS_SHOWN,
+  reviewerOrder,
+  SHOW_FEWER_TEXT,
+  showAllReviewersText,
   redoAskedText,
   ASK_TO_UNLOCK_BELOW,
   reviewerMayUnlock,
@@ -311,6 +318,10 @@ export class ReviewPanel {
   private lastChoice: string | null = null;
   private raced: { verdict: "approve" | "request_changes" } | null = null;
   private form: Form = "none";
+  /** Show all N reviewers was chosen: the list stays open across live redraws until Show fewer. */
+  private reviewersOpen = false;
+  /** Reviewers (by id) whose long note was opened with more. */
+  private readonly notesOpen = new Set<string>();
   private picked = new Set<string>();
   private approver = "";
   private candidates: { ref: string; name: string; member: boolean }[] | null = null;
@@ -583,6 +594,18 @@ export class ReviewPanel {
           h("a", { attrs: { href: dep.pagePath } }, dependentHoldText(dep.title, dep.owner, dep.rewriting)),
         ),
       );
+    // A stage built again (critic round 13): said on its new copy, with the stopped one it replaced one click away.
+    const from = r.rebuiltFrom;
+    if (from)
+      panel.append(
+        h(
+          "div",
+          { class: "rv-rebuilt-from", role: "note" },
+          rebuiltFromText(from.version),
+          " ",
+          h("a", { attrs: { href: from.pagePath } }, openEarlierText(from.title)),
+        ),
+      );
     if (this.error) panel.append(h("div", { class: "err tp-err", role: "alert" }, this.error));
     if (this.raced)
       panel.append(h("div", { class: "rv-race", role: "alert" }, raceNote(this.raced.verdict, this.read)));
@@ -602,49 +625,12 @@ export class ReviewPanel {
       return;
     }
     panel.classList.remove("rv-focused");
-    panel.append(this.nextStep(), ...this.flagNotes(), ...this.sections());
+    // Reviewers right under the next step (Review tab feedback): who is still to answer is seen without scrolling.
+    panel.append(this.nextStep(), ...this.flagNotes(), ...this.reviewersSection(), ...this.sections());
     if (keep?.isConnected) keep.focus({ preventScroll: true });
     // The chip was redrawn (its inputs changed): focus that was in the old one goes to the new chip.
     else if (keep && this.inputFlag && !keep.isConnected && this.inputFlag.el.isConnected)
       this.inputFlag.el.querySelector<HTMLElement>("button.ic-chip")?.focus({ preventScroll: true });
-    const list = h("ul", { class: "rv-reviewers", aria: { label: "Reviewers" } });
-    for (const x of r.reviewers) {
-      list.append(
-        h(
-          "li",
-          {},
-          h("span", { class: "rv-name" }, x.name),
-          h("span", { class: `chip verdict-${x.verdict}${x.current ? "" : " older"}` }, reviewerChip(x)),
-          // No verdict here yet, but one on an input (#721 E5): where it is, never a bare "No verdict yet".
-          x.note ? h("div", { class: "rv-note" }, x.note) : null,
-          // A note saved after the document written from this one was started (#721 change 2): it did not reach it.
-          x.note && x.noteLate ? h("div", { class: "rv-note-late muted" }, noteAddedAfterText(x.noteLate)) : null,
-          // A verdict changed after it was started (#721 recovery 2): that document does not see the change.
-          x.verdictLate ? h("div", { class: "rv-note-late muted" }, verdictChangedAfterText(x.verdictLate)) : null,
-          // Their comments beside their verdict: a link to the Comments panel showing only their threads.
-          x.commentIds?.length
-            ? this.host.showCommentsBy
-              ? h(
-                  "button",
-                  {
-                    type: "button",
-                    class: "link rv-comments",
-                    onClick: () =>
-                      this.host.showCommentsBy?.({
-                        name: x.name,
-                        commentIds: x.commentIds ?? [],
-                        total: x.commentCount ?? x.commentIds?.length ?? 0,
-                      }),
-                  },
-                  leftCommentsText(x.commentCount ?? x.commentIds.length),
-                )
-              : h("div", { class: "rv-comments muted" }, leftCommentsText(x.commentCount ?? x.commentIds.length))
-            : null,
-        ),
-      );
-    }
-    if (r.reviewers.length) panel.append(h("h3", {}, "Reviewers"), list);
-    if (r.finalApprover) panel.append(h("div", { class: "rv-final" }, `Final approver: ${r.finalApprover.name}`));
     if (r.events.length) {
       panel.append(
         h("h3", {}, "History"),
@@ -679,6 +665,102 @@ export class ReviewPanel {
       heading.setAttribute("tabindex", "-1");
       heading.focus();
     }
+  }
+
+  /**
+   * The Reviewers list (Review tab feedback): the people still to answer first (reviewerOrder), the first
+   * REVIEWERS_SHOWN of a longer list with Show all N reviewers (kept open across live redraws), then the final approver.
+   */
+  private reviewersSection(): HTMLElement[] {
+    const r = this.review;
+    if (!r.reviewers.length)
+      return r.finalApprover ? [h("div", { class: "rv-final" }, `Final approver: ${r.finalApprover.name}`)] : [];
+    const list = h("ul", { class: "rv-reviewers", aria: { label: "Reviewers" } });
+    const ordered = reviewerOrder(r.reviewers);
+    const folded = ordered.length > REVIEWERS_SHOWN && !this.reviewersOpen;
+    for (const x of folded ? ordered.slice(0, REVIEWERS_SHOWN) : ordered) {
+      list.append(
+        h(
+          "li",
+          {},
+          h("span", { class: "rv-name" }, x.name),
+          h("span", { class: `chip verdict-${x.verdict}${x.current ? "" : " older"}` }, reviewerChip(x)),
+          // No verdict here yet, but one on an input (#721 E5): where it is, never a bare "No verdict yet".
+          x.note ? this.reviewerNote(x.id, x.note) : null,
+          // A note saved after the document written from this one was started (#721 change 2): it did not reach it.
+          x.note && x.noteLate ? h("div", { class: "rv-note-late muted" }, noteAddedAfterText(x.noteLate)) : null,
+          // A verdict changed after it was started (#721 recovery 2): that document does not see the change.
+          x.verdictLate ? h("div", { class: "rv-note-late muted" }, verdictChangedAfterText(x.verdictLate)) : null,
+          // Their comments beside their verdict: a link to the Comments panel showing only their threads.
+          x.commentIds?.length
+            ? this.host.showCommentsBy
+              ? h(
+                  "button",
+                  {
+                    type: "button",
+                    class: "link rv-comments",
+                    onClick: () =>
+                      this.host.showCommentsBy?.({
+                        name: x.name,
+                        commentIds: x.commentIds ?? [],
+                        total: x.commentCount ?? x.commentIds?.length ?? 0,
+                      }),
+                  },
+                  leftCommentsText(x.commentCount ?? x.commentIds.length),
+                )
+              : h("div", { class: "rv-comments muted" }, leftCommentsText(x.commentCount ?? x.commentIds.length))
+            : null,
+        ),
+      );
+    }
+    const toggle =
+      ordered.length > REVIEWERS_SHOWN
+        ? h(
+            "button",
+            {
+              type: "button",
+              class: "link rv-reviewers-toggle",
+              aria: { expanded: String(!folded) },
+              onClick: () => {
+                this.reviewersOpen = folded;
+                this.render();
+              },
+            },
+            folded ? showAllReviewersText(ordered.length) : SHOW_FEWER_TEXT,
+          )
+        : null;
+    return [
+      h("h3", {}, "Reviewers"),
+      list,
+      ...(toggle ? [toggle] : []),
+      ...(r.finalApprover ? [h("div", { class: "rv-final" }, `Final approver: ${r.finalApprover.name}`)] : []),
+    ];
+  }
+
+  /** A reviewer's note: a long one shows its first lines and more, which opens it in place (kept across redraws). */
+  private reviewerNote(id: string, note: string): HTMLElement {
+    if (note.length <= NOTE_FOLD_CHARS) return h("div", { class: "rv-note" }, note);
+    const open = this.notesOpen.has(id);
+    return h(
+      "div",
+      { class: `rv-note${open ? "" : " clamped"}` },
+      h("span", { class: "rv-note-text" }, note),
+      " ",
+      h(
+        "button",
+        {
+          type: "button",
+          class: "link rv-note-more",
+          aria: { expanded: String(open) },
+          onClick: () => {
+            if (open) this.notesOpen.delete(id);
+            else this.notesOpen.add(id);
+            this.render();
+          },
+        },
+        open ? "less" : "more",
+      ),
+    );
   }
 
   /** Where review actions go: the router now, and for each recent action what it started or why it did not. */

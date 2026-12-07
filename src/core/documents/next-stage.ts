@@ -19,7 +19,7 @@ export interface StageAfter {
   title: string;
 }
 
-type Db = Pick<PrismaClient, "document" | "documentSet" | "reviewJob" | "run">;
+type Db = Pick<PrismaClient, "document" | "documentSet" | "reviewJob" | "run" | "documentReviewEvent">;
 
 /** How many router runs of one document's jobs are followed (a loop that rewrote many times). */
 const ROUTER_RUNS_MAX = 50;
@@ -200,6 +200,33 @@ export async function rebuiltCopyOf(db: Db, setId: string): Promise<StageAfter |
   const from = (await startedFromOfSets(db, [setId])).get(setId)?.[0];
   if (!from) return null;
   return (await candidates(db, from, true)).find((c) => c.setId !== setId) ?? null;
+}
+
+/**
+ * The copy a stage replaced when its owner redid it (critic round 13): the stopped stage whose new copy is `setId`,
+ * with the brief version it was built again from. The redo records brief_changed on the document the stage was
+ * started from, naming the stopped stage (start-over.ts), so the new copy finds it there. Null for any other set.
+ */
+export async function rebuiltFromOf(
+  db: Db,
+  setId: string,
+): Promise<{ setId: string; documentId: string; title: string; version: number } | null> {
+  const from = (await startedFromOfSets(db, [setId])).get(setId)?.[0];
+  if (!from) return null;
+  const asks = await db.documentReviewEvent.findMany({
+    where: { documentId: from, kind: "brief_changed" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { evidence: true },
+  });
+  for (const a of asks) {
+    const e = a.evidence as Record<string, unknown> | null;
+    const stopped = typeof e?.stageSetId === "string" ? e.stageSetId : null;
+    if (!stopped || stopped === setId || typeof e?.version !== "number") continue;
+    if ((await rebuiltCopyOf(db, stopped))?.setId !== setId) continue;
+    const old = await reviewedDocumentOf(db, stopped);
+    if (old) return { setId: stopped, documentId: old.id, title: old.title, version: e.version };
+  }
+  return null;
 }
 
 /** One stage of a brief's project, as the redo picker lists it (start-over.ts). */

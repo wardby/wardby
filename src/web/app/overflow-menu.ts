@@ -47,6 +47,10 @@ export function overflowMenu(opts: {
   label: string;
   focusKey: string;
   items: readonly OverflowItem[];
+  /** In place of the "⋯" icon button (the account menu's initials): its content, class and tooltip. */
+  button?: { content: string; className: string; title: string };
+  /** A line above the items, read as the menu's description, never focused (the account menu's "Signed in as"). */
+  header?: string;
 }): HTMLElement | null {
   if (opts.items.length === 0) {
     settleSoon();
@@ -57,12 +61,12 @@ export function overflowMenu(opts: {
     "button",
     {
       type: "button",
-      class: "icon-only w-icon-btn w-more",
-      title: opts.label,
+      class: opts.button ? opts.button.className : "icon-only w-icon-btn w-more",
+      title: opts.button?.title ?? opts.label,
       aria: { label: opts.label, haspopup: "menu", expanded: "false", controls: menuId },
       data: { focusKey: opts.focusKey },
     },
-    icon("more"),
+    opts.button ? opts.button.content : icon("more"),
   );
   const items = opts.items.map((it) =>
     h(
@@ -81,9 +85,17 @@ export function overflowMenu(opts: {
       it.label,
     ),
   );
+  const headerId = `${menuId}-header`;
   const menu = h(
     "div",
-    { class: "w-menu", role: "menu", hidden: true, attrs: { id: menuId }, aria: { label: opts.label } },
+    {
+      class: "w-menu",
+      role: "menu",
+      hidden: true,
+      attrs: { id: menuId },
+      aria: { label: opts.label, ...(opts.header ? { describedby: headerId } : {}) },
+    },
+    opts.header ? h("div", { class: "w-menu-header", role: "none", attrs: { id: headerId } }, opts.header) : null,
     ...items,
   );
   const wrap = h("span", { class: "w-overflow" }, button, menu);

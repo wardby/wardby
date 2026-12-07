@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { buildStrip, coarseStrip, workingOnRebuilt, type StripChild, type StripStage } from "./strip.js";
+import {
+  buildStrip,
+  coarseStrip,
+  REBUILDING_STAGE_TEXT,
+  REBUILT_STAGE_TEXT,
+  workingOnRebuilt,
+  type StripChild,
+  type StripStage,
+} from "./strip.js";
 import type { SetState } from "./state.js";
 
 const st = (kind: "done" | "review" | "partial" | "draft" | "choose"): SetState => {
@@ -282,6 +290,18 @@ describe("workingOnRebuilt", () => {
   it("moves the router working on the stage before a rebuilt stage onto that stage", () => {
     const out = workingOnRebuilt([stage("dirs", router), stage("crit")], new Set(["crit"]));
     expect(out.map((s) => s.working)).toEqual([null, router]);
+  });
+  // Critic round 13: "Stopped · feature-router working" read as a contradiction. A rebuilt stage says what is
+  // happening to it: being built again until its new copy is written, then built again.
+  it("names a rebuilt stage: Being built again until its new copy is written, then Built again", () => {
+    const stopped = { ...stage("crit"), sub: "Stopped" };
+    const building = workingOnRebuilt([stage("dirs", router), stopped], new Set(["crit"]));
+    expect(building[1].sub).toBe(REBUILDING_STAGE_TEXT);
+    expect(REBUILDING_STAGE_TEXT).toBe("Being built again");
+    const built = workingOnRebuilt([stage("dirs"), stopped, stage("crit2")], new Set(["crit"]), new Set(["crit"]));
+    expect(built[1].sub).toBe(REBUILT_STAGE_TEXT);
+    expect(REBUILT_STAGE_TEXT).toBe("Built again");
+    expect(built[0].sub).toBe("");
   });
   it("leaves the mark where it is when the next stage is not being rebuilt, or already has its own", () => {
     expect(workingOnRebuilt([stage("dirs", router), stage("crit")], new Set()).map((s) => s.working)).toEqual([

@@ -142,12 +142,26 @@ export function buildStrip(input: { stages: StripInputStage[]; children: StripCh
   };
 }
 
+/** A stage a redo stopped, on the strip (critic round 13): being built again, then built again once its copy is written. */
+export const REBUILDING_STAGE_TEXT = "Being built again";
+export const REBUILT_STAGE_TEXT = "Built again";
+
 /**
  * After a redo (critic round 12): the work on the stage before a stage being built again (its router deciding, or the
  * agent it started before that agent writes) is for the rebuilt stage, so the mark moves there unless it has its own.
  */
-export function workingOnRebuilt(stages: readonly StripStage[], rebuilt: ReadonlySet<string>): StripStage[] {
-  const out = stages.map((s) => ({ ...s }));
+export function workingOnRebuilt(
+  stages: readonly StripStage[],
+  rebuilt: ReadonlySet<string>,
+  /** Of those, the ones whose new copy is written (next-stage.ts rebuiltCopyOf). */
+  copied: ReadonlySet<string> = new Set(),
+): StripStage[] {
+  // Its label says what is happening to it, never a bare "Stopped" beside the router at work on it.
+  const out = stages.map((s) =>
+    s.setId && rebuilt.has(s.setId) && s.label !== null
+      ? { ...s, sub: copied.has(s.setId) ? REBUILT_STAGE_TEXT : REBUILDING_STAGE_TEXT }
+      : { ...s },
+  );
   for (let i = 0; i + 1 < out.length; i++) {
     const next = out[i + 1];
     if (out[i].working && next.setId && rebuilt.has(next.setId) && !next.working) {

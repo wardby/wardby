@@ -791,6 +791,102 @@ describe("ReviewPanel: review states", () => {
   const button = (panel: HTMLElement, text: string) =>
     [...panel.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 
+  describe("Reviewers (Review tab feedback): high up, the people still to answer first, long lists folded", () => {
+    const reviewer = (n: number, verdict: "none" | "approved" | "changes_requested", over = {}) => ({
+      id: `r${n}`,
+      kind: "member" as const,
+      name: `Rev ${n}`,
+      verdict,
+      versionNumber: verdict === "none" ? null : 2,
+      note: null,
+      current: true,
+      me: false,
+      ...over,
+    });
+    const names = (panel: HTMLElement) =>
+      [...panel.querySelectorAll(".rv-reviewers li .rv-name")].map((e) => e.textContent);
+
+    it("sits right under the next-step card, above the owner's actions and History", () => {
+      const { panel } = mountPanel({
+        reviewers: [reviewer(1, "approved")],
+        can: { ...payload(2).can, review: false, archive: true },
+        events: [
+          {
+            id: "e1",
+            kind: "submitted",
+            actorName: "Olive",
+            fromState: "draft",
+            toState: "in_review",
+            versionNumber: 2,
+            note: null,
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      });
+      const headings = [...panel.querySelectorAll("h3")].map((e) => e.textContent);
+      expect(headings.indexOf("Reviewers")).toBeGreaterThanOrEqual(0);
+      expect(headings.indexOf("Reviewers")).toBeLessThan(headings.indexOf("History"));
+      const owner = headings.indexOf("Owner actions");
+      if (owner >= 0) expect(headings.indexOf("Reviewers")).toBeLessThan(owner);
+      const card = panel.querySelector(".rv-card")!;
+      const list = panel.querySelector(".rv-reviewers")!;
+      expect(card.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("lists who has not answered first, then changes requested, then approved; an older verdict counts as none", () => {
+      const { panel } = mountPanel({
+        reviewers: [
+          reviewer(1, "approved"),
+          reviewer(2, "changes_requested"),
+          reviewer(3, "none"),
+          reviewer(4, "approved", { current: false }),
+          reviewer(5, "approved"),
+        ],
+      });
+      expect(names(panel)).toEqual(["Rev 3", "Rev 4", "Rev 2", "Rev 1", "Rev 5"]);
+    });
+
+    it("more than five: the first five and Show all N reviewers, which opens in place and stays open on a redraw", () => {
+      const many = Array.from({ length: 8 }, (_, i) => reviewer(i + 1, i < 2 ? "none" : "approved"));
+      const { panel, p } = mountPanel({ reviewers: many });
+      expect(names(panel)).toHaveLength(5);
+      expect(names(panel).slice(0, 2)).toEqual(["Rev 1", "Rev 2"]);
+      const all = button(panel, "Show all 8 reviewers")!;
+      expect(all.getAttribute("aria-expanded")).toBe("false");
+      all.click();
+      expect(names(panel)).toHaveLength(8);
+      const fewer = button(panel, "Show fewer")!;
+      expect(fewer.getAttribute("aria-expanded")).toBe("true");
+      // A live update redraws the panel: the list stays open.
+      p.apply({ ...payload(2), can: { ...payload(2).can, review: false }, reviewers: many });
+      expect(names(panel)).toHaveLength(8);
+      button(panel, "Show fewer")!.click();
+      expect(names(panel)).toHaveLength(5);
+      // Five or fewer: no control.
+      const { panel: few } = mountPanel({ reviewers: many.slice(0, 5) });
+      expect(button(few, "Show all 5 reviewers")).toBeUndefined();
+      expect(names(few)).toHaveLength(5);
+    });
+
+    it("a long note shows its start and more, which opens it in place; a short one shows whole", () => {
+      const long = "Good direction overall. ".repeat(12).trim();
+      const { panel } = mountPanel({
+        reviewers: [reviewer(1, "approved", { note: long }), reviewer(2, "approved", { note: "Fine." })],
+      });
+      const notes = [...panel.querySelectorAll<HTMLElement>(".rv-reviewers .rv-note")];
+      expect(notes[0].classList.contains("clamped")).toBe(true);
+      expect(notes[0].textContent).toContain(long);
+      const more = button(panel, "more")!;
+      expect(more.getAttribute("aria-expanded")).toBe("false");
+      more.click();
+      const opened = panel.querySelector<HTMLElement>(".rv-reviewers .rv-note")!;
+      expect(opened.classList.contains("clamped")).toBe(false);
+      expect(button(panel, "less")?.getAttribute("aria-expanded")).toBe("true");
+      expect(notes[1].classList.contains("clamped")).toBe(false);
+      expect(panel.querySelectorAll(".rv-reviewers .rv-note-more")).toHaveLength(1);
+    });
+  });
+
   // Critic check G5: nothing is edited in done or stopped work until a person reopens it.
   it("done or stopped work locks the page, and its banner says to reopen it from Projects", () => {
     for (const [ended, word] of [
@@ -829,6 +925,19 @@ describe("ReviewPanel: review states", () => {
     expect(lockBanner.textContent).toContain("Open the new Critique");
     // Its top-bar pill reads as ended work (critic round 13): the work state's class greys the dot, not in review's.
     expect(banner.classList.contains("work-stopped")).toBe(true);
+  });
+
+  it("a stage built again says so on its new copy, linking the stopped one (critic round 13)", () => {
+    const { panel } = mountPanel({
+      state: "in_review",
+      rebuiltFrom: { documentId: "c1", title: "Critique", version: 2, pagePath: "/d/c1" },
+    });
+    const line = panel.querySelector(".rv-rebuilt-from")!;
+    expect(line.textContent).toBe(
+      "Built again from v2 of its brief, in place of an earlier copy that was stopped. Open the earlier Critique",
+    );
+    expect(line.querySelector("a")?.getAttribute("href")).toBe("/d/c1");
+    expect(mountPanel({ state: "in_review" }).panel.querySelector(".rv-rebuilt-from")).toBeNull();
   });
 
   it("review order (#721 E3): 'Do this after <input>.' above the verdict buttons, linked, only while a verdict is owed", () => {

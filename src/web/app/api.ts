@@ -252,6 +252,8 @@ export interface ReviewPayload {
   workEnded?: "stopped" | "completed";
   /** Stopped by a redo: its stage is being built again from a new version of its brief. */
   workRebuilt?: boolean;
+  /** A stage built again, on its new copy (critic round 13): the stopped copy it replaced and the brief version. */
+  rebuiltFrom?: { documentId: string; title: string; version: number; pagePath: string };
   /** With workRebuilt, once written: the stage's new copy. */
   rebuiltInto?: { documentId: string; title: string; pagePath: string };
   /** While an agent's close decides the state: who, at which level and tier. */

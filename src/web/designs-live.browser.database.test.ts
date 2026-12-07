@@ -1020,7 +1020,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       });
       const a = await open(cookie, documentId);
       const b = await open(secondCookie, documentId);
-      const aName = ((await a.locator(".who-am-i").textContent()) ?? "").replace(/^Signed in as /, "");
+      const aName = ((await a.locator("button.account-button").getAttribute("title")) ?? "").replace(
+        /^Signed in as /,
+        "",
+      );
       await a.frameLocator(CANVAS).locator("h1").first().click();
       await expect.poll(() => b.locator(".people .who span").first().textContent(), { timeout: 10_000 }).toBe(aName);
       // Bo edits a paragraph; Ann edits the heading, then undoes: Bo's paragraph stays.
