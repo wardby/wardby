@@ -75,7 +75,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await o.getByRole("checkbox", { name: "Ada Member" }).check();
       await o.getByRole("checkbox", { name: "Bo Member" }).check();
       await o.locator(".rv-form").getByRole("button", { name: "Submit for review" }).click();
-      await expect.poll(() => banner(o)).toContain("Waiting · v1 · 0 of 2 reviewers approved");
+      await expect.poll(() => banner(o)).toContain("Waiting · v1 · 0 of 2 approved");
       expect(await o.locator(".rv-reviewers li").allTextContents()).toEqual([
         expect.stringContaining("No verdict yet"),
         expect.stringContaining("No verdict yet"),
@@ -85,14 +85,14 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await a.getByRole("tab", { name: "Review" }).click();
       await a.getByRole("textbox", { name: "Your note (optional): sent with your verdict" }).fill("Looks right");
       await a.getByRole("button", { name: "Approve v1", exact: true }).click();
-      await expect.poll(() => banner(o)).toContain("1 of 2 reviewers approved");
+      await expect.poll(() => banner(o)).toContain("1 of 2 approved");
       await reviewDocument(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         viewer: { kind: "principal", principalId: d.principalIds.second },
         verdict: "approve",
         versionNumber: 1,
       });
-      await expect.poll(() => banner(o)).toContain("Done · Accepted · v1 · 2 of 2 reviewers approved");
+      await expect.poll(() => banner(o)).toContain("Done · Accepted · v1 · 2 of 2 approved");
       await expect.poll(() => editable(o)).toBe("false");
       expect(await o.locator(".toolbar").isVisible()).toBe(false);
       // Locked: comments are sent to no one, so Comment is not the top bar's main action (#721).
@@ -103,7 +103,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       // Reopen is a confirm step: the first click only opens it.
       await o.locator(".rv-panel").getByRole("button", { name: "Reopen for review" }).click();
       await o.getByRole("button", { name: "Reopen", exact: true }).click();
-      await expect.poll(() => banner(o)).toContain("Waiting · v2 · 0 of 2 reviewers approved");
+      await expect.poll(() => banner(o)).toContain("Waiting · v2 · 0 of 2 approved");
       await expect.poll(() => shownVersion(o)).toBe("v2");
       await expect.poll(() => editable(o)).toBe("true");
       await expect.poll(commentClass).toContain("primary");
@@ -1011,11 +1011,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await confirm.isDisabled()).toBe(true);
       await o.getByRole("textbox", { name: "Force approve note" }).fill("Deadline");
       await confirm.click();
-      await expect
-        .poll(() => banner(o))
-        .toContain(
-          "Done · Accepted (forced by Olive Owner) · Ada Member had requested changes on v1 · Bo Member had not reviewed v1",
-        );
+      await expect.poll(() => banner(o)).toContain("Done · Accepted (forced by Olive Owner) · v1");
+      // The pill stays short (critic round 14); the whole line, with who was overridden, is on hover.
+      expect(await o.locator(".topbar .rb-text").getAttribute("title")).toBe(
+        "Done · Accepted (forced by Olive Owner) · Ada Member had requested changes on v1 · Bo Member had not reviewed v1",
+      );
     }, 90_000);
 
     it("a newer version shown live counts as read: Approve vN and Show changes since the reviewer's last verdict; a lost race keeps the note and one click approves vN", async () => {

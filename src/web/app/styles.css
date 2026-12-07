@@ -1134,11 +1134,10 @@ img.ProseMirror-separator {
 .topbar .review-banner {
   position: relative;
   flex-wrap: nowrap;
-  /* Never squeezed: the title and crumbs give way first, so "In review · 0 of 3 verdicts in" and "Stopped" show
-     whole (critic round 13, Review tab feedback). Only a status longer than the pill's own cap is cut, with the full
-     text on hover; a narrow screen wraps the top bar instead (max-width: 900px). */
-  flex-shrink: 0;
-  min-width: 0;
+  /* It gives way with the title, but never below its own text up to 13rem (--status-ch, the status's length, set
+     by review-ui): "Stopped · v1" and "In review · 0 of 3 verdicts in" always show whole (critic rounds 13 and 14),
+     and only a longer status is cut, with the full text on hover. A narrow screen wraps the top bar (900px). */
+  min-width: min(calc(var(--status-ch, 0) * 0.95ch + 2.4rem), 13rem);
   padding: 0;
   border: 0;
   background: transparent;
@@ -1149,7 +1148,8 @@ img.ProseMirror-separator {
   align-items: center;
   gap: 0.45rem;
   min-width: 0;
-  max-width: 22rem;
+  /* Room for "Working · changes requested · v12 · 10 of 12 approved" (critic round 14); longer lines are cut. */
+  max-width: 27rem;
   padding: 0.15rem 0.65rem;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -1536,6 +1536,10 @@ a.plan-review:hover .plan-state {
   line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+.rv-counts {
+  margin: -0.35rem 0 0.4rem;
+  font-size: 0.82rem;
 }
 .rv-note-more,
 .rv-reviewers-toggle {

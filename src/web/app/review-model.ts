@@ -145,7 +145,7 @@ export const docStateText = (
 const NO_PROGRESS = new Set<ReviewState>(["draft", "archived", "rejected", "finished", "replaced"]);
 
 /** What follows the badge in the banner: the version and, while reviewers matter, how many approved. */
-export function bannerTail(r: ReviewPayload): string {
+export function bannerTail(r: ReviewPayload, short = false): string {
   // A held dependent is not this document's state (#721 R8-1): the panel shows it on its own line, not here.
   const head = `v${r.currentVersion}`;
   if (NO_PROGRESS.has(r.state) || r.progress.total === 0) return `${head}`;
@@ -155,7 +155,34 @@ export function bannerTail(r: ReviewPayload): string {
   const ended = [WORK_STATE_LABELS.completed, WORK_STATE_LABELS.stopped];
   if (r.stateLine && ended.includes(r.stateLine.label)) return `${head}`;
   // In a loop's set (it has a stage), the count names this document by its stage: other documents' reviews are near.
+  if (short) return `${head} · ${r.progress.approved} of ${r.progress.total} approved`;
   return `${head} · ${reviewersApprovedText(r.progress.approved, r.progress.total, r.set?.countStage)}`;
+}
+
+/**
+ * The top bar's pill: the banner line, short enough to read whole beside the title (critic round 14): the count
+ * drops "reviewers" and the stage name, and a forced acceptance keeps its notes for the Review tab. The full line
+ * stays on hover and in the Review tab.
+ */
+export function pillText(r: ReviewPayload): string {
+  if (r.state === "approved" && r.forced) {
+    return `${stateText("approved", null)} (forced by ${r.forced.byName}) · v${r.currentVersion}`;
+  }
+  return `${badgeText(r)} · ${bannerTail(r, true)}`;
+}
+
+/** Every verdict on the current version, under the Reviewers heading (critic round 14): not only the approvals. */
+export function verdictCountsText(reviewers: readonly { verdict: string; current: boolean }[]): string {
+  const approved = reviewers.filter((x) => x.current && x.verdict === "approved").length;
+  const changes = reviewers.filter((x) => x.current && x.verdict === "changes_requested").length;
+  const waiting = reviewers.length - approved - changes;
+  return [
+    approved ? `${approved} approved` : null,
+    changes ? `${changes} requested changes` : null,
+    waiting ? `${waiting} waiting` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export function bannerText(r: ReviewPayload): string {
