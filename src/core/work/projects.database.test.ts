@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import { createDocument } from "../documents/service.js";
+import { stageAfterUnchecked } from "../documents/next-stage.js";
 import { inputsOfSets } from "./chains.js";
 import { getProject, listProjects } from "./projects.js";
 import { listWork, type WorkList } from "./rows.js";
@@ -104,7 +105,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
         routerRunId: routerRun,
         outcome: "started",
         setId: job.setId ?? null,
-        documentId: job.documentId,
+        // A set's job names the set only (production writes documentId null when setId is set).
+        documentId: job.setId ? null : job.documentId,
       },
     });
     return (await db.run.create({ data: { agentId: writer, status: "succeeded", parentRunId: routerRun } })).id;
@@ -356,6 +358,24 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
         [critique, []],
       ]),
     );
+  });
+
+  it("get_project strip and Next name the same next document", async () => {
+    const owner = await fresh("agree-owner");
+    const brief = await doc(owner, "Brief agree");
+    const dirs = await stage(owner, "Directions agree", await startedFrom({ documentId: brief }));
+    const overview = await doc(owner, "Overview agree", dirs);
+    const crit = await stage(owner, "Critique agree", await startedFrom({ setId: dirs, documentId: overview }));
+    const critique = await doc(owner, "Critique agree", crit);
+    // The proposer links the brief, not the Critique.
+    const prop = await stage(owner, "Proposal agree", await startedFrom({ setId: crit, documentId: critique }));
+    await doc(owner, "Proposal agree", prop, `# P\n\n[brief](/d/${brief})\n`);
+
+    const stages = (await getProject(db, owner, { work: dirs }))!.strip.stages.filter((st) => st.setId !== null);
+    expect(stages.map((st) => st.setId)).toEqual([dirs, crit, prop]);
+    for (const st of stages) expect(st.href).not.toBeNull();
+    expect((await stageAfterUnchecked(db, overview))?.setId).toBe(crit);
+    expect((await stageAfterUnchecked(db, critique))?.setId).toBe(prop);
   });
 
   it("an origin set the viewer cannot read is a stage with no name or link, and does not name the project", async () => {

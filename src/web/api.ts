@@ -11,6 +11,7 @@
  * any viewer, member or guest is ever part of a response. Review names and notes are stored redacted (review.ts).
  */
 import { inputsAgentCouldNotOpen } from "../core/documents/input-reach.js";
+import { routedEver, stageAfter } from "../core/documents/next-stage.js";
 import { briefFeatureNameOf, briefOfSet } from "../core/work/feature-names.js";
 import { draftPartOf, partOfTitle } from "../core/documents/draft-part-of.js";
 import { listedStateMarks } from "../core/documents/state-facts.js";
@@ -209,9 +210,11 @@ export async function documentPayload(
     plan.planSet = await withBriefInput(deps, plan.planSet, basedOn);
   // A document's next stage (#721 E6, R7-5), closed or reopened: the stage it was carried into, else the first stage
   // written from it that the viewer reads.
+  // Read from what its router started (#721 R8-1); a chain people built with no router keeps the link rule.
   const nextStage = member
-    ? ((await nextStageOf(deps, documentId, document.setId, viewer, review)) ??
-      (await startedStageOf(deps, review.routing?.handoff?.started?.setId ?? null, viewer)))
+    ? (await routedEver(deps.db, documentId))
+      ? await stageAfter(deps.db, documentId, viewer).then((n) => (n ? { id: n.documentId, title: n.title } : null))
+      : await nextStageOf(deps, documentId, document.setId, viewer, review)
     : null;
   return {
     document: {
@@ -280,23 +283,6 @@ async function nextStageOf(
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, title: true },
-  });
-  for (const d of docs) if ((await documentAccess(deps.db, d.id, viewer)) !== "none") return d;
-  return null;
-}
-
-/** A brief's first stage (#721 R7-5): the oldest live document of the set its hand-off started that the viewer reads. */
-async function startedStageOf(
-  deps: WebDeps,
-  setId: string | null,
-  viewer: Viewer,
-): Promise<{ id: string; title: string } | null> {
-  if (!setId) return null;
-  const docs = await deps.db.document.findMany({
-    where: { setId, reviewState: { notIn: ["archived", "replaced"] } },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, title: true },
-    take: 20,
   });
   for (const d of docs) if ((await documentAccess(deps.db, d.id, viewer)) !== "none") return d;
   return null;

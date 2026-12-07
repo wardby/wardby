@@ -10,6 +10,9 @@ import { createPrismaClient } from "../db.js";
 import type { Viewer } from "./access.js";
 import { createDocument } from "./service.js";
 import { stageAfter, stageAfterUnchecked } from "./next-stage.js";
+import { documentPayload } from "../../web/api.js";
+import type { WebDeps } from "../../web/context.js";
+import { writtenFrom } from "./late-notes.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("stage after a document (database)", { timeout: 30_000 }, () => {
   const db = createPrismaClient();
@@ -70,8 +73,9 @@ describe.skipIf(!process.env.DATABASE_URL)("stage after a document (database)", 
         routerAgentId: router,
         routerRunId: routerRun,
         outcome: "started",
+        // A set's job names the set only (production writes documentId null when setId is set).
         setId: job.setId ?? null,
-        documentId: job.documentId,
+        documentId: job.setId ? null : job.documentId,
       },
     });
     return (await db.run.create({ data: { agentId: writer, status: "succeeded", parentRunId: routerRun } })).id;
@@ -131,11 +135,76 @@ describe.skipIf(!process.env.DATABASE_URL)("stage after a document (database)", 
     expect(await stageAfter(db, b, { kind: "principal", principalId: owner, shareLinkId: "x" })).toBeNull();
   });
 
+  it("next_after_ignores_an_earlier_set_the_router_only_wrote_into", async () => {
+    const b = await brief(`Brief: backwards ${s}`);
+    const first = await stage(`backwards-a-${s}`, await startedFrom({ documentId: b }));
+    const overview = await doc("Overview backwards", { setId: first });
+    const critSet = await stage(`backwards-crit-${s}`, await startedFrom({ setId: first, documentId: overview }));
+    const critique = await doc("Critique backwards", { setId: critSet });
+    // Changes requested on the Critique: its router reruns the explorer, which writes v2 of the Overview.
+    const rerun = await startedFrom({ setId: critSet, documentId: critique });
+    await db.documentVersion.updateMany({ where: { documentId: overview }, data: { runId: rerun } });
+    expect(await stageAfter(db, critique, as(owner))).toBeNull();
+  });
+
+  it("next_after_is_the_first_set_one_run_made", async () => {
+    const b = await brief(`Brief: one run ${s}`);
+    const lead = await startedFrom({ documentId: b });
+    const firstSet = await stage(`onerun-a-${s}`, lead);
+    const overview = await doc("Overview one run", { setId: firstSet });
+    const sub = (await db.run.create({ data: { agentId: writer, status: "succeeded", parentRunId: lead } })).id;
+    const later = await stage(`onerun-b-${s}`, sub);
+    await doc("Sub-run notes", { setId: later });
+    expect((await stageAfter(db, b, as(owner)))?.documentId).toBe(overview);
+  });
+
+  it("next_after_skips_rejected_and_prefers_the_document_in_review", async () => {
+    const b = await brief(`Brief: pick ${s}`);
+    const set = await stage(`pick-${s}`, await startedFrom({ documentId: b }));
+    const rejected = await doc("Overview v1 rejected", { setId: set });
+    await db.document.update({ where: { id: rejected }, data: { reviewState: "rejected" } });
+    await doc("Scratch notes", { setId: set });
+    const inReview = await doc("Overview in review", { setId: set });
+    await db.document.update({ where: { id: inReview }, data: { reviewState: "in_review" } });
+    expect((await stageAfter(db, b, as(owner)))?.documentId).toBe(inReview);
+  });
+
   it("next_after_none_before_any_document", async () => {
     const b = await brief(`Brief: empty ${s}`);
     await stage(`empty-${s}`, await startedFrom({ documentId: b }));
     expect(await stageAfter(db, b, as(owner))).toBeNull();
     const c = await brief(`Brief: nothing ${s}`);
     expect(await stageAfterUnchecked(db, c)).toBeNull();
+  });
+  it("document page Next on a Critique names the Proposal when the Proposal links only the brief", async () => {
+    const web = { db, cipher } as unknown as WebDeps;
+    const b = await brief(`Brief: page ${s}`);
+    const critSet = await stage(`page-critique-${s}`, await startedFrom({ documentId: b }));
+    const critique = await doc("Critique page", { setId: critSet });
+    const propSet = await stage(`page-proposal-${s}`, await startedFrom({ setId: critSet, documentId: critique }));
+    const proposal = await doc("Proposal page", { setId: propSet, markdown: `# P\n\n[brief](/d/${b})\n` });
+    expect((await documentPayload(web, critique, as(owner), false)).nextStage).toEqual({
+      id: proposal,
+      title: "Proposal page",
+    });
+  });
+
+  it("brief page Next names the overview, never a draft", async () => {
+    const web = { db, cipher } as unknown as WebDeps;
+    const b = await brief(`Brief: page drafts ${s}`);
+    const set = await stage(`page-dirs-${s}`, await startedFrom({ documentId: b }));
+    await doc("Direction A page", { setId: set, option: "A", markdown: `# A\n\n[brief](/d/${b})\n` });
+    expect((await documentPayload(web, b, as(owner), false)).nextStage).toBeUndefined();
+    const overview = await doc("Directions overview page", { setId: set });
+    expect((await documentPayload(web, b, as(owner), false)).nextStage?.id).toBe(overview);
+  });
+
+  it("the too-late line names the stage the router started, not a document that only links the input", async () => {
+    const b = await brief(`Brief: late ${s}`);
+    const set = await stage(`late-dirs-${s}`, await startedFrom({ documentId: b }));
+    const overview = await doc("Overview late", { setId: set, markdown: `# O\n\n[brief](/d/${b})\n` });
+    // A draft written later links the brief too: the newest linking document, but not the stage.
+    await doc("Direction A late", { setId: set, option: "A", markdown: `# A\n\n[brief](/d/${b})\n` });
+    expect((await writtenFrom(db, b, as(owner)))?.id).toBe(overview);
   });
 });

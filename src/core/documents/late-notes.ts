@@ -22,6 +22,7 @@
 import type { PrismaClient } from "#prisma";
 import { documentAccess, type Viewer } from "./access.js";
 import { principalNames } from "./comments.js";
+import { routedEver, stageAfter } from "./next-stage.js";
 import { dependentsOf } from "./dependents.js";
 import { liveAgentWhere } from "../live-agent.js";
 import type { SetInputView } from "../plans/set-view.js";
@@ -210,7 +211,10 @@ export async function writtenFrom(
   viewer: Viewer,
 ): Promise<(WrittenFrom & { id: string; startedAt: Date }) | null> {
   if (viewer.kind !== "principal" || viewer.shareLinkId !== undefined) return null;
-  const ids = await dependentsOf(db, inputId, WRITTEN_FROM_MAX);
+  // What its router started (#721 R8-1), the same stage the page's Next names; a chain people built keeps links.
+  const ids = (await routedEver(db, inputId))
+    ? await stageAfter(db, inputId, viewer).then((n) => (n ? [n.documentId] : []))
+    : await dependentsOf(db, inputId, WRITTEN_FROM_MAX);
   if (ids.length === 0) return null;
   const docs = await db.document.findMany({
     where: { id: { in: ids } },
