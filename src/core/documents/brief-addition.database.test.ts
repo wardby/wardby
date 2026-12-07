@@ -8,7 +8,13 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import type { Viewer } from "./access.js";
-import { addToBriefText, briefHeldDraftText, handAgainAfterEditText } from "./brief-addition-words.js";
+import {
+  addToBriefText,
+  briefEditHoldText,
+  briefHeldDraftText,
+  briefWorkHeldDraftText,
+  handAgainAfterEditText,
+} from "./brief-addition-words.js";
 import { finishDocument } from "./finish.js";
 import { getReviewView } from "./review.js";
 import { createDocument, publishVersion } from "./service.js";
@@ -90,7 +96,8 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
   it("too late to take back: Add to the brief says what an edit does; its new version is a draft that says what finishing does", async () => {
     const id = await brief(`Brief: split shipments ${s}`);
     await finishDocument(db, cipher, { documentId: id, viewer: asOwner });
-    await started(id);
+    // Its agent ran and wrote no stage: nothing could hold an edit, so the finish routes as before.
+    await started(id, "succeeded");
     let view = await getReviewView(db, id, asOwner, cipher);
     expect(view.can.takeBack).toBe(false);
     expect(view.can.addToBrief).toBe(true);
@@ -182,6 +189,33 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
     });
     view = await getReviewView(db, id, asOwner, cipher);
     expect(view.handAgainAfterEdit).toBe(briefHeldDraftText("Directions", 2));
+    // Its draft is not offered "Finish and hand to <router>": finishing hands nothing on (Fable I2).
+    expect(view.routing?.finishRoutes).toBe(false);
+    expect(view.routing?.finishHeldBy).toBe("Directions");
+    expect(reviewPayload(view).finishHeldBy).toBe("Directions");
     expect(view.handAgainAfterEdit).not.toContain("hands it to");
+    // Finishing v2 hands nothing on: the brief keeps its earlier hand-off (still too late to take back, still Add to
+    // the brief), never "Handed to <router>" again.
+    await finishDocument(db, cipher, { documentId: id, viewer: asOwner });
+    view = await getReviewView(db, id, asOwner, cipher);
+    expect(view.can.takeBack).toBe(false);
+    expect(view.addToBrief).toBe(briefEditHoldText("Directions"));
+  });
+
+  it("the agent still writing before any stage: an edit holds its work, never handed on again", async () => {
+    const id = await brief(`Brief: still writing ${s}`);
+    await finishDocument(db, cipher, { documentId: id, viewer: asOwner });
+    await started(id, "running");
+    let view = await getReviewView(db, id, asOwner, cipher);
+    expect(view.addToBrief).toBe(briefEditHoldText("the work"));
+    await publishVersion(db, cipher, {
+      documentId: id,
+      markdown: "# v2",
+      via: "editor",
+      createdById: owner,
+      expectedNumber: 1,
+    });
+    view = await getReviewView(db, id, asOwner, cipher);
+    expect(view.handAgainAfterEdit).toBe(briefWorkHeldDraftText(2));
   });
 });

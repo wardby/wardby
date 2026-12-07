@@ -37,3 +37,10 @@ export const briefEditHoldText = (stage: string): string =>
  */
 export const briefHeldDraftText = (stage: string, version: number): string =>
   `${stage} is on hold for this edit: on ${stage}, choose to redo it from v${version} or keep it.`;
+
+/**
+ * A brief edited while the agent its router started is still writing, before any stage is in review (#721 R8-4):
+ * finishing it hands nothing on, and that work goes on hold for the edit once it is in review. `version` is the edit's.
+ */
+export const briefWorkHeldDraftText = (version: number): string =>
+  `Finishing v${version} hands nothing on: the work already started goes on hold for it once it is in review, and you choose there to redo it or keep it.`;

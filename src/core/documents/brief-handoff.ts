@@ -12,6 +12,7 @@
  */
 import type { PrismaClient } from "#prisma";
 import { liveAgentWhere } from "../live-agent.js";
+import { briefEditLanding } from "./next-stage.js";
 
 /** How long a finish with no job yet still reads as "handed to its router" (the hook writes the job after commit). */
 export const HANDOFF_FRESH_MS = 2 * 60_000;
@@ -84,7 +85,9 @@ export async function briefHandoffs(
   const routerOfDoc = new Map(rows.map((r) => [r.id, r.routerAgentId]));
   const lastFinish = new Map<string, { id: string; createdAt: Date }>();
   for (const e of events) if (!lastFinish.has(e.documentId)) lastFinish.set(e.documentId, e);
-  const eventIds = [...lastFinish.values()].map((e) => e.id);
+  // Every finish's job: a finish that handed nothing on (an edit that landed on a running project, #721 R8-4) leaves
+  // the brief with the hand-off of the finish before it.
+  const eventIds = events.map((e) => e.id);
   const jobs = eventIds.length
     ? await db.reviewJob.findMany({
         where: { reviewEventId: { in: eventIds } },
@@ -154,8 +157,12 @@ export async function briefHandoffs(
 
   for (const d of finished) {
     if (!routerOfDoc.has(d.id)) continue; // in a set or plan after all
-    const finish = lastFinish.get(d.id);
+    let finish = lastFinish.get(d.id);
     if (!finish) continue;
+    if (!jobOf.has(finish.id)) {
+      const earlier = events.find((e) => e.documentId === d.id && jobOf.has(e.id));
+      if (earlier && (await briefEditLanding(db, d.id)) !== null) finish = earlier;
+    }
     const job = jobOf.get(finish.id);
     if (!job) {
       const own = routerOfDoc.get(d.id);

@@ -1410,6 +1410,7 @@ export class ReviewPanel {
     const name = routing.router.name;
     // Routed with its group, but that job is past the view's newest jobs: no outcome to show.
     if (viaGroup) return { lines: [handedWithGroupText(name)], pending: false };
+    if (routing.finishHeldBy) return { lines: [], pending: false };
     if (routing.finishRoutes === false) return { lines: [`${groupWaitText(name)}.`], pending: false };
     // Measured on the server's clock (the view's `now`), never this browser's.
     const now = routing.now ? Date.parse(routing.now) : Date.now();

@@ -435,3 +435,15 @@ describe("a draft option's request for changes keeps the plain words (#721 R8-5)
     expect(w.lastChangesLineText("r")).toContain("sends this back");
   });
 });
+
+describe("Redo of a stage held by its brief's edit says what it closes (#721 R8-4)", () => {
+  it("the confirm names the later stages closing; a plain rewrite's does not", async () => {
+    const w = await import("./state.js");
+    const base = { agent: "explorer", name: "Directions", stage: true, version: 1 };
+    const inputs = [{ title: "Brief", from: 1, to: 2, inReview: false }];
+    expect(
+      w.rewriteConfirmText({ ...base, h: { inputs, verdicts: [], brief: { stage: "Directions", version: 2 } } }),
+    ).toContain("Every later stage built on it closes as replaced: the loop builds them again once it is approved.");
+    expect(w.rewriteConfirmText({ ...base, h: { inputs, verdicts: [] } })).not.toContain("closes as replaced");
+  });
+});

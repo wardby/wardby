@@ -15,9 +15,10 @@ import {
   addToBriefText,
   briefEditHoldText,
   briefHeldDraftText,
+  briefWorkHeldDraftText,
   handAgainAfterEditText,
 } from "./brief-addition-words.js";
-import { briefProjectLive } from "./next-stage.js";
+import { BRIEF_WORK_LABEL, briefEditLanding } from "./next-stage.js";
 
 export interface BriefAddition {
   addToBrief: string | null;
@@ -63,7 +64,11 @@ export async function briefAdditionOf(
       select: { currentVersion: { select: { number: true } } },
     });
     const n = current?.currentVersion?.number;
-    if (n !== undefined) return { addToBrief: null, handAgainAfterEdit: briefHeldDraftText(stage, n) };
+    if (n !== undefined)
+      return {
+        addToBrief: null,
+        handAgainAfterEdit: stage === BRIEF_WORK_LABEL ? briefWorkHeldDraftText(n) : briefHeldDraftText(stage, n),
+      };
   }
   const version = await finishVersion(db, h.finishedEventId);
   return version === null
@@ -80,12 +85,10 @@ async function finishVersion(db: PrismaClient, eventId: string): Promise<number 
 }
 
 /**
- * The label of the first stage the hand-off started, while the brief's project is going (#721 R8-4): an edit then puts
- * that stage on hold instead of being handed on. Null before a labelled stage exists, or once the project ended: the
- * finish then routes as before, and the earlier words hold.
+ * The label of the stage an edit of the brief lands on (#721 R8-4, next-stage.ts briefEditLanding): it goes on hold
+ * instead of the brief being handed on. Null where nothing could hold the edit: the finish then routes as before, and
+ * the earlier words hold. The hand-off is unused (the landing reads the routing facts itself); kept for the signature.
  */
-async function liveStage(db: PrismaClient, briefId: string, h: BriefHandoff): Promise<string | null> {
-  const stage = h.started?.stage ?? null;
-  if (stage === null) return null;
-  return (await briefProjectLive(db, briefId)) ? stage : null;
+async function liveStage(db: PrismaClient, briefId: string, _h: BriefHandoff): Promise<string | null> {
+  return (await briefEditLanding(db, briefId))?.label ?? null;
 }

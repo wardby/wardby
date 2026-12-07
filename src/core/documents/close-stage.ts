@@ -228,7 +228,8 @@ export async function closeStage(
       approved.length = 0;
       await assertSetClosable(tx);
       const open = await tx.document.findMany({
-        where: { setId, reviewState: { in: [...OPEN_STATES] } },
+        // A redo replaces what was decided on the old version too (approved, finished): it is all written again.
+        where: { setId, reviewState: { in: redo ? [...OPEN_STATES, "approved", "finished"] : [...OPEN_STATES] } },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: { id: true, option: true },
       });
@@ -321,7 +322,8 @@ export async function closeStage(
             note,
             // Not a quality judgement: agent levels skip it (and the badge reads Done · Declined). On a replaced
             // close it marks the loop's carry ("Carried into <title>"), never a person's Mark replaced by.
-            declinedBy: "stage" as const,
+            // A redo is not the loop's carry: its documents read replaced by the redone stage, never "Carried into".
+            declinedBy: redo ? undefined : ("stage" as const),
             // As a reject: a declined document leaves its set's count; reopen puts it back.
             extra: input.byDocumentId
               ? { replacedBy: { connect: { id: input.byDocumentId } } }

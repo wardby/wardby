@@ -1852,7 +1852,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
 
   describe("editing a handed-off brief (#721 R8-4)", () => {
     /** A brief handed off: v1 finished and routed, its router's agent made the Directions set with an overview in review. */
-    const handedOff = async (title: string) => {
+    const handedOff = async (title: string, o: { linkBrief?: boolean } = {}) => {
       const brief = await doc({ title });
       await routed(brief);
       await finishDocument(db, cipher, { documentId: brief, viewer: as(owner) });
@@ -1877,7 +1877,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
         await createDocument(db, cipher, {
           ownerId: owner.id,
           title: "Directions overview",
-          markdown: `# Overview\n\nFrom the [brief](/d/${brief}).`,
+          markdown: o.linkBrief === false ? "# Overview\n\nNo links." : `# Overview\n\nFrom the [brief](/d/${brief}).`,
           agentId: writer,
           setId: set,
           runId: explorer.id,
@@ -1907,6 +1907,49 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       expect(await db.reviewJob.count({ where: { documentId: brief } })).toBe(1);
       const hold = await documentHold(db, overview);
       expect(hold?.inputs.map((i) => [i.id, i.from, i.to])).toEqual([[brief, 1, 2]]);
+    });
+
+    // An edit lands only where it can go on hold (Fable C1): else the finish routes as before, never swallowed.
+    const routesAgain = async (brief: string) => {
+      const before = calls.length;
+      await finishV2(brief);
+      expect(calls.length).toBe(before + 1);
+      expect(await db.reviewJob.count({ where: { documentId: brief, routerRunId: { not: null } } })).toBe(2);
+    };
+    it("the first stage already approved: finishing v2 routes as before", async () => {
+      install();
+      const { brief, overview } = await handedOff("Approved first stage");
+      await db.document.update({ where: { id: overview }, data: { reviewState: "approved" } });
+      await routesAgain(brief);
+    });
+    it("the first stage declined: finishing v2 routes as before", async () => {
+      install();
+      const { brief, overview } = await handedOff("Declined first stage");
+      await db.document.update({ where: { id: overview }, data: { reviewState: "rejected" } });
+      await routesAgain(brief);
+    });
+    it("a first stage not written from the brief: finishing v2 routes as before", async () => {
+      install();
+      const { brief } = await handedOff("Unlinked first stage", { linkBrief: false });
+      await routesAgain(brief);
+    });
+    it("a parked project: finishing v2 routes as before", async () => {
+      install();
+      const { brief, set } = await handedOff("Parked brief");
+      await db.documentSet.update({ where: { id: set }, data: { workState: "parked" } });
+      await routesAgain(brief);
+    });
+    it("the router's agent still running before any stage exists: finishing v2 forks nothing", async () => {
+      install();
+      const brief = await doc({ title: "Early brief" });
+      await routed(brief);
+      await finishDocument(db, cipher, { documentId: brief, viewer: as(owner) });
+      await settle();
+      const job = await db.reviewJob.findFirstOrThrow({ where: { documentId: brief } });
+      await db.run.create({ data: { agentId: writer, status: "running", parentRunId: job.routerRunId! } });
+      const before = calls.length;
+      await finishV2(brief);
+      expect(calls.length).toBe(before);
     });
 
     it("finishing v2 after the project ended queues a router job as before", async () => {

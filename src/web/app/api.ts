@@ -325,6 +325,8 @@ export interface ReviewPayload {
     router: { id: string; name: string } | null;
     /** False when marking it finished now would not reach the router (an alternative whose group is still open). */
     finishRoutes?: boolean;
+    /** A brief whose finish lands on its running project (#721 R8-4): the stage that goes on hold instead. */
+    finishHeldBy?: string;
     /** What usually follows in its router's loop (#721 change 7 item 7); null or absent without one. */
     usuallyNext?: string | null;
     /** A finished alternative's event whose job carried its finish (its own, or the group's completing finish). */

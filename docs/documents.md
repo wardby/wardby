@@ -383,20 +383,25 @@ at a time with **Show all (n)**:
   started <agent>." and the work is stopped from its project.
   Once it is too late to take back, the owner is also offered **Add to the
   brief**; the button puts the cursor in the brief. The edit is the brief's own
-  new version (a draft again). While the project it started is going (a stage
-  it started is not parked, stopped or done), the line beside the button says
+  new version (a draft again). The edit lands on the work the brief started
+  while that work is open: its first stage is not parked, stopped or done, and
+  that stage's reviewed document is a draft, in review or has changes
+  requested and was written from the brief (or, before any stage, the agent
+  the router started is still writing). Then the line beside the button says
   "Editing the brief now puts <stage> on hold: you then choose to redo it from
-  the new version or keep it." The first stage's document in review goes on
-  hold for the new version, and finishing the brief again hands nothing on, so
-  a second project never starts from it. On that stage the owner chooses
-  **Redo the <stage> from v<n>** (its agent rewrites it from the new version,
-  and every later stage built on it closes as replaced by it, reviews and all)
-  or **Keep the <stage>** (Review as is: it and the later stages stay as they
-  are). Before a labelled stage exists, or once the project has ended, the
-  earlier words hold: the agent already working keeps the version it read, and
-  finishing the new version hands it to the router again, which is told what it
-  already started. Over MCP, `get_document`'s `handoff.canAddToBrief`, the same
-  lines in `reviewText`, and `hold.brief` on the held stage.
+  the new version or keep it.", the stage's document goes on hold for the new
+  version, and finishing the brief again hands nothing on (no second project;
+  the brief keeps its earlier hand-off, and its draft is not offered **Finish
+  and hand to <router>**). On the held stage its owner chooses **Redo the
+  <stage> from v<n>** (its agent rewrites it, and every later stage built on
+  it, approved ones included, closes as replaced by it; only the owner's Redo
+  does this, and its confirm says so) or **Keep the <stage>** (Review as is).
+  Where the edit has nowhere to land (the first stage approved or declined,
+  the work parked, stopped or done), the earlier words hold and finishing the
+  new version hands it to the router again, which is told what it already
+  started. Over MCP, `get_document`'s `handoff.canAddToBrief`, the same lines
+  in `reviewText`, `finishHeldBy` on the draft, and `hold.brief` on
+  the held stage.
   Each row has the feature's name (to its project view),
   its set name in grey, the project's stages up to the current one (done and
   current; stages still to come are not drawn), who it is with or waits on in

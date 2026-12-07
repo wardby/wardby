@@ -28,7 +28,7 @@ import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "../wo
 import { redactExactSecretValues } from "../secret-spans.js";
 import { resolveRouter } from "./lineage.js";
 import { isBriefShape } from "../documents/brief-handoff.js";
-import { briefProjectLive } from "../documents/next-stage.js";
+import { briefEditLanding } from "../documents/next-stage.js";
 import { claimJob, continuedJob, countJobStart, routedIssue } from "./jobs.js";
 import { routerTask } from "./task.js";
 import { drainQueuedReviewJobs, reserveRouterSlot } from "./queue.js";
@@ -270,15 +270,15 @@ async function route(
         },
   );
   if (!routerAgentId) return;
-  // A brief finished again while the project its earlier finish started is going (#721 R8-4): nothing is handed on,
-  // so no second project forks from it. Its stages are on hold for the new version (hold.ts), and its owner chooses
-  // there to redo them from it or keep them.
+  // A brief finished again where its edit lands (#721 R8-4, next-stage.ts briefEditLanding): nothing is handed on, so
+  // no second project forks from it. Its first stage is on hold for the new version (hold.ts), and its owner chooses
+  // there to redo it or keep it. Where nothing could hold the edit, the finish routes as before.
   if (
     !set &&
     !planSet &&
     kinds.every((k) => k === "finished") &&
     isBriefShape({ setId: null, planSetId: null, routerAgentId: doc.routerAgentId }) &&
-    (await briefProjectLive(db, doc.id))
+    (await briefEditLanding(db, doc.id)) !== null
   ) {
     return;
   }

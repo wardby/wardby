@@ -8,8 +8,9 @@
  * Every surface that names what came next reads this one rule (the page's Next, the too-late line, the hold line), so
  * they cannot disagree. Ids and titles only: titles are stored text, shown as text by callers.
  */
-import type { PrismaClient } from "#prisma";
+import type { PrismaClient, RunStatus } from "#prisma";
 import { documentAccess, type Viewer } from "./access.js";
+import { setInputIds } from "./set-inputs.js";
 
 export interface StageAfter {
   setId: string;
@@ -168,22 +169,53 @@ export async function routedEver(db: Db, documentId: string): Promise<boolean> {
   return job !== null;
 }
 
+/** Where an edit of a handed-off brief lands (#721 R8-4): the stage it holds, by label, and its reviewed document. */
+export interface BriefEditLanding {
+  /** The stage's label: its set's stage label, else its reviewed document's title; "the work" before any stage. */
+  label: string;
+  setId: string | null;
+  documentId: string | null;
+}
+
+const OPEN_FOR_EDIT = new Set(["draft", "in_review", "changes_requested"]);
+const RUNNING_RUN: RunStatus[] = ["pending", "running"];
+/** The label of the work an edit lands on before any stage exists. */
+export const BRIEF_WORK_LABEL = "the work";
+
 /**
- * Whether a brief's project is still going (#721 R8-4): a set its router started from any finish of it is neither
- * parked, stopped nor done (workState null) and still holds a document that is not archived. A new finish of a brief
- * whose project is going hands nothing on: the stages built on the earlier version go on hold (hold.ts) and its owner
- * chooses there to redo them from the new version or keep them. With no such set the finish routes as before.
+ * Where a new version of a handed-off brief lands (#721 R8-4), the one rule the routing hook (no second project), the
+ * brief's words and Finish button, and the held stage's choices read. Its newest live first stage (not parked, stopped
+ * or done) whose reviewed document is still open (draft, in review, changes requested) and was written from the brief
+ * (the brief is among its set's inputs): that stage goes on hold for the new version, and its owner chooses there to
+ * redo it or keep it. Before any stage exists, an agent its router started that is still running: its work is built
+ * from the old version, and holds when it is submitted. Otherwise null: nothing could hold the edit (the stage was
+ * approved, declined, parked, or the project ended), so a finish routes as before and the router is told what it
+ * already started.
  */
-export async function briefProjectLive(db: Db, briefId: string): Promise<boolean> {
-  const started = await setsStartedBy(db, await routerRunsOf(db, briefId, null));
-  if (started.length === 0) return false;
-  const live = await db.documentSet.findFirst({
-    where: {
-      id: { in: started.map((x) => x.setId) },
-      workState: null,
-      documents: { some: { reviewState: { not: "archived" } } },
-    },
-    select: { id: true },
+export async function briefEditLanding(
+  db: Db & Pick<PrismaClient, "documentFile">,
+  briefId: string,
+): Promise<BriefEditLanding | null> {
+  const runs = await routerRunsOf(db, briefId, null);
+  if (runs.length === 0) return null;
+  const running = async () =>
+    (await db.run.count({ where: { parentRunId: { in: runs }, status: { in: RUNNING_RUN } } })) > 0;
+  const started = await setsStartedBy(db, runs);
+  if (started.length === 0)
+    return (await running()) ? { label: BRIEF_WORK_LABEL, setId: null, documentId: null } : null;
+  const sets = await db.documentSet.findMany({
+    where: { id: { in: started.map((x) => x.setId) } },
+    select: { id: true, workState: true, stage: true },
   });
-  return live !== null;
+  const byId = new Map(sets.map((x) => [x.id, x]));
+  const first = started.map((x) => byId.get(x.setId)).find((x) => x && x.workState === null);
+  if (!first) return null;
+  const reviewed = await reviewedDocumentOf(db, first.id);
+  if (!reviewed)
+    return (await running()) ? { label: first.stage ?? BRIEF_WORK_LABEL, setId: first.id, documentId: null } : null;
+  const doc = await db.document.findUnique({ where: { id: reviewed.id }, select: { reviewState: true } });
+  if (!doc || !OPEN_FOR_EDIT.has(doc.reviewState)) return null;
+  const members = (await db.document.findMany({ where: { setId: first.id }, select: { id: true } })).map((m) => m.id);
+  if (!(await setInputIds(db, members)).includes(briefId)) return null;
+  return { label: first.stage ?? reviewed.title, setId: first.id, documentId: reviewed.id };
 }

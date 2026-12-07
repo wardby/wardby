@@ -1352,8 +1352,11 @@ export function rewriteConfirmText(a: {
       ? names[0]
       : "its changed inputs";
   const budget = a.budgetGroup ? `the ${a.budgetGroup} budget group` : "its budget";
-  return `${a.agent} writes a new version of ${a.stage ? `the ${a.name}` : a.name} from ${from}. It counts against ${budget}. Verdicts on v${a.version} stay, marked "older version".`;
+  return `${a.agent} writes a new version of ${a.stage ? `the ${a.name}` : a.name} from ${from}. It counts against ${budget}. Verdicts on v${a.version} stay, marked "older version".${a.h.brief ? ` ${REDO_CLOSES_TEXT}` : ""}`;
 }
+/** Redo of a stage held by its brief's edit (#721 R8-4): what else it does, said in its confirm. */
+export const REDO_CLOSES_TEXT =
+  "Every later stage built on it closes as replaced: the loop builds them again once it is approved.";
 /** Review as is's confirm. */
 export const reviewAsIsConfirmText = (version: number): string =>
   `Reviewers are asked again about v${version} as it is. Verdicts already given still count.`;

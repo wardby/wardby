@@ -55,7 +55,8 @@ import { lateNotes, type LateNoteNotice, type LateNoteView } from "./late-notes.
 import { documentHold, documentsOfHeldWork, type DocumentHold } from "./hold.js";
 import { recordRewriteAsked } from "./input-changed.js";
 import { assertWorkWritable } from "../work/work-state.js";
-import { closeStage } from "./close-stage.js";
+import { closeStage, stageCloseRefusalOf } from "./close-stage.js";
+import { TERMINAL_RUN_STATUSES } from "../host-status.js";
 import { stageAfterUnchecked } from "./next-stage.js";
 import type { Cipher } from "./review.js";
 
@@ -416,19 +417,37 @@ const REWRITE_LOCK_TIMEOUT_MS = 60_000;
 async function claimRewrite(
   db: PrismaClient,
   deps: DocumentAgentDeps,
-  input: { documentId: string; viewer: Viewer; threadIds: string[]; inputThreadIds?: string[]; instruction?: string },
+  input: {
+    documentId: string;
+    viewer: Viewer;
+    threadIds: string[];
+    inputThreadIds?: string[];
+    instruction?: string;
+    rewrite?: boolean;
+  },
 ): Promise<SendResult> {
-  return db.$transaction(
-    async (tx) => {
+  const { redo, ...out } = await db.$transaction(
+    async (tx): Promise<SendResult & { redo?: true }> => {
       await tx.$executeRaw`SELECT set_config('lock_timeout', ${`${REWRITE_LOCK_TIMEOUT_MS}ms`}, true)`;
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`wardby-rewrite:${input.documentId}`}))`;
       const hold = await documentHold(db, input.documentId);
       // Cleared while this ask waited (a Review as is, or the rewrite already wrote its version): a plain send.
       if (!hold) return sendNow(db, deps, input);
-      return rewriteHeldDocument(db, deps, input, hold);
+      const sent = await rewriteHeldDocument(db, deps, input, hold);
+      // The owner's explicit Redo of a stage held by its brief's edit (#721 R8-4), with its run going (a retry finds
+      // that run and closes what is still open): the later stages built on it close, after the lock is released.
+      const redo =
+        input.rewrite === true &&
+        hold.brief !== null &&
+        input.viewer.kind === "principal" &&
+        input.viewer.principalId === hold.ownerId &&
+        !(TERMINAL_RUN_STATUSES as readonly string[]).includes(sent.status);
+      return redo ? { ...sent, redo: true } : sent;
     },
     { maxWait: REWRITE_LOCK_TIMEOUT_MS, timeout: REWRITE_LOCK_TIMEOUT_MS * 3 },
   );
+  if (redo) await replaceLaterStages(db, deps.cipher, input.documentId, input.viewer);
+  return out;
 }
 
 type SendResult = {
@@ -491,7 +510,6 @@ async function rewriteHeldDocument(
     throw err;
   }
   await recordRewriteAsked(db, { documentId, viewer });
-  if (hold.brief) await replaceLaterStages(db, deps.cipher, documentId, viewer);
   return out;
 }
 
@@ -522,7 +540,11 @@ async function replaceLaterStages(db: PrismaClient, cipher: Cipher, heldId: stri
     try {
       await closeStage(db, cipher, { setId, outcome: "replaced", byDocumentId: heldId, redo: true, viewer });
     } catch (err) {
-      log.warn({ errorName: err instanceof Error ? err.name : typeof err }, "redo could not replace a later stage");
+      // The refusal's fixed reason and the set id only: never an error message.
+      log.warn(
+        { setId, reason: stageCloseRefusalOf(err), errorName: err instanceof Error ? err.name : typeof err },
+        "redo could not replace a later stage",
+      );
     }
   }
 }

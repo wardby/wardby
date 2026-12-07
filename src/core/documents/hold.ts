@@ -33,7 +33,7 @@ import { changesWaitingDocs } from "./review-round.js";
 import { setInputIds } from "./set-inputs.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { isBriefShape } from "./brief-handoff.js";
-import { stageAfterUnchecked } from "./next-stage.js";
+import { briefEditLanding, type BriefEditLanding } from "./next-stage.js";
 import { TERMINAL_RUN_STATUSES } from "../host-status.js";
 import type { HoldFacts } from "../work/state.js";
 
@@ -319,8 +319,9 @@ export async function documentHolds(
         ).map((r) => [r.id, r])
       : [],
   );
+  const landings = new Map<string, Promise<BriefEditLanding | null>>();
   for (const x of drafts) {
-    const brief = await briefHolding(db, x.doc, x.inputs, (id) => inputs.get(id));
+    const brief = await briefHolding(db, x.doc, x.inputs, (id) => inputs.get(id), landings);
     const agent = x.doc.agentId ? (agents.get(x.doc.agentId) ?? null) : null;
     const agentName = agent?.name ?? null;
     const after = sends.filter((t) => t.documentId === x.doc.id && t.sentAt && t.sentAt >= x.since);
@@ -345,26 +346,31 @@ export async function documentHolds(
 }
 
 /**
- * The brief behind a hold (#721 R8-4): a changed input of brief shape whose first started stage is this document's set,
- * with a stage label. Null otherwise.
+ * The brief behind a hold (#721 R8-4): a changed input of brief shape whose edit lands on this very document
+ * (next-stage.ts briefEditLanding: its first stage's reviewed document, written from it and still open), the one rule
+ * the routing hook and the brief's words read. The landing's label and the brief's new version; null otherwise.
+ * `landings` caches each brief's landing across the held documents of one read.
  */
 async function briefHolding(
   db: PrismaClient,
-  doc: { id: string; setId: string | null },
+  doc: { id: string },
   changed: readonly HoldInput[],
   inputOf: (
     id: string,
   ) =>
     { setId: string | null; planSetId: string | null; routerAgentId: string | null; statusPage: boolean } | undefined,
+  landings: Map<string, Promise<BriefEditLanding | null>>,
 ): Promise<DocumentHold["brief"]> {
-  if (!doc.setId) return null;
   for (const i of changed) {
     const row = inputOf(i.id);
     if (!row || !isBriefShape(row)) continue;
-    const next = await stageAfterUnchecked(db, i.id);
-    if (next?.setId !== doc.setId) continue;
-    const set = await db.documentSet.findUnique({ where: { id: doc.setId }, select: { stage: true } });
-    if (set?.stage) return { inputId: i.id, stage: set.stage, version: i.to };
+    let landing = landings.get(i.id);
+    if (!landing) {
+      landing = briefEditLanding(db, i.id);
+      landings.set(i.id, landing);
+    }
+    const l = await landing;
+    if (l && l.documentId === doc.id) return { inputId: i.id, stage: l.label, version: i.to };
   }
   return null;
 }
