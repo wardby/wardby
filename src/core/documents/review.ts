@@ -90,7 +90,7 @@ import { loadContent } from "./files.js";
 import { formatFor } from "./formats/index.js";
 import { DOCUMENT_WRITE_ATTEMPTS, MAX_REVIEW_EVENTS, MAX_REVIEW_NOTE_CHARS, MAX_REVIEWERS } from "./limits.js";
 import { BRIEF_EDIT_HELD_OUTCOME, briefHandoffs, type BriefHandoff } from "./brief-handoff.js";
-import { briefEditLanding, stageAfterUnchecked } from "./next-stage.js";
+import { briefEditLanding, briefLiveProject, stageAfterUnchecked } from "./next-stage.js";
 import { assertWorkWritable } from "../work/work-state.js";
 import { briefAdditionOf } from "./brief-addition.js";
 import { documentSecretValues, redactForDocumentAgent } from "./redact.js";
@@ -432,6 +432,13 @@ export interface ReviewRoutingView {
    */
   finishHeldBy?: string;
   /**
+   * A draft brief whose project still runs (#721 critic check G4, next-stage.ts briefLiveProject): its first stage's
+   * label. Finishing asks its owner first: stop it and start over, or keep it running (finishRoutes is then false).
+   */
+  finishProject?: string;
+  /** The finishes of a brief its owner kept the running project for (no router ran): their event ids. */
+  keptFinishes?: string[];
+  /**
    * For a finished alternative, the event whose job carried its newest finish: its own, or the later finish of
    * another member of its group that completed the group (routed once for all). Null otherwise, or before that job.
    */
@@ -562,7 +569,7 @@ export function rejectablePlacement(doc: Placement) {
 
 /** Why Finish is refused (finish.ts), as the `cause` of document_finish_refused. */
 export type FinishRefusal =
-  "gate" | "submitted" | "state" | "author" | "plan" | "status_page" | "not_needed" | "too_late";
+  "gate" | "submitted" | "state" | "author" | "plan" | "status_page" | "not_needed" | "too_late" | "project_running";
 
 /**
  * The Finish rule (#721): only the document's own agent, or the person who owns it, closes a draft as finished
@@ -1986,9 +1993,23 @@ async function routingView(
     router !== null && !doc.planSet && !doc.set && doc.reviewState === "draft"
       ? ((await briefEditLanding(db, documentId))?.label ?? null)
       : null;
+  const finishProject =
+    router !== null && !doc.planSet && !doc.set && doc.reviewState === "draft"
+      ? ((await briefLiveProject(db, documentId))?.label ?? null)
+      : null;
+  const keptFinishes =
+    router !== null && !doc.planSet && !doc.set
+      ? (
+          await db.reviewJob.findMany({
+            where: { documentId, outcome: BRIEF_EDIT_HELD_OUTCOME },
+            select: { reviewEventId: true },
+          })
+        ).map((j) => j.reviewEventId)
+      : [];
   const finishRoutes =
     router !== null &&
     finishHeldBy === null &&
+    finishProject === null &&
     !(group && (await groupStillOpen(db, { ...group, exceptId: documentId })));
   const finishJobEventId =
     group && doc.reviewState === "finished"
@@ -2089,6 +2110,8 @@ async function routingView(
     handoff,
     finishRoutes,
     ...(finishHeldBy !== null ? { finishHeldBy } : {}),
+    ...(finishProject !== null ? { finishProject } : {}),
+    ...(keptFinishes.length ? { keptFinishes } : {}),
     finishJobEventId,
     lastVerdict,
     now: new Date(),

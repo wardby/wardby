@@ -332,6 +332,10 @@ export interface ReviewPayload {
     finishRoutes?: boolean;
     /** A brief whose finish lands on its running project (#721 R8-4): the stage that goes on hold instead. */
     finishHeldBy?: string;
+    /** A draft brief whose project still runs (#721 critic check G4): its first stage; finishing asks first. */
+    finishProject?: string;
+    /** Finishes its owner kept the running project for: their event ids (no router ran). */
+    keptFinishes?: string[];
     /** What usually follows in its router's loop (#721 change 7 item 7); null or absent without one. */
     usuallyNext?: string | null;
     /** A finished alternative's event whose job carried its finish (its own, or the group's completing finish). */
@@ -396,7 +400,7 @@ export type ReviewAction =
   | { action: "choose"; versionNumber: number; reject: string[]; note?: string }
   | { action: "reopen" }
   | { action: "archive"; archived: boolean }
-  | { action: "finish"; note?: string }
+  | { action: "finish"; note?: string; then?: "start_over" | "keep" }
   | { action: "hand_again" }
   | { action: "take_back" }
   | { action: "stop_handoff" }

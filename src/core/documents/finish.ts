@@ -16,7 +16,8 @@ import type { Prisma, PrismaClient } from "#prisma";
 import { atLeast } from "../grants.js";
 import { documentAccess, requireDocumentAccess, type Viewer } from "./access.js";
 import { notifyDocumentChange } from "./events.js";
-import { briefHandoffs } from "./brief-handoff.js";
+import { briefHandoffs, isBriefShape } from "./brief-handoff.js";
+import { briefLiveProject } from "./next-stage.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { mayStopRunOf, stopRun } from "../stop-run.js";
 import type { Executor } from "../../providers/executor/types.js";
@@ -48,6 +49,8 @@ export const FINISH_REFUSAL_TEXT: Record<FinishRefusal, string> = {
     "Too late to take it back: an agent its router started is already working (or its router's run is, and you may not stop it). Stop the work instead.",
   not_needed:
     "Only a finished brief whose router's run started no agent is handed to its router again; this one's hand-off did not end that way.",
+  project_running:
+    'The project this brief started is still running. Say what happens to it: then "start_over" stops it and starts over from this version; then "keep" keeps it running and starts nothing new.',
 };
 
 /** The refusal reason of a document_finish_refused error, or null for any other error. */
@@ -85,11 +88,21 @@ export async function recordFinished(
 export async function finishDocument(
   db: PrismaClient,
   cipher: Cipher,
-  input: { documentId: string; viewer: Viewer; note?: string },
+  input: { documentId: string; viewer: Viewer; note?: string; then?: "start_over" | "keep" },
 ): Promise<ReviewView> {
   const { viewer } = input;
   // No access at all is document_not_found, as everywhere: a refusal never confirms a document exists.
   const doc = await requireDocumentAccess(db, input.documentId, viewer, "read");
+  // A person finishing a brief whose project still runs chooses first (#721 critic check G4, start-over.ts): keep it
+  // running, or stop it and start over. An agent cannot stop work: its finish keeps the project (the hook holds it).
+  if (
+    viewer.kind === "principal" &&
+    input.then === undefined &&
+    doc.reviewState === "draft" &&
+    isBriefShape(doc) &&
+    (await briefLiveProject(db, doc.id)) !== null
+  )
+    throw new Error("document_finish_refused", { cause: "project_running" });
   const note = await storedNote(db, cipher, doc.agentId, input.note);
   const eventIds: string[] = [];
   await inReviewTx(
@@ -309,7 +322,7 @@ export const HANDOFF_STOP_REASON = "Its brief's owner stopped the work its route
  * then execute on its agent). "done" when it was not going; "refused" when it is going and they may not, or no
  * executor is given. stopRun stops the run's in-flight children with it: `children` lists the ones it stopped.
  */
-async function stopIfAllowed(
+export async function stopIfAllowed(
   db: PrismaClient,
   viewer: Extract<Viewer, { kind: "principal" }>,
   executor: Pick<Executor, "stop" | "removeRetainedRounds"> | undefined,

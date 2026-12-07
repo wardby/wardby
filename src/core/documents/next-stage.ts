@@ -174,6 +174,66 @@ export async function routedEver(db: Db, documentId: string): Promise<boolean> {
   return job !== null;
 }
 
+/** The project a brief started that still runs (#721 critic check G4): its live first stages, and its label. */
+export interface BriefLiveProject {
+  /** The first stage's label (its set's stage label, else its reviewed document's title), or "the work". */
+  label: string;
+  /** The first-stage sets its router started that are neither stopped nor done (a parked one still counts). */
+  setIds: string[];
+  /** An agent its router started is still pending or running. */
+  running: boolean;
+  /** Those runs (the agents its router started still going), for Start over to stop. */
+  runningRunIds: string[];
+}
+
+/** Work states a project is still running in: none (live) or parked (paused, not ended). */
+const PROJECT_LIVE = new Set<string | null>([null, "parked"]);
+
+/**
+ * Whether the work a brief's router started is still running (#721 critic check G4): a first stage it started is
+ * not stopped or done, or an agent it started is still going. While it is, finishing the brief again asks its owner
+ * to keep that project or stop it and start over; the routing hook never starts a second one beside it. Null when
+ * the brief was never routed, its router started nothing, or that project ended.
+ */
+export async function briefLiveProject(db: Db, briefId: string): Promise<BriefLiveProject | null> {
+  const runs = await routerRunsOf(db, briefId, null);
+  if (runs.length === 0) return null;
+  const started = await setsStartedBy(db, runs);
+  const sets = started.length
+    ? await db.documentSet.findMany({
+        where: { id: { in: started.map((x) => x.setId) } },
+        select: { id: true, workState: true, stage: true },
+      })
+    : [];
+  // A set nothing was written in yet is no stage: while its agent writes, `running` says the work is going.
+  const written = new Set(
+    sets.length
+      ? (
+          await db.document.findMany({
+            where: { setId: { in: sets.map((x) => x.id) }, statusPage: false },
+            select: { setId: true },
+            distinct: ["setId"],
+          })
+        ).map((d) => d.setId)
+      : [],
+  );
+  const byId = new Map(sets.map((x) => [x.id, x]));
+  const live = started.flatMap((x) => {
+    const set = byId.get(x.setId);
+    return set && written.has(set.id) && PROJECT_LIVE.has(set.workState) ? [set] : [];
+  });
+  const runningRunIds = (
+    await db.run.findMany({ where: { parentRunId: { in: runs }, status: { in: RUNNING_RUN } }, select: { id: true } })
+  ).map((r) => r.id);
+  const running = runningRunIds.length > 0;
+  if (live.length === 0 && !running) return null;
+  const first = live[0];
+  const label = first
+    ? (first.stage ?? (await reviewedDocumentOf(db, first.id))?.title ?? BRIEF_WORK_LABEL)
+    : BRIEF_WORK_LABEL;
+  return { label, setIds: [...new Set(live.map((x) => x.id))], running, runningRunIds };
+}
+
 /** Where an edit of a handed-off brief lands (#721 R8-4): the stage it holds, by label, and its reviewed document. */
 export interface BriefEditLanding {
   /** The stage's label: its set's stage label, else its reviewed document's title; "the work" before any stage. */

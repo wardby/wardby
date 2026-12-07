@@ -1,4 +1,5 @@
 import { inputsAgentCouldNotOpen } from "../../core/documents/input-reach.js";
+import { finishBrief } from "../../core/documents/start-over.js";
 import { inputsNotOpenedText } from "../../core/documents/agent-input-words.js";
 import { z } from "zod";
 import { isLocked } from "../../core/documents/review-state.js";
@@ -469,6 +470,8 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
     usuallyNext: view.routing?.usuallyNext ? { stageLabel: view.routing.usuallyNext } : null,
     // A draft brief whose finish lands on its open work (#721 R8-4): the stage that goes on hold; finishing hands nothing on.
     ...(view.routing?.finishHeldBy ? { finishHeldBy: view.routing.finishHeldBy } : {}),
+    // A draft brief whose project still runs (#721 critic check G4): its first stage; finish_document needs then.
+    ...(view.routing?.finishProject ? { finishProject: view.routing.finishProject } : {}),
     // A finished brief's hand-off (#721 proposal 1): ids and flags only; its words are the state line's.
     ...(view.routing?.handoff
       ? {
@@ -891,9 +894,10 @@ const finishArgs = z
     handAgain: z.boolean().optional(),
     takeBack: z.boolean().optional(),
     stopWork: z.boolean().optional(),
+    then: z.enum(["start_over", "keep"]).optional(),
   })
-  .refine((a) => [a.handAgain, a.takeBack, a.stopWork].filter(Boolean).length <= 1, {
-    message: "give at most one of handAgain, takeBack, stopWork",
+  .refine((a) => [a.handAgain, a.takeBack, a.stopWork, a.then].filter(Boolean).length <= 1, {
+    message: "give at most one of handAgain, takeBack, stopWork, then",
   })
   .refine((a) => !((a.handAgain || a.takeBack || a.stopWork) && a.note !== undefined), {
     message: "handAgain, takeBack and stopWork take no note",
@@ -2086,7 +2090,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "finish_document",
     permission: "documents:write",
-    description: `Marks a draft you own as finished, without review: for working material the next stage reads, not work a person should decide. The review router is told, as after a submit: ${finishHandsToText("its review router")} Refused with document_finish_refused and a reason: state (it is not a draft), author (you do not own it), plan (a plan's document; a report's, review none, can be finished) or status_page; an agent is also refused on gate and submitted, a person who owns the document is not. Publishing a new version of a finished document makes it a draft again. note (optional) is stored redacted with the event. handAgain: true hands a finished brief to its router again when its router's run on the newest finish started no agent (state.label "Handed to <router>", usuallyNext aside, and the reviewText's State line say "<router> ran and started no agent."); refused with not_needed otherwise. takeBack: true takes a finished brief you own back to a draft while its hand-off has started no agent: a routing job still pending is cancelled and a router run still going is stopped (when stop_run would let you stop it); a taken_back event is recorded. Refused with too_late once an agent was started (reviewText then says "Too late to take back: <agent> is already working." while that agent writes, and "Too late: <router> already started <agent>." once it has started a stage) or its router's run is going and you may not stop it. stopWork: true then stops the runs the router started, each only if stop_run would let you, then the router's run (stopping it also stops what it started, as stop_run does), leaving the brief finished; runsStopped and runsNotStopped count what was really stopped and what is still going; refused with not_needed when no agent was started. handoff.canTakeBack and handoff.canStopWork say which applies. Once too late, handoff.canAddToBrief is true and reviewText says how to add to the brief: publish_version a new version (it makes the brief a draft again). While the work it started is still open (its first stage in review, or its agent still writing), that edit puts the first stage on hold for the new version (get_document's hold.brief on that stage: rewrite there is Redo, clear_input_change is Keep) and finishing hands nothing on, so no second project starts. Otherwise finish_document hands it to the router again, whose run is told what it already started. The draft's reviewText says which. Returns the review: reviewState, events; names and notes are in reviewText, wrapped as untrusted tool output.`,
+    description: `Marks a draft you own as finished, without review: for working material the next stage reads, not work a person should decide. The review router is told, as after a submit: ${finishHandsToText("its review router")} Refused with document_finish_refused and a reason: state (it is not a draft), author (you do not own it), plan (a plan's document; a report's, review none, can be finished), status_page, or project_running (a brief whose project still runs: say then, below); an agent is also refused on gate and submitted, a person who owns the document is not. Publishing a new version of a finished document makes it a draft again. note (optional) is stored redacted with the event. handAgain: true hands a finished brief to its router again when its router's run on the newest finish started no agent (state.label "Handed to <router>", usuallyNext aside, and the reviewText's State line say "<router> ran and started no agent."); refused with not_needed otherwise. takeBack: true takes a finished brief you own back to a draft while its hand-off has started no agent: a routing job still pending is cancelled and a router run still going is stopped (when stop_run would let you stop it); a taken_back event is recorded. Refused with too_late once an agent was started (reviewText then says "Too late to take back: <agent> is already working." while that agent writes, and "Too late: <router> already started <agent>." once it has started a stage) or its router's run is going and you may not stop it. stopWork: true then stops the runs the router started, each only if stop_run would let you, then the router's run (stopping it also stops what it started, as stop_run does), leaving the brief finished; runsStopped and runsNotStopped count what was really stopped and what is still going; refused with not_needed when no agent was started. handoff.canTakeBack and handoff.canStopWork say which applies. Once too late, handoff.canAddToBrief is true and reviewText says how to add to the brief: publish_version a new version (it makes the brief a draft again). While the project it started still runs (a first stage neither stopped nor done, or its agent still writing; get_document finishProject names that stage), a person's finish_document must say what happens to it, else it is refused with project_running: then: "start_over" stops that project (every stage of it, and its runs, as Stop work does; runsStopped and runsNotStopped count the runs) and then hands the new version to the router as a first finish; then: "keep" leaves it running and starts nothing (where the first stage is still open, it goes on hold for the new version: get_document's hold.brief on that stage, where rewrite is Redo and clear_input_change is Keep). An agent's finish always keeps it. Once that project ended, finish_document hands it to the router again, whose run is told what it already started. The draft's reviewText says which. Returns the review: reviewState, events; names and notes are in reviewText, wrapped as untrusted tool output.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -2095,6 +2099,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         handAgain: { type: "boolean" },
         takeBack: { type: "boolean" },
         stopWork: { type: "boolean" },
+        then: { type: "string", enum: ["start_over", "keep"] },
       },
       required: ["documentId"],
     },
@@ -2111,6 +2116,21 @@ function registerContentTools(mcp: WardbyMcpServer): void {
           runsNotStopped: r.runsNotStopped,
         });
       }
+      if (input.then === "start_over") {
+        const r = await mapped(() =>
+          finishBrief(
+            ctx.db,
+            ctx.providers.secrets,
+            { ...who, then: "start_over", ...(input.note !== undefined ? { note: input.note } : {}) },
+            { runStopper: ctx.providers.executor },
+          ),
+        );
+        return textResult({
+          ...reviewPayload(r.view, [handoffStoppedText(r.runsStopped, r.runsNotStopped)]),
+          runsStopped: r.runsStopped,
+          runsNotStopped: r.runsNotStopped,
+        });
+      }
       const view = await mapped(() =>
         input.takeBack
           ? takeBackFinish(ctx.db, ctx.providers.secrets, { ...who, executor: ctx.providers.executor })
@@ -2119,6 +2139,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
             : finishDocument(ctx.db, ctx.providers.secrets, {
                 ...who,
                 ...(input.note !== undefined ? { note: input.note } : {}),
+                ...(input.then ? { then: input.then } : {}),
               }),
       );
       return textResult(reviewPayload(view));

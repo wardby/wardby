@@ -1223,6 +1223,55 @@ describe("ReviewPanel: review states", () => {
       expect(button(panel, "Mark finished")!.className).toBe("neutral");
     });
 
+    // Critic check G4: a brief whose project still runs is never handed on beside it; its owner chooses.
+    it("a brief whose project still runs: finishing asks to start over or keep it running", async () => {
+      const review = vi.fn().mockResolvedValue({ review: { ...payload(3), state: "finished", reviewers: [] } });
+      const { panel } = mountPanel(
+        {
+          state: "draft",
+          reviewers: [],
+          currentVersion: 3,
+          routing: { router, finishRoutes: false, finishProject: "Directions", jobs: [] },
+          can: draft,
+        },
+        review,
+      );
+      button(panel, "Mark finished")!.click();
+      expect(panel.textContent).toContain(
+        "Directions is still running from an earlier version of this brief. Stop it and start over from v3, or keep it running and start nothing new?",
+      );
+      expect(panel.textContent).not.toContain("hands it to");
+      button(panel, "Keep it running")!.click();
+      await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "finish", then: "keep" }));
+    });
+    it("the start-over answer sends then: start_over", async () => {
+      const review = vi.fn().mockResolvedValue({ review: { ...payload(3), state: "finished", reviewers: [] } });
+      const { panel } = mountPanel(
+        {
+          state: "draft",
+          reviewers: [],
+          currentVersion: 3,
+          routing: { router, finishRoutes: false, finishProject: "Directions", jobs: [] },
+          can: draft,
+        },
+        review,
+      );
+      button(panel, "Mark finished")!.click();
+      button(panel, "Stop it and start over from v3")!.click();
+      await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "finish", then: "start_over" }));
+    });
+    it("a kept finish's card says the earlier work kept running, never that its router is deciding", () => {
+      const { panel } = mountPanel({
+        state: "finished",
+        reviewers: [],
+        events: [{ ...payload(2).events[0], id: "ev-kept", kind: "finished", createdAt: new Date().toISOString() }],
+        routing: { router, finishRoutes: true, keptFinishes: ["ev-kept"], jobs: [], now: new Date().toISOString() },
+        can: draft,
+      });
+      expect(panel.textContent).toContain("Kept the earlier work running: nothing new started from this version.");
+      expect(panel.textContent).not.toContain("deciding");
+    });
+
     it("an alternative whose group is still open: no hand-off promised, and Mark finished stays under Manage", () => {
       const { panel } = mountPanel({
         state: "draft",

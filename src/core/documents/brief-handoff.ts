@@ -12,7 +12,7 @@
  */
 import type { PrismaClient } from "#prisma";
 import { liveAgentWhere } from "../live-agent.js";
-import { briefEditLanding } from "./next-stage.js";
+import { briefEditLanding, briefLiveProject } from "./next-stage.js";
 
 /** How long a finish with no job yet still reads as "handed to its router" (the hook writes the job after commit). */
 
@@ -165,7 +165,13 @@ export async function briefHandoffs(
     // A finish held by its own edit (final review I2, BRIEF_EDIT_HELD_OUTCOME) handed nothing on: the brief's
     // hand-off is the newest finish that was handed. An unrecorded finish whose edit lands now reads the same.
     const handed = (id: string) => jobOf.has(id) && jobOf.get(id)!.outcome !== BRIEF_EDIT_HELD_OUTCOME;
-    if (!handed(finish.id) && (jobOf.has(finish.id) || (await briefEditLanding(db, d.id)) !== null)) {
+    // Kept beside a running project (critic check G4): the hook will record it held; until then it reads the same.
+    if (
+      !handed(finish.id) &&
+      (jobOf.has(finish.id) ||
+        (await briefEditLanding(db, d.id)) !== null ||
+        (events.some((e) => e.documentId === d.id && handed(e.id)) && (await briefLiveProject(db, d.id)) !== null))
+    ) {
       const earlier = events.find((e) => e.documentId === d.id && handed(e.id));
       if (earlier) finish = earlier;
     }

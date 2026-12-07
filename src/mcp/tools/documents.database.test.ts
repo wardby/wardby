@@ -2653,6 +2653,75 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect((await readOnly("finish_document", { documentId: sub })).isError).toBe(true);
     });
 
+    // Critic check G4: finishing a brief again while its project runs needs then; start_over stops the project.
+    it("finish_document on a brief whose project still runs needs then: project_running, keep, start_over", async () => {
+      const callOwner = await connect(owner);
+      const router = await db.agent.create({
+        data: {
+          name: `docmcp-so-router-${s}`,
+          systemPrompt: "t",
+          model: "t",
+          budgetUsd: 1,
+          ownerId: owner.id,
+          router: true,
+        },
+      });
+      const writer = await db.agent.create({
+        data: { name: `docmcp-so-writer-${s}`, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: owner.id },
+      });
+      setReviewActionHook(async () => {});
+      try {
+        const brief = (await callOwner("create_document", { title: "SO brief", markdown: "# Brief" })).json
+          .documentId as string;
+        await db.document.update({ where: { id: brief }, data: { routerAgentId: router.id } });
+        const routerRun = await db.run.create({ data: { agentId: router.id, status: "succeeded" } });
+        await db.reviewJob.create({
+          data: {
+            reviewEventId: `so-${s}`,
+            routerAgentId: router.id,
+            routerRunId: routerRun.id,
+            outcome: "started",
+            documentId: brief,
+          },
+        });
+        const child = await db.run.create({
+          data: { agentId: writer.id, status: "succeeded", parentRunId: routerRun.id },
+        });
+        const set = await db.documentSet.create({
+          data: {
+            agentId: writer.id,
+            ownerId: owner.id,
+            name: `so-set-${s}`,
+            stage: "Directions",
+            createdByRunId: child.id,
+          },
+        });
+        const first = (await callOwner("create_document", { title: "SO overview", markdown: "# O" })).json
+          .documentId as string;
+        await db.document.update({ where: { id: first }, data: { setId: set.id, agentId: writer.id } });
+        const got = await callOwner("get_document", { documentId: brief, omitContent: true });
+        expect(got.json.finishProject).toBe("Directions");
+        const refused = await callOwner("finish_document", { documentId: brief });
+        expect(refused.isError).toBe(true);
+        expect(refused.text).toContain("document_finish_refused: project_running:");
+        const both = await callOwner("finish_document", { documentId: brief, then: "keep", stopWork: true });
+        expect(both.isError).toBe(true);
+        const over = await callOwner("finish_document", { documentId: brief, then: "start_over" });
+        expect(over.isError).toBe(false);
+        expect(over.json.reviewState).toBe("finished");
+        expect(over.json.runsStopped).toBe(0);
+        expect((await db.documentSet.findUniqueOrThrow({ where: { id: set.id } })).workState).toBe("stopped");
+      } finally {
+        setReviewActionHook(undefined);
+        await db.documentSet.deleteMany({ where: { agentId: writer.id } });
+        await db.reviewJob.deleteMany({ where: { routerAgentId: router.id } });
+        await db.document.updateMany({ where: { routerAgentId: router.id }, data: { routerAgentId: null } });
+        await db.run.deleteMany({ where: { parentRunId: { not: null }, agentId: writer.id } });
+        await db.run.deleteMany({ where: { agentId: { in: [router.id, writer.id] } } });
+        await db.agent.deleteMany({ where: { id: { in: [router.id, writer.id] } } });
+      }
+    });
+
     it("reject_document takes a plan option out of its plan; plan.md and loose documents are refused", async () => {
       const callOwner = await connect(owner);
       const callOther = await connect(other);

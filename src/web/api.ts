@@ -10,6 +10,7 @@
  * /frames only rewrites links in stored boards (frames.ts). Names only: no email of
  * any viewer, member or guest is ever part of a response. Review names and notes are stored redacted (review.ts).
  */
+import { finishBrief, FINISH_THEN, type FinishThen } from "../core/documents/start-over.js";
 import { inputsAgentCouldNotOpen } from "../core/documents/input-reach.js";
 import { routedEver, stageAfter } from "../core/documents/next-stage.js";
 import { briefFeatureNameOf, briefOfSet } from "../core/work/feature-names.js";
@@ -55,7 +56,7 @@ import {
   type ReviewView,
 } from "../core/documents/review.js";
 import { isLocked } from "../core/documents/review-state.js";
-import { finishDocument, handToRouterAgain, stopHandoff, takeBackFinish } from "../core/documents/finish.js";
+import { handToRouterAgain, stopHandoff, takeBackFinish } from "../core/documents/finish.js";
 import { replaceDocuments } from "../core/documents/replace.js";
 import { clearInputChange } from "../core/documents/input-changed.js";
 import { inputThreadsSendRefusal, listInputThreads } from "../core/documents/input-threads.js";
@@ -638,6 +639,10 @@ export function reviewJson(view: ReviewView) {
           // Every field the page reads (review-ui.ts): whether a finish reaches the router, which job carried a
           // group's finish, the server's clock, who each verdict waited for, and the last verdict's settle window.
           finishRoutes: view.routing.finishRoutes,
+          // A brief's finish while its project runs (#721 R8-4, critic check G4): stage labels and event ids only.
+          ...(view.routing.finishHeldBy ? { finishHeldBy: view.routing.finishHeldBy } : {}),
+          ...(view.routing.finishProject ? { finishProject: view.routing.finishProject } : {}),
+          ...(view.routing.keptFinishes ? { keptFinishes: view.routing.keptFinishes } : {}),
           // What usually follows in its router's loop (redacted against the router's secret values; null without).
           usuallyNext: view.routing.usuallyNext,
           finishJobEventId: view.routing.finishJobEventId,
@@ -748,11 +753,21 @@ export async function postReview(
       break;
     case "finish": {
       if (body.note !== undefined && typeof body.note !== "string") return invalid();
-      view = await finishDocument(deps.db, deps.cipher, {
-        documentId,
-        viewer,
-        ...(typeof body.note === "string" && body.note.trim() ? { note: body.note } : {}),
-      });
+      // A brief whose project still runs: its owner's answer (start-over.ts), else refused with project_running.
+      if (body.then !== undefined && !FINISH_THEN.includes(body.then as FinishThen)) return invalid();
+      const r = await finishBrief(
+        deps.db,
+        deps.cipher,
+        {
+          documentId,
+          viewer,
+          ...(typeof body.note === "string" && body.note.trim() ? { note: body.note } : {}),
+          ...(body.then !== undefined ? { then: body.then as FinishThen } : {}),
+        },
+        { runStopper: deps.runStopper },
+      );
+      view = r.view;
+      if (body.then === "start_over") stopped = { runsStopped: r.runsStopped, runsNotStopped: r.runsNotStopped };
       break;
     }
     case "hand_again":

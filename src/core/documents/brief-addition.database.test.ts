@@ -176,9 +176,8 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
       runId: explorer.id,
     });
     let view = await getReviewView(db, id, asOwner, cipher);
-    expect(view.addToBrief).toBe(
-      "Editing the brief now puts Directions on hold: you then choose to redo it from the new version or keep it.",
-    );
+    expect(view.addToBrief).toBe(briefEditHoldText("Directions"));
+    expect(view.addToBrief).toContain("stop Directions and start over");
     expect(reviewPayload(view).reviewText).toContain(view.addToBrief!);
     await publishVersion(db, cipher, {
       documentId: id,
@@ -193,10 +192,12 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
     expect(view.routing?.finishRoutes).toBe(false);
     expect(view.routing?.finishHeldBy).toBe("Directions");
     expect(reviewPayload(view).finishHeldBy).toBe("Directions");
+    // Finishing asks first (critic check G4): start over or keep it running.
+    expect(view.routing?.finishProject).toBe("Directions");
     expect(view.handAgainAfterEdit).not.toContain("hands it to");
     // Finishing v2 hands nothing on: the brief keeps its earlier hand-off (still too late to take back, still Add to
     // the brief), never "Handed to <router>" again.
-    await finishDocument(db, cipher, { documentId: id, viewer: asOwner });
+    await finishDocument(db, cipher, { documentId: id, viewer: asOwner, then: "keep" });
     view = await getReviewView(db, id, asOwner, cipher);
     expect(view.can.takeBack).toBe(false);
     expect(view.addToBrief).toBe(briefEditHoldText("Directions"));

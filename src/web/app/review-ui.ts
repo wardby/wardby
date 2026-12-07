@@ -83,7 +83,13 @@ import {
   doThisAfterText,
   dependentHoldText,
 } from "../../core/work/state.js";
-import { ADD_TO_BRIEF_TEXT } from "../../core/documents/brief-addition-words.js";
+import {
+  ADD_TO_BRIEF_TEXT,
+  finishProjectRunningText,
+  KEEP_RUNNING_TEXT,
+  KEPT_RUNNING_TEXT,
+  startOverText,
+} from "../../core/documents/brief-addition-words.js";
 import { helpLink } from "./help-link.js";
 import { inputChangedFlag } from "./input-changed-popover.js";
 
@@ -1407,6 +1413,8 @@ export class ReviewPanel {
       // A refusal: the router never took it, so nothing was handed to it.
       return { lines: [job.decision ?? ROUTING_REFUSAL[job.outcome] ?? "Not routed."], pending: false };
     }
+    // Kept the brief's running project (#721 critic check G4): no router ran for this finish.
+    if (routing.keptFinishes?.includes(event.id)) return { lines: [KEPT_RUNNING_TEXT], pending: false };
     const name = routing.router.name;
     // Routed with its group, but that job is past the view's newest jobs: no outcome to show.
     if (viaGroup) return { lines: [handedWithGroupText(name)], pending: false };
@@ -1693,9 +1701,11 @@ export class ReviewPanel {
   }
 
   private finishForm(): HTMLElement {
+    const routing = this.review.routing;
+    // A brief whose project still runs (#721 critic check G4): two answers, never a second project beside it.
+    if (routing?.finishProject) return this.finishProjectForm(routing.finishProject);
     // Where the finish goes to the router now (not an alternative waiting on its group), the step says so: its
     // heading, its name and its confirm.
-    const routing = this.review.routing;
     const handsTo = routing?.router && routing.finishRoutes !== false ? routing.router.name : null;
     const title = handsTo ? finishAndHandText(handsTo) : "Mark finished";
     const form = h("div", { class: "rv-form", role: "group", aria: { label: title } });
@@ -1727,12 +1737,46 @@ export class ReviewPanel {
       h(
         "div",
         { class: "rv-actions" },
-        this.button(
-          title,
-          () => void this.act({ action: "finish", ...(this.finishNote.trim() ? { note: this.finishNote } : {}) }),
-          "primary",
-          "finish",
-        ),
+        this.button(title, () => void this.finishPlain(), "primary", "finish"),
+        this.button("Cancel", () => {
+          this.form = "none";
+          this.render();
+        }),
+      ),
+    );
+    return form;
+  }
+
+  /**
+   * Mark finished. A brief whose project started running since the page was read is refused (project_running): the
+   * page reads the review again and the step offers the two answers in place of the error.
+   */
+  private async finishPlain(): Promise<void> {
+    const code = await this.act({ action: "finish", ...(this.finishNote.trim() ? { note: this.finishNote } : {}) });
+    if (code !== "document_finish_refused") return;
+    await this.host.loadLatest().catch(() => undefined);
+    if (!this.review.routing?.finishProject) return;
+    this.error = "";
+    this.form = "finish";
+    this.render();
+  }
+
+  /** Finishing a brief whose project still runs: stop it and start over from this version, or keep it running. */
+  private finishProjectForm(stage: string): HTMLElement {
+    const v = this.review.currentVersion;
+    const title = `Finish v${v}`;
+    const form = h("div", { class: "rv-form", role: "group", aria: { label: title } });
+    const finish = (then: "start_over" | "keep") =>
+      void this.act({ action: "finish", then, ...(this.finishNote.trim() ? { note: this.finishNote } : {}) });
+    append(
+      form,
+      h("h3", {}, title),
+      h("p", {}, finishProjectRunningText(stage, v)),
+      h(
+        "div",
+        { class: "rv-actions" },
+        this.button(startOverText(v), () => finish("start_over"), "primary", "finish"),
+        this.button(KEEP_RUNNING_TEXT, () => finish("keep"), "neutral"),
         this.button("Cancel", () => {
           this.form = "none";
           this.render();
