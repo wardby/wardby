@@ -1126,7 +1126,7 @@ async function partOfFor(
   const p = (await draftPartOf(db, [documentId])).get(documentId);
   if (!p) return { partOf: null, partOfRound: false };
   const readable = p.documentId !== null && (await documentAccess(db, p.documentId, viewer)) !== "none";
-  return { partOf: partOfTitle(p, () => readable), partOfRound: p.documentId !== null };
+  return { partOf: partOfTitle(p, () => readable), partOfRound: p.documentId !== null && p.roundOpen };
 }
 
 /** How recent the viewer's own verdict may be to read as still being recorded (lastVerdict.pending). */

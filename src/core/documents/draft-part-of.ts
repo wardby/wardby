@@ -33,6 +33,11 @@ export interface DraftPartOf {
   documentId: string | null;
   title: string | null;
   setName: string;
+  /**
+   * The document named has an open review round (in review, or sent back and undecided): finishing the draft now would
+   * start the router mid-review. False when it is closed (#721 R7-8): the drafts are the author's again, Finish and all.
+   */
+  roundOpen: boolean;
 }
 
 /** The title a viewer is shown: the document in review when `canRead` it, else the set's name. */
@@ -142,12 +147,14 @@ export async function draftPartOf(db: Db, ids: readonly string[]): Promise<Map<s
           m.option === null &&
           m.updatedAt >= d.createdAt,
       );
-    const inReview =
-      sibling("in_review") ??
-      sibling("changes_requested") ??
-      (d.option === null ? (closedSibling("approved") ?? closedSibling("replaced")) : undefined);
+    const inReview = sibling("in_review") ?? sibling("changes_requested");
     if (inReview) {
-      out.set(d.id, { documentId: inReview.id, title: inReview.title, setName });
+      out.set(d.id, { documentId: inReview.id, title: inReview.title, setName, roundOpen: true });
+      continue;
+    }
+    const closed = d.option === null ? (closedSibling("approved") ?? closedSibling("replaced")) : undefined;
+    if (closed) {
+      out.set(d.id, { documentId: closed.id, title: closed.title, setName, roundOpen: false });
       continue;
     }
     // Only another alternative of the draft's own group, finished and routed after the draft's current version: a
@@ -167,7 +174,7 @@ export async function draftPartOf(db: Db, ids: readonly string[]): Promise<Map<s
         (since === null || f.createdAt > since)
       );
     });
-    if (handedOn) out.set(d.id, { documentId: null, title: null, setName });
+    if (handedOn) out.set(d.id, { documentId: null, title: null, setName, roundOpen: false });
   }
   return out;
 }

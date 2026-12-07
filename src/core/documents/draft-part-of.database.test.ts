@@ -54,7 +54,12 @@ describe.skipIf(!process.env.DATABASE_URL)("a draft whose set has moved on (data
     await db.document.update({ where: { id: overview }, data: { reviewState: "in_review" } });
     const parts = await draftPartOf(db, [overview, a, b]);
     expect(parts.has(overview)).toBe(false);
-    expect(parts.get(a)).toEqual({ documentId: overview, title: "Directions overview", setName: `Directions ${s}` });
+    expect(parts.get(a)).toEqual({
+      documentId: overview,
+      title: "Directions overview",
+      setName: `Directions ${s}`,
+      roundOpen: true,
+    });
     // A viewer who cannot read the overview is told the set.
     expect(partOfTitle(parts.get(a)!, () => false)).toBe(`Directions ${s}`);
     expect(draftPartOfText("Directions overview")).toBe("Part of Directions overview");
@@ -100,7 +105,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a draft whose set has moved on (data
     expect((await draftPartOf(db, [aId, notes])).size).toBe(0);
     await finish(bId);
     const handed = await draftPartOf(db, [aId, notes]);
-    expect(handed.get(aId)).toEqual({ documentId: null, title: null, setName: `Routed ${s}` });
+    expect(handed.get(aId)).toEqual({ documentId: null, title: null, setName: `Routed ${s}`, roundOpen: false });
     expect(handed.has(notes)).toBe(false);
     // A routed group is no open review round: its Finish and hand follows finishRoutes.
     const handedView = await getReviewView(db, aId, { kind: "principal", principalId: owner });
@@ -156,6 +161,8 @@ describe.skipIf(!process.env.DATABASE_URL)("a draft whose set has moved on (data
     const [overview, a] = ids;
     await db.document.update({ where: { id: overview }, data: { reviewState: "approved" } });
     expect((await draftPartOf(db, [a])).get(a)?.documentId).toBe(overview);
+    // Its round is over: the draft keeps Finish and Submit (only an open round withholds them).
+    expect((await draftPartOf(db, [a])).get(a)?.roundOpen).toBe(false);
     await db.document.update({ where: { id: overview }, data: { reviewState: "replaced" } });
     expect((await draftPartOf(db, [a])).get(a)?.documentId).toBe(overview);
     // A draft made after the overview closed is new work, not part of it.
