@@ -66,6 +66,10 @@ export function reviewerOrder<T extends { verdict: string; current: boolean }>(r
     .map((e) => e.x);
 }
 
+/** Under Routing on a stage a redo stopped (critic round 14): why nothing more starts from it, and where its copy is. */
+export const REBUILT_ROUTE_TEXT = "Stopped so it can be built again from a new version of its brief.";
+export const REBUILT_ROUTE_PENDING_TEXT = "The new one is being written.";
+
 /** The link to a redone stage's new copy, on its banner and its work row (critic rounds 12, 13). */
 export const openRebuiltText = (title: string): string => `Open the new ${title}`;
 
@@ -160,16 +164,19 @@ export function bannerTail(r: ReviewPayload, short = false): string {
 }
 
 /**
- * The top bar's pill: the banner line, short enough to read whole beside the title (critic round 14): the count
- * drops "reviewers" and the stage name, and a forced acceptance keeps its notes for the Review tab. The full line
- * stays on hover and in the Review tab.
+ * The top bar's pill, in the parts it is cut between (critic round 14): the state, then its progress. No version (the
+ * badge beside the title shows it) and a short count without "reviewers" or the stage; a forced acceptance keeps its
+ * notes for the Review tab. A narrow top bar drops whole parts from the end, never half a word; the full line stays on
+ * hover and in the Review tab.
  */
-export function pillText(r: ReviewPayload): string {
-  if (r.state === "approved" && r.forced) {
-    return `${stateText("approved", null)} (forced by ${r.forced.byName}) · v${r.currentVersion}`;
-  }
-  return `${badgeText(r)} · ${bannerTail(r, true)}`;
+export function pillParts(r: ReviewPayload): string[] {
+  if (r.state === "approved" && r.forced)
+    return `${stateText("approved", null)} (forced by ${r.forced.byName})`.split(" · ");
+  const tail = bannerTail(r, true).split(" · ").slice(1);
+  return [...badgeText(r).split(" · "), ...tail];
 }
+
+export const pillText = (r: ReviewPayload): string => pillParts(r).join(" · ");
 
 /** Every verdict on the current version, under the Reviewers heading (critic round 14): not only the approvals. */
 export function verdictCountsText(reviewers: readonly { verdict: string; current: boolean }[]): string {
@@ -178,7 +185,7 @@ export function verdictCountsText(reviewers: readonly { verdict: string; current
   const waiting = reviewers.length - approved - changes;
   return [
     approved ? `${approved} approved` : null,
-    changes ? `${changes} requested changes` : null,
+    changes ? `${changes} changes requested` : null,
     waiting ? `${waiting} waiting` : null,
   ]
     .filter(Boolean)

@@ -1118,6 +1118,8 @@ export async function loadWork(
     // document outside any set takes the state of the issue it is linked to.
     const parkingIssue = setId ? undefined : docParkedBy.get(first.id);
     const workState = asWorkHold(set?.workState) ?? parkingIssue?.workState ?? null;
+    // Stopped by a redo (its stage is being built again): its new copy is the one to work on, so no Input changed.
+    const redone = !!set && workState === "stopped" && set.workStateReason === REDO_REASON;
     // What the viewer is asked.
     let ask: WorkRow["ask"] = null;
     let askedAt: Date | null = null;
@@ -1316,8 +1318,8 @@ export async function loadWork(
           othersWaitOnYou: othersWait.has(d.id),
           waitingDays: daysOf.get(d.id) ?? null,
           waitingSince: sinceOf(d.id),
-          inputChanged: changedBy.has(d.id) && !holds.has(d.id),
-          inputChangeCount: holds.has(d.id) ? 0 : (changedBy.get(d.id)?.length ?? 0),
+          inputChanged: !redone && changedBy.has(d.id) && !holds.has(d.id),
+          inputChangeCount: redone || holds.has(d.id) ? 0 : (changedBy.get(d.id)?.length ?? 0),
           onHold: holds.has(d.id),
           ...(holds.get(d.id)?.rewriting ? { holdRewriting: true as const } : {}),
           statusPage: d.statusPage,
@@ -1344,9 +1346,7 @@ export async function loadWork(
       spotChecks: rowSpotChecks.map((c) => ({ id: c.id, documentId: c.documentId })),
       workState,
       workStateReason: workState ? setReason(set?.id) : null,
-      ...(set && workState === "stopped" && set.workStateReason === REDO_REASON
-        ? await rebuiltRow(db, set.id, accessViewer(viewer))
-        : {}),
+      ...(redone ? await rebuiltRow(db, set.id, accessViewer(viewer)) : {}),
       parkedWith: parkingIssue
         ? {
             workItemId: parkingIssue.id,
@@ -1365,9 +1365,9 @@ export async function loadWork(
       waitingSince,
       waitingThresholdDays,
       overdue: isOverdue(waitingDays, waitingThresholdDays),
-      inputChanged: members.some((d) => d.state !== "archived" && changedBy.has(d.id) && !holds.has(d.id)),
+      inputChanged: !redone && members.some((d) => d.state !== "archived" && changedBy.has(d.id) && !holds.has(d.id)),
       inputChangeCount: members.reduce(
-        (n, d) => n + (d.state !== "archived" && !holds.has(d.id) ? (changedBy.get(d.id)?.length ?? 0) : 0),
+        (n, d) => n + (!redone && d.state !== "archived" && !holds.has(d.id) ? (changedBy.get(d.id)?.length ?? 0) : 0),
         0,
       ),
       onHold: members.some((d) => holds.has(d.id)),

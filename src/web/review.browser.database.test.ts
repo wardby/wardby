@@ -49,10 +49,14 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.addCookies([cookie]);
       const page = await context.newPage();
       await page.goto(`${server.origin}/d/${documentId}`);
-      await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+      await expect
+        .poll(() => page.locator(".review-banner .rb-text").getAttribute("title"), { timeout: 20_000 })
+        .toMatch(/v\d/);
       return page;
     };
-    const banner = (p: Page) => p.locator(".review-banner").textContent();
+    /** The banner as read: its visible text, then the pill's full line (state, version, count) from its hover title. */
+    const banner = async (p: Page) =>
+      `${await p.locator(".review-banner").textContent()} | ${await p.locator(".review-banner .rb-text").getAttribute("title")}`;
     const editable = (p: Page) => p.locator(".editor .ProseMirror").getAttribute("contenteditable");
     /** The Markdown page's version badge ("v3"). */
     const shownVersion = (p: Page) => p.locator(".badge", { hasText: /^v\d+$/ }).textContent();
@@ -75,7 +79,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await o.getByRole("checkbox", { name: "Ada Member" }).check();
       await o.getByRole("checkbox", { name: "Bo Member" }).check();
       await o.locator(".rv-form").getByRole("button", { name: "Submit for review" }).click();
-      await expect.poll(() => banner(o)).toContain("Waiting · v1 · 0 of 2 approved");
+      await expect.poll(() => banner(o)).toContain("Waiting · v1 · 0 of 2 reviewers approved");
       expect(await o.locator(".rv-reviewers li").allTextContents()).toEqual([
         expect.stringContaining("No verdict yet"),
         expect.stringContaining("No verdict yet"),
@@ -85,14 +89,14 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await a.getByRole("tab", { name: "Review" }).click();
       await a.getByRole("textbox", { name: "Your note (optional): sent with your verdict" }).fill("Looks right");
       await a.getByRole("button", { name: "Approve v1", exact: true }).click();
-      await expect.poll(() => banner(o)).toContain("1 of 2 approved");
+      await expect.poll(() => banner(o)).toContain("1 of 2 reviewers approved");
       await reviewDocument(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         viewer: { kind: "principal", principalId: d.principalIds.second },
         verdict: "approve",
         versionNumber: 1,
       });
-      await expect.poll(() => banner(o)).toContain("Done · Accepted · v1 · 2 of 2 approved");
+      await expect.poll(() => banner(o)).toContain("Done · Accepted · v1 · 2 of 2 reviewers approved");
       await expect.poll(() => editable(o)).toBe("false");
       expect(await o.locator(".toolbar").isVisible()).toBe(false);
       // Locked: comments are sent to no one, so Comment is not the top bar's main action (#721).
@@ -103,7 +107,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       // Reopen is a confirm step: the first click only opens it.
       await o.locator(".rv-panel").getByRole("button", { name: "Reopen for review" }).click();
       await o.getByRole("button", { name: "Reopen", exact: true }).click();
-      await expect.poll(() => banner(o)).toContain("Waiting · v2 · 0 of 2 approved");
+      await expect.poll(() => banner(o)).toContain("Waiting · v2 · 0 of 2 reviewers approved");
       await expect.poll(() => shownVersion(o)).toBe("v2");
       await expect.poll(() => editable(o)).toBe("true");
       await expect.poll(commentClass).toContain("primary");
@@ -1011,7 +1015,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await confirm.isDisabled()).toBe(true);
       await o.getByRole("textbox", { name: "Force approve note" }).fill("Deadline");
       await confirm.click();
-      await expect.poll(() => banner(o)).toContain("Done · Accepted (forced by Olive Owner) · v1");
+      await expect.poll(() => banner(o)).toContain("Done · Accepted (forced by Olive Owner)");
       // The pill stays short (critic round 14); the whole line, with who was overridden, is on hover.
       expect(await o.locator(".topbar .rb-text").getAttribute("title")).toBe(
         "Done · Accepted (forced by Olive Owner) · Ada Member had requested changes on v1 · Bo Member had not reviewed v1",
@@ -1688,7 +1692,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await context.addCookies([d.cookie]);
         const page = await context.newPage();
         await page.goto(`${server.origin}/d/${d.documentId}`);
-        await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+        await expect
+          .poll(() => page.locator(".review-banner .rb-text").getAttribute("title"), { timeout: 20_000 })
+          .toMatch(/v\d/);
         await page.locator(".topbar").getByRole("button", { name: "Share" }).click();
         await expect.poll(() => page.locator(".share-note").textContent()).toBe(COPIED);
         const copied = await page.evaluate<string>("navigator.clipboard.readText()");
@@ -1730,7 +1736,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.addCookies([d.cookie]);
       const page = await context.newPage();
       await page.goto(`${server.origin}/d/${d.documentId}`);
-      await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+      await expect
+        .poll(() => page.locator(".review-banner .rb-text").getAttribute("title"), { timeout: 20_000 })
+        .toMatch(/v\d/);
       expect(await page.locator(".editor .ProseMirror").getAttribute("contenteditable")).toBe("true");
       const local = page.locator(".editor .ProseMirror a", { hasText: "the wireframes" });
       const site = page.locator(".editor .ProseMirror a", { hasText: "the site" });
@@ -1774,7 +1782,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.addCookies([d.cookie]);
       const page = await context.newPage();
       await page.goto(`${server.origin}/d/${d.documentId}`);
-      await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+      await expect
+        .poll(() => page.locator(".review-banner .rb-text").getAttribute("title"), { timeout: 20_000 })
+        .toMatch(/v\d/);
       await page.locator(".topbar").getByRole("button", { name: "Share" }).click();
       const field = page.getByRole("textbox", { name: "Comment link" });
       await expect.poll(() => field.inputValue()).toMatch(/\/s\/[A-Za-z0-9_-]{43}$/);

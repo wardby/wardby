@@ -1863,13 +1863,14 @@ router's `timezone`, then the writer's, then UTC) since it entered review.
 "overdue". It changes nothing else.
 
 Open pages update live (the `review` event). The top bar shows the state and
-a short approval count beside the title ("Waiting · v4 · 0 of 3 approved"; it
+a short approval count beside the title ("Waiting · 0 of 3 approved", no version:
+the badge beside the title has it; a narrow window drops its last parts first; it
 opens the Review tab, and the full line shows on hover and in that tab: in a set
 with a stage label whose work holds an earlier stage, such as a Critique of a
 Brief, it names the document by it: "0 of 3 reviewers approved this Critique";
 the `get_document` card uses the same words),
 and a **Review** tab with reviewers (a line under the heading counts every
-verdict on the current version: "3 approved · 1 requested changes · 3
+verdict on the current version: "3 approved · 1 changes requested · 3
 waiting"), verdicts (under each reviewer, "Left N
 comments on this version" opens the Comments panel on the threads holding those
 comments, "Comments by <name> on this version"; past 200 comments the panel

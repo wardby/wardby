@@ -11,6 +11,9 @@ import { createDocument, publishVersion } from "../documents/service.js";
 import { liftText } from "../../mcp/tools/work.js";
 import { listWork } from "./rows.js";
 import { setWorkState } from "./work-state.js";
+import { REDO_REASON } from "../documents/brief-addition-words.js";
+import { getReviewView } from "../documents/review.js";
+import { rebuiltStoppedText } from "./state.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("work row flags (database)", { timeout: 60_000 }, () => {
   const db = createPrismaClient();
@@ -44,6 +47,43 @@ describe.skipIf(!process.env.DATABASE_URL)("work row flags (database)", { timeou
     await db.agent.deleteMany({ where: { id: { in: [writer, router] } } });
     await db.principal.deleteMany({ where: { id: owner.id } });
     await db.$disconnect();
+  });
+
+  it("a stage a redo stopped shows no Input changed: its new copy is the one to work on (critic round 14)", async () => {
+    const set = await db.documentSet.create({
+      data: { agentId: writer, ownerId: owner.id, routerAgentId: router, name: `fl-redo-${s}`, stage: "Critique" },
+    });
+    const input = (await createDocument(db, cipher, { ownerId: owner.id, title: "Brief", markdown: "# B\n" })).id;
+    const dependent = (
+      await createDocument(db, cipher, {
+        ownerId: owner.id,
+        title: "Critique",
+        markdown: `[brief](/d/${input})\n`,
+        agentId: writer,
+        setId: set.id,
+      })
+    ).id;
+    await publishVersion(db, cipher, {
+      documentId: input,
+      markdown: "# B\nv2\n",
+      via: "editor",
+      createdById: owner.id,
+    });
+    expect((await rowOf(set.id)).inputChanged).toBe(true);
+    await db.documentSet.update({
+      where: { id: set.id },
+      data: { workState: "stopped", workStateReason: REDO_REASON },
+    });
+    const result = await listWork(db, owner.id, { tab: "approved" });
+    if (!("rows" in result)) throw new Error("expected rows");
+    const row = result.rows.find((r) => r.id === set.id)!;
+    expect(row.inputChanged).toBe(false);
+    expect(row.inputChangeCount).toBe(0);
+    expect(row.documents.find((d) => d.id === dependent)?.inputChanged).toBe(false);
+    // The document page agrees, and its state line points at the new copy, never at a Reopen it refuses.
+    const view = await getReviewView(db, dependent, { kind: "principal", principalId: owner.id }, cipher);
+    expect(view.flags.inputChanged).toEqual([]);
+    expect(view.stateLine?.sentence).toContain(rebuiltStoppedText("Critique"));
   });
 
   it("rows_carry_both_flags_and_no_error_text", async () => {

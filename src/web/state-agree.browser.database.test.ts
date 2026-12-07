@@ -101,7 +101,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       /** Every surface's label for the overview, read from fresh pages. */
       const surfaces = async (id = overview) => {
         const page = await openAs(owner.cookie, `/d/${id}?tab=review`);
-        const banner = await text(page, ".review-banner .rb-text");
+        // The pill's full line (its hover title): the label, then the version and progress.
+        const banner = (await page.locator(".review-banner .rb-text").getAttribute("title")) ?? "";
         const pill = await text(page, ".rv-state .review-chip");
         const rail = await text(page, `a.plan-review[href*="${id}"] .plan-state`);
         await page.context().close();

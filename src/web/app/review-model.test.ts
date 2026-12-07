@@ -4,6 +4,7 @@ import {
   REBUILT_BANNER_TEXT,
   bannerTail,
   bannerText,
+  pillParts,
   pillText,
   verdictCountsText,
   isReopenCopy,
@@ -90,13 +91,15 @@ describe("review model", () => {
     expect(isReopenCopy(review({ events: [ev("reopened", 4)] }), 4, 5)).toBe(false);
   });
 
-  it("words the top-bar pill short: the count without 'reviewers' or the stage, so it fits (critic round 14)", () => {
+  it("words the top-bar pill short, in parts it is cut between: no version, no 'reviewers' or stage (rounds 14)", () => {
     const set = { id: "s", gate: false, gateKind: null, gateTier: null, report: false, stage: "Critique" };
-    expect(pillText(review({ state: "changes_requested", progress: { approved: 3, total: 7 } }))).toBe(
-      "Working · changes requested · v4 · 3 of 7 approved",
-    );
-    expect(pillText(review({ set: { ...set, countStage: "Critique" } }))).toBe("Waiting · v4 · 1 of 2 approved");
-    expect(pillText(review({ state: "draft", progress: { approved: 0, total: 0 } }))).toBe("Working · v4");
+    expect(pillParts(review({ state: "changes_requested", progress: { approved: 3, total: 7 } }))).toEqual([
+      "Working",
+      "changes requested",
+      "3 of 7 approved",
+    ]);
+    expect(pillText(review({ set: { ...set, countStage: "Critique" } }))).toBe("Waiting · 1 of 2 approved");
+    expect(pillText(review({ state: "draft", progress: { approved: 0, total: 0 } }))).toBe("Working");
     expect(
       pillText(
         review({
@@ -104,7 +107,7 @@ describe("review model", () => {
           forced: { byName: "Chris", versionNumber: 4, notes: ["Sam had not reviewed v4"] },
         }),
       ),
-    ).toBe("Done · Accepted (forced by Chris) · v4");
+    ).toBe("Done · Accepted (forced by Chris)");
   });
 
   it("counts every verdict on the current version, not only approvals (critic round 14)", () => {
@@ -115,7 +118,7 @@ describe("review model", () => {
       rv({ verdict: "approved", current: false }),
       rv({ verdict: "none" }),
     ]);
-    expect(counts).toBe("2 approved · 1 requested changes · 2 waiting");
+    expect(counts).toBe("2 approved · 1 changes requested · 2 waiting");
     expect(verdictCountsText([rv({ verdict: "approved", current: true })])).toBe("1 approved");
     expect(verdictCountsText([rv({}), rv({})])).toBe("2 waiting");
   });

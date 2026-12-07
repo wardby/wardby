@@ -1134,9 +1134,10 @@ img.ProseMirror-separator {
 .topbar .review-banner {
   position: relative;
   flex-wrap: nowrap;
-  /* It gives way with the title, but never below its own text up to 13rem (--status-ch, the status's length, set
-     by review-ui): "Stopped · v1" and "In review · 0 of 3 verdicts in" always show whole (critic rounds 13 and 14),
-     and only a longer status is cut, with the full text on hover. A narrow screen wraps the top bar (900px). */
+  /* It gives way before the title (a larger shrink weight), dropping its last parts first, but never below its
+     state (--status-ch, the first part's length, set by review-ui; at most 13rem): "Stopped" and "In review" always
+     show whole (critic rounds 13 and 14). The full text is on hover. A narrow screen wraps the top bar (900px). */
+  flex-shrink: 4;
   min-width: min(calc(var(--status-ch, 0) * 0.95ch + 2.4rem), 13rem);
   padding: 0;
   border: 0;
@@ -1184,10 +1185,25 @@ img.ProseMirror-separator {
 .review-banner.work-completed.work-completed .rb-status::before {
   background: var(--ok);
 }
+/* The status in parts (critic round 14): one line high, and the parts that do not fit wrap out of sight from the end,
+   so it is cut between parts ("Working · changes requested"), never mid-word. Only the state itself, alone and too
+   long, ends in an ellipsis. */
 .rb-status .rb-text {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  height: 1.35em;
+  line-height: 1.35em;
+  overflow: hidden;
+}
+.rb-status .rb-part {
+  white-space: pre;
+}
+.rb-status .rb-part:first-child {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 /* A routed draft's finish ("Finish and hand to <router>") sits beside the status at its full width. */
 .topbar .rb-finish {

@@ -146,6 +146,12 @@ const TABLE: [string, StateFacts, string, string | null][] = [
     "No one is being asked any more. Reopen it from Projects to work on it again.",
   ],
   [
+    "stopped so the stage is built again from a new version of its brief (critic round 14)",
+    { state: "in_review", workState: "stopped", rebuilt: { stage: "Critique" } },
+    "Stopped",
+    "No one is being asked any more: open reviews are no longer needed. It is being built again from a new version of its brief: work on the new Critique instead.",
+  ],
+  [
     "with a next stage declared, nothing happening",
     { state: "draft", usuallyNext: "Critique" },
     "Working",

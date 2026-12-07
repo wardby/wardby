@@ -927,6 +927,28 @@ describe("ReviewPanel: review states", () => {
     expect(banner.classList.contains("work-stopped")).toBe(true);
   });
 
+  it("a stage a redo stopped says so under Routing, linking its new copy once written (critic round 14)", () => {
+    const routing = { router: { id: "fr", name: "feature-router" }, jobs: [] };
+    const { panel } = mountPanel({
+      state: "in_review",
+      workEnded: "stopped",
+      workRebuilt: true,
+      routing,
+      rebuiltInto: { documentId: "c2", title: "Critique", pagePath: "/d/c2" },
+    });
+    const line = panel.querySelector(".rv-rebuilt-route")!;
+    expect(line.textContent).toBe(
+      "Stopped so it can be built again from a new version of its brief. Open the new Critique",
+    );
+    expect(line.querySelector("a")?.getAttribute("href")).toBe("/d/c2");
+    // Before the new copy is written: no link yet, and it says so.
+    const before = mountPanel({ state: "in_review", workEnded: "stopped", workRebuilt: true, routing }).panel;
+    expect(before.querySelector(".rv-rebuilt-route")?.textContent).toBe(
+      "Stopped so it can be built again from a new version of its brief. The new one is being written.",
+    );
+    expect(mountPanel({ state: "in_review", routing }).panel.querySelector(".rv-rebuilt-route")).toBeNull();
+  });
+
   it("a stage built again says so on its new copy, linking the stopped one (critic round 13)", () => {
     const { panel } = mountPanel({
       state: "in_review",

@@ -117,7 +117,7 @@ import {
   badgeText,
   bannerTail,
   bannerText,
-  pillText,
+  pillParts,
   verdictCountsText,
   documentIdOf,
   evidenceText,
@@ -130,6 +130,8 @@ import {
   openRebuiltText,
   openEarlierText,
   rebuiltFromText,
+  REBUILT_ROUTE_TEXT,
+  REBUILT_ROUTE_PENDING_TEXT,
   NOTE_FOLD_CHARS,
   REVIEWERS_SHOWN,
   reviewerOrder,
@@ -535,8 +537,9 @@ export class ReviewPanel {
     clear(banner);
     // Ended work's class (critic round 13): its dot reads as stopped or done, never as the review state it ended in.
     banner.className = `review-banner state-${r.state}${r.workEnded ? ` work-${r.workEnded}` : ""}`;
-    // The status's length, for the pill's floor in a narrow top bar (styles.css): a short one is never cut.
-    banner.style.setProperty("--status-ch", String(pillText(r).length));
+    // The state's length (the pill's first part), for its floor in a narrow top bar (styles.css): never cut.
+    const parts = pillParts(r);
+    banner.style.setProperty("--status-ch", String(parts[0]?.length ?? 0));
     // The review status sits in the top bar beside the title: the state and its progress, opening the Review tab.
     append(
       banner,
@@ -544,7 +547,12 @@ export class ReviewPanel {
         "button",
         { type: "button", class: "rb-status", title: "Open the Review tab", onClick: () => this.host.showReviewTab() },
         // A dot in the state's colour (CSS), then the state and progress as one line, cut short with the full text on hover.
-        h("span", { class: "rb-text", title: bannerText(r) }, pillText(r)),
+        // Its parts wrap out of sight from the end when the bar is narrow (styles.css): cut between parts, never mid-word.
+        h(
+          "span",
+          { class: "rb-text", title: bannerText(r) },
+          ...parts.map((part, i) => h("span", { class: "rb-part" }, i ? ` · ${part}` : part)),
+        ),
         h("span", { class: "rb-more", aria: { hidden: "true" } }, "›"),
       ),
       r.can.review && r.currentVersion !== this.read && !this.raced
@@ -777,6 +785,20 @@ export class ReviewPanel {
       h("h3", { attrs: { id: ROUTING_HEADING_ID } }, "Routing"),
       h("div", { class: "rv-final" }, router ? `Routed to ${router.name}` : "No router: review actions start nothing."),
     );
+    // A stage a redo stopped (critic round 14): nothing more starts from it; its new copy is the one to work on.
+    const r = this.review;
+    if (r.workRebuilt)
+      panel.append(
+        h(
+          "div",
+          { class: "rv-rebuilt-route" },
+          REBUILT_ROUTE_TEXT,
+          " ",
+          r.rebuiltInto
+            ? h("a", { attrs: { href: r.rebuiltInto.pagePath } }, openRebuiltText(r.rebuiltInto.title))
+            : REBUILT_ROUTE_PENDING_TEXT,
+        ),
+      );
     if (!jobs.length) return;
     panel.append(
       h(

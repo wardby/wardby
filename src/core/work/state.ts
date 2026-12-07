@@ -719,6 +719,8 @@ export interface StateFacts {
   workState?: "parked" | "stopped" | "completed" | null;
   /** Who marked the work done or stopped it (its newest such event's actor), for "Wrapped up by <name>." (#721 R7-1). */
   workStateBy?: string | null;
+  /** Stopped so its stage is built again from a new version of its brief (a redo): that stage, whose new copy to use. */
+  rebuilt?: { stage: string } | null;
   /** On hold (#721 hold and rerun, documents/hold.ts): an input changed after it was written. In review only. */
   hold?: HoldFacts | null;
   /** The clock "started N min ago" is measured against. */
@@ -768,6 +770,9 @@ export const COMPLETED_LABEL = WORK_STATE_LABELS.completed;
 export const WORK_ENDED_SENTENCE = "No one is being asked any more.";
 /** How stopped work goes on (#721 R8-3): said on its documents, which offer no review actions while it is stopped. */
 export const STOPPED_RESUME_TEXT = "Reopen it from Projects to work on it again.";
+/** A stage a redo stopped is not reopened: its new copy is the one to work on (critic round 14). */
+export const rebuiltStoppedText = (stage: string): string =>
+  `It is being built again from a new version of its brief: work on the new ${stage} instead.`;
 /**
  * Reject on an approved document of a loop (#721 R8-3): offered only until the stage after it starts, and said so.
  * `nextStage` is the router's declared next stage, else "the next stage".
@@ -955,7 +960,11 @@ export function documentStateLine(f: StateFacts): StateLine {
       COMPLETED_LABEL,
       `${f.workStateBy ? `${wrappedUpByText(f.workStateBy)} ` : ""}${ended} ${STOPPED_RESUME_TEXT}`,
     );
-  if (f.workState === "stopped") return line(WORK_STATE_LABELS.stopped, `${ended} ${STOPPED_RESUME_TEXT}`);
+  if (f.workState === "stopped")
+    return line(
+      WORK_STATE_LABELS.stopped,
+      `${ended} ${f.rebuilt ? rebuiltStoppedText(f.rebuilt.stage) : STOPPED_RESUME_TEXT}`,
+    );
   if (f.workState) return line(WORK_STATE_LABELS[f.workState], null);
 
   // On hold: its owner decides (rewrite, or review as is); while its agent rewrites it, that is what happens now. The

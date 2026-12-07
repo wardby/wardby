@@ -2760,7 +2760,8 @@ export async function getReviewView(
         : [],
     superState: superState(state),
     outcome: outcome(state),
-    flags: { inputChanged: inputsChanged, runFailed: failedRun },
+    // A stage a redo stopped: its new copy is the one to work on, so its changed inputs are not flagged (round 14).
+    flags: { inputChanged: workRebuilt ? [] : inputsChanged, runFailed: failedRun },
     hold: holdView,
     routing,
     writtenFrom: written ? { title: written.title, owner: written.owner, agent: written.agent } : null,
@@ -2920,6 +2921,7 @@ export function reviewStateFacts(
     workState: view.workState ?? null,
     workStateBy:
       view.workState === "completed" ? (view.events.find((e) => e.kind === "completed")?.actorName ?? null) : null,
+    rebuilt: view.workRebuilt && view.set?.stage ? { stage: view.set.stage } : null,
     hold: view.hold?.facts ?? null,
     now: view.routing?.now,
   };
