@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ReviewPayload, ReviewerPayload } from "./api.js";
 import {
+  bannerTail,
   bannerText,
   isReopenCopy,
   owesVerdict,
@@ -95,6 +96,11 @@ describe("review model", () => {
     );
     // A stage with nothing before it: the plain count.
     expect(bannerText(review({ set: { ...set, countStage: null } }))).toBe("Waiting · v4 · 1 of 2 reviewers approved");
+    // Wrapped up or stopped (#721 R7-1): no count of approvals it no longer waits for.
+    const ended = (label: string) =>
+      bannerTail(review({ stateLine: { label, sentence: null, super: "waiting", outcome: null } }));
+    expect(ended("Done")).toBe("v4");
+    expect(ended("Stopped")).toBe("v4");
     expect(bannerText(review({ state: "changes_requested" }))).toBe(
       "Working · changes requested · v4 · 1 of 2 reviewers approved",
     );

@@ -178,7 +178,11 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
   if (done) {
     let summary = "Done";
     if (chose.length > 0) summary = `Done · chose ${chose.join(" · ")}`;
-    else if (accepted === 0 && !live.some((d) => d.state === "finished")) summary = DONE_NOTHING_ACCEPTED_TEXT;
+    else if (accepted === 0 && !live.some((d) => d.state === "finished")) {
+      // Carried on by its loop (#721 R7-1): where it went, not "nothing accepted", which reads as a failure.
+      const carried = live.find((d) => d.label?.startsWith(CARRIED_INTO_TEXT))?.label;
+      summary = carried ? `Done · ${carried.charAt(0).toLowerCase()}${carried.slice(1)}` : DONE_NOTHING_ACCEPTED_TEXT;
+    }
     return { ...base, summary, tone: "approved" };
   }
   // Counts only while a stage is in review (#721 R7-7): one document in review reads its own line ("In review · 1 of 2
@@ -665,9 +669,13 @@ export interface StateFacts {
     agent?: { name: string; startedAt: Date } | null;
     /** A first stage exists (a set its agents wrote into), labelled or not (#721 R6-2): its project carries it. */
     stageStarted?: boolean;
+    /** The project it started has ended (#721 R7-3): the brief reads Done, as every page of that project does. */
+    projectDone?: boolean;
   } | null;
   /** A person's hold on the work (work-state.ts). */
   workState?: "parked" | "stopped" | "completed" | null;
+  /** Who marked the work done or stopped it (its newest such event's actor), for "Wrapped up by <name>." (#721 R7-1). */
+  workStateBy?: string | null;
   /** On hold (#721 hold and rerun, documents/hold.ts): an input changed after it was written. In review only. */
   hold?: HoldFacts | null;
   /** The clock "started N min ago" is measured against. */
@@ -700,10 +708,15 @@ export const carriedLabel = (into: string | null | undefined): string =>
 /** A finished brief handed to its router, before and after the first stage starts. */
 export const handedToLabel = (router: string): string => `Handed to ${router}`;
 export const startedStageLabel = (stage: string): string => `Handed off · ${stage} started`;
+/** A brief whose project has ended (#721 R7-3): "Done", then this, in the past tense. */
+export const projectDoneText = (started: string | null): string =>
+  `${started ? `It started the ${started}. ` : ""}The project is done: nothing more starts from it.`;
 /** Work a person marked done (#721 recovery 4): distinct from Stopped; Done, the one word for ended work (#721 R7-7). */
 export const COMPLETED_LABEL = WORK_STATE_LABELS.completed;
 /** The sentence of a document whose work was stopped or marked done (#721 recovery 4). */
 export const WORK_ENDED_SENTENCE = "No one is being asked any more.";
+/** Work a person marked done (#721 R7-1): who, before WORK_ENDED_SENTENCE. Names only; the reason stays on the event. */
+export const wrappedUpByText = (name: string): string => `Wrapped up by ${name}.`;
 /**
  * The same, for a document whose review was still open when its work ended (#721 R6-4): its reviewers read on the
  * document that their review is no longer needed.
@@ -878,7 +891,9 @@ export function documentStateLine(f: StateFacts): StateLine {
   // Ended work (#721 recovery 4): its documents say so, and that no one is asked any more.
   const ended =
     f.state === "in_review" || f.state === "changes_requested" ? WORK_ENDED_REVIEW_SENTENCE : WORK_ENDED_SENTENCE;
-  if (f.workState === "completed") return line(COMPLETED_LABEL, ended);
+  // Said how it ended (#721 R7-1): who wrapped it up, never a count of approvals it no longer waits for.
+  if (f.workState === "completed")
+    return line(COMPLETED_LABEL, f.workStateBy ? `${wrappedUpByText(f.workStateBy)} ${ended}` : ended);
   if (f.workState === "stopped") return line(WORK_STATE_LABELS.stopped, ended);
   if (f.workState) return line(WORK_STATE_LABELS[f.workState], null);
 
@@ -895,6 +910,7 @@ export function documentStateLine(f: StateFacts): StateLine {
   // A finished brief handed to its router: what the handoff did, never "Nothing waits on it". One wording with the
   // Work row, Your features and MCP (handoffDetailText).
   if (f.state === "finished" && f.handoff) {
+    if (f.handoff.projectDone) return line("Done", projectDoneText(f.handoff.started));
     if (f.handoff.started) return line(startedStageLabel(f.handoff.started), handoffDetailText(f.handoff));
     return line(handedToLabel(f.handoff.router), handoffDetailText(f.handoff));
   }

@@ -105,6 +105,13 @@ describe("setState", () => {
     expect(s).toMatchObject({ summary: "Done · chose A", done: true });
     expect(s.progress).toEqual({ approved: 2, total: 2 });
   });
+  it("a stage its loop carried on reads where it went, not nothing accepted (#721 R7-1)", () => {
+    const carried = [
+      doc("replaced", null, { label: "Carried into Critique" }),
+      doc("replaced", null, { label: "Carried into Critique" }),
+    ];
+    expect(setState(carried, optionGroup)).toMatchObject({ summary: "Done · carried into Critique", done: true });
+  });
   it("a group with every alternative rejected is closed with no winner", () => {
     const dead = [doc("rejected", "wireframes-a"), doc("rejected", "wireframes-b")];
     expect(setState(dead, optionGroup)).toMatchObject({

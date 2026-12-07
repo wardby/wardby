@@ -120,6 +120,7 @@ same function. The naming table:
 | A finished brief handed to its router                   | Handed to _router_             | _router_ is deciding what starts next…                                                         |
 | The brief's router started an agent                     | Handed to _router_             | _router_ started loop-explorer.                                                                |
 | The brief once its first stage started                  | Started Directions             | _router_ started the Directions.                                                               |
+| The brief once the project it started has ended         | Done                           | It started the Directions. The project is done: nothing more starts from it.                   |
 | The brief's router ran and started no agent             | Handed to _router_             | _router_ ran and started no agent.                                                             |
 | In review, an input changed after it was written        | On hold · input changed        | On hold: Directions overview changed after this was written (v2 → v3).                         |
 | On hold, its agent rewriting it                         | With loop-critic · rewriting   | loop-critic is rewriting this from Directions overview v3 · started 2 min ago.                 |
@@ -142,7 +143,8 @@ A draft whose set has moved on is not being worked: when another document of
 its set has an open review round (it is in review, or changes were requested on
 it and that round is not decided yet: a reviewer still owes a verdict on its
 current version, or its router has not acted on the last verdict; one in review
-is named first), or another
+is named first), or, once that round is over, a document of its set that was
+accepted or carried on (a draft, not an alternative), or another
 alternative of its own group (`option-a`, `option-b`, …) was finished and
 handed the group to its router after the draft's current version, the draft
 reads "Part of <that document's title>" (the set's name when the viewer

@@ -2036,6 +2036,12 @@ async function routingView(
           documentId,
         ) ?? null)
       : null;
+  if (handoff?.started && viewer.kind === "principal" && viewer.shareLinkId === undefined) {
+    // Loaded here, not at the top: projects.ts reaches this module through the work loader.
+    const { getProject, projectOpen } = await import("../work/projects.js");
+    const project = await getProject(db, viewer.principalId, { work: handoff.started.setId });
+    if (project && !projectOpen(project)) handoff.projectDone = true;
+  }
   return {
     router,
     usuallyNext,
@@ -2561,7 +2567,8 @@ export async function getReviewView(
   const view: Omit<ReviewView, "stateLine" | "stateBlock"> = {
     documentId,
     state,
-    ...(addition.addToBrief ? { addToBrief: addition.addToBrief } : {}),
+    // Nothing to add to once its project has ended (#721 R7-3).
+    ...(addition.addToBrief && !routing?.handoff?.projectDone ? { addToBrief: addition.addToBrief } : {}),
     ...(addition.handAgainAfterEdit ? { handAgainAfterEdit: addition.handAgainAfterEdit } : {}),
     ...(viewer.kind === "principal" && access === "owner" && routing?.handoff?.nothing === true
       ? { startedNothingNext: startedNothingNextText(routing.handoff.router) }
@@ -2659,7 +2666,7 @@ export async function getReviewView(
         !routing.handoff?.started &&
         !routing.handoff?.agent,
       // Add to the brief (#721 R6-8): once Take it back is too late; the edit is the brief's own new version.
-      addToBrief: addition.addToBrief !== null,
+      addToBrief: addition.addToBrief !== null && !routing?.handoff?.projectDone,
       stopHandoff:
         viewer.kind === "principal" &&
         access === "owner" &&
@@ -2695,7 +2702,8 @@ export async function getReviewView(
       state === "finished" &&
       doc.setId === null &&
       doc.planSetId === null &&
-      routing?.handoff
+      routing?.handoff &&
+      !routing.handoff.projectDone
         ? routing.handoff.agent
           ? tooLateToTakeBackText(routing.handoff.agent.name)
           : routing.handoff.started && routing.handoff.firstAgent
@@ -2768,6 +2776,8 @@ export function reviewStateFacts(
     usuallyNext: live?.usuallyNext ?? view.routing?.usuallyNext ?? null,
     handoff: live?.handoff ?? (view.routing?.handoff ? handoffFacts(view.routing.handoff) : null),
     workState: view.workState ?? null,
+    workStateBy:
+      view.workState === "completed" ? (view.events.find((e) => e.kind === "completed")?.actorName ?? null) : null,
     hold: view.hold?.facts ?? null,
     now: view.routing?.now,
   };

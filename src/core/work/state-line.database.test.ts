@@ -153,6 +153,10 @@ describe.skipIf(!process.env.DATABASE_URL)("one state line on every surface (dat
       where: { documentId: overview, kind: "approved" },
       orderBy: { createdAt: "desc" },
     });
+    // Mark done is offered only until the router has acted for good (#721 R7-3): then the stage reads Done.
+    const canMark = async () =>
+      (await loadWork(db, owner)).rows.find((r) => r.row.id === directions)?.row.canComplete ?? null;
+    expect(await canMark()).toBe(true);
     const run = (await db.run.create({ data: { agentId: router, status: "succeeded" } })).id;
     await db.reviewJob.create({
       data: {
@@ -171,6 +175,7 @@ describe.skipIf(!process.env.DATABASE_URL)("one state line on every surface (dat
     // Nothing started, nobody owed: "started nothing".
     expect(await decision()).toBe(`Nothing started after this (${router} decided).`);
     expect(await rowDecision()).toBe(`Nothing started after this (${router} decided).`);
+    expect(await canMark()).toBe(false);
     // While its run is still going: deciding, never "started nothing" (E5).
     await db.run.update({ where: { id: run }, data: { status: "running" } });
     expect(await decision()).toBe(`${router} is deciding what starts next…`);
@@ -182,6 +187,7 @@ describe.skipIf(!process.env.DATABASE_URL)("one state line on every surface (dat
     await db.documentVersion.updateMany({ where: { documentId: next }, data: { runId: child } });
     expect(await decision()).toBe(`Moved on: ${writer} is writing the Critique (${router} decided).`);
     expect(await rowDecision()).toBe(`Moved on: ${writer} is writing the Critique (${router} decided).`);
+    expect(await canMark()).toBe(false);
     const view = await getReviewView(db, overview, asOwner, cipher);
     expect(reviewPayload(view).reviewText).toContain(`Routing: Moved on: ${writer} is writing the Critique`);
     // Had it written this document instead: sent back.

@@ -2276,6 +2276,22 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
       const started = card(mountLast({ settling: false, mine: true, started: true }).panel);
       expect(started).not.toContain("starts in about a minute");
       expect(started).toContain("feature-router decides what comes next.");
+      // Once its run has decided, what it decided, never "decides" again (#721 R7-3).
+      const decided = card(
+        mountLast({ settling: false, mine: true, started: true }, [
+          {
+            at: new Date().toISOString(),
+            eventId: "e1",
+            outcome: "started",
+            routerName: "feature-router",
+            started: [],
+            waitingFor: [],
+            decision: "Nothing started after this (feature-router decided).",
+          },
+        ]).panel,
+      );
+      expect(decided).toContain("Nothing started after this (feature-router decided).");
+      expect(decided).not.toContain("decides what comes next");
     });
 
     it("the Routing log shows a settling job as starting soon, and one waiting for verdicts by who it waits for", () => {

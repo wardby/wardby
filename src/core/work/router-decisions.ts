@@ -24,7 +24,12 @@ export interface DecisionSet {
 }
 
 /** Each set's newest router decision line, for the sets among `sets` with one. */
-export async function setDecisions(db: PrismaClient, sets: readonly DecisionSet[]): Promise<Map<string, string>> {
+export async function setDecisions(
+  db: PrismaClient,
+  sets: readonly DecisionSet[],
+  /** Filled with the sets whose router has already acted for good (moved on, or started nothing after it). */
+  decided?: Set<string>,
+): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (sets.length === 0) return out;
   const setIds = sets.map((x) => x.id);
@@ -142,6 +147,7 @@ export async function setDecisions(db: PrismaClient, sets: readonly DecisionSet[
         : null,
       waitingFor: [],
     });
+    if (decision.kind === "moved_on" || decision.kind === "nothing") decided?.add(x.id);
     // A run that started nothing while reviewers are asked was waiting for them: the row's own line says who.
     if (decision.kind === "nothing" && x.inReview) continue;
     // Stopped or finished work: the row's own state says it ended; a run that started nothing adds nothing.

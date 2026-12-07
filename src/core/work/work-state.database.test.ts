@@ -1072,7 +1072,11 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     expect(await state(setId)).toMatchObject({ workState: "completed", workStateReason: null });
     const view = await getReviewView(db, id, person(), cipher);
     expect(view.events[0]).toMatchObject({ kind: "completed" });
-    expect(view.stateLine).toMatchObject({ label: "Done", sentence: "No one is being asked any more." });
+    // Who wrapped it up (#721 R7-1), then that no one is asked.
+    expect(view.stateLine).toMatchObject({
+      label: "Done",
+      sentence: expect.stringMatching(/^Wrapped up by .+\. No one is being asked any more\.$/u),
+    });
     expect((await listedStateLabels(db, [{ id, setId, state: "finished" }])).get(id)).toBe("Done");
     // Out of Active and Waiting for me.
     expect((await rowsOf(owner.id, "active")).some((r) => r.id === setId)).toBe(false);

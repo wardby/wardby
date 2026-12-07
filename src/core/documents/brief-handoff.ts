@@ -40,6 +40,11 @@ export interface BriefHandoff {
   nothing: boolean;
   /** The finish event this hand-off is for. */
   finishedEventId: string;
+  /**
+   * The project it started has ended (#721 R7-3), as Projects reads it: set by the review view for a viewer who can
+   * see that project, so the brief reads Done like every other page of it. Absent otherwise.
+   */
+  projectDone?: true;
 }
 
 type Brief = { id: string; reviewState: string; setId: string | null; planSetId?: string | null };

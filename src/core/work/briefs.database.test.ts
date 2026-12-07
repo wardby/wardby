@@ -606,6 +606,8 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     expect(inputs[0]).toMatchObject({ id: b, stateLabel: "Handed off · Directions started" });
     // Not on the brief itself.
     expect((await documentPayload(web, b, asOwner, false)).basedOn).toBeUndefined();
+    // The brief links to the stage it started (#721 R7-5): "Next:" beside its title.
+    expect((await documentPayload(web, b, asOwner, false)).nextStage).toEqual({ id: doc, title: "Directions" });
     // get_document says the same: basedOn.documentId and a "Based on:" line in the wrapped reviewText.
     const got = await getDocumentOverMcp(owner, doc);
     expect(got.basedOn).toEqual({ documentId: b });
@@ -649,6 +651,20 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     expect((await tool("doc_get", { documentId: doc })).basedOn).toEqual(ref);
     // The brief itself, outside any set, is based on nothing.
     expect((await tool("doc_get", { documentId: b })).basedOn).toBeNull();
+    // Once the project it started has ended, the brief reads Done like every page of it (#721 R7-3): past tense, no
+    // "Add to the brief", no too-late line, on the page and over MCP.
+    expect((await getReviewView(db, b, asOwner, cipher)).stateLine?.label).toBe("Handed off · Directions started");
+    await finishDocument(db, cipher, { documentId: doc, viewer: asOwner });
+    await setWorkState(db, cipher, { target: { setId }, state: "completed", viewer: asOwner });
+    const ended = await getReviewView(db, b, asOwner, cipher);
+    expect(ended.stateLine).toMatchObject({
+      label: "Done",
+      sentence: "It started the Directions. The project is done: nothing more starts from it.",
+    });
+    expect(ended.addToBrief).toBeUndefined();
+    expect(ended.can.addToBrief).toBe(false);
+    expect(ended.takeBackTooLate ?? null).toBeNull();
+    expect(reviewPayload(ended).reviewText).toContain("The project is done");
   });
 
   /** get_document over MCP as `principalId`: the JSON result. */

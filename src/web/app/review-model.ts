@@ -7,6 +7,7 @@ import {
   REWRITE_EVENT_TEXT,
 } from "../../core/work/state.js";
 import { optionFamily, optionGroup } from "../../core/documents/option-family.js";
+import { WORK_STATE_LABELS } from "../../core/documents/review-state.js";
 import type { SetKind } from "../../core/documents/choose-candidates.js";
 
 export {
@@ -108,6 +109,9 @@ export function bannerTail(r: ReviewPayload): string {
   if (NO_PROGRESS.has(r.state) || r.progress.total === 0) return `${head}${held}`;
   // The state line already counts the verdicts (#721 proposal 2): one count, not two.
   if (r.stateLine?.label.startsWith(IN_REVIEW_LEAD)) return `${head}${held}`;
+  // Work a person marked done or stopped (#721 R7-1) no longer waits on reviewers: no "0 of 3 approved" beside it.
+  const ended = [WORK_STATE_LABELS.completed, WORK_STATE_LABELS.stopped];
+  if (r.stateLine && ended.includes(r.stateLine.label)) return `${head}${held}`;
   // In a loop's set (it has a stage), the count names this document by its stage: other documents' reviews are near.
   return `${head} · ${reviewersApprovedText(r.progress.approved, r.progress.total, r.set?.countStage)}${held}`;
 }

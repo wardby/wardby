@@ -250,9 +250,13 @@ while editing too, unless text is selected.
 a review router), each document of the set shows **Based on: <brief>** beside
 its title and lists the brief first under **Inputs**, for a viewer who can read
 the brief. `get_document` returns it as `basedOn.documentId`, with a
-"Based on:" line in `reviewText`. A closed document whose points went on to a
-later stage you can read shows **Next: <title>** beside it too, a link to that
-stage's document.
+"Based on:" line in `reviewText`. A document whose points went on to a later
+stage you can read shows **Next: <title>** beside it too, a link to the stage
+right after it (the stage it was carried into, else the first stage written
+from it, never a later one that skips a stage), still there after it is
+reopened. A brief shows **Next:** for the first stage its hand-off started. On
+**Waiting for me**, the line naming your task (**Your review · <title>**)
+opens that document.
 
 ## Work index
 
@@ -744,7 +748,9 @@ set's **Mark done** (`complete_work` with `setId`) ends one set that is
 finished, and is refused with `work_not_done` (409), changing nothing, while
 any document of it is a draft, in review or sent back with changes requested,
 or an agent is working on it now (its router included, also in the minute
-after the last verdict). Both take an optional reason; `complete_work` returns
+after the last verdict). A set its router already moved on from, or started
+nothing after, reads Done and is not offered Mark done (`canComplete` false).
+Both take an optional reason; `complete_work` returns
 `finishedText`, the dialog's words ("Done: no one is asked any more and
 nothing new starts. No agent was working on it.", or how many runs it
 stopped). `park_work`, `stop_work` and `reopen_work` take `work` too.
@@ -755,10 +761,11 @@ the target to pass to `complete_work`. Finished work is held like stopped work
 (left out of Waiting for me and Active, listed on the Done tab, new work
 refused with `work_parked`, the router told once per set with a `completed`
 event); its strip marks the stage done, and its documents' state reads
-**Done** with "No one is being asked any more." ("No one is being asked
-any more: open reviews are no longer needed." for a document whose review was
-still open; the documents of a stopped stage read **Stopped** with the same
-sentences). A stage a person stopped before the wrap-up stays **Stopped**, and ended
+**Done** with "Wrapped up by <name>. No one is being asked any more." ("…
+No one is being asked any more: open reviews are no longer needed." for a
+document whose review was still open; the documents of a stopped stage read
+**Stopped** with the same sentences, without who). The banner of such a
+document shows no "n of m reviewers approved": it no longer waits on them. A stage a person stopped before the wrap-up stays **Stopped**, and ended
 work never shows **Run failed**. `reopen_work` (**Reopen**) undoes it. Work search also matches the
 feature a set belongs to (the brief's name).
 Errors: `work_parked` and `work_not_done` (409), `work_reason_required` and
@@ -1529,6 +1536,7 @@ same function. The naming table:
 | A finished brief handed to its router                   | Handed to _router_             | _router_ is deciding what starts next…                                                         |
 | The brief's router started an agent                     | Handed to _router_             | _router_ started loop-explorer.                                                                |
 | The brief once its first stage started                  | Started Directions             | _router_ started the Directions.                                                               |
+| The brief once the project it started has ended         | Done                           | It started the Directions. The project is done: nothing more starts from it.                   |
 | The brief's router ran and started no agent             | Handed to _router_             | _router_ ran and started no agent.                                                             |
 | Work a person marked done                               | Finished                       |                                                                                                |
 | Nothing happening, the router declares a later stage    | (the state's own label)        | Usually next in this loop: Critique.                                                           |
@@ -1547,7 +1555,8 @@ A draft whose set has moved on is not being worked: when another document of
 its set has an open review round (it is in review, or changes were requested on
 it and that round is not decided yet: a reviewer still owes a verdict on its
 current version, or its router has not acted on the last verdict; one in review
-is named first), or another
+is named first), or, once that round is over, a document of its set that was
+accepted or carried on (a draft, not an alternative), or another
 alternative of its own group (`option-a`, `option-b`, …) was finished and
 handed the group to its router after the draft's current version, the draft
 reads "Part of <that document's title>" (the set's name when the viewer

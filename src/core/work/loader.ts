@@ -493,7 +493,9 @@ export async function loadWork(
     principalId,
     actsFor: viewer.actsFor,
   });
-  // Each set's newest router decision (router-decisions.ts): the Work row's line in the Routing log's words.
+  // Each set's newest router decision (router-decisions.ts): the Work row's line in the Routing log's words. `decided`:
+  // the sets whose router already moved on or started nothing after them, which Mark done no longer applies to.
+  const decided = new Set<string>();
   const decisionOf = await setDecisions(
     db,
     setIds.map((id) => {
@@ -504,6 +506,7 @@ export async function loadWork(
         inReview: own.some((d) => d.reviewState === "in_review" || d.reviewState === "changes_requested"),
       };
     }),
+    decided,
   );
 
   const [sets, links, working, reviewers, events, spotChecks] = await Promise.all([
@@ -1232,6 +1235,8 @@ export async function loadWork(
     const completable =
       setId !== null &&
       workState === null &&
+      // A stage its router already moved on from, or ended (#721 R7-3): it reads Done, and there is nothing to mark.
+      !decided.has(setId) &&
       members.every((d) => d.state !== "draft" && d.state !== "in_review" && d.state !== "changes_requested") &&
       !(working.get(setId) && working.get(setId)!.status !== "failed");
     const nextWriterOf = async (id: string) => {

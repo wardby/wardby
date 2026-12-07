@@ -142,7 +142,10 @@ describe.skipIf(!process.env.DATABASE_URL)("Mark project done wraps up (database
     // Its documents read Done, no one is asked any more, and the project is under Done projects.
     const view = await getReviewView(db, critique, person(), cipher);
     // A document still in review says its open reviews are no longer needed (#721 R6-4).
-    expect(view.stateLine).toMatchObject({ label: "Done", sentence: WORK_ENDED_REVIEW_SENTENCE });
+    // Who wrapped it up comes first (#721 R7-1).
+    expect(view.stateLine?.label).toBe("Done");
+    expect(view.stateLine?.sentence).toMatch(/^Wrapped up by .+\. /u);
+    expect(view.stateLine?.sentence?.endsWith(WORK_ENDED_REVIEW_SENTENCE)).toBe(true);
     const after = (await listWork(db, riley, { tab: "waiting", cipher })) as WorkList;
     expect(after.rows.some((r) => r.id === open)).toBe(false);
     expect((await getProject(db, owner, key, cipher, person()))?.park?.state).toBe("completed");

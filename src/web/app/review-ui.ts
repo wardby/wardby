@@ -1090,12 +1090,14 @@ export class ReviewPanel {
               : text(`Accepted v${r.currentVersion}.`),
         ];
         // The last approval on a routed document: its router starts after the settle window (core settle.ts).
-        // Once it has started, the router decides what comes next (never a promised agent).
+        // Once it has started, the router decides what comes next (never a promised agent); once its run has decided,
+        // what it decided, in the past tense (#721 R7-3: never "decides" after it acted).
         const settle = this.settleLine();
         const lastVerdict = r.routing?.lastVerdict;
+        const decided = r.routing?.jobs.find((j) => j.decision)?.decision ?? null;
         if (settle) lines.push(text(settle));
         else if (r.routing?.router && (lastVerdict?.started || lastVerdict?.queued) && !r.forced)
-          lines.push(text(`${r.routing.router.name} decides what comes next.`));
+          lines.push(text(decided ?? `${r.routing.router.name} decides what comes next.`));
         lines.push(
           text(can.reopen ? "Nothing to do here." : reviewerMayUnlock(r) ? ASK_TO_UNLOCK_BELOW : ASK_TO_REOPEN),
         );
