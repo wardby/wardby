@@ -55,6 +55,11 @@ export const REVIEW_EVENT_KINDS = [
   "review_as_is",
   /** On hold: a person asked its agent to rewrite it (a send while on hold); never routed. */
   "rewrite_requested",
+  /**
+   * Its brief changed and its owner chose to redo the stage after this one from the new version (start-over.ts):
+   * recorded on the stage before it, routed so its router starts that stage again. evidence: { briefId, version }.
+   */
+  "brief_changed",
 ] as const;
 export type ReviewEventKind = (typeof REVIEW_EVENT_KINDS)[number];
 

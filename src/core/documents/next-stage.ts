@@ -192,6 +192,34 @@ export async function briefCurrentStage(
   return (await documentAccess(db, end.documentId, viewer)) === "none" ? null : end;
 }
 
+/** One stage of a brief's project, as the redo picker lists it (start-over.ts). */
+export interface BriefStage extends StageAfter {
+  /** Its set's stage label, else its reviewed document's title. */
+  label: string;
+}
+
+/**
+ * The stages of the project a brief started, first to current (the chain briefCurrentStage follows), each with its
+ * label. Without an access check: for core callers that already decided access (the brief's owner).
+ */
+export async function briefStages(db: Db, briefId: string): Promise<BriefStage[]> {
+  const out: StageAfter[] = [];
+  const seen = new Set<string>();
+  let next = (await candidates(db, briefId))[0] ?? null;
+  for (let i = 0; next && !seen.has(next.setId) && i <= CHAIN_MAX; i++) {
+    seen.add(next.setId);
+    out.push(next);
+    next = (await candidates(db, next.documentId))[0] ?? null;
+  }
+  if (out.length === 0) return [];
+  const sets = await db.documentSet.findMany({
+    where: { id: { in: out.map((s) => s.setId) } },
+    select: { id: true, stage: true },
+  });
+  const label = new Map(sets.map((x) => [x.id, x.stage]));
+  return out.map((s) => ({ ...s, label: label.get(s.setId) ?? s.title }));
+}
+
 /** The stage after `documentId`, without an access check: for core callers that already decided access. */
 export async function stageAfterUnchecked(db: Db, documentId: string): Promise<StageAfter | null> {
   return (await candidates(db, documentId))[0] ?? null;
@@ -295,5 +323,19 @@ export async function briefLiveProject(db: Db, briefId: string): Promise<BriefLi
 }
 
 const RUNNING_RUN: RunStatus[] = ["pending", "running"];
+
+/**
+ * The runs still going from these stages' routers (redo, start-over.ts): each router run that is going and each agent
+ * it started that is.
+ */
+export async function stagesRunningRunIds(db: Db, stages: readonly StageAfter[]): Promise<string[]> {
+  const routers = [...new Set((await Promise.all(stages.map((s) => routerRunsOf(db, s.documentId, s.setId)))).flat())];
+  if (routers.length === 0) return [];
+  const going = await db.run.findMany({
+    where: { OR: [{ id: { in: routers } }, { parentRunId: { in: routers } }], status: { in: RUNNING_RUN } },
+    select: { id: true },
+  });
+  return going.map((r) => r.id);
+}
 /** The label of the work an edit lands on before any stage exists. */
 export const BRIEF_WORK_LABEL = "the work";

@@ -3340,7 +3340,7 @@ model DocumentReviewEvent {
   actorGuestId     String?
   /// The run when an agent acted (doc_submit_for_review); actorPrincipalId is then null.
   actorRunId       String?
-  /// submitted | reviewers_changed | revised | updated | approved | changes_requested | force_approved | agent_accepted | rejected | reworked | finished | replaced | parked | stopped | work_reopened | input_change_cleared | reopened | archived | unarchived
+  /// submitted | reviewers_changed | revised | updated | approved | changes_requested | force_approved | agent_accepted | rejected | reworked | finished | replaced | parked | stopped | work_reopened | input_change_cleared | reopened | archived | unarchived | brief_changed
   kind             String
   fromState        String
   toState          String
@@ -3351,7 +3351,7 @@ model DocumentReviewEvent {
   overridden       Json?
   /// rejected events: "person" (someone declined it) | "choice" (declined because another option was chosen) | "stage" (a stage close declined it: never a judgement of the document) (#721). replaced events: "stage" when a stage close carried the document's points into the replacing one (#721 CI); null for Mark replaced by.
   declinedBy       String?
-  /// agent_accepted events only (#721 §11): { gateKind, level, tier, calls, agreement, seriousMisses, windowDays, rulesVersion }.
+  /// agent_accepted events (#721 §11): { gateKind, level, tier, calls, agreement, seriousMisses, windowDays, rulesVersion }. brief_changed events: { briefId, version }.
   evidence         Json?
   createdAt        DateTime   @default(now())
   spotCheck        SpotCheck?

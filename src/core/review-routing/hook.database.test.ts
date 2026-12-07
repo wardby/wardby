@@ -23,7 +23,7 @@ import {
 } from "../documents/review.js";
 import { documentSecretValues } from "../documents/redact.js";
 import { finishDocument } from "../documents/finish.js";
-import { finishBrief } from "../documents/start-over.js";
+import { briefStages, finishBrief } from "../documents/start-over.js";
 import { groupFinishJobEventId } from "../documents/alternative-group.js";
 import { replaceDocuments } from "../documents/replace.js";
 import { closeStage } from "../documents/close-stage.js";
@@ -2030,6 +2030,101 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       const before = calls.length;
       await finishV2(brief);
       expect(calls.length).toBe(before);
+    });
+
+    /** The Directions approved; the router it started had its agent write the Critique, now in review. */
+    const withCritique = async (title: string) => {
+      const first = await handedOff(title);
+      await approve(first.overview);
+      await settle();
+      const job = await db.reviewJob.findFirstOrThrow({
+        where: { setId: first.set, routerRunId: { not: null } },
+        orderBy: { createdAt: "desc" },
+      });
+      const critic = await db.run.create({
+        data: { agentId: writer, status: "succeeded", parentRunId: job.routerRunId! },
+      });
+      const set = (
+        await db.documentSet.create({
+          data: {
+            agentId: writer,
+            ownerId: owner.id,
+            name: `crit-${randomUUID().slice(0, 6)}`,
+            stage: "Critique",
+            routerAgentId: router,
+            createdByRunId: critic.id,
+          },
+        })
+      ).id;
+      const critique = (
+        await createDocument(db, cipher, {
+          ownerId: owner.id,
+          title: "Critique",
+          markdown: "# Critique\n\nFrom the directions.",
+          agentId: writer,
+          setId: set,
+          runId: critic.id,
+        })
+      ).id;
+      await submit(critique);
+      await settle();
+      return { ...first, critiqueSet: set, critique };
+    };
+
+    it("lists the stages so far, first to current, for the redo picker", async () => {
+      install();
+      const p = await withCritique("Stages brief");
+      const stages = await briefStages(db, p.brief);
+      expect(stages.map((s) => [s.setId, s.label])).toEqual([
+        [p.set, "Directions"],
+        [p.critiqueSet, "Critique"],
+      ]);
+    });
+
+    // Redo from a later stage (the user's three-choice finish): the stages before it stay as approved, the chosen
+    // one and every one after it are stopped, and the router of the stage before it is asked again, told the brief
+    // changed, so it starts the chosen stage again from the new version.
+    it("redo from the Critique: the Critique is stopped, the Directions stay approved, and their router starts again", async () => {
+      install();
+      const p = await withCritique("Redo brief");
+      const before = calls.length;
+      const jobsBefore = await db.reviewJob.count({ where: { setId: p.set, routerRunId: { not: null } } });
+      await publishV2(p.brief);
+      await finishBrief(db, cipher, { documentId: p.brief, viewer: as(owner), then: "redo", redoFrom: p.critiqueSet });
+      await settle();
+      expect((await db.documentSet.findUniqueOrThrow({ where: { id: p.critiqueSet } })).workState).toBe("stopped");
+      expect((await db.documentSet.findUniqueOrThrow({ where: { id: p.set } })).workState).toBeNull();
+      expect((await db.document.findUniqueOrThrow({ where: { id: p.overview } })).reviewState).toBe("approved");
+      expect((await db.document.findUniqueOrThrow({ where: { id: p.brief } })).reviewState).toBe("finished");
+      // No second project from the brief: its finish is held as Keep's is.
+      expect(await db.reviewJob.count({ where: { documentId: p.brief, routerRunId: { not: null } } })).toBe(1);
+      // The Critique's router hears its stop (as Stop work's always is); the Directions' router hears the brief changed.
+      const asked = calls.slice(before).filter((c) => c.task.includes("Review action: brief changed"));
+      expect(asked).toHaveLength(1);
+      const task = asked[0].task;
+      expect(task).toContain(`brief ${p.brief}`);
+      expect(task).toContain("version 2");
+      expect(await db.reviewJob.count({ where: { setId: p.set, routerRunId: { not: null } } })).toBe(jobsBefore + 1);
+    });
+    it("redo from the first stage is start over", async () => {
+      install();
+      const p = await withCritique("Redo first brief");
+      await publishV2(p.brief);
+      await finishBrief(db, cipher, { documentId: p.brief, viewer: as(owner), then: "redo", redoFrom: p.set });
+      await settle();
+      expect((await db.documentSet.findUniqueOrThrow({ where: { id: p.set } })).workState).toBe("stopped");
+      expect((await db.documentSet.findUniqueOrThrow({ where: { id: p.critiqueSet } })).workState).toBe("stopped");
+      expect(await db.reviewJob.count({ where: { documentId: p.brief, routerRunId: { not: null } } })).toBe(2);
+    });
+    it("redo from a stage outside the brief's project is refused and finishes nothing", async () => {
+      install();
+      const p = await withCritique("Redo stranger");
+      const other = await nativeSet(`other-${randomUUID().slice(0, 6)}`);
+      await publishV2(p.brief);
+      await expect(
+        finishBrief(db, cipher, { documentId: p.brief, viewer: as(owner), then: "redo", redoFrom: other }),
+      ).rejects.toMatchObject({ message: "document_finish_refused", cause: "stage" });
+      expect((await db.document.findUniqueOrThrow({ where: { id: p.brief } })).reviewState).toBe("draft");
     });
 
     it("finishing v2 after the project ended queues a router job as before", async () => {

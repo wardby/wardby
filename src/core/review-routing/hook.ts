@@ -480,6 +480,7 @@ async function route(
     // as it is now, so a note added in the settle window, or another reviewer's, reaches the router. A guest is "a
     // guest", as in By.
     const verdicts = verdictOnly ? await currentVerdicts(db, doc.id, events[0].versionNumber) : undefined;
+    const briefChanged = kinds.every((k) => k === "brief_changed") ? await briefChangedOf(db, events) : null;
     const task = routerTask({
       action: action.stageClosed ? "stage_closed" : chose ? "option_chosen" : events[events.length - 1].kind,
       // A plan, and a native set's group of alternatives, act as the set; a native set's other documents act on their
@@ -499,6 +500,7 @@ async function route(
       // With every verdict listed, a verdict's note is in the list; a change of reviewers keeps its own note.
       note: verdicts?.length ? (events.find((e) => e.kind === "reviewers_changed" && e.note)?.note ?? null) : note,
       builderStarted,
+      ...(briefChanged ? { briefChanged } : {}),
       ...(agentAccepted ? { agentAccepted } : {}),
       ...(verdicts?.length ? { verdicts, verdictsAsOf: now } : {}),
     });
@@ -539,6 +541,19 @@ async function route(
       "review routing failed",
     );
   }
+}
+
+/** The brief and its new version a brief_changed event carries (documents/start-over.ts), with the brief's title. */
+async function briefChangedOf(
+  db: PrismaClient,
+  events: readonly { evidence: unknown }[],
+): Promise<{ id: string; title: string; version: number } | null> {
+  const e = events[events.length - 1]?.evidence;
+  if (!e || typeof e !== "object" || Array.isArray(e)) return null;
+  const { briefId, version } = e as Record<string, unknown>;
+  if (typeof briefId !== "string" || typeof version !== "number") return null;
+  const brief = await db.document.findUnique({ where: { id: briefId }, select: { title: true } });
+  return brief ? { id: briefId, title: brief.title, version } : null;
 }
 
 /** Every reviewer's verdict on `version` of the document, oldest first, with its stored note. */

@@ -44,6 +44,11 @@ export interface RouterTaskInput {
   byName: string | null;
   note: string | null;
   builderStarted: boolean;
+  /**
+   * The owner of the brief this work started from finished a new version and chose to build the stage after this one
+   * again from it (a brief_changed event, documents/start-over.ts): the stage started before was stopped.
+   */
+  briefChanged?: { id: string; title: string; version: number };
   /** An agent closed a gate (agent_accepted, #721 §11): the agent, its level and the gate's tier. */
   agentAccepted?: { agentName: string; level: number; tier: number };
   /**
@@ -238,6 +243,7 @@ export function routerTask(input: RouterTaskInput): string {
   // own note (a change of reviewers' note): a verdict's note is already in the list.
   if (input.note) lines.push(`Note from ${who}: "${oneLine(input.note)}"`);
   if (input.builderStarted) lines.push("The builder for this plan was already started.");
+  if (input.briefChanged) lines.push(briefChangedInstruction(input.briefChanged));
   lines.push(ROUTER_TASK_INSTRUCTION);
   return lines.join("\n");
 }
@@ -245,3 +251,12 @@ export function routerTask(input: RouterTaskInput): string {
 /** What a router does with a request for changes (#721 R8-5), said in its task whenever a verdict asks for them. */
 export const SENT_BACK_INSTRUCTION =
   "A reviewer requested changes: send it back to its author for a new version, or close the stage as declined. Do not start the next stage from it or carry it into one.";
+
+/** What a router does when the brief changed and its owner asked for the stage after this one again (redo). */
+export function briefChangedInstruction(b: { id: string; title: string; version: number }): string {
+  return (
+    `Its brief ${b.id} (${oneLine(b.title)}) has a new version, version ${b.version}, and its owner asked for the ` +
+    "stage after this one to be built again from it. The stage started from the earlier version was stopped: start " +
+    "it again, as you started it before, and tell its agent to read the brief's new version."
+  );
+}

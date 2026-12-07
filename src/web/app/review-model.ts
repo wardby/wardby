@@ -70,6 +70,7 @@ export const EVENT_LABEL: Record<string, string> = {
   input_change_cleared: "cleared the Input changed flag on",
   review_as_is: REVIEW_AS_IS_EVENT_TEXT,
   rewrite_requested: REWRITE_EVENT_TEXT,
+  brief_changed: "asked for the next stage again, from a new version of the brief",
 };
 
 /** What the viewer sees of a state: the fixed wording of core (Working / Waiting / Finished by author …), the label last. */
