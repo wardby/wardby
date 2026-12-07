@@ -791,6 +791,26 @@ describe("ReviewPanel: review states", () => {
   const button = (panel: HTMLElement, text: string) =>
     [...panel.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 
+  // Critic check G5: nothing is edited in done or stopped work until a person reopens it.
+  it("done or stopped work locks the page, and its banner says to reopen it from Projects", () => {
+    for (const [ended, word] of [
+      ["completed", "marked done"],
+      ["stopped", "stopped"],
+    ] as const) {
+      const lockBanner = document.createElement("div");
+      const onLock = vi.fn();
+      mountPanel({ state: "in_review", workEnded: ended }, vi.fn(), { onLock, lockBanner });
+      expect(onLock).toHaveBeenCalledWith(true, "in_review");
+      expect(lockBanner.hidden).toBe(false);
+      expect(lockBanner.textContent).toBe(
+        `This work was ${word}, so it can't be edited. Reopen it from Projects to work on it again.`,
+      );
+    }
+    const onLock = vi.fn();
+    mountPanel({ state: "in_review" }, vi.fn(), { onLock });
+    expect(onLock).toHaveBeenCalledWith(false, "in_review");
+  });
+
   it("review order (#721 E3): 'Do this after <input>.' above the verdict buttons, linked, only while a verdict is owed", () => {
     const doAfter = { documentId: "in1", title: "Directions overview", pagePath: "/d/in1" };
     const { panel } = mountPanel({ doAfter, can: { ...payload(2).can, review: true } });

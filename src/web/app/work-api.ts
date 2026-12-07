@@ -294,6 +294,8 @@ export interface ProjectRowView {
   href: string;
   /** Mark project done for work with no issue (core projects.ts canComplete); absent otherwise. */
   canComplete?: true;
+  /** Reopen for work with no issue that ended (core projects.ts canReopen); absent otherwise. */
+  canReopen?: true;
 }
 
 /** The issue documents block's state on the issue view; `lastError` is a code and HTTP status only. */

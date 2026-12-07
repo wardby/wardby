@@ -79,6 +79,11 @@ export interface ProjectRow {
    * Absent for an issue's project (its page's park.canComplete) and when it does not apply.
    */
   canComplete?: true;
+  /**
+   * Reopen for issue-less work that a person stopped or marked done (#721 critic check G5): every stage of it ended and
+   * the viewer may write each (`work` state open, as Mark project done's scope). Absent otherwise.
+   */
+  canReopen?: true;
 }
 
 /** The issue documents block as the project view shows it (spec §3). `lastError` is a code and HTTP status only. */
@@ -801,8 +806,18 @@ function chainCompletable(p: ProjectDetail, viewerMayAct: boolean): boolean {
     projectOpen(p) && sets.length > 0 && sets.every((r) => r.canHold) && sets.some((r) => !isEndedWork(r.workState))
   );
 }
+/** Whether ended issue-less work can be reopened as a whole: every stage of it stopped or done, each the viewer's to change. */
+function chainReopenable(p: ProjectDetail, viewerMayAct: boolean): boolean {
+  if (p.issue || !viewerMayAct) return false;
+  const sets = p.sets.filter((r) => r.kind === "set" && !r.state.archived);
+  return sets.length > 0 && sets.every((r) => r.canHold && isEndedWork(r.workState));
+}
 const withCompletable = (p: ProjectDetail, viewerMayAct: boolean): ProjectDetail =>
-  chainCompletable(p, viewerMayAct) ? { ...p, canComplete: true } : p;
+  chainCompletable(p, viewerMayAct)
+    ? { ...p, canComplete: true }
+    : chainReopenable(p, viewerMayAct)
+      ? { ...p, canReopen: true }
+      : p;
 
 async function allProjects(db: PrismaClient, rows: LoadedRow[]): Promise<ProjectDetail[]> {
   return assemble(db, await membership(db, rows), rows);

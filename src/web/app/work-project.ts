@@ -318,6 +318,20 @@ export class WorkProject {
           ),
         ),
       };
+    // Ended work with no issue: Reopen, where the Stop and Mark project done dialogs said it is (#721 critic check G5).
+    if (!p.issue && p.canReopen)
+      return {
+        flag: null,
+        actions: h(
+          "div",
+          { class: "w-actions p-head-actions" },
+          openWorkButton(
+            "completed",
+            "chain-reopen",
+            () => void this.workAction(() => this.api.workState({ work: p.id }, "open")),
+          ),
+        ),
+      };
     if (!park || !p.issue) return null;
     const state = workStateText({ workState: park.state, workStateReason: park.reason, parkedWith: null });
     const actions: HTMLElement[] = [];

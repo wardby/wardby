@@ -1,5 +1,11 @@
 /** Review wording for the page (spec "Page"): pure, so it is unit-tested without a DOM. */
-import { IN_REVIEW_LEAD, namesText, REVIEW_AS_IS_EVENT_TEXT, REWRITE_EVENT_TEXT } from "../../core/work/state.js";
+import {
+  IN_REVIEW_LEAD,
+  namesText,
+  REVIEW_AS_IS_EVENT_TEXT,
+  REWRITE_EVENT_TEXT,
+  STOPPED_RESUME_TEXT,
+} from "../../core/work/state.js";
 import { optionFamily, optionGroup } from "../../core/documents/option-family.js";
 import { WORK_STATE_LABELS } from "../../core/documents/review-state.js";
 import type { SetKind } from "../../core/documents/choose-candidates.js";
@@ -28,6 +34,17 @@ import type { GateEvidencePayload, ReviewEventPayload, ReviewPayload, ReviewerPa
 
 // One definition of the states, their wording and which are locked: the server's (core/documents/review-state.ts).
 export const isLockedState = (s: ReviewState) => isLocked(s);
+
+/**
+ * Whether a page is locked for editing: its review state locks it, or its work was stopped or marked done (#721
+ * critic check G5), which nothing is edited in until a person reopens it.
+ */
+export const isLockedReview = (r: { state: ReviewState; workEnded?: "stopped" | "completed" }): boolean =>
+  isLockedState(r.state) || r.workEnded !== undefined;
+
+/** The lock banner of a page whose work ended (#721 critic check G5). */
+export const workEndedBannerText = (ended: "stopped" | "completed"): string =>
+  `This work was ${ended === "stopped" ? "stopped" : "marked done"}, so it can't be edited. ${STOPPED_RESUME_TEXT}`;
 
 export const EVENT_LABEL: Record<string, string> = {
   submitted: "submitted for review",
@@ -390,7 +407,10 @@ export function lockBannerText(i: {
   reviewerMayUnlock?: boolean;
   /** A replaced document's replacement: a stage the loop carried on says so, never "Replaced" (#721 FR1). */
   replacedBy?: { title: string; carried?: boolean } | null;
+  /** Its work was stopped or marked done: locked whatever its review state (#721 critic check G5). */
+  workEnded?: "stopped" | "completed";
 }): { text: string; action: { kind: "reopen" | "unarchive" | "changes"; label: string; after: string } | null } | null {
+  if (i.workEnded && i.state !== "archived") return { text: workEndedBannerText(i.workEnded), action: null };
   if (!isLockedState(i.state)) return null;
   const archived = i.state === "archived";
   if (i.state === "replaced" && i.replacedBy?.carried) {

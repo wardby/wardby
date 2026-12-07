@@ -70,7 +70,7 @@ import {
   setPlanBarTab,
 } from "./plan-bar.js";
 import { ReviewPanel } from "./review-ui.js";
-import { isLockedState, isReopenCopy, lockWord, opensOnReview, viewerRoleText } from "./review-model.js";
+import { isLockedReview, isReopenCopy, lockWord, opensOnReview, viewerRoleText } from "./review-model.js";
 
 const SAVE_DELAY_MS = 1500;
 /** After a writer's own save, the new version's fidelity check waits for this long with no edits. */
@@ -371,7 +371,7 @@ async function mount(
   // An approved or archived design opens read-only. A page opened editable that is locked while open
   // turns read-only in place (the review panel's onLock below); a page opened locked and then
   // reopened asks for a reload.
-  const startLocked = isLockedState(payload.review.state);
+  const startLocked = isLockedReview(payload.review);
   const canEdit = canWrite && !startLocked;
   /** The server says approved or archived: nothing is saved from this page. */
   let lockedNow = startLocked;

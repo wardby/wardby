@@ -16,7 +16,7 @@ import { listWork, type WorkList } from "./rows.js";
 import { setWorkState } from "./work-state.js";
 import { runFailed } from "./run-failed.js";
 import { closedReviewText } from "./waiting-summary-text.js";
-import { WORK_ENDED_REVIEW_SENTENCE } from "./state.js";
+import { STOPPED_RESUME_TEXT, WORK_ENDED_REVIEW_SENTENCE } from "./state.js";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import type { McpProviders, McpRequestContext } from "../../mcp/context.js";
@@ -145,7 +145,8 @@ describe.skipIf(!process.env.DATABASE_URL)("Mark project done wraps up (database
     // Who wrapped it up comes first (#721 R7-1).
     expect(view.stateLine?.label).toBe("Done");
     expect(view.stateLine?.sentence).toMatch(/^Wrapped up by .+\. /u);
-    expect(view.stateLine?.sentence?.endsWith(WORK_ENDED_REVIEW_SENTENCE)).toBe(true);
+    // Then how to work on it again (#721 critic check G5).
+    expect(view.stateLine?.sentence?.endsWith(`${WORK_ENDED_REVIEW_SENTENCE} ${STOPPED_RESUME_TEXT}`)).toBe(true);
     const after = (await listWork(db, riley, { tab: "waiting", cipher })) as WorkList;
     expect(after.rows.some((r) => r.id === open)).toBe(false);
     expect((await getProject(db, owner, key, cipher, person()))?.park?.state).toBe("completed");

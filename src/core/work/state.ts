@@ -944,7 +944,10 @@ export function documentStateLine(f: StateFacts): StateLine {
     f.state === "in_review" || f.state === "changes_requested" ? WORK_ENDED_REVIEW_SENTENCE : WORK_ENDED_SENTENCE;
   // Said how it ended (#721 R7-1): who wrapped it up, never a count of approvals it no longer waits for.
   if (f.workState === "completed")
-    return line(COMPLETED_LABEL, f.workStateBy ? `${wrappedUpByText(f.workStateBy)} ${ended}` : ended);
+    return line(
+      COMPLETED_LABEL,
+      `${f.workStateBy ? `${wrappedUpByText(f.workStateBy)} ` : ""}${ended} ${STOPPED_RESUME_TEXT}`,
+    );
   if (f.workState === "stopped") return line(WORK_STATE_LABELS.stopped, `${ended} ${STOPPED_RESUME_TEXT}`);
   if (f.workState) return line(WORK_STATE_LABELS[f.workState], null);
 

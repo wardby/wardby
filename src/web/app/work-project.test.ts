@@ -153,6 +153,18 @@ describe("the project page's Status and Pinned sections", () => {
     expect(workState).toHaveBeenCalledWith({ workItemId: "w1" }, "open");
   });
 
+  // Critic check G5: the Stop and Mark project done dialogs say a person can reopen it; the project page is where.
+  it("ended work with no issue offers Reopen, which opens every stage of it", async () => {
+    const workState = vi.fn().mockResolvedValue({ ok: true });
+    const el = await draw(project({ issue: null, park: null, canReopen: true }), { workState });
+    const reopen = el.querySelector<HTMLButtonElement>('[data-focus-key="chain-reopen"]')!;
+    expect(reopen.textContent).toBe("Reopen");
+    reopen.click();
+    expect(workState).toHaveBeenCalledWith({ work: "w1" }, "open");
+    const open = await draw(project({ issue: null, park: null }));
+    expect(open.querySelector('[data-focus-key="chain-reopen"]')).toBeNull();
+  });
+
   it("shows the issue's Park, Stop and Unpark only to someone who may use them (#721)", async () => {
     const open = await draw(project({ park: { workItemId: "w1", state: null, reason: null, canChange: false } }));
     expect(open.querySelector('[data-focus-key^="issue-"]')).toBeNull();

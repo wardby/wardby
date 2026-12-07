@@ -1075,7 +1075,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     // Who wrapped it up (#721 R7-1), then that no one is asked.
     expect(view.stateLine).toMatchObject({
       label: "Done",
-      sentence: expect.stringMatching(/^Wrapped up by .+\. No one is being asked any more\.$/u),
+      sentence: expect.stringMatching(
+        /^Wrapped up by .+\. No one is being asked any more\. Reopen it from Projects to work on it again\.$/u,
+      ),
     });
     expect((await listedStateLabels(db, [{ id, setId, state: "finished" }])).get(id)).toBe("Done");
     // Out of Active and Waiting for me.

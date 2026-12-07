@@ -93,6 +93,22 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(text).toContain(STOPPED_RESUME_TEXT);
     });
 
+    // Critic check G5: done or stopped work offers only what works there: no gate, no Mark replaced, no editing.
+    it("done or stopped work offers no gate toggle and no Mark replaced, says how to resume, and the page locks", async () => {
+      for (const state of ["stopped", "completed"] as const) {
+        const d = await inReview();
+        await db.documentSet.update({ where: { id: d.setId }, data: { workState: state } });
+        const view = await getReviewView(db, d.id, asOwner, cipher);
+        expect([view.can.gate, view.can.replace]).toEqual([false, false]);
+        expect(view.stateLine.sentence).toContain(STOPPED_RESUME_TEXT);
+        expect(reviewJson(view).workEnded).toBe(state);
+      }
+      const open = await inReview();
+      const view = await getReviewView(db, open.id, asOwner, cipher);
+      expect(view.can.gate).toBe(true);
+      expect(reviewJson(view).workEnded).toBeUndefined();
+    });
+
     it("force_approve, reject and submit on stopped work are refused with work_parked", async () => {
       const d = await inReview();
       await stop(d.setId);

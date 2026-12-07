@@ -559,6 +559,12 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     ).rejects.toThrow();
     await setWorkState(db, cipher, { target: { work: setId }, state: "completed", viewer: asOwner });
     expect((await db.documentSet.findUniqueOrThrow({ where: { id: setId } })).workState).toBe("completed");
+    // Done, it is reopened where the dialog said (#721 critic check G5): Reopen on its project, for its owner only.
+    expect((await getProject(db, owner, { work: setId }, cipher))?.canReopen).toBe(true);
+    expect((await getProject(db, other, { work: setId }, cipher))?.canReopen).toBeUndefined();
+    await setWorkState(db, cipher, { target: { work: setId }, state: null, viewer: asOwner });
+    expect((await db.documentSet.findUniqueOrThrow({ where: { id: setId } })).workState).toBeNull();
+    expect((await getProject(db, owner, { work: setId }, cipher))?.canReopen).toBeUndefined();
   });
   it("Based on: <brief> (#721 E2) and the brief first under Inputs (E11), for a reader of the brief only", async () => {
     const title = `Brief: based on ${s}`;

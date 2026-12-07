@@ -2763,12 +2763,15 @@ export async function getReviewView(
         atLeast("document", access, "write") &&
         doc.planSetId === null &&
         !doc.statusPage &&
+        // Done or stopped work offers only what still works there (#721 critic check G5): reopen it first.
+        endedWork === null &&
         PERSON_REPLACEABLE.has(state),
       gate:
         viewer.kind === "principal" &&
         !visitor &&
         doc.set !== null &&
         doc.set.ownerId !== null &&
+        endedWork === null &&
         (viewer.actsFor ?? [viewer.principalId]).includes(doc.set.ownerId) &&
         // A report set is never made a gate (setGate: document_review_state_invalid).
         (!doc.planReport || doc.set.gate),

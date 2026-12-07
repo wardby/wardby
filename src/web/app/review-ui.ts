@@ -136,6 +136,7 @@ import {
   type ChooseCandidate,
   type SetKind,
   isLockedState,
+  isLockedReview,
   isReopenCopy,
   lockBannerText,
   matchesQuery,
@@ -330,7 +331,7 @@ export class ReviewPanel {
   ) {
     this.review = review;
     this.read = readVersion;
-    this.wasLocked = isLockedState(review.state);
+    this.wasLocked = isLockedReview(review);
     host.onState(review.state);
     host.onLock(this.wasLocked, review.state);
     this.render();
@@ -338,7 +339,7 @@ export class ReviewPanel {
   }
 
   get locked(): boolean {
-    return isLockedState(this.review.state);
+    return isLockedReview(this.review);
   }
 
   /** The review as the panel shows it now (the page header's role words read it). */
@@ -400,6 +401,7 @@ export class ReviewPanel {
       acceptedByAgent: r.acceptedByAgent ?? null,
       reviewerMayUnlock: reviewerMayUnlock(r),
       replacedBy: r.state === "replaced" ? (r.replacedBy ?? null) : null,
+      ...(r.workEnded ? { workEnded: r.workEnded } : {}),
     });
     clear(el);
     el.hidden = b === null;

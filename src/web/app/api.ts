@@ -248,6 +248,8 @@ export interface ReviewPayload {
   stateLine?: { label: string; sentence: string | null; super: string; outcome: string | null };
   /** Reject on an approved loop document: until when it is offered (#721 R8-3). Older servers leave it out. */
   rejectWindow?: string;
+  /** Its work was stopped or marked done (#721 critic check G5): nothing is edited until it is reopened. */
+  workEnded?: "stopped" | "completed";
   /** While an agent's close decides the state: who, at which level and tier. */
   acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
   /** A draft whose set has moved on: what it is part of ("Draft · part of <this>"). */
