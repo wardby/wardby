@@ -775,6 +775,6 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   workStateTool(
     "reopen_work",
     null,
-    "Unparks parked work or reopens stopped or completed work (the app's Unpark and Reopen): a set (setId; this also clears a park that came from its issue), or an issue (issue; this clears only the sets that issue parked, not sets a person parked on their own). Needs write access, as park_work. The review router is told once per set.",
+    'Unparks parked work or reopens stopped or completed work (the app\'s Unpark and Reopen): a set (setId; this also clears a park that came from its issue), or an issue (issue; this clears only the sets that issue parked, not sets a person parked on their own). Needs write access, as park_work. The review router is told once per set. A stage a redo stopped (finish_document then: "redo") stays stopped once its new copy is written: reopening that set is refused with work_rebuilt, and reopening its issue or project leaves it stopped; its list_work row carries rebuiltInto (the new copy).',
   );
 }

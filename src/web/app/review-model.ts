@@ -43,6 +43,9 @@ export const isLockedReview = (r: { state: ReviewState; workEnded?: "stopped" | 
   isLockedState(r.state) || r.workEnded !== undefined;
 
 /** The lock banner of a stage a redo stopped (critic round 11): it is being built again, nothing to reopen. */
+/** The link to a redone stage's new copy, on its banner and its work row (critic rounds 12, 13). */
+export const openRebuiltText = (title: string): string => `Open the new ${title}`;
+
 export const REBUILT_BANNER_TEXT =
   "This stage was stopped so it can be built again from a new version of the brief. The new one will be its own document; this one can't be edited.";
 

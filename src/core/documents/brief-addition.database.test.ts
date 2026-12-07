@@ -175,7 +175,7 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
       runId: explorer.id,
     });
     let view = await getReviewView(db, id, asOwner, cipher);
-    expect(view.addToBrief).toBe(briefEditHoldText("Directions"));
+    expect(view.addToBrief).toBe(briefEditHoldText("Directions", 1));
     expect(view.addToBrief).toContain("keep going, redo from a stage, or start over");
     expect(reviewPayload(view).reviewText).toContain(view.addToBrief!);
     await publishVersion(db, cipher, {
@@ -197,7 +197,7 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
     await finishDocument(db, cipher, { documentId: id, viewer: asOwner, then: "keep" });
     view = await getReviewView(db, id, asOwner, cipher);
     expect(view.can.takeBack).toBe(false);
-    expect(view.addToBrief).toBe(briefEditHoldText("Directions"));
+    expect(view.addToBrief).toBe(briefEditHoldText("Directions", 1));
   });
 
   it("the agent still writing before any stage: finishing an edit asks first, never handed on again", async () => {

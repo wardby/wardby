@@ -18,7 +18,7 @@ import {
   briefRebuildingText,
   handAgainAfterEditText,
 } from "./brief-addition-words.js";
-import { briefLiveProject } from "./next-stage.js";
+import { briefLiveProject, briefStages } from "./next-stage.js";
 
 export interface BriefAddition {
   addToBrief: string | null;
@@ -47,7 +47,7 @@ export async function briefAdditionOf(
     const stage = await liveStage(db, input.documentId, h);
     if (stage)
       return {
-        addToBrief: stage.rebuilding ? briefRebuildingText(stage.label) : briefEditHoldText(stage.label),
+        addToBrief: stage.rebuilding ? briefRebuildingText(stage.label) : briefEditHoldText(stage.label, stage.from),
         handAgainAfterEdit: null,
       };
     const version = await finishVersion(db, h.finishedEventId);
@@ -94,7 +94,11 @@ async function liveStage(
   db: PrismaClient,
   briefId: string,
   _h: BriefHandoff,
-): Promise<{ label: string; rebuilding: boolean } | null> {
+): Promise<{ label: string; rebuilding: boolean; from: number | null } | null> {
   const live = await briefLiveProject(db, briefId);
-  return live ? { label: live.label, rebuilding: live.rebuilding } : null;
+  if (!live) return null;
+  // The brief version the stage running now was written from, as the finish step says it (critic round 13).
+  const stages = await briefStages(db, briefId);
+  const from = stages[stages.length - 1]?.briefVersion ?? null;
+  return { label: live.label, rebuilding: live.rebuilding, from };
 }

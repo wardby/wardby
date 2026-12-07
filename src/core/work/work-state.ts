@@ -24,6 +24,8 @@ import { actionTime, inReviewTx, readReview, record, storedNote, type Cipher } f
 import { asWorkHold, isReviewState, type WorkHold } from "../documents/review-state.js";
 import { workingOnSets } from "./working.js";
 import { runReviewHooks } from "../documents/review-hooks.js";
+import { REDO_REASON } from "../documents/brief-addition-words.js";
+import { rebuiltCopyOf } from "../documents/next-stage.js";
 import { stopRunsOfWork, type RunStopper, type StopRunsResult } from "./stop-runs.js";
 import { jobForRun, routedIssue } from "../review-routing/jobs.js";
 
@@ -362,6 +364,14 @@ export async function setWorkState(
     setIds = await requireIssueWrite(db, issueId, who, state === null);
   }
 
+  // A stage a redo stopped, once its new copy is written, stays stopped (critic round 13): reopening it would put a
+  // second copy of the stage in review beside the new one. A set's Reopen is refused; a project's leaves it stopped.
+  if (state === null) {
+    const rebuilt = await rebuiltSetIds(db, setIds);
+    if ("setId" in target && rebuilt.size > 0) throw new Error("work_rebuilt");
+    setIds = setIds.filter((id) => !rebuilt.has(id));
+  }
+
   let raw: string | null = null;
   if (state) {
     raw = input.reason?.trim() ?? "";
@@ -409,6 +419,7 @@ export async function setWorkState(
     // and is marked done only when nothing in it is open either (the issue is already done; the set stays as it is).
     for (const setId of await issueSetIds(db, issueId, state === null)) {
       if (setIds.includes(setId) || !(await canWrite(db, { setId }, who))) continue;
+      if (state === null && (await rebuiltSetIds(db, [setId])).size > 0) continue;
       if (state === "completed" && !wrapUp && (await completionBlockers(db, [setId])) > 0) continue;
       setIds.push(setId);
     }
@@ -455,6 +466,18 @@ export async function setWorkState(
     documentIds: loneIds,
     who: { principalId: viewer.principalId, actsFor: viewer.actsFor, operator: viewer.operator },
   });
+}
+
+/** Of these sets, those a redo stopped whose new copy is written (next-stage.ts rebuiltCopyOf). */
+export async function rebuiltSetIds(db: PrismaClient, setIds: string[]): Promise<Set<string>> {
+  if (setIds.length === 0) return new Set();
+  const redone = await db.documentSet.findMany({
+    where: { id: { in: setIds }, workState: "stopped", workStateReason: REDO_REASON },
+    select: { id: true },
+  });
+  const out = new Set<string>();
+  for (const { id } of redone) if (await rebuiltCopyOf(db, id)) out.add(id);
+  return out;
 }
 
 /** The reason a stage stopped by its project's wrap-up records when the person gave none (critic round 10). */

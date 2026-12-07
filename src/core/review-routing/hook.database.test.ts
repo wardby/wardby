@@ -25,6 +25,8 @@ import { documentSecretValues } from "../documents/redact.js";
 import { finishDocument } from "../documents/finish.js";
 import { briefStages, finishBrief } from "../documents/start-over.js";
 import { briefCurrentStage } from "../documents/next-stage.js";
+import { setWorkState } from "../work/work-state.js";
+import { loadWork, workViewerOf } from "../work/loader.js";
 import { briefRebuildingText } from "../documents/brief-addition-words.js";
 import { groupFinishJobEventId } from "../documents/alternative-group.js";
 import { replaceDocuments } from "../documents/replace.js";
@@ -2166,6 +2168,24 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
         documentId: newCritique,
         title: "Critique",
       });
+      // The brief says where the project is once the new Critique is in review, never "still running" (round 13).
+      const after = await getReviewView(db, p.brief, as(owner), cipher);
+      expect(after.addToBrief).toContain("The project is at Critique");
+      expect(after.addToBrief).not.toContain("still running");
+      // The stopped Critique can't be reopened beside its new copy (round 13): refused, and its row links the new one.
+      await expect(
+        setWorkState(db, cipher, { target: { setId: p.critiqueSet }, state: null, viewer: as(owner) }),
+      ).rejects.toThrow("work_rebuilt");
+      expect((await db.documentSet.findUniqueOrThrow({ where: { id: p.critiqueSet } })).workState).toBe("stopped");
+      const ownerView = as(owner);
+      if (ownerView.kind !== "principal") throw new Error("principal");
+      const rows = (await loadWork(db, workViewerOf(ownerView.principalId, ownerView.actsFor))).rows;
+      expect(rows.find((r) => r.row.id === p.critiqueSet)?.row.rebuiltInto).toEqual({
+        documentId: newCritique,
+        title: "Critique",
+        pagePath: `/d/${newCritique}`,
+      });
+      expect(rows.find((r) => r.row.id === newSet)?.row.rebuiltInto).toBeUndefined();
     });
     it("redo from the first stage is start over", async () => {
       install();

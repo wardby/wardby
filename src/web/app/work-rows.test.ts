@@ -1035,6 +1035,18 @@ describe("review states on a row", () => {
     const reopen = stopped.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:work-reopen"]')!;
     expect(reopen.textContent).toBe("Reopen");
     expect(reopen.className).toBe("pill primary");
+    // A stage a redo stopped, once its new copy is written: a link to the copy, never Reopen (critic round 13).
+    const rebuilt = mount(
+      row({
+        workState: "stopped",
+        workStateReason: "Built again from a new version of its brief",
+        rebuiltInto: { documentId: "n1", title: "Critique", pagePath: "/d/n1" },
+      }),
+    );
+    expect(names(rebuilt.host)).not.toContain("Reopen");
+    const link = rebuilt.host.querySelector<HTMLAnchorElement>('[data-focus-key="row:s1:rebuilt-into"]')!;
+    expect(link.getAttribute("href")).toBe("/d/n1");
+    expect(link.textContent).toBe("Open the new Critique");
   });
 
   it("pin_toggle: an outline Pin, or a filled pressed Unpin, from the page's pins; each posts its change", async () => {

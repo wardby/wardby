@@ -55,7 +55,7 @@ import {
   SUPER_STATE_LABELS,
   WORK_STATE_LABELS,
 } from "../../core/documents/review-state.js";
-import { approveWithoutNoteText, raceNote, runFailedText, verdictLabels } from "./review-model.js";
+import { approveWithoutNoteText, openRebuiltText, raceNote, runFailedText, verdictLabels } from "./review-model.js";
 import {
   ApiError,
   issueRefOf,
@@ -1312,7 +1312,18 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         ),
       );
     // Only for someone who may park, stop or reopen it (write on the set): never a reviewer with comment access (#721).
-    if (row.kind === "set" && !ctx.quiet && row.canHold) {
+    // A stage a redo stopped stays stopped once its new copy is written (work_rebuilt): its row links the copy, for
+    // anyone who can see the row, and offers no Reopen (critic round 13).
+    if (row.kind === "set" && !ctx.quiet && row.rebuiltInto)
+      append(
+        actions,
+        h(
+          "a",
+          { class: "pill neutral", attrs: { href: row.rebuiltInto.pagePath }, data: key("rebuilt-into") },
+          openRebuiltText(row.rebuiltInto.title),
+        ),
+      );
+    else if (row.kind === "set" && !ctx.quiet && row.canHold) {
       if (row.workState)
         append(
           actions,

@@ -809,9 +809,11 @@ set a gate** and no **Mark replaced by…** (`can.gate` and `can.replace` are
 false); **Archive** stays. A project with no issue whose every stage is stopped
 or done has **Reopen** on its project page (`get_project`'s `canReopen`;
 `reopen_work` with `work`). A stage a person stopped before the wrap-up stays **Stopped**, and ended
-work never shows **Run failed**. `reopen_work` (**Reopen**) undoes it. Work search also matches the
-feature a set belongs to (the brief's name).
-Errors: `work_parked` and `work_not_done` (409), `work_reason_required` and
+work never shows **Run failed**. `reopen_work` (**Reopen**) undoes it, except for a stage a redo
+stopped once its new copy is written: its row links the new copy (`list_work`'s `rebuiltInto`),
+reopening that set is refused with `work_rebuilt`, and reopening its project leaves it stopped. Work
+search also matches the feature a set belongs to (the brief's name).
+Errors: `work_parked`, `work_not_done` and `work_rebuilt` (409), `work_reason_required` and
 `work_reason_too_long` (400). See the help article `park-and-stop-work`.
 
 Spend: a ticket an agent creates does not move that run's own spend to the

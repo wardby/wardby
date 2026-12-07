@@ -24,12 +24,18 @@ export const addToBriefText = (o: { router: string; agent: string; version: numb
 export const handAgainAfterEditText = (o: { router: string; agent: string; version: number }): string =>
   `${o.router} already started ${o.agent} from v${o.version}. Finishing this version hands it to ${o.router} again: it is told what it already started and decides what happens next. Nothing already started is stopped.`;
 
+/** A brief version as the finish step says it: "v1", or "an earlier version" when the stage never linked the brief. */
+const fromText = (version: number | null): string => (version === null ? "an earlier version" : `v${version}`);
+
+/** The label of a project before its first stage is written (next-stage.ts BRIEF_WORK_LABEL). */
+const BRIEF_WORK_TEXT = "the work";
+
 /**
  * Before editing a brief whose project is still running (#721 R8-4, critic check G4): finishing the edit asks its
  * owner to stop that project and start over, or keep it running. `stage` is its first stage's label.
  */
-export const briefEditHoldText = (stage: string): string =>
-  `${stage} is still running from this brief. To add to it, edit the brief: when you finish the new version, you choose to keep going, redo from a stage, or start over from it.`;
+export const briefEditHoldText = (stage: string, from: number | null = null): string =>
+  `${stage === BRIEF_WORK_TEXT ? "The work already started is still running from this brief." : `The project is at ${stage}, written from ${fromText(from)} of this brief.`} To add to it, edit the brief: when you finish the new version, you choose to keep going, redo from a stage, or start over from it.`;
 
 /** A finished brief whose owner redid a stage from it (critic round 11): that stage is being built again. */
 export const briefRebuildingText = (stage: string): string =>
@@ -41,10 +47,7 @@ export const briefRebuildingText = (stage: string): string =>
  * any); `version` is the edit's version.
  */
 export const briefHeldDraftText = (stage: string, version: number): string =>
-  `${stage === "the work" ? "The work already started" : stage} is still running from an earlier version. Finishing v${version} asks you first: keep going, redo from a stage, or start over from v${version}.`;
-
-/** A brief version as the finish step says it: "v1", or "an earlier version" when the stage never linked the brief. */
-const fromText = (version: number | null): string => (version === null ? "an earlier version" : `v${version}`);
+  `${stage === BRIEF_WORK_TEXT ? "The work already started is still running from an earlier version." : `The project is at ${stage}, written from an earlier version.`} Finishing v${version} asks you first: keep going, redo from a stage, or start over from v${version}.`;
 
 /** Names in a sentence: "A", "A and B", "A, B and C". */
 const listText = (names: readonly string[]): string =>

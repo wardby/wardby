@@ -236,6 +236,7 @@ const EXACT_STATUS: Record<string, number> = {
   pin_not_linked: 409,
   work_reason_required: 400,
   work_not_done: 409,
+  work_rebuilt: 409,
   document_on_hold: 409,
   document_not_on_hold: 409,
   resume_nothing_failed: 409,

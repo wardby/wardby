@@ -125,6 +125,7 @@ import {
   runFailedText,
   stateControls,
   ASK_TO_REOPEN,
+  openRebuiltText,
   ASK_TO_UNLOCK_BELOW,
   reviewerMayUnlock,
   askToReopen,
@@ -417,7 +418,7 @@ export class ReviewPanel {
     el.append(b.text);
     // A stage a redo stopped: its new copy, once written (critic round 12).
     if (r.workRebuilt && r.rebuiltInto)
-      el.append(" ", h("a", { attrs: { href: r.rebuiltInto.pagePath } }, `Open the new ${r.rebuiltInto.title}`));
+      el.append(" ", h("a", { attrs: { href: r.rebuiltInto.pagePath } }, openRebuiltText(r.rebuiltInto.title)));
     if (!b.action) return;
     const action = b.action;
     el.append(

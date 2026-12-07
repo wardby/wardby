@@ -10,7 +10,9 @@ import { heldSets, setDecisions } from "./router-decisions.js";
 import { draftPartOf, partOfTitle } from "../documents/draft-part-of.js";
 import type { PrismaClient } from "#prisma";
 import { actsForOwner, atLeast, grantedAccessMap, type Acting } from "../grants.js";
-import { documentAccess, type DocumentAccess } from "../documents/access.js";
+import { documentAccess, type DocumentAccess, type Viewer } from "../documents/access.js";
+import { rebuiltCopyOf } from "../documents/next-stage.js";
+import { REDO_REASON } from "../documents/brief-addition-words.js";
 import { principalNames } from "../documents/comments.js";
 import { inputChanged } from "../documents/input-changed.js";
 import { documentHolds } from "../documents/hold.js";
@@ -236,6 +238,11 @@ export interface WorkRow {
    * whose agents the issue's reason was never redacted against). Null when parked on its own, or active.
    */
   parkedWith: { workItemId: string; provider: string; key: string; reason: string | null } | null;
+  /**
+   * A stage a redo stopped, once its new copy is written (critic round 13): that copy, which the row links in place
+   * of Reopen (reopening is refused with work_rebuilt). Absent otherwise.
+   */
+  rebuiltInto?: { documentId: string; title: string; pagePath: string };
   /** A gate set (#721 §4) and its tier (1-5; null = people only). Both false/null for a lone document. */
   gate: boolean;
   gateTier: number | null;
@@ -444,6 +451,19 @@ export function canArchiveAll(docs: readonly Pick<LoadedDoc, "ownerId" | "state"
  * Every row the viewer can read (what any principal they act for owns or was granted, as the document page reads it),
  * with its state, issue, working mark and what it asks of the person. A soft-deleted agent is no row's agent.
  */
+/** The new copy of a stage a redo stopped, as its row links it (critic round 13); nothing before it is written. */
+async function rebuiltRow(
+  db: PrismaClient,
+  setId: string,
+  viewer: Viewer,
+): Promise<{ rebuiltInto?: { documentId: string; title: string; pagePath: string } }> {
+  const copy = await rebuiltCopyOf(db, setId);
+  // Linked only when the viewer may read it, as the stopped document's own banner (review.ts rebuiltInto).
+  return copy && (await documentAccess(db, copy.documentId, viewer)) !== "none"
+    ? { rebuiltInto: { documentId: copy.documentId, title: copy.title, pagePath: `/d/${copy.documentId}` } }
+    : {};
+}
+
 export async function loadWork(
   db: PrismaClient,
   who: WorkWho,
@@ -1324,6 +1344,9 @@ export async function loadWork(
       spotChecks: rowSpotChecks.map((c) => ({ id: c.id, documentId: c.documentId })),
       workState,
       workStateReason: workState ? setReason(set?.id) : null,
+      ...(set && workState === "stopped" && set.workStateReason === REDO_REASON
+        ? await rebuiltRow(db, set.id, accessViewer(viewer))
+        : {}),
       parkedWith: parkingIssue
         ? {
             workItemId: parkingIssue.id,

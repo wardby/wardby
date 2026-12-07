@@ -115,6 +115,8 @@ export interface WorkRowView {
   /** With canComplete: the agent still writing a next stage this set's router started (#721 I5). */
   nextStageWriter?: string;
   workStateReason: string | null;
+  /** A stage a redo stopped, once its new copy is written: that copy, linked in place of Reopen (critic round 13). */
+  rebuiltInto?: { documentId: string; title: string; pagePath: string };
   /** Parked through its issue: the issue and the reason as redacted for this set (null for a set linked later). */
   parkedWith: { workItemId: string; provider: string; key: string; reason: string | null } | null;
   gate: boolean;
@@ -577,6 +579,8 @@ const WORK_MESSAGES: Record<string, string> = {
   work_not_found: "That work isn't there any more, or you can't see it.",
   not_found: "That work isn't there any more, or you can't see it.",
   work_reason_required: "Say why: a reason is required.",
+  work_rebuilt:
+    "This stage was built again from a new version of its brief, so it stays stopped. Open the new copy instead.",
   work_not_done:
     "It can't be marked done yet: something in it still waits on a person or a writer, or an agent is working on it. Reload to see what.",
   work_reason_too_long: "That reason is too long (500 characters at most).",
