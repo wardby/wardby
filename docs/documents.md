@@ -1342,7 +1342,10 @@ always sends the document back for a new version: it is never carried into the
 next stage, and only a person's **Force approve** overrides it. If the next
 stage already started (from an earlier approval), it waits for its owner, who
 decides to rewrite it or send it to review as is. A request for changes in time
-is answered "Sent back: <router> will ask <author> for a new version." Once every verdict is in and one asked for changes, the
+is answered "Sent back: <router> will ask <author> for a new version." On a
+draft option of a set, which the loop may still carry with its group, the
+words promise no send-back: "Requesting changes hands it to <router> too: it
+decides what comes next for this option." Once every verdict is in and one asked for changes, the
 document reads **In review · changes requested by <name>**, not "all verdicts
 in". A stage carried forward offers no verdict buttons, and an "In time" answer
 to a verdict change is not shown once the router has started since. It is still one click: the note
@@ -2312,6 +2315,9 @@ verdict on the version with its note as it is when the router starts ("Every
 reviewer has given a verdict: Sam approved — note: "…"; Lee requested changes
 — note: "…"."), each note cut at 2,000 characters and the line at 16,000; a
 change of reviewers that completes them keeps its own note on its own line.
+When any verdict requests changes, the task adds "A reviewer requested
+changes: send it back to its author for a new version, or close the stage as
+declined. Do not start the next stage from it or carry it into one."
 Only that completing change's note reaches the router: the note on a change
 that added a reviewer (and so started nothing) is kept in the history but not
 in the router's task.

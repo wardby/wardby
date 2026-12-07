@@ -22,6 +22,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
     const reviewer = `sb-reviewer-${s}`;
     const writer = `sb-writer-${s}`;
     const router = `sb-router-${s}`;
+    /** A writer whose router is resolved through its own reviewRouter, not recorded on its sets. */
+    const writer2 = `sb-writer2-${s}`;
     const asOwner: Viewer = { kind: "principal", principalId: owner };
     let run: string;
 
@@ -33,33 +35,50 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await db.agent.create({
         data: { id: router, name: router, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: owner, router: true },
       });
+      await db.agent.create({
+        data: {
+          id: writer2,
+          name: writer2,
+          systemPrompt: "t",
+          model: "t",
+          budgetUsd: 1,
+          ownerId: owner,
+          reviewRouterId: router,
+        },
+      });
       run = (await db.run.create({ data: { agentId: writer, status: "running" } })).id;
     });
 
     afterAll(async () => {
       await db.document.deleteMany({ where: { ownerId: owner } });
-      await db.documentSet.deleteMany({ where: { agentId: writer } });
-      await db.run.deleteMany({ where: { agentId: writer } });
-      await db.agent.deleteMany({ where: { id: { in: [writer, router] } } });
+      await db.documentSet.deleteMany({ where: { agentId: { in: [writer, writer2] } } });
+      await db.run.deleteMany({ where: { agentId: { in: [writer, writer2, router] } } });
+      await db.agent.deleteMany({ where: { id: { in: [writer, writer2] } } });
+      await db.agent.deleteMany({ where: { id: router } });
       await db.principal.deleteMany({ where: { id: { in: [owner, reviewer] } } });
       await db.$disconnect();
     });
 
-    const set = async (name: string) =>
+    const set = async (name: string, by: { agentId?: string; routerAgentId?: string | null } = {}) =>
       (
         await db.documentSet.create({
-          data: { agentId: writer, ownerId: owner, name: `${name}-${s}`, routerAgentId: router },
+          data: {
+            agentId: by.agentId ?? writer,
+            ownerId: owner,
+            name: `${name}-${s}`,
+            routerAgentId: by.routerAgentId === undefined ? router : by.routerAgentId,
+          },
         })
       ).id;
     /** An overview in a loop's set with a current request for changes. */
-    const sentBack = async () => {
-      const setId = await set(`dirs-${randomUUID().slice(0, 4)}`);
+    const sentBack = async (by: { agentId?: string; routerAgentId?: string | null } = {}) => {
+      const setId = await set(`dirs-${randomUUID().slice(0, 4)}`, by);
       const overview = (
         await createDocument(db, cipher, {
           ownerId: owner,
           title: "Overview",
           markdown: "# O\n",
-          agentId: writer,
+          agentId: by.agentId ?? writer,
           setId,
         })
       ).id;
@@ -100,6 +119,67 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await expect(critiqueFrom(overview, {})).resolves.toBeDefined();
       await forceApprove(db, cipher, { documentId: overview, viewer: asOwner, note: "Go on." });
       await expect(critiqueFrom(overview)).resolves.toBeDefined();
+    });
+
+    it("a status page, the router's own run, and a lone document may still link it", async () => {
+      const overview = await sentBack();
+      const link = `# S\n\nSee [the overview](/d/${overview}).\n`;
+      await expect(
+        createDocument(db, cipher, {
+          ownerId: owner,
+          title: "Status",
+          markdown: link,
+          agentId: writer,
+          setId: await set(`status-${randomUUID().slice(0, 4)}`),
+          statusPage: true,
+          runId: run,
+        }),
+      ).resolves.toBeDefined();
+      const routerRun = (await db.run.create({ data: { agentId: router, status: "running" } })).id;
+      await expect(
+        createDocument(db, cipher, {
+          ownerId: owner,
+          title: "Router summary",
+          markdown: link,
+          agentId: writer,
+          setId: await set(`summary-${randomUUID().slice(0, 4)}`),
+          runId: routerRun,
+        }),
+      ).resolves.toBeDefined();
+      await expect(
+        createDocument(db, cipher, {
+          ownerId: owner,
+          title: "Lone notes",
+          markdown: link,
+          agentId: writer,
+          runId: run,
+        }),
+      ).resolves.toBeDefined();
+    });
+
+    it("a set whose router is resolved through its writer counts too", async () => {
+      const overview = await sentBack({ agentId: writer2, routerAgentId: null });
+      await expect(critiqueFrom(overview)).rejects.toThrow("input_changes_requested");
+    });
+
+    it("a run's new version that newly links it is refused too", async () => {
+      const overview = await sentBack();
+      const critique = await createDocument(db, cipher, {
+        ownerId: owner,
+        title: "Critique unlinked",
+        markdown: "# C\n",
+        agentId: writer,
+        setId: await set(`crit-${randomUUID().slice(0, 4)}`),
+        runId: run,
+      });
+      await expect(
+        publishVersion(db, cipher, {
+          documentId: critique.id,
+          markdown: `# C v2\n\nFrom [the overview](/d/${overview}).\n`,
+          via: "agent",
+          runId: run,
+        }),
+      ).rejects.toThrow("input_changes_requested");
     });
   },
 );

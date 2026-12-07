@@ -102,7 +102,13 @@ export async function createDocument(
     });
     const inputVersions = await inputVersionsFor(tx, prepared.content, doc.id);
     // A run's new document is never built on a document sent back for changes (#721 R8-5).
-    if (input.runId) await assertInputsNotSentBack(tx, Object.keys(inputVersions), input.setId ?? null);
+    await assertInputsNotSentBack(tx, {
+      inputIds: Object.keys(inputVersions),
+      inSet: input.setId !== undefined && input.setId !== null,
+      setId: input.setId ?? null,
+      runId: input.runId,
+      statusPage: input.statusPage === true,
+    });
     const version = await tx.documentVersion.create({
       data: {
         documentId: doc.id,

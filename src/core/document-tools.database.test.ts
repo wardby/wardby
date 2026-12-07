@@ -654,6 +654,39 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     await db.runDocumentGrant.deleteMany({ where: { runId: "run-ws-2" } });
   });
 
+  it("a doc_create refused for a sent-back input leaves no named set behind (#721 R8-5)", async () => {
+    const router = (
+      await db.agent.create({
+        data: { name: `dw-rt-${s}`, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: o.id, router: true },
+      })
+    ).id;
+    const dirs = (
+      await db.documentSet.create({ data: { agentId: W, ownerId: o.id, name: `sb-dirs-${s}`, routerAgentId: router } })
+    ).id;
+    const overview = (
+      await createDocument(db, cipher, { ownerId: o.id, title: "Overview", markdown: "# O", agentId: W, setId: dirs })
+    ).id;
+    await submitForReview(db, cipher, { documentId: overview, viewer: owner(), reviewers: [rev.id] });
+    await reviewDocument(db, cipher, {
+      documentId: overview,
+      viewer: { kind: "principal", principalId: rev.id },
+      verdict: "request_changes",
+      versionNumber: 1,
+    });
+    await db.runDocumentGrant.create({ data: { runId: "run-sb-1", documentId: overview } });
+    const out = await call(
+      "doc_create",
+      { title: "Critique", markdown: `# C\n\nFrom [the overview](/d/${overview}).`, set: "sb-critique" },
+      "run-sb-1",
+    );
+    expect(out.error).toBe("input_changes_requested");
+    expect(await db.documentSet.count({ where: { createdByRunId: "run-sb-1" } })).toBe(0);
+    await db.runDocumentGrant.deleteMany({ where: { runId: "run-sb-1" } });
+    await db.document.deleteMany({ where: { setId: dirs } });
+    await db.documentSet.delete({ where: { id: dirs } });
+    await db.agent.delete({ where: { id: router } });
+  });
+
   it("a named set wins over the run's set: a routed next stage makes its own set, and the result says which", async () => {
     const concept = await call("doc_create", { title: "Concept", markdown: "# C", set: "lead-concepts" }, "run-st-1");
     expect(concept.set).toEqual({ id: concept.setId, name: "lead-concepts" });

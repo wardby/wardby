@@ -8,7 +8,7 @@ import type { Prisma, PrismaClient } from "#prisma";
 import { contentHash, type VersionContent } from "./content.js";
 import { storeDocumentContent, storeVersionFileRows } from "./files.js";
 import type { DocumentFormat, PreparedContent } from "./formats/index.js";
-import { inputVersionsAfterWrite } from "./input-changed.js";
+import { inputVersionsAfterWrite, assertNewInputsNotSentBack } from "./input-changed.js";
 import { liveAnchoredThreadIds } from "./live/anchors.js";
 
 type Tx = Prisma.TransactionClient;
@@ -99,6 +99,10 @@ export async function writeVersion(
   const inputVersions =
     meta.inputVersions ??
     (await inputVersionsAfterWrite(tx, prepared.content, documentId, { byAuthor: meta.byAuthor === true }));
+  // A run's version never newly builds on a document sent back for changes (#721 R8-5).
+  if (meta.inputVersions === undefined) {
+    await assertNewInputsNotSentBack(tx, { documentId, inputIds: Object.keys(inputVersions), runId: meta.runId });
+  }
   const version = await tx.documentVersion.create({
     data: {
       documentId,

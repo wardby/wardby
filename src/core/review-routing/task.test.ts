@@ -75,6 +75,23 @@ describe("routerTask", () => {
     expect(text).not.toContain("Note from");
     expect(text.split("\n").filter((l) => l.startsWith("Documents:"))).toHaveLength(1);
   });
+  it("a request for changes among the verdicts says it is sent back, never carried on (#721 R8-5)", () => {
+    const base = {
+      action: "approved" as const,
+      subject: { kind: "document" as const, title: "Spec" },
+      versions: [2],
+      documents: [{ id: "doc-1", label: null }],
+      byName: "Priya",
+      note: null,
+      builderStarted: false,
+    };
+    const sent = routerTask({ ...base, verdicts: [{ name: "Lee", verdict: "changes_requested", note: null }] });
+    expect(sent).toContain(
+      "A reviewer requested changes: send it back to its author for a new version, or close the stage as declined. Do not start the next stage from it or carry it into one.",
+    );
+    const ok = routerTask({ ...base, verdicts: [{ name: "Sam", verdict: "approved", note: null }] });
+    expect(ok).not.toContain("send it back");
+  });
   it("says when the verdicts and notes were read, as a time of day, and that a missing note was missing then (#721 change 2)", () => {
     const text = routerTask({
       action: "approved",

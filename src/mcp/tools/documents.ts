@@ -352,6 +352,7 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
         router: view.routing?.router?.name ?? null,
         next: view.writtenFrom,
         inLoop: !!view.set,
+        option: view.set?.option === true,
       })
     : null;
   const lateChange = change?.late === true && !view.forced;
@@ -2188,7 +2189,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "close_stage",
     permission: "documents:write",
-    description: `${STAGE_CLOSE_DESCRIPTION} You need write access to every open document of the set (setId, as list_documents shows it); byDocumentId is the replacing document for replaced. force (people only, needs a note): when a reviewer is unavailable, each document that would refuse with review_pending is force-approved instead, as force_approve_document does (you must own it or be its final approver, else document_review_forbidden and nothing changes); the missing reviewers are recorded as overridden, and the rest of the set closes as asked. Returns closed (the ids closed), approved (the ids force-approved) and reviewState.`,
+    description: `${STAGE_CLOSE_DESCRIPTION} You need write access to every open document of the set (setId, as list_documents shows it); byDocumentId is the replacing document for replaced. force (people only, needs a note): when a reviewer is unavailable, or the set's reviewed document has changes requested that its owner overrides, each document that would refuse with review_pending or changes_requested is force-approved instead, as force_approve_document does (you must own it or be its final approver, else document_review_forbidden and nothing changes); the missing reviewers are recorded as overridden, and the rest of the set closes as asked. Returns closed (the ids closed), approved (the ids force-approved) and reviewState.`,
     inputSchema: {
       type: "object",
       properties: {

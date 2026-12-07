@@ -287,6 +287,8 @@ export interface ReviewPayload {
     report?: boolean;
     /** The set's stage label (#721). */
     stage?: string | null;
+    /** One of the set's draft options. */
+    option?: boolean;
     /** The stage label the reviewer count names the document by: only where the work holds earlier stages. */
     countStage?: string | null;
   } | null;

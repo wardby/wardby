@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Principal, RunStatus } from "#prisma";
 import { createPrismaClient } from "../db.js";
-import { submitForReview } from "../documents/review.js";
+import { reviewDocument, submitForReview } from "../documents/review.js";
 import { createDocument, publishVersion } from "../documents/service.js";
 import { principalGranteeKey } from "../grants.js";
 import { attachSecret, createSecret } from "../secrets.js";
@@ -163,6 +163,46 @@ describe.skipIf(!process.env.DATABASE_URL)("publishing a plan set (database)", (
     const reviewers = await db.documentReviewer.findMany({ where: { documentId: docs[0].id } });
     expect(reviewers.map((r) => r.principalId)).toEqual([owner.id]);
     expect(await marker(runId)).toBe("published");
+  });
+
+  it("a plan is never published from a loop document sent back for changes (#721 R8-5)", async () => {
+    const router = await makeAgent("native");
+    await db.agent.update({ where: { id: router }, data: { router: true } });
+    const writer = await makeAgent("native");
+    const dirs = (
+      await db.documentSet.create({
+        data: { agentId: writer, ownerId: owner.id, name: `pp-dirs-${s}`, routerAgentId: router },
+      })
+    ).id;
+    const overview = (
+      await createDocument(db, cipher, {
+        ownerId: owner.id,
+        title: "Overview",
+        markdown: "# O",
+        agentId: writer,
+        setId: dirs,
+      })
+    ).id;
+    await submitForReview(db, cipher, {
+      documentId: overview,
+      viewer: { kind: "principal", principalId: owner.id },
+      reviewers: [reviewer.id],
+    });
+    await reviewDocument(db, cipher, {
+      documentId: overview,
+      viewer: { kind: "principal", principalId: reviewer.id },
+      verdict: "request_changes",
+      versionNumber: 1,
+    });
+    const agentId = await planner();
+    const runId = await makeRun(agentId, [
+      { path: "plan.md", content: `# The plan\n\nFrom [the overview](/d/${overview}).\n` },
+    ]);
+    const out = await publishPlanFromRun(db, deps, runId).catch((err: unknown) => err);
+    expect(JSON.stringify(out instanceof Error ? out.message : out)).toContain("input_changes_requested");
+    expect(await db.document.count({ where: { agentId } })).toBe(0);
+    await db.document.deleteMany({ where: { setId: dirs } });
+    await db.documentSet.delete({ where: { id: dirs } });
   });
 
   it("a later run: a changed file is the next version, the same file unchanged, a gone file removed", async () => {

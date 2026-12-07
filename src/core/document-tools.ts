@@ -91,6 +91,8 @@ import { warningText } from "./documents/warnings.js";
 import { briefIdsOfSets } from "./work/feature-names.js";
 import { issueRefsOfDocuments } from "./work/issue-refs.js";
 import { assertWorkWritable } from "./work/work-state.js";
+import { assertInputsNotSentBack } from "./documents/input-changed.js";
+import { linkedDocumentIds } from "./documents/set-inputs.js";
 
 const log = logger.child({ module: "document-tools" });
 
@@ -998,6 +1000,16 @@ async function handleWrite(
       }
       // Before ensureNamedSet: a refusal leaves no orphan named set.
       await assertWorkWritable(db, { setId: existingSetId, replaces: a.replaces }, viewer);
+      // A next stage is never built on a document sent back for changes (#721 R8-5): checked again in the create.
+      if (a.markdown !== undefined) {
+        await assertInputsNotSentBack(db, {
+          inputIds: linkedDocumentIds({ format: "markdown", markdown: a.markdown }),
+          inSet: named !== undefined || contextSet !== null,
+          setId: existingSetId,
+          runId: ctx.runId,
+          statusPage: a.statusPage === true,
+        });
+      }
       const setId =
         named === undefined || named === contextSet?.name
           ? (contextSet?.id ?? null)

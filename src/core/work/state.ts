@@ -400,8 +400,11 @@ export const approveAndHandText = (router: string): string => `Approve and hand 
  * Beside it, before the last reviewer sends anything (#721 R7-2): a request for changes is handed on too, and always
  * sends the document back for a new version (#721 R8-5): it is never carried into the next stage.
  */
-export const lastChangesLineText = (router: string): string =>
-  `Requesting changes hands it to ${router} too: it sends this back for a new version.`;
+export const lastChangesLineText = (router: string, o: { option?: boolean } = {}): string =>
+  o.option
+    ? // A draft option may still be carried with its group (close-stage.ts): no send-back is promised.
+      `Requesting changes hands it to ${router} too: it decides what comes next for this option.`
+    : `Requesting changes hands it to ${router} too: it sends this back for a new version.`;
 /**
  * The document a routed verdict's router started from this one (review.ts writtenFrom): its title, its owner's name
  * and its agent's name (null when it has none), as the viewer may read them.
@@ -460,8 +463,10 @@ export const REJECT_MEANING_TEXT =
  * On a routed document, what happens once every verdict is in, without promising a specific agent; a request for
  * changes always sends it back (#721 R8-5).
  */
-export const routerNextText = (router: string): string =>
-  `When every reviewer has given a verdict, ${router} decides what comes next. A request for changes sends this back for a new version.`;
+export const routerNextText = (router: string, o: { option?: boolean } = {}): string =>
+  o.option
+    ? routerDecidesText(router)
+    : `When every reviewer has given a verdict, ${router} decides what comes next. A request for changes sends this back for a new version.`;
 
 /** What the router does once the verdicts are in, without promising what it will start. */
 export const routerDecidesText = (router: string): string =>
@@ -1451,12 +1456,15 @@ export function verdictChangeAnswerText(i: {
   inLoop?: boolean;
   /** The document's agent, as the viewer may read its name (null: "the author"). */
   author?: string | null;
+  /** A draft option of its set: the loop may still carry it, so it is never said to be sent back. */
+  option?: boolean;
 }): string | null {
   const { change, version: v, next } = i;
   if (!change.late) {
     if (!i.router && i.inLoop === false) return null;
     // In time, a request for changes always sends it back (#721 R8-5): never carried into the next stage.
-    if (change.to === "changes_requested" && i.router) return sentBackText(i.router, i.author ?? "the author");
+    if (change.to === "changes_requested" && i.router && !i.option)
+      return sentBackText(i.router, i.author ?? "the author");
     return `In time: nothing had started from v${v} yet, so the next stage won't start on your earlier verdict.`;
   }
   if (next && change.to === "changes_requested" && change.heldFor)

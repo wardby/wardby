@@ -31,6 +31,8 @@ import { planSetChanged } from "./approval.js";
 import { parsePlanLayout, type PlanLayoutDocument } from "./layout.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { planNoun } from "./page-payload.js";
+import { assertInputsNotSentBack } from "../documents/input-changed.js";
+import { linkedDocumentIds } from "../documents/set-inputs.js";
 
 export type SecretCipher = Parameters<typeof loadAgentSecretValues>[1];
 
@@ -602,6 +604,16 @@ async function publishSet(
     byPath.delete(doc.path);
     const content = contentOf(doc);
     if (!existing) {
+      // A plan document is a next stage too: never built on a document sent back for changes (#721 R8-5). Its run is
+      // recorded only after the create, so the check is made here.
+      if (content.format === "markdown") {
+        await assertInputsNotSentBack(db, {
+          inputIds: linkedDocumentIds({ format: "markdown", markdown: content.markdown }),
+          inSet: true,
+          setId: set.setId,
+          runId,
+        });
+      }
       const created = await createDocument(db, deps.cipher, {
         kind: doc.kind,
         ownerId,

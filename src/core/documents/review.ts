@@ -371,6 +371,8 @@ export interface ReviewView {
     report: boolean;
     /** The set's stage label (#721), e.g. "Critique". */
     stage: string | null;
+    /** The document is one of the set's draft options (not the document the set is reviewed by). */
+    option: boolean;
     /**
      * The stage label the approval count names the document by ("0 of 3 reviewers approved this Critique"): the
      * set's, only when its work holds earlier stages (an earlier set with a stage label: earlierSetsOf), so other
@@ -2620,6 +2622,7 @@ export async function getReviewView(
             gateTier: doc.set.gateTier,
             report: doc.planReport,
             stage: doc.set.stage,
+            option: doc.option !== null,
             countStage: doc.set.stage && (await holdsEarlierStages(db, doc.set.id)) ? doc.set.stage : null,
           },
     label: doc.label,

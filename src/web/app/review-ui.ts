@@ -977,7 +977,7 @@ export class ReviewPanel {
         h(
           "p",
           { class: "rv-last muted" },
-          `${LAST_REVIEWER_TITLE}. ${lastApproveLineText(lastRouter)} ${lastChangesLineText(lastRouter)}`,
+          `${LAST_REVIEWER_TITLE}. ${lastApproveLineText(lastRouter)} ${lastChangesLineText(lastRouter, { option: r.set?.option === true })}`,
         ),
       );
     if (alone) box.append(h("p", { class: "rv-set-note muted" }, alone));
@@ -997,7 +997,8 @@ export class ReviewPanel {
   /** The verdict box's quiet lines (core work/state.ts APPROVE_MEANING_TEXT, changesMeaningText, routerNextText). */
   private verdictHelp(): string[] {
     const router = this.review.routing?.router?.name ?? null;
-    return [APPROVE_MEANING_TEXT, changesMeaningText(router), ...(router ? [routerNextText(router)] : [])];
+    const option = this.review.set?.option === true;
+    return [APPROVE_MEANING_TEXT, changesMeaningText(router), ...(router ? [routerNextText(router, { option })] : [])];
   }
 
   /** Closes "What needs to change?" (Cancel, Escape): nothing recorded, focus back on Request changes. */
@@ -1344,6 +1345,7 @@ export class ReviewPanel {
       next: r.writtenFrom ?? null,
       inLoop: !!r.set,
       author: this.host.agentName?.() ?? null,
+      option: r.set?.option === true,
     });
   }
 

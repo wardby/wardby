@@ -29,6 +29,7 @@ import { isReviewState } from "./review-state.js";
 import { linkedDocumentIds, SET_INPUTS_MAX } from "./set-inputs.js";
 import { dependentsOf } from "./dependents.js";
 import { documentHold } from "./hold.js";
+import { routerOfSet } from "./set-flags.js";
 
 export { DEPENDENTS_NOTIFY_MAX, dependentsOf } from "./dependents.js";
 
@@ -68,28 +69,65 @@ export async function inputVersionsFor(
 }
 
 /**
- * A request for changes sends the document back (#721 R8-5): a run writes no new document from a loop's reviewed
- * document (option null, in a set a router owns, other than `ownSetId`) that has a current request for changes.
- * input_changes_requested. The sent-back document's own versions, and a person's writes, are never refused; a
- * force-approved document is approved, so it is an input again.
+ * A request for changes sends the document back (#721 R8-5): a run writes no next stage from a loop's reviewed document
+ * (option null, in a set with a router, other than the stage being written) that has a current request for changes.
+ * input_changes_requested. Only a document of a set built on it counts as a next stage: a lone document, a status page
+ * and the input set's own router run (its summary) may link it. The sent-back document's own versions, and a person's
+ * writes, are never refused; a force-approved document is approved, so it is an input again. The router is the one
+ * routing resolves (set-flags.ts routerOfSet), recorded on the set or not.
  */
 export async function assertInputsNotSentBack(
-  db: Db,
-  inputIds: readonly string[],
-  ownSetId: string | null,
+  db: Prisma.TransactionClient,
+  input: {
+    inputIds: readonly string[];
+    /** The document goes into a set: `setId` when the set exists already (a named set may be made after this check). */
+    inSet: boolean;
+    setId: string | null;
+    runId: string | null | undefined;
+    statusPage?: boolean;
+  },
 ): Promise<void> {
-  if (inputIds.length === 0) return;
-  const sentBack = await db.document.findFirst({
+  if (!input.runId || !input.inSet || input.statusPage || input.inputIds.length === 0) return;
+  const sentBack = await db.document.findMany({
     where: {
-      id: { in: [...inputIds] },
+      id: { in: [...input.inputIds] },
       option: null,
       reviewState: "changes_requested",
-      setId: ownSetId === null ? { not: null } : { not: null, notIn: [ownSetId] },
-      set: { routerAgentId: { not: null } },
+      setId: input.setId === null ? { not: null } : { not: null, notIn: [input.setId] },
     },
-    select: { id: true },
+    select: { setId: true },
   });
-  if (sentBack) throw new Error("input_changes_requested");
+  if (sentBack.length === 0) return;
+  const run = await db.run.findUnique({ where: { id: input.runId }, select: { agentId: true } });
+  for (const { setId } of sentBack) {
+    const router = await routerOfSet(db, setId!);
+    if (router !== null && router !== run?.agentId) throw new Error("input_changes_requested");
+  }
+}
+
+/**
+ * The same refusal for a new version (#721 R8-5): a run's version of a document in a set may not newly link a
+ * sent-back document (one its previous version did not already link).
+ */
+export async function assertNewInputsNotSentBack(
+  db: Prisma.TransactionClient,
+  input: { documentId: string; inputIds: readonly string[]; runId: string | null | undefined },
+): Promise<void> {
+  if (!input.runId || input.inputIds.length === 0) return;
+  const doc = await db.document.findUnique({
+    where: { id: input.documentId },
+    select: { setId: true, statusPage: true, currentVersion: { select: { inputVersions: true } } },
+  });
+  if (!doc?.setId) return;
+  const before = snapshot(doc.currentVersion?.inputVersions);
+  const added = input.inputIds.filter((id) => before[id] === undefined && id !== input.documentId);
+  await assertInputsNotSentBack(db, {
+    inputIds: added,
+    inSet: true,
+    setId: doc.setId,
+    runId: input.runId,
+    statusPage: doc.statusPage,
+  });
 }
 
 /**

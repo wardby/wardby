@@ -231,6 +231,8 @@ export function routerTask(input: RouterTaskInput): string {
       ? ` (as of ${utcClockText(input.verdictsAsOf)}; a note added after that is not here)`
       : "";
     lines.push(capped(`Every reviewer has given a verdict${asOf}: ${each.join("; ")}.`, VERDICTS_LINE_CHARS));
+    // A request for changes always sends the document back (#721 R8-5): close_stage refuses to carry it on.
+    if (input.verdicts.some((v) => v.verdict === "changes_requested")) lines.push(SENT_BACK_INSTRUCTION);
   }
   // One line: a multi-line note cannot imitate the task's own lines. With the verdicts listed, this is the action's
   // own note (a change of reviewers' note): a verdict's note is already in the list.
@@ -239,3 +241,7 @@ export function routerTask(input: RouterTaskInput): string {
   lines.push(ROUTER_TASK_INSTRUCTION);
   return lines.join("\n");
 }
+
+/** What a router does with a request for changes (#721 R8-5), said in its task whenever a verdict asks for them. */
+export const SENT_BACK_INSTRUCTION =
+  "A reviewer requested changes: send it back to its author for a new version, or close the stage as declined. Do not start the next stage from it or carry it into one.";
