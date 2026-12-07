@@ -1,8 +1,8 @@
 /**
  * A document's page hears when the stage after it moves (#721 R8-2). A router asked about a document (a review job
- * on it, or on its set) starts agents; when one starts, or writes the first version of a document in a set, the
- * documents the router was asked about get a "review" event, so their pages refetch the review (Next, the hand-off
- * lines) at once instead of polling for it.
+ * on it, or on its set) starts agents; when one starts, writes the first version of a document in a set, or a document
+ * in a set it made changes review state (submitted, approved, sent back, stopped), the documents the router was asked
+ * about get a "review" event, so their pages refetch the review (Next, the hand-off lines) at once instead of polling.
  *
  * Secrets (CLAUDE.md "Secrets never leave their boundary"): this path sends only `notifyDocumentChange` events, whose
  * schema is a document id and a kind; nothing read here (ids only) reaches an event or a log. A failure is logged by
@@ -10,9 +10,9 @@
  */
 import type { PrismaClient } from "#prisma";
 import { logger } from "../logger.js";
-import { notifyDocumentChange } from "./events.js";
+import { sendDocumentEvent } from "./event-send.js";
 
-export type OriginEventsDb = Pick<PrismaClient, "run" | "reviewJob" | "document" | "$executeRaw">;
+export type OriginEventsDb = Pick<PrismaClient, "run" | "reviewJob" | "document" | "documentSet" | "$executeRaw">;
 type Db = OriginEventsDb;
 
 /**
@@ -21,7 +21,13 @@ type Db = OriginEventsDb;
  */
 export function canNotifyOrigin(db: object): db is OriginEventsDb {
   const d = db as Partial<Record<keyof OriginEventsDb, unknown>>;
-  return d.reviewJob !== undefined && d.document !== undefined && d.run !== undefined && d.$executeRaw !== undefined;
+  return (
+    d.reviewJob !== undefined &&
+    d.document !== undefined &&
+    d.documentSet !== undefined &&
+    d.run !== undefined &&
+    d.$executeRaw !== undefined
+  );
 }
 
 /** How far up the run tree a router run is looked for: the run itself, the agent the router started, its sub-run. */
@@ -73,8 +79,30 @@ async function originDocuments(db: Db, runId: string): Promise<string[]> {
 /** Tells the documents a router was asked about that `runId` (an agent it started, or below one) moved. Never throws. */
 export async function notifyOriginOfRun(db: Db, runId: string): Promise<void> {
   try {
-    for (const id of await originDocuments(db, runId)) await notifyDocumentChange(db, id, "review");
+    for (const id of await originDocuments(db, runId)) await sendDocumentEvent(db, id, "review");
   } catch (err) {
     log.warn({ errorName: err instanceof Error ? err.name : typeof err }, "could not notify a run's origin");
+  }
+}
+
+/**
+ * Tells the documents a router was asked about that `documentId`, a document in a set an agent it started made, changed
+ * review state. Only the origin hears it (sent directly, never fanned out again), and never the document's own set.
+ * Never throws.
+ */
+export async function notifyOriginOfDocument(db: Db, documentId: string): Promise<void> {
+  try {
+    const doc = await db.document.findUnique({
+      where: { id: documentId },
+      select: { setId: true, set: { select: { createdByRunId: true } } },
+    });
+    const runId = doc?.set?.createdByRunId;
+    if (!doc?.setId || !runId) return;
+    const own = new Set(
+      (await db.document.findMany({ where: { setId: doc.setId }, select: { id: true } })).map((d) => d.id),
+    );
+    for (const id of await originDocuments(db, runId)) if (!own.has(id)) await sendDocumentEvent(db, id, "review");
+  } catch (err) {
+    log.warn({ errorName: err instanceof Error ? err.name : typeof err }, "could not notify a document's origin");
   }
 }

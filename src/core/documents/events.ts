@@ -11,28 +11,25 @@
  * Sent after the write commits, best effort: a failed notify is logged by
  * error name and never fails the write. A lost event is covered by the
  * client's refetch on every reconnect and the bus's resync.
+ *
+ * A "review" event (a review-state change) also reaches the documents the work came from (origin-events.ts): a brief's
+ * page follows its next stage being submitted, approved or stopped, not only its first write (#721 critic check).
  */
-import { z } from "zod";
 import type { PrismaClient } from "#prisma";
 import { createListenBus, type ListenBus, type ListenBusOptions } from "../listen-bus.js";
-import { logger } from "../logger.js";
+import { type DocumentEvent, DocumentEventSchema, DOCUMENTS_CHANNEL, sendDocumentEvent } from "./event-send.js";
+import type { DocumentEventKind } from "./event-send.js";
+import { canNotifyOrigin, notifyOriginOfDocument } from "./origin-events.js";
 
-export const DOCUMENTS_CHANNEL = "wardby_documents";
-
-export const DOCUMENT_EVENT_KINDS = ["thread", "comment", "version", "share", "review"] as const;
-export type DocumentEventKind = (typeof DOCUMENT_EVENT_KINDS)[number];
-
-export const DocumentEventSchema = z
-  .object({
-    documentId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-    kind: z.enum(DOCUMENT_EVENT_KINDS),
-  })
-  .strict();
-export type DocumentEvent = z.infer<typeof DocumentEventSchema>;
+export {
+  DOCUMENT_EVENT_KINDS,
+  DOCUMENTS_CHANNEL,
+  DocumentEventSchema,
+  type DocumentEvent,
+  type DocumentEventKind,
+} from "./event-send.js";
 
 export type DocumentEventBus = ListenBus<DocumentEvent>;
-
-const log = logger.child({ module: "document-events" });
 
 export function createDocumentEventBus(options: ListenBusOptions): DocumentEventBus {
   return createListenBus(
@@ -41,17 +38,15 @@ export function createDocumentEventBus(options: ListenBusOptions): DocumentEvent
   );
 }
 
-/** Tells every replica that a document changed. Never throws. */
+/**
+ * Tells every replica that a document changed; a review-state change also tells the documents its work came from.
+ * Never throws.
+ */
 export async function notifyDocumentChange(
   db: Pick<PrismaClient, "$executeRaw">,
   documentId: string,
   kind: DocumentEventKind,
 ): Promise<void> {
-  try {
-    const payload = JSON.stringify(DocumentEventSchema.parse({ documentId, kind }));
-    // $executeRaw, not $queryRaw: pg_notify returns void, which Prisma cannot read as a row.
-    await db.$executeRaw`SELECT pg_notify(${DOCUMENTS_CHANNEL}, ${payload})`;
-  } catch (err) {
-    log.warn({ kind, errorName: err instanceof Error ? err.name : typeof err }, "could not send a document event");
-  }
+  await sendDocumentEvent(db, documentId, kind);
+  if (kind === "review" && canNotifyOrigin(db)) await notifyOriginOfDocument(db, documentId);
 }

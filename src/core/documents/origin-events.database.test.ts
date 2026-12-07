@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
-import { createDocumentEventBus, type DocumentEvent, type DocumentEventBus } from "./events.js";
+import { createDocumentEventBus, notifyDocumentChange, type DocumentEvent, type DocumentEventBus } from "./events.js";
 import { notifyOriginOfRun } from "./origin-events.js";
 import { createDocument, publishVersion } from "./service.js";
 import { documentPayload } from "../../web/api.js";
@@ -120,6 +120,60 @@ describe.skipIf(!process.env.DATABASE_URL)("origin events (database)", { timeout
     from = seen.length;
     await publishVersion(db, cipher, { documentId: overview, markdown: "# O v2\n", via: "agent", runId: run });
     expect(await eventsFor(b, from)).toEqual([]);
+  });
+
+  // Critic check: the brief heard only the first write, so its Next went stale when the stage was submitted.
+  it("a review-state change of a document in the started set notifies the brief, every time", async () => {
+    const b = await brief(`Brief state ${s}`);
+    const run = await child(await routerRunFor(b));
+    const set = (
+      await db.documentSet.create({
+        data: {
+          agentId: writer,
+          ownerId: owner,
+          name: `oe-state-set-${s}`,
+          routerAgentId: router,
+          createdByRunId: run,
+        },
+      })
+    ).id;
+    const overview = (
+      await createDocument(db, cipher, {
+        ownerId: owner,
+        title: "Overview",
+        markdown: "# O\n",
+        agentId: writer,
+        runId: run,
+        setId: set,
+      })
+    ).id;
+    await new Promise((r) => setTimeout(r, 400)); // the first write's own event lands before counting
+    for (let i = 0; i < 2; i++) {
+      const from = seen.length;
+      await notifyDocumentChange(db, overview, "review");
+      expect(await eventsFor(b, from)).toEqual([{ documentId: b, kind: "review" }]);
+    }
+    // A version alone is not a state change: the brief is not told.
+    const from = seen.length;
+    await notifyDocumentChange(db, overview, "version");
+    expect(await eventsFor(b, from)).toEqual([]);
+  });
+
+  it("a document in a set no run made notifies only itself", async () => {
+    const set = (await db.documentSet.create({ data: { agentId: writer, ownerId: owner, name: `oe-hand-${s}` } })).id;
+    const d = (
+      await createDocument(db, cipher, {
+        ownerId: owner,
+        title: "Hand",
+        markdown: "# H\n",
+        agentId: writer,
+        setId: set,
+      })
+    ).id;
+    const from = seen.length;
+    await notifyDocumentChange(db, d, "review");
+    await new Promise((r) => setTimeout(r, 400));
+    expect(seen.slice(from)).toEqual([{ documentId: d, kind: "review" }]);
   });
 
   it("the event payload holds only documentId and kind", async () => {
