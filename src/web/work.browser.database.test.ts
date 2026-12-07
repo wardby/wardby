@@ -1576,9 +1576,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       .toEqual(["Stopped set"]);
     expect(await p.locator(".stopped-group").isHidden()).toBe(true);
     expect(await p.locator(".w-row .w-flag-stopped").count()).toBe(1);
-    // Stopped work keeps Reopen, the primary pill.
+    // Stopped work keeps Reopen, a quiet (tonal) pill in a list of ended work.
     const reopen = p.locator(".w-row").getByRole("button", { name: "Reopen" });
-    expect(await reopen.getAttribute("class")).toBe("pill primary");
+    expect(await reopen.getAttribute("class")).toBe("pill");
     await reopen.click();
     await expect.poll(() => rowTitles(p)).toEqual([]);
     await p.getByRole("tab", { name: /^Active/ }).click();
@@ -1611,10 +1611,12 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       .toBe("Done: no one is asked any more and nothing new starts. No agent was working on it.");
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect.poll(() => p.locator(".p-work .w-flag-completed").textContent()).toBe("Done");
+    // The project reads Done; its draft stage, which nothing accepted, is stopped rather than marked Done (critic
+    // round 10: a wrap-up never makes an unfinished stage read as accepted).
     expect((await server.db.documentSet.findUnique({ where: { id: s }, select: { workState: true } }))?.workState).toBe(
-      "completed",
+      "stopped",
     );
-    expect(await p.locator(".w-flag-stopped").count()).toBe(0);
+    expect(await p.locator(".p-work .w-flag-stopped").count()).toBe(0);
     const reopen = p.locator(".p-head-actions").getByRole("button", { name: "Reopen" });
     await reopen.click();
     await expect.poll(() => p.locator(".w-flag-completed").count()).toBe(0);
