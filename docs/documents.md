@@ -1081,7 +1081,8 @@ when:
   same display name never share a row. Versions from an
   agent, from MCP (marked "(MCP)"), restores and reopens always have their own row.
 - An agent's version reads "Agent · via <the person who sent the threads>"
-  with a "for thread #N" link that opens that thread in the Comments tray. With
+  with an "Open thread #N" button beside the row that opens that thread in the
+  Comments tray (clicking the row itself shows the change). With
   no threads sent it names the person who started its run, and reads plain
   "Agent" when nobody known did; an agent's comment is credited the same way.
 - A restore reads "Restored v3 · Name".

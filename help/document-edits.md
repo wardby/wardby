@@ -14,7 +14,7 @@ appliesTo: ">=0.10.0"
 The side panel of a document page has **Comments**, **Review** and **History** tabs, as a design page does. It opens on Comments, except for a reviewer who still owes a verdict on the current version: their page opens on **Review**. A link that names a tab (`?tab=history`) opens that tab. History lists every version, newest first: who made it, how and when.
 
 - Editor saves by the same person, each within 5 minutes of the one before, share one row ("v4–v5 · Name · 2 edits").
-- An agent's version reads "Agent · via <the person who sent the threads>" (with no threads sent, the person who started its run; plain "Agent" when nobody known did), with "for thread #N" links that open those threads in the Comments tab.
+- An agent's version reads "Agent · via <the person who sent the threads>" (with no threads sent, the person who started its run; plain "Agent" when nobody known did), with "Open thread #N" buttons beside the row that open those threads in the Comments tab (clicking the row itself shows the change).
 - Two people with the same display name never share a row.
 - Versions published over MCP are marked "(MCP)"; restores read "Restored v<N> · Name"; a reopen for review reads "Reopened for review from v<N> · Name" (a copy of the approved v<N>). These always have their own row.
 
