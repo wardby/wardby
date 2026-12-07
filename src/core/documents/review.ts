@@ -89,7 +89,7 @@ import { runReviewHooks } from "./review-hooks.js";
 import { loadContent } from "./files.js";
 import { formatFor } from "./formats/index.js";
 import { DOCUMENT_WRITE_ATTEMPTS, MAX_REVIEW_EVENTS, MAX_REVIEW_NOTE_CHARS, MAX_REVIEWERS } from "./limits.js";
-import { briefHandoffs, type BriefHandoff } from "./brief-handoff.js";
+import { BRIEF_EDIT_HELD_OUTCOME, briefHandoffs, type BriefHandoff } from "./brief-handoff.js";
 import { briefEditLanding, stageAfterUnchecked } from "./next-stage.js";
 import { assertWorkWritable } from "../work/work-state.js";
 import { briefAdditionOf } from "./brief-addition.js";
@@ -1840,7 +1840,13 @@ async function routingView(
     routerAgentId: true,
     queuedDocumentIds: true,
   } as const;
-  const jobScope = set ? { OR: [{ documentId }, { setId: set.id }] } : { documentId };
+  // A brief's finish its own edit held ran no router (final review I2): its line is the hold's, not a routing row.
+  const jobScope = {
+    AND: [
+      set ? { OR: [{ documentId }, { setId: set.id }] } : { documentId },
+      { OR: [{ outcome: null }, { outcome: { not: BRIEF_EDIT_HELD_OUTCOME } }] },
+    ],
+  };
   const counted = await db.reviewJob.findMany({
     where: { AND: [jobScope, { OR: [{ outcome: null }, { outcome: { not: SUPERSEDED } }] }] },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],

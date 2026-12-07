@@ -27,7 +27,7 @@ import { liveAgentWhere } from "../live-agent.js";
 import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "../work/waiting-age.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { resolveRouter } from "./lineage.js";
-import { isBriefShape } from "../documents/brief-handoff.js";
+import { BRIEF_EDIT_HELD_OUTCOME, isBriefShape } from "../documents/brief-handoff.js";
 import { briefEditLanding } from "../documents/next-stage.js";
 import { claimJob, continuedJob, countJobStart, routedIssue } from "./jobs.js";
 import { routerTask } from "./task.js";
@@ -270,6 +270,7 @@ async function route(
         },
   );
   if (!routerAgentId) return;
+  let landing: Awaited<ReturnType<typeof briefEditLanding>>;
   // A brief finished again where its edit lands (#721 R8-4, next-stage.ts briefEditLanding): nothing is handed on, so
   // no second project forks from it. Its first stage is on hold for the new version (hold.ts), and its owner chooses
   // there to redo it or keep it. Where nothing could hold the edit, the finish routes as before.
@@ -278,8 +279,21 @@ async function route(
     !planSet &&
     kinds.every((k) => k === "finished") &&
     isBriefShape({ setId: null, planSetId: null, routerAgentId: doc.routerAgentId }) &&
-    (await briefEditLanding(db, doc.id)) !== null
+    (landing = await briefEditLanding(db, doc.id)) !== null
   ) {
+    // Recorded when decided (final review I2): the brief's page reads its hand-off from the earlier finish, never as
+    // a finish handed to nobody, and keeps reading it after the landing is gone. No router run: nothing starts.
+    await db.reviewJob.upsert({
+      where: { reviewEventId: firstEventId },
+      create: {
+        reviewEventId: firstEventId,
+        routerAgentId,
+        documentId: doc.id,
+        outcome: BRIEF_EDIT_HELD_OUTCOME,
+        queuedDocumentIds: landing.documentId ? [landing.documentId] : [],
+      },
+      update: {},
+    });
     return;
   }
 

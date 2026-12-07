@@ -27,6 +27,7 @@ import { groupFinishJobEventId } from "../documents/alternative-group.js";
 import { replaceDocuments } from "../documents/replace.js";
 import { closeStage } from "../documents/close-stage.js";
 import { documentHold } from "../documents/hold.js";
+import { BRIEF_EDIT_HELD_OUTCOME } from "../documents/brief-handoff.js";
 import { createDocument, publishVersion } from "../documents/service.js";
 import { createShareLink, registerGuest } from "../documents/share-links.js";
 import { createPlanReviewHook, setPlanReviewHook } from "../plans/approval.js";
@@ -1904,9 +1905,29 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       const before = calls.length;
       await finishV2(brief);
       expect(calls.length).toBe(before);
-      expect(await db.reviewJob.count({ where: { documentId: brief } })).toBe(1);
+      expect(await db.reviewJob.count({ where: { documentId: brief, routerRunId: { not: null } } })).toBe(1);
       const hold = await documentHold(db, overview);
       expect(hold?.inputs.map((i) => [i.id, i.from, i.to])).toEqual([[brief, 1, 2]]);
+    });
+
+    // The decision is recorded when it is made (final review I2), so the brief never later reads as un-handed.
+    it("a swallowed finish is recorded: once the first stage is approved the brief still reads handed off, never Take back", async () => {
+      install();
+      const { brief, overview } = await handedOff("Recorded brief");
+      await finishV2(brief);
+      const held = await db.reviewJob.findFirstOrThrow({
+        where: { documentId: brief, routerRunId: null },
+        orderBy: { createdAt: "desc" },
+      });
+      expect(held.outcome).toBe(BRIEF_EDIT_HELD_OUTCOME);
+      expect(held.queuedDocumentIds).toEqual([overview]);
+      // Keep, then the Directions are approved: the landing is gone, the record stays.
+      await db.document.update({ where: { id: overview }, data: { reviewState: "approved" } });
+      const view = await getReviewView(db, brief, as(owner), cipher);
+      expect(view.routing?.handoff?.started?.stage).toBe("Directions");
+      expect(view.can.takeBack).toBe(false);
+      // The record is not a routing row ("Not routed."): the hold says what happened.
+      expect(view.routing?.jobs.some((j) => j.eventId === held.reviewEventId)).toBe(false);
     });
 
     // An edit lands only where it can go on hold (Fable C1): else the finish routes as before, never swallowed.
