@@ -961,6 +961,22 @@ img.ProseMirror-separator {
 .ed-row .t {
   white-space: normal;
 }
+/* The part of a History row that shows its change: a button drawn as the row. */
+.ed-show {
+  display: grid;
+  gap: 0.2rem;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ed-show .t {
+  display: block;
+}
 .ed-row .m button.link {
   font-size: inherit;
 }
@@ -1331,6 +1347,10 @@ a.plan-review:hover .plan-state {
 }
 .plan-link-missing {
   border-bottom: 1px dotted var(--warn);
+}
+/* A link the page cannot open (a relative path, another scheme): shown as text, never as a dead link. */
+.link-unopenable {
+  border-bottom: 1px dotted var(--muted);
 }
 .plan-warnings {
   margin: 0.6rem 0.9rem 0;
