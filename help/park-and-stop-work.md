@@ -10,6 +10,7 @@ tags:
     stop_work,
     complete_work,
     mark project done,
+    finish project,
     mark done,
     completed,
     finished,

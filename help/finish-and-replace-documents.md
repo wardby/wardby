@@ -16,7 +16,6 @@ tags:
     start over,
     keep it running,
     project_running,
-    finishProject,
     brief,
     finished,
     doc_finish,
