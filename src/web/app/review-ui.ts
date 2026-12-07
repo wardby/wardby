@@ -1341,6 +1341,7 @@ export class ReviewPanel {
       router: r.routing?.router?.name ?? null,
       next: r.writtenFrom ?? null,
       inLoop: !!r.set,
+      author: this.host.agentName?.() ?? null,
     });
   }
 

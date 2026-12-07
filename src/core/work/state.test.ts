@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { memberOption, optionGroup } from "../documents/option-family.js";
 import {
@@ -405,5 +406,13 @@ describe("#721 fix-round wording", () => {
     expect(s.nextStageStillWritingText("critic")).toBe(
       "critic is still writing the next stage. Marking this done does not stop it: it keeps writing there.",
     );
+  });
+});
+
+describe("a request for changes is never carried forward (#721 R8-5)", () => {
+  it("no text in state.ts offers to carry a reviewer's points into the next stage", () => {
+    const source = readFileSync(new URL("./state.ts", import.meta.url), "utf8");
+    expect(source).not.toContain("carry your points");
+    expect(source).not.toContain("carry the points");
   });
 });

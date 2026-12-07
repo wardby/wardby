@@ -38,7 +38,7 @@ import { claimSetApproval } from "./sets.js";
 import { routerOfSet } from "./set-flags.js";
 
 export type StageCloseRefusal =
-  "not_router_set" | "plan" | "status_page" | "person_document" | "review_pending" | "by_invalid";
+  "not_router_set" | "plan" | "status_page" | "person_document" | "review_pending" | "changes_requested" | "by_invalid";
 
 export type StageCloseOutcome = "replaced" | "declined";
 
@@ -51,6 +51,8 @@ export const STAGE_CLOSE_REFUSAL_TEXT: Record<StageCloseRefusal, string> = {
     "An open document of the set was written by a person, not an agent of the loop: a stage close never closes a person's work.",
   review_pending:
     "A document of the set is under review (in review, or changes requested) and not every reviewer has given a verdict on its current version: a stage close never cuts a review short. A person who owns that document, or is its final approver, can close the stage with force (close_stage force and a note): it is force-approved and the rest close.",
+  changes_requested:
+    "A document of the set has a request for changes: it goes back for a new version, and is never carried into the next stage. Only a person's Force approve overrides a request for changes.",
   by_invalid:
     "replaced needs by, a document in another set of the same loop that is not itself closed as replaced, declined or archived; declined takes no by.",
 };
@@ -220,7 +222,7 @@ export async function closeStage(
       const open = await tx.document.findMany({
         where: { setId, reviewState: { in: [...OPEN_STATES] } },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: { id: true },
+        select: { id: true, option: true },
       });
       // Nothing open: a repeat stays a no-op even when by has closed since.
       if (open.length === 0) return;
@@ -252,7 +254,7 @@ export async function closeStage(
       // Every check before any write: a refusal leaves the whole set as it was.
       const reads = [];
       const forced: { id: string; agentId: string | null }[] = [];
-      for (const { id } of open) {
+      for (const { id, option } of open) {
         const read = await readReview(tx, id);
         const { doc, rule } = read;
         if (doc.planSetId !== null) refuse("plan");
@@ -260,6 +262,14 @@ export async function closeStage(
         if (doc.agentId === null) refuse("person_document");
         if (viewer.kind === "principal" && !atLeast("document", await documentAccess(tx, id, viewer), "write")) {
           throw new Error("document_access_denied");
+        }
+        // A request for changes sends the document back (#721 R8-5): the set's reviewed document (option null) with
+        // one is never carried forward as replaced. Only a person's Force approve overrides it (close_stage force
+        // force-approves it below); a draft option's request counts for that option alone.
+        if (input.outcome === "replaced" && option === null && doc.reviewState === "changes_requested") {
+          if (!force) refuse("changes_requested");
+          forced.push({ id: doc.id, agentId: doc.agentId });
+          continue;
         }
         // Under review: every reviewer must have spoken on the current version (in review with nobody asked waits too).
         const underReview = doc.reviewState === "in_review" || doc.reviewState === "changes_requested";

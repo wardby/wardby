@@ -58,6 +58,8 @@ The result lists `closed` (the ids closed) and the `reviewState` they now have (
 
 A stage close never cuts a review short. A document with **changes requested** closes only when every one of its reviewers has given a verdict on its **current** version; a verdict on an older version does not count. Changes requested by one reviewer while another has not spoken yet is still a review in progress. A document **in review** never closes as replaced or declined: once every reviewer has a verdict on its current version it is approved or has changes requested, and with force it is approved. Otherwise the whole call is refused with `review_pending` and nothing changes: wait for the reviewers, ask them to decide, or [close with force](#close-when-a-reviewer-is-unavailable) when one is unavailable. Drafts have no review going on, so they always close.
 
+A request for changes is never carried forward: while the set's reviewed document (the one that is not a draft option) has a request for changes, `replaced` is refused with `changes_requested`. It goes back to its author for a new version. `declined` still closes it, and a person's **Force approve** (`force_approve_document`, see [Reviewing documents](document-review.md)), or `close_stage` with `force` and a note, overrides the request. A request for changes on a draft option counts for that option alone.
+
 ## Close when a reviewer is unavailable
 
 Sometimes a reviewer is away and the loop must move on anyway. A person can close the stage with `close_stage` and `force: true`, plus a `note` saying why (without one the call is `invalid_arguments`, field `note`):
@@ -93,7 +95,7 @@ A declined stage close says the loop went another way, not that the work was poo
 
 ## Refusals
 
-Refused with [`stage_close_refused`](errors/stage-close-refused.md) (HTTP 409) and one reason: `not_router_set`, `plan`, `status_page`, `person_document`, `review_pending` or `by_invalid`. Parked or stopped work is refused with [`work_parked`](errors/work-parked.md): closing waits until a person unparks or reopens it. A person without write on an open document gets `document_access_denied`; one who can read none of the set's documents gets `document_not_found`. Every refusal leaves the set as it was.
+Refused with [`stage_close_refused`](errors/stage-close-refused.md) (HTTP 409) and one reason: `not_router_set`, `plan`, `status_page`, `person_document`, `review_pending`, `changes_requested` or `by_invalid`. Parked or stopped work is refused with [`work_parked`](errors/work-parked.md): closing waits until a person unparks or reopens it. A person without write on an open document gets `document_access_denied`; one who can read none of the set's documents gets `document_not_found`. Every refusal leaves the set as it was.
 
 ## Undo
 

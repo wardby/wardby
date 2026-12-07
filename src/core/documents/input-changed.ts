@@ -68,6 +68,31 @@ export async function inputVersionsFor(
 }
 
 /**
+ * A request for changes sends the document back (#721 R8-5): a run writes no new document from a loop's reviewed
+ * document (option null, in a set a router owns, other than `ownSetId`) that has a current request for changes.
+ * input_changes_requested. The sent-back document's own versions, and a person's writes, are never refused; a
+ * force-approved document is approved, so it is an input again.
+ */
+export async function assertInputsNotSentBack(
+  db: Db,
+  inputIds: readonly string[],
+  ownSetId: string | null,
+): Promise<void> {
+  if (inputIds.length === 0) return;
+  const sentBack = await db.document.findFirst({
+    where: {
+      id: { in: [...inputIds] },
+      option: null,
+      reviewState: "changes_requested",
+      setId: ownSetId === null ? { not: null } : { not: null, notIn: [ownSetId] },
+      set: { routerAgentId: { not: null } },
+    },
+    select: { id: true },
+  });
+  if (sentBack) throw new Error("input_changes_requested");
+}
+
+/**
  * The input versions a new version of `documentId` records: the current ones when the document's author writes it
  * (`byAuthor`), else, for each input still linked, the version the current version recorded for it (an input new in
  * this version: its current one). Read before the new version becomes current.

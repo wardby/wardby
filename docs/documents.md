@@ -1332,8 +1332,12 @@ When your approval would be the last verdict owed on the current version of a
 document with a review router, the button reads **Approve and hand to
 <router>**, under "You're the last reviewer. Your approval hands this to
 <router>. Add anything it should know first. Requesting changes hands it to
-<router> too: it may send this back for a new version, or carry your points
-into the next stage." Once every verdict is in and one asked for changes, the
+<router> too: it sends this back for a new version." A request for changes
+always sends the document back for a new version: it is never carried into the
+next stage, and only a person's **Force approve** overrides it. If the next
+stage already started (from an earlier approval), it waits for its owner, who
+decides to rewrite it or send it to review as is. A request for changes in time
+is answered "Sent back: <router> will ask <author> for a new version." Once every verdict is in and one asked for changes, the
 document reads **In review · changes requested by <name>**, not "all verdicts
 in". A stage carried forward offers no verdict buttons, and an "In time" answer
 to a verdict change is not shown once the router has started since. It is still one click: the note
@@ -1346,8 +1350,8 @@ Until the reviewer has given a verdict on the version, short quiet lines under
 the buttons say what each does, one line each: "Approve: you're fine with this
 version." and "Request changes: your note goes to the author." (on a routed
 document "…and to <router>."), and on a routed document "When every reviewer
-has given a verdict, <router> decides what comes next: it may ask the author to
-revise or carry the points into the next stage." To someone who may reject the
+has given a verdict, <router> decides what comes next. A request for changes
+sends this back for a new version." To someone who may reject the
 document, "Reject: takes this document out of its set; it stays as a read-only
 record until someone reopens it." stands once, under **Options** beside
 **Reject**. `review_document`'s description says the same. In the Reviewers

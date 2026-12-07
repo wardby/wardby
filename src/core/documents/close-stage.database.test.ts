@@ -15,7 +15,7 @@ import { carriedIds } from "./carried.js";
 import { closeStage, STAGE_CLOSE_REFUSAL_TEXT, stageCloseRefusalOf } from "./close-stage.js";
 import { documentSecretValues } from "./redact.js";
 import { setReviewActionHook, type ReviewAction } from "./review-hooks.js";
-import { getReviewView, reopenDocument, reviewDocument, submitForReview } from "./review.js";
+import { forceApprove, getReviewView, reopenDocument, reviewDocument, submitForReview } from "./review.js";
 import { createDocument, publishVersion } from "./service.js";
 
 const ROUTER_SECRET = "r0uter-cl0se-stage-secret";
@@ -140,12 +140,15 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
   const eventsOf = (ids: string[], kind: string) =>
     db.documentReviewEvent.count({ where: { documentId: { in: ids }, kind } });
 
-  /** Directions: an overview with changes requested, three drafts and one approved; the critique in its own set. */
-  const directions = async () => {
+  /**
+   * Directions: an overview (approved, or with changes requested), three drafts and one approved; the critique in its
+   * own set. A changes-requested overview is never carried forward (#721 R8-5): only declined closes it.
+   */
+  const directions = async (overviewVerdict: "approve" | "request_changes" = "approve") => {
     const setId = await routedSet();
     const overview = await doc(setId, "Overview");
     await submit(overview);
-    await verdict(overview, r1, "request_changes");
+    await verdict(overview, r1, overviewVerdict);
     const drafts = [await doc(setId, "A"), await doc(setId, "B"), await doc(setId, "C")];
     const approved = await doc(setId, "Approved one");
     await submit(approved);
@@ -156,7 +159,7 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
 
   it("replaced: the router closes its directions set; the open ones become replaced by the critique, approved stays", async () => {
     const d = await directions();
-    expect(await stateOf(d.overview)).toBe("changes_requested");
+    expect(await stateOf(d.overview)).toBe("approved");
     const out = await closeStage(db, cipher, {
       setId: d.setId,
       outcome: "replaced",
@@ -164,7 +167,7 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
       viewer: asRouter,
     });
     expect(out.state).toBe("replaced");
-    expect(out.closed.sort()).toEqual([d.overview, ...d.drafts].sort());
+    expect(out.closed.sort()).toEqual([...d.drafts].sort());
     for (const id of out.closed) {
       expect(await row(id)).toMatchObject({ reviewState: "replaced", replacedById: d.critique });
       const events = await db.documentReviewEvent.findMany({ where: { documentId: id, kind: "replaced" } });
@@ -191,7 +194,7 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
   });
 
   it("declined: drafts and changes_requested become rejected (draft → rejected only here)", async () => {
-    const d = await directions();
+    const d = await directions("request_changes");
     const out = await closeStage(db, cipher, { setId: d.setId, outcome: "declined", viewer: asRouter });
     expect(out.state).toBe("rejected");
     expect(out.closed).toHaveLength(4);
@@ -204,6 +207,66 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
     const fromDraft = await db.documentReviewEvent.findFirstOrThrow({ where: { documentId: d.drafts[0] } });
     expect(fromDraft).toMatchObject({ kind: "rejected", fromState: "draft", toState: "rejected" });
     expect(await stateOf(d.approved)).toBe("approved");
+  });
+
+  it("replaced_refused_while_reviewed_document_has_changes_requested", async () => {
+    const d = await directions("request_changes");
+    await refusedWith(
+      closeStage(db, cipher, { setId: d.setId, outcome: "replaced", byDocumentId: d.critique, viewer: asRouter }),
+      "changes_requested",
+    );
+    expect(await stateOf(d.overview)).toBe("changes_requested");
+    for (const id of d.drafts) expect(await stateOf(id)).toBe("draft");
+    expect(await eventsOf([d.overview, ...d.drafts], "replaced")).toBe(0);
+    expect(STAGE_CLOSE_REFUSAL_TEXT.changes_requested).toBe(
+      "A document of the set has a request for changes: it goes back for a new version, and is never carried into the next stage. Only a person's Force approve overrides a request for changes.",
+    );
+  });
+
+  it("declined_allowed_with_changes_requested", async () => {
+    const d = await directions("request_changes");
+    const out = await closeStage(db, cipher, { setId: d.setId, outcome: "declined", viewer: asRouter });
+    expect(out.closed).toContain(d.overview);
+    expect(await stateOf(d.overview)).toBe("rejected");
+  });
+
+  it("close_allowed_when_only_an_option_has_changes_requested", async () => {
+    const setId = await routedSet();
+    const option = await doc(setId, "Direction A");
+    await db.document.update({ where: { id: option }, data: { option: "A" } });
+    await submit(option);
+    await verdict(option, r1, "request_changes");
+    const critique = await doc(await routedSet(), "Critique");
+    const out = await closeStage(db, cipher, { setId, outcome: "replaced", byDocumentId: critique, viewer: asRouter });
+    expect(out.closed).toEqual([option]);
+  });
+
+  it("force_approved_document_carries_on", async () => {
+    const d = await directions("request_changes");
+    await forceApprove(db, cipher, { documentId: d.overview, viewer: asOwner, note: "Good enough to go on." });
+    expect(await stateOf(d.overview)).toBe("approved");
+    const out = await closeStage(db, cipher, {
+      setId: d.setId,
+      outcome: "replaced",
+      byDocumentId: d.critique,
+      viewer: asRouter,
+    });
+    expect(out.closed.sort()).toEqual([...d.drafts].sort());
+  });
+
+  it("a person's close with force force-approves a changes-requested overview, then carries on", async () => {
+    const d = await directions("request_changes");
+    const out = await closeStage(db, cipher, {
+      setId: d.setId,
+      outcome: "replaced",
+      byDocumentId: d.critique,
+      viewer: asOwner,
+      force: true,
+      note: "Owner overrides the request.",
+    });
+    expect(out.approved).toEqual([d.overview]);
+    expect(await stateOf(d.overview)).toBe("approved");
+    expect(out.closed.sort()).toEqual([...d.drafts].sort());
   });
 
   it("review_pending: in review with one reviewer's verdict on an older version refuses the whole call", async () => {
@@ -271,7 +334,8 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
         byDocumentId: await doc(await routedSet()),
         viewer: asRouter,
       }),
-      "review_pending",
+      // A request for changes is never carried forward (#721 R8-5), whatever the other verdicts.
+      "changes_requested",
     );
     expect(await stateOf(doc2)).toBe("changes_requested");
     await verdict(doc2, r1, "approve", 2);
@@ -574,8 +638,9 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
     await closeStage(db, cipher, { setId: d.setId, outcome: "replaced", byDocumentId: d.critique, viewer: asRouter });
     expect(actions).toHaveLength(1);
     expect(actions[0]).toMatchObject({ deferRouting: true, stageClosed: true, actorId: null });
-    expect(actions[0].eventIds).toHaveLength(4);
-    const e = await directions();
+    // The three drafts (the overview was approved, so it stays as it is).
+    expect(actions[0].eventIds).toHaveLength(3);
+    const e = await directions("request_changes");
     actions = [];
     await closeStage(db, cipher, { setId: e.setId, outcome: "declined", viewer: asOwner });
     expect(actions).toHaveLength(1);

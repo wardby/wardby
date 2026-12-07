@@ -1504,7 +1504,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       ).id;
     const directions = await routed("Directions closed");
     const one = await doc(me.principalId, "Direction one", { agentId: writer.id, setId: directions });
-    await doc(me.principalId, "Direction two", { agentId: writer.id, setId: directions });
+    const two = await doc(me.principalId, "Direction two", { agentId: writer.id, setId: directions });
+    // Draft options: a request for changes on one counts for that option alone, so the stage may still carry on
+    // (#721 R8-5: only the set's reviewed document, never an option, blocks a carry).
+    await server.db.document.update({ where: { id: one }, data: { option: "A" } });
+    await server.db.document.update({ where: { id: two }, data: { option: "B" } });
     await submitForReview(server.db, TEST_CIPHER, {
       documentId: one,
       viewer: { kind: "principal", principalId: me.principalId },

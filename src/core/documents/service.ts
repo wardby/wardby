@@ -12,7 +12,7 @@ import type { VersionContent } from "./content.js";
 import { requireDocumentAccess, type Viewer } from "./access.js";
 import { notifyDocumentChange } from "./events.js";
 import { notifyOriginOfRun } from "./origin-events.js";
-import { inputVersionsFor, notifyDependents } from "./input-changed.js";
+import { assertInputsNotSentBack, inputVersionsFor, notifyDependents } from "./input-changed.js";
 import { DOCUMENT_WRITE_ATTEMPTS } from "./limits.js";
 import { loadContent, storeVersionFiles } from "./files.js";
 import { formatFor, type DocumentKind } from "./formats/index.js";
@@ -100,6 +100,9 @@ export async function createDocument(
         option: input.option === undefined ? null : redactExactSecretValues(input.option, secrets),
       },
     });
+    const inputVersions = await inputVersionsFor(tx, prepared.content, doc.id);
+    // A run's new document is never built on a document sent back for changes (#721 R8-5).
+    if (input.runId) await assertInputsNotSentBack(tx, Object.keys(inputVersions), input.setId ?? null);
     const version = await tx.documentVersion.create({
       data: {
         documentId: doc.id,
@@ -109,7 +112,7 @@ export async function createDocument(
         createdById: input.createdById ?? input.ownerId,
         runId: input.runId ?? null,
         // What its direct inputs were when it was written (input-changed.ts).
-        inputVersions: await inputVersionsFor(tx, prepared.content, doc.id),
+        inputVersions,
       },
     });
     if (prepared.content.format === "boards-v1") {

@@ -4,10 +4,31 @@ import { verdictChangeAnswerText } from "./state.js";
 const next = { title: "Critique", owner: "Frank Owner", agent: "frank-critic" };
 
 describe("verdictChangeAnswerText (#721 R6-5): one sentence at the moment of a verdict change", () => {
-  it("in time: the next stage won't start on the earlier verdict", () => {
+  it("in time, to request changes: sent back for a new version, never carried on (#721 R8-5)", () => {
     expect(
       verdictChangeAnswerText({
         change: { to: "changes_requested", late: false, heldFor: null },
+        version: 1,
+        router: "feature-router",
+        next: null,
+        author: "loop-explorer",
+      }),
+    ).toBe("Sent back: feature-router will ask loop-explorer for a new version.");
+    // Without the author's name the page may show: "the author".
+    expect(
+      verdictChangeAnswerText({
+        change: { to: "changes_requested", late: false, heldFor: null },
+        version: 1,
+        router: "feature-router",
+        next: null,
+      }),
+    ).toBe("Sent back: feature-router will ask the author for a new version.");
+  });
+
+  it("in time, to approve: the next stage won't start on the earlier verdict", () => {
+    expect(
+      verdictChangeAnswerText({
+        change: { to: "approved", late: false, heldFor: null },
         version: 1,
         router: "frank-router",
         next: null,

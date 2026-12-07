@@ -219,6 +219,7 @@ const EXACT_STATUS: Record<string, number> = {
   export_renderer_unavailable: 503,
   export_format_unsupported: 400,
   document_locked: 409,
+  input_changes_requested: 409,
   document_review_state_invalid: 409,
   document_review_forbidden: 403,
   document_reject_not_plan_document: 409,

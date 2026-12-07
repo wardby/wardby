@@ -397,11 +397,11 @@ export const lastApproveLineText = (router: string): string =>
   `Your approval hands this to ${router}. Add anything it should know first.`;
 export const approveAndHandText = (router: string): string => `Approve and hand to ${router}`;
 /**
- * Beside it, before the last reviewer sends anything (#721 R7-2): a request for changes is handed on too, and the router
- * decides whether it means a new version or points carried forward. Never a promise either way.
+ * Beside it, before the last reviewer sends anything (#721 R7-2): a request for changes is handed on too, and always
+ * sends the document back for a new version (#721 R8-5): it is never carried into the next stage.
  */
 export const lastChangesLineText = (router: string): string =>
-  `Requesting changes hands it to ${router} too: it may send this back for a new version, or carry your points into the next stage.`;
+  `Requesting changes hands it to ${router} too: it sends this back for a new version.`;
 /**
  * The document a routed verdict's router started from this one (review.ts writtenFrom): its title, its owner's name
  * and its agent's name (null when it has none), as the viewer may read them.
@@ -456,9 +456,12 @@ export const verdictMeaningText = (router: string | null): string =>
 /** What Reject does (review.ts rejectDocument): a set's document leaves its set, kept read-only until reopened. */
 export const REJECT_MEANING_TEXT =
   "Reject: takes this document out of its set; it stays as a read-only record until someone reopens it.";
-/** On a routed document, what happens once every verdict is in, without promising a specific agent. */
+/**
+ * On a routed document, what happens once every verdict is in, without promising a specific agent; a request for
+ * changes always sends it back (#721 R8-5).
+ */
 export const routerNextText = (router: string): string =>
-  `When every reviewer has given a verdict, ${router} decides what comes next: it may ask the author to revise or carry the points into the next stage.`;
+  `When every reviewer has given a verdict, ${router} decides what comes next. A request for changes sends this back for a new version.`;
 
 /** What the router does once the verdicts are in, without promising what it will start. */
 export const routerDecidesText = (router: string): string =>
@@ -1183,6 +1186,9 @@ export const verdictChangedAfterText = (late: {
     : late.title !== null
       ? `changed after ${late.title} was started: it does not see the change`
       : `changed after ${late.router ?? "the router"} started: its run does not see the change`;
+/** A request for changes in time (#721 R8-5): what happens, in one true line. */
+export const sentBackText = (router: string, author: string): string =>
+  `Sent back: ${router} will ask ${author} for a new version.`;
 /** After a verdict change put the next document on hold (#721 E7): stable, the same on every reload. */
 export const verdictChangeHeldText = (next: string, owner: string): string =>
   `Too late for the run already started. ${next} is on hold for ${owner}, who will see your change.`;
@@ -1434,10 +1440,14 @@ export function verdictChangeAnswerText(i: {
   router: string | null;
   next: WrittenFrom | null;
   inLoop?: boolean;
+  /** The document's agent, as the viewer may read its name (null: "the author"). */
+  author?: string | null;
 }): string | null {
   const { change, version: v, next } = i;
   if (!change.late) {
     if (!i.router && i.inLoop === false) return null;
+    // In time, a request for changes always sends it back (#721 R8-5): never carried into the next stage.
+    if (change.to === "changes_requested" && i.router) return sentBackText(i.router, i.author ?? "the author");
     return `In time: nothing had started from v${v} yet, so the next stage won't start on your earlier verdict.`;
   }
   if (next && change.to === "changes_requested" && change.heldFor)

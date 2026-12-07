@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import type { Viewer } from "../documents/access.js";
 import { closeStage } from "../documents/close-stage.js";
-import { getReviewView, reviewDocument, submitForReview } from "../documents/review.js";
+import { forceApprove, getReviewView, reviewDocument, submitForReview } from "../documents/review.js";
 import { createDocument } from "../documents/service.js";
 import { listedStateMarks } from "../documents/state-facts.js";
 import { reviewPayload } from "../../mcp/tools/documents.js";
@@ -133,14 +133,25 @@ describe.skipIf(!process.env.DATABASE_URL)("one state line on every surface (dat
     // (Without the router hook no routing job records the last verdict, so the "all verdicts in" row is covered by
     // the naming table in state-line.test.ts, not here.)
 
-    await closeStage(db, cipher, {
-      setId: directions,
-      outcome: "replaced",
-      byDocumentId: critique,
-      viewer: { kind: "agent", agentId: router, runId: routerRun },
-    });
-    expect(await labels(overview, directions)).toEqual(everywhere("Carried into Critique"));
-    // The drafts the stage close carried read the same.
+    // After a request for changes every surface says the same (#721 R8-5): one label, never "all verdicts in".
+    const sentBack = await labels(overview, directions);
+    expect(sentBack).toEqual(everywhere(sentBack.view));
+    expect(sentBack.view).not.toMatch(/all verdicts in|moved on/i);
+
+    // The router cannot carry it on: a request for changes sends it back (#721 R8-5).
+    const close = () =>
+      closeStage(db, cipher, {
+        setId: directions,
+        outcome: "replaced",
+        byDocumentId: critique,
+        viewer: { kind: "agent", agentId: router, runId: routerRun },
+      });
+    await expect(close()).rejects.toThrow("stage_close_refused");
+    expect(await labels(overview, directions)).toEqual(sentBack);
+
+    // Only a person's Force approve overrides it; then the stage carries on, the drafts reading the same everywhere.
+    await forceApprove(db, cipher, { documentId: overview, viewer: asOwner, note: "Go on." });
+    await close();
     expect(await labels(draft, directions)).toEqual(everywhere("Carried into Critique"));
   });
 

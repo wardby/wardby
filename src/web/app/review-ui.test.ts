@@ -2108,7 +2108,7 @@ describe("ReviewPanel: a note added after the verdict", () => {
       const panel = mount(routed("approved"), review);
       expect(buttonOf(panel, /^Approve v2$/)).toBeFalsy();
       expect(panel.querySelector(".rv-last")!.textContent).toBe(
-        "You're the last reviewer. Your approval hands this to feature-router. Add anything it should know first. Requesting changes hands it to feature-router too: it may send this back for a new version, or carry your points into the next stage.",
+        "You're the last reviewer. Your approval hands this to feature-router. Add anything it should know first. Requesting changes hands it to feature-router too: it sends this back for a new version.",
       );
       type(box(panel), "Watch the totals line");
       buttonOf(panel, "Approve and hand to feature-router")!.click();
@@ -2550,7 +2550,7 @@ describe("ReviewPanel: what a verdict does (#721 AV)", () => {
     expect(lines(panel)).toEqual([
       "Approve: you're fine with this version.",
       "Request changes: your note goes to the author and to feature-router.",
-      "When every reviewer has given a verdict, feature-router decides what comes next: it may ask the author to revise or carry the points into the next stage.",
+      "When every reviewer has given a verdict, feature-router decides what comes next. A request for changes sends this back for a new version.",
     ]);
     const options = [...panel.querySelectorAll(".rv-section")].find(
       (s) => s.querySelector("h4")?.textContent === "Options" || s.querySelector("h4")?.textContent === "Plan",
