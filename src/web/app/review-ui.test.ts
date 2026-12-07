@@ -811,6 +811,24 @@ describe("ReviewPanel: review states", () => {
     expect(onLock).toHaveBeenCalledWith(false, "in_review");
   });
 
+  it("a stage a redo stopped links to its new copy once written (critic round 12)", () => {
+    const lockBanner = document.createElement("div");
+    mountPanel(
+      {
+        state: "in_review",
+        workEnded: "stopped",
+        workRebuilt: true,
+        rebuiltInto: { documentId: "c2", title: "Critique", pagePath: "/d/c2" },
+      },
+      vi.fn(),
+      { lockBanner },
+    );
+    expect(lockBanner.textContent).toContain("The new one will be its own document");
+    const link = lockBanner.querySelector("a")!;
+    expect(link.getAttribute("href")).toBe("/d/c2");
+    expect(lockBanner.textContent).toContain("Open the new Critique");
+  });
+
   it("review order (#721 E3): 'Do this after <input>.' above the verdict buttons, linked, only while a verdict is owed", () => {
     const doAfter = { documentId: "in1", title: "Directions overview", pagePath: "/d/in1" };
     const { panel } = mountPanel({ doAfter, can: { ...payload(2).can, review: true } });
@@ -1356,7 +1374,16 @@ describe("ReviewPanel: review states", () => {
       const { panel } = mountPanel({
         state: "finished",
         reviewers: [],
-        events: [{ ...payload(2).events[0], id: "ev-redo", kind: "finished", createdAt: new Date().toISOString() }],
+        events: [
+          {
+            ...payload(2).events[0],
+            id: "ev-redo",
+            kind: "finished",
+            versionNumber: 2,
+            actorName: "Dana",
+            createdAt: new Date().toISOString(),
+          },
+        ],
         routing: {
           router,
           finishRoutes: true,
@@ -1367,6 +1394,10 @@ describe("ReviewPanel: review states", () => {
         can: draft,
       });
       expect(panel.textContent).toContain("Building Critique again from this version; the stages before it were kept.");
+      // Its History says which stage was redone (critic round 12).
+      expect(panel.querySelector(".rv-events")?.textContent).toContain(
+        "finished v2 and asked for Critique to be built again",
+      );
       expect(panel.textContent).not.toContain("Kept the earlier work running");
     });
 

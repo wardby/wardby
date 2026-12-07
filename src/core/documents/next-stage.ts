@@ -11,7 +11,7 @@
 import { REDO_REASON } from "./brief-addition-words.js";
 import type { PrismaClient, RunStatus } from "#prisma";
 import { documentAccess, type Viewer } from "./access.js";
-import { REVIEWED, reviewedDocumentOf } from "./started-from.js";
+import { REVIEWED, reviewedDocumentOf, startedFromOfSets } from "./started-from.js";
 
 export interface StageAfter {
   setId: string;
@@ -120,14 +120,13 @@ async function candidates(db: Db, documentId: string, named = false): Promise<St
   if (by && by.setId && by.setId !== doc.setId) out.push({ setId: by.setId, documentId: by.id, title: by.title });
   const started = await setsStartedBy(db, await routerRunsOf(db, documentId, doc.setId), doc.setId ? [doc.setId] : []);
   if (started.length === 0) return out;
-  const stopped = new Set(
-    (
-      await db.documentSet.findMany({
-        where: { id: { in: started.map((x) => x.setId) }, workState: "stopped" },
-        select: { id: true },
-      })
-    ).map((x) => x.id),
-  );
+  const stoppedSets = await db.documentSet.findMany({
+    where: { id: { in: started.map((x) => x.setId) }, workState: "stopped" },
+    select: { id: true, workStateReason: true },
+  });
+  const stopped = new Set(stoppedSets.map((x) => x.id));
+  // Named: a stage a redo stopped is being built again, so a page never names it as Next (critic round 12).
+  const rebuilt = new Set(stoppedSets.filter((x) => x.workStateReason === REDO_REASON).map((x) => x.id));
   // Named (a page's Next): a stage whose agent is still writing it has no document to name yet unless one went to
   // review (critic round 10): its first draft is not the stage ("Next: Direction A" while the overview is still being
   // written). Unnamed (a reject window, a chain's label): the stage counts as started as soon as it has a document.
@@ -151,7 +150,7 @@ async function candidates(db: Db, documentId: string, named = false): Promise<St
   );
   for (const wantStopped of [false, true]) {
     for (const { setId } of started) {
-      if (stopped.has(setId) !== wantStopped) continue;
+      if (stopped.has(setId) !== wantStopped || (named && rebuilt.has(setId))) continue;
       const d = await reviewedDocumentOf(db, setId);
       if (!d || (named && writing.has(setId) && !REVIEWED.has(d.reviewState))) continue;
       if (!out.some((o) => o.documentId === d.id)) out.push({ setId, documentId: d.id, title: d.title });
@@ -191,6 +190,16 @@ export async function briefCurrentStage(
   if (!first) return null;
   const end = await chainEnd(db, first, true);
   return (await documentAccess(db, end.documentId, viewer)) === "none" ? null : end;
+}
+
+/**
+ * The new copy of a stage a redo stopped (critic round 12): the stage its router started again from the document it
+ * was first started from, once written. Null before then, or for any other set.
+ */
+export async function rebuiltCopyOf(db: Db, setId: string): Promise<StageAfter | null> {
+  const from = (await startedFromOfSets(db, [setId])).get(setId)?.[0];
+  if (!from) return null;
+  return (await candidates(db, from, true)).find((c) => c.setId !== setId) ?? null;
 }
 
 /** One stage of a brief's project, as the redo picker lists it (start-over.ts). */

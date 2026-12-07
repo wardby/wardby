@@ -33,7 +33,15 @@ import { canChangeIssueWork, completionBlockers } from "./work-state.js";
 import type { Viewer } from "../documents/access.js";
 import type { Cipher } from "../documents/review.js";
 import { coarseChild, setState, waitingOnText, withWorkState, type SetState, type WaitingOn } from "./state.js";
-import { buildStrip, coarseStrip, type StripChild, type StripInputStage, type StripStage } from "./strip.js";
+import {
+  buildStrip,
+  coarseStrip,
+  workingOnRebuilt,
+  type StripChild,
+  type StripInputStage,
+  type StripStage,
+} from "./strip.js";
+import { REDO_REASON } from "../documents/brief-addition-words.js";
 import { isOverdue } from "./waiting-age.js";
 import { issueViewTitle, stageIndex } from "./stage-title.js";
 import { liveAgentWhere } from "../live-agent.js";
@@ -473,9 +481,21 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
       ];
     });
   // The agent's name and start time only on stages the viewer can read (spec §2c: anyone who can read the set).
+  // Stages a redo stopped (start-over.ts): the work before each is for it (critic round 12).
+  const rebuilt = new Set(
+    (
+      await db.documentSet.findMany({
+        where: { id: { in: [...stageInfo.keys()] }, workState: "stopped", workStateReason: REDO_REASON },
+        select: { id: true },
+      })
+    ).map((x) => x.id),
+  );
   const withWorking = (stages: StripStage[]) =>
-    stages.map((s) =>
-      s.setId && stageInfo.get(s.setId)?.readable ? { ...s, working: working.get(s.setId) ?? null } : s,
+    workingOnRebuilt(
+      stages.map((s) =>
+        s.setId && stageInfo.get(s.setId)?.readable ? { ...s, working: working.get(s.setId) ?? null } : s,
+      ),
+      rebuilt,
     );
 
   // The brief each project started from (#721 proposal 1, brief-handoff.ts: its first set's root run is the run of a

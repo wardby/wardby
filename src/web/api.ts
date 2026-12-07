@@ -596,6 +596,9 @@ export function reviewJson(view: ReviewView) {
     // Its work was stopped or marked done (#721 critic check G5): the page locks its editor and says how to resume.
     ...(view.workState ? { workEnded: view.workState } : {}),
     ...(view.workRebuilt ? { workRebuilt: true } : {}),
+    ...(view.rebuiltInto
+      ? { rebuiltInto: { ...view.rebuiltInto, pagePath: `/d/${view.rebuiltInto.documentId}` } }
+      : {}),
     // Why a finished brief can no longer be taken back (#721 X3): the owner's, agent names only.
     ...(view.takeBackTooLate ? { takeBackTooLate: view.takeBackTooLate } : {}),
     // Adding to a finished brief once too late to take back, and what finishing its edit does (#721 R6-8): the owner's.

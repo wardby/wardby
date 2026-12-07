@@ -86,5 +86,8 @@ export const REDO_REASON = "Built again from a new version of its brief";
 export const redoneText = (stage: string): string =>
   `Building ${stage} again from this version; the stages before it were kept.`;
 
+/** A redone finish in History, after "finished v<n>". */
+export const redoneHistoryText = (stage: string): string => `and asked for ${stage} to be built again`;
+
 /** A finish its owner kept the running project for: what its card says in place of a hand-off. */
 export const KEPT_RUNNING_TEXT = "Kept the earlier work running: nothing new started from this version.";

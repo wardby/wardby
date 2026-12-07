@@ -87,6 +87,7 @@ import {
   KEEP_GOING_TEXT,
   keepGoingText,
   KEPT_RUNNING_TEXT,
+  redoneHistoryText,
   redoneText,
   REDO_BUTTON_TEXT,
   REDO_FROM_TEXT,
@@ -414,6 +415,9 @@ export class ReviewPanel {
     el.hidden = b === null;
     if (!b) return;
     el.append(b.text);
+    // A stage a redo stopped: its new copy, once written (critic round 12).
+    if (r.workRebuilt && r.rebuiltInto)
+      el.append(" ", h("a", { attrs: { href: r.rebuiltInto.pagePath } }, `Open the new ${r.rebuiltInto.title}`));
     if (!b.action) return;
     const action = b.action;
     el.append(
@@ -653,7 +657,7 @@ export class ReviewPanel {
                 ? ` ${e.actorName} ${carriedEventText(e.versionNumber, r.replacedBy?.carried ? r.replacedBy.title : null)}`
                 : e.text
                   ? ` ${e.actorName} ${e.text}`
-                  : ` ${e.actorName} ${eventText(e)} v${e.versionNumber}`,
+                  : ` ${e.actorName} ${eventText(e)} v${e.versionNumber}${redoneSuffix(r.routing?.redoneFinishes, e.id)}`,
               e.evidence ? h("div", { class: "rv-note rv-evidence" }, evidenceText(e.evidence)) : null,
               e.note ? h("div", { class: "rv-note" }, e.note) : null,
             ),
@@ -2537,4 +2541,10 @@ export class ReviewPanel {
     this.host.showChanges(before, this.read);
     this.render();
   }
+}
+
+/** A finish that redid a stage, in History: " and asked for <stage> to be built again" after "finished v<n>". */
+function redoneSuffix(redone: readonly { eventId: string; stage: string }[] | undefined, eventId: string): string {
+  const r = redone?.find((x) => x.eventId === eventId);
+  return r ? ` ${redoneHistoryText(r.stage)}` : "";
 }

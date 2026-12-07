@@ -24,6 +24,7 @@ import {
 import { documentSecretValues } from "../documents/redact.js";
 import { finishDocument } from "../documents/finish.js";
 import { briefStages, finishBrief } from "../documents/start-over.js";
+import { briefCurrentStage } from "../documents/next-stage.js";
 import { briefRebuildingText } from "../documents/brief-addition-words.js";
 import { groupFinishJobEventId } from "../documents/alternative-group.js";
 import { replaceDocuments } from "../documents/replace.js";
@@ -2125,7 +2126,46 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       expect(view.routing?.redoneFinishes).toEqual([{ eventId: finish.id, stage: "Critique" }]);
       // Its add-to-brief line says the Critique is being built again, not that it still runs (critic round 11).
       expect(view.addToBrief).toBe(briefRebuildingText("Critique"));
+      // Its state line names the redo, never "Directions started" alone (critic round 12).
+      expect(view.stateLine?.label).toBe("Handed off · building Critique again");
+      expect(view.stateLine?.sentence).toBe("Building Critique again from v2; the stages before it were kept.");
       expect(view.routing?.keptFinishes ?? []).not.toContain(finish.id);
+      // Next never names the stopped Critique (critic round 12): the Directions until the new one is written.
+      expect((await briefCurrentStage(db, p.brief, as(owner)))?.setId).toBe(p.set);
+      expect((await getReviewView(db, p.critique, as(owner), cipher)).rebuiltInto).toBeUndefined();
+      // The router started the critic again; its new Critique is Next, and the stopped one links to it.
+      const again = await db.run.create({
+        data: { agentId: writer, status: "succeeded", parentRunId: asking.routerRunId! },
+      });
+      const newSet = (
+        await db.documentSet.create({
+          data: {
+            agentId: writer,
+            ownerId: owner.id,
+            name: `crit2-${randomUUID().slice(0, 6)}`,
+            stage: "Critique",
+            routerAgentId: router,
+            createdByRunId: again.id,
+          },
+        })
+      ).id;
+      const newCritique = (
+        await createDocument(db, cipher, {
+          ownerId: owner.id,
+          title: "Critique",
+          markdown: "# Critique\n\nv2.",
+          agentId: writer,
+          setId: newSet,
+          runId: again.id,
+        })
+      ).id;
+      await submit(newCritique);
+      await settle();
+      expect((await briefCurrentStage(db, p.brief, as(owner)))?.setId).toBe(newSet);
+      expect((await getReviewView(db, p.critique, as(owner), cipher)).rebuiltInto).toEqual({
+        documentId: newCritique,
+        title: "Critique",
+      });
     });
     it("redo from the first stage is start over", async () => {
       install();

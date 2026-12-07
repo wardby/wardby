@@ -142,6 +142,22 @@ export function buildStrip(input: { stages: StripInputStage[]; children: StripCh
   };
 }
 
+/**
+ * After a redo (critic round 12): the work on the stage before a stage being built again (its router deciding, or the
+ * agent it started before that agent writes) is for the rebuilt stage, so the mark moves there unless it has its own.
+ */
+export function workingOnRebuilt(stages: readonly StripStage[], rebuilt: ReadonlySet<string>): StripStage[] {
+  const out = stages.map((s) => ({ ...s }));
+  for (let i = 0; i + 1 < out.length; i++) {
+    const next = out[i + 1];
+    if (out[i].working && next.setId && rebuilt.has(next.setId) && !next.working) {
+      next.working = out[i].working;
+      out[i].working = null;
+    }
+  }
+  return out;
+}
+
 /** The strip's mark on the stage the work is at now (never "you": the viewer may only be watching). */
 export const CURRENT_STAGE_TEXT = "Current";
 

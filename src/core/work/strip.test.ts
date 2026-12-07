@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildStrip, coarseStrip, type StripChild } from "./strip.js";
+import { buildStrip, coarseStrip, workingOnRebuilt, type StripChild, type StripStage } from "./strip.js";
 import type { SetState } from "./state.js";
 
 const st = (kind: "done" | "review" | "partial" | "draft" | "choose"): SetState => {
@@ -264,5 +264,33 @@ describe("coarseStrip", () => {
     expect(plan.map((s) => s.working)).toEqual([null, working, null, null, null]);
     const merged = coarseStrip("merged", null);
     expect(merged.every((s) => s.mark === "done" && !s.here)).toBe(true);
+  });
+});
+
+describe("workingOnRebuilt", () => {
+  const stage = (setId: string, working: StripStage["working"] = null): StripStage => ({
+    label: setId,
+    mark: "progress",
+    sub: "",
+    here: false,
+    href: null,
+    setId,
+    working,
+  });
+  const router = { name: "feature-router", status: "running" } as unknown as NonNullable<StripStage["working"]>;
+  // Critic round 12: after a redo, the Directions' router is starting the Critique again; the row says so beside it.
+  it("moves the router working on the stage before a rebuilt stage onto that stage", () => {
+    const out = workingOnRebuilt([stage("dirs", router), stage("crit")], new Set(["crit"]));
+    expect(out.map((s) => s.working)).toEqual([null, router]);
+  });
+  it("leaves the mark where it is when the next stage is not being rebuilt, or already has its own", () => {
+    expect(workingOnRebuilt([stage("dirs", router), stage("crit")], new Set()).map((s) => s.working)).toEqual([
+      router,
+      null,
+    ]);
+    const own = { name: "loop-critic", status: "running" } as unknown as NonNullable<StripStage["working"]>;
+    expect(
+      workingOnRebuilt([stage("dirs", router), stage("crit", own)], new Set(["crit"])).map((s) => s.working),
+    ).toEqual([router, own]);
   });
 });

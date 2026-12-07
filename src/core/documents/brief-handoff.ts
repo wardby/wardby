@@ -49,6 +49,11 @@ export interface BriefHandoff {
    * see that project, so the brief reads Done like every other page of it. Absent otherwise.
    */
   projectDone?: true;
+  /**
+   * The newest finish redid a stage (start-over.ts): its label, the brief version it is built from, and whether it is
+   * still being built (no new copy of it yet). The hand-off itself stays the earlier finish's.
+   */
+  redone?: { stage: string; version: number; building: boolean };
 }
 
 type Brief = { id: string; reviewState: string; setId: string | null; planSetId?: string | null };
@@ -82,11 +87,11 @@ export async function briefHandoffs(
     db.documentReviewEvent.findMany({
       where: { documentId: { in: ids }, kind: "finished" },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { id: true, documentId: true, createdAt: true },
+      select: { id: true, documentId: true, createdAt: true, versionNumber: true },
     }),
   ]);
   const routerOfDoc = new Map(rows.map((r) => [r.id, r.routerAgentId]));
-  const lastFinish = new Map<string, { id: string; createdAt: Date }>();
+  const lastFinish = new Map<string, { id: string; createdAt: Date; versionNumber: number }>();
   for (const e of events) if (!lastFinish.has(e.documentId)) lastFinish.set(e.documentId, e);
   // Every finish's job: a finish that handed nothing on (an edit that landed on a running project, #721 R8-4) leaves
   // the brief with the hand-off of the finish before it.
@@ -198,7 +203,42 @@ export async function briefHandoffs(
     }
     out.set(d.id, h);
   }
+  await addRedone(db, out, lastFinish, jobOf);
   return out;
+}
+
+/**
+ * Marks each hand-off whose brief's newest finish redid a stage (a held finish with a brief_changed event at its
+ * version, start-over.ts): the state line names that stage rather than only the first one.
+ */
+async function addRedone(
+  db: PrismaClient,
+  out: Map<string, BriefHandoff>,
+  lastFinish: ReadonlyMap<string, { id: string; createdAt: Date; versionNumber: number }>,
+  jobOf: ReadonlyMap<string, { outcome: string | null }>,
+): Promise<void> {
+  const held = [...out.keys()].flatMap((id) => {
+    const f = lastFinish.get(id);
+    return f && jobOf.get(f.id)?.outcome === BRIEF_EDIT_HELD_OUTCOME ? [{ ...f, briefId: id }] : [];
+  });
+  if (held.length === 0) return;
+  const since = new Date(Math.min(...held.map((f) => f.createdAt.getTime())));
+  const asked = await db.documentReviewEvent.findMany({
+    where: { kind: "brief_changed", createdAt: { gte: since } },
+    select: { evidence: true },
+  });
+  for (const f of held) {
+    const e = asked
+      .map((a) => a.evidence as Record<string, unknown> | null)
+      .find((x) => x?.briefId === f.briefId && x.version === f.versionNumber && typeof x.stage === "string");
+    if (!e) continue;
+    const live = await briefLiveProject(db, f.briefId);
+    out.get(f.briefId)!.redone = {
+      stage: e.stage as string,
+      version: f.versionNumber,
+      building: live?.rebuilding ?? false,
+    };
+  }
 }
 
 const base = (router: string, routerAgentId: string, routerRunId: string | null, finishedEventId: string) =>

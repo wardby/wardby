@@ -712,6 +712,8 @@ export interface StateFacts {
     stageStarted?: boolean;
     /** The project it started has ended (#721 R7-3): the brief reads Done, as every page of that project does. */
     projectDone?: boolean;
+    /** Its newest finish redid a stage: that stage, the version it is built from, and whether it is still being built. */
+    redone?: { stage: string; version: number; building: boolean };
   } | null;
   /** A person's hold on the work (work-state.ts). */
   workState?: "parked" | "stopped" | "completed" | null;
@@ -752,6 +754,11 @@ export const carriedLabel = (into: string | null | undefined): string =>
 /** A finished brief handed to its router, before and after the first stage starts. */
 export const handedToLabel = (router: string): string => `Handed to ${router}`;
 export const startedStageLabel = (stage: string): string => `Handed off · ${stage} started`;
+/** A brief whose newest finish redid a stage (critic round 12): being built again, then built again. */
+export const redoneStageLabel = (stage: string, building: boolean): string =>
+  building ? `Handed off · building ${stage} again` : `Handed off · ${stage} built again`;
+export const redoneStageText = (stage: string, version: number, building: boolean): string =>
+  `${building ? "Building" : "Built"} ${stage} again from v${version}; the stages before it were kept.`;
 /** A brief whose project has ended (#721 R7-3): "Done", then this, in the past tense. */
 export const projectDoneText = (started: string | null): string =>
   `${started ? `It started the ${started}. ` : ""}The project is done: nothing more starts from it.`;
@@ -965,6 +972,8 @@ export function documentStateLine(f: StateFacts): StateLine {
   // Work row, Your features and MCP (handoffDetailText).
   if (f.state === "finished" && f.handoff) {
     if (f.handoff.projectDone) return line("Done", projectDoneText(f.handoff.started));
+    const r = f.handoff.redone;
+    if (r) return line(redoneStageLabel(r.stage, r.building), redoneStageText(r.stage, r.version, r.building));
     if (f.handoff.started) return line(startedStageLabel(f.handoff.started), handoffDetailText(f.handoff));
     return line(handedToLabel(f.handoff.router), handoffDetailText(f.handoff));
   }
