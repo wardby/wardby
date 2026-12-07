@@ -792,6 +792,12 @@ export const NOTHING_NEEDED_FROM_YOU_TEXT = "Nothing needed from you";
 /** A finish whose router started nothing: where to see what it did, and how to hand it again (#721 proposal 1). */
 export const seeWhatDidText = (router: string): string => `See what ${router} did`;
 export const handAgainText = (router: string): string => `Hand to ${router} again`;
+/**
+ * Beside those two, for the owner (#721 R7 fix 7): what a hand-off that started nothing means and what to do, so the
+ * retry is never an unexplained button. Names only.
+ */
+export const startedNothingNextText = (router: string): string =>
+  `Nothing is being written from this brief. ${seeWhatDidText(router)} to learn why, then hand it again, or add what it needs to the brief first.`;
 /** Hand to <router> again, done: the brief's new finish is with its router. */
 export const handedAgainText = (router: string): string => `Handed to ${router} again.`;
 

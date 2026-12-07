@@ -72,6 +72,7 @@ import {
   type WrittenFrom,
   type VerdictChangeFacts,
   type StageFromFacts,
+  startedNothingNextText,
 } from "../work/state.js";
 import { stageFromOf } from "./stage-from.js";
 import { handoffFacts, listedStateFacts } from "./state-facts.js";
@@ -268,6 +269,11 @@ export interface ReviewView {
    * (handAgainAfterEditText). Absent otherwise.
    */
   handAgainAfterEdit?: string | null;
+  /**
+   * A finished brief whose router's run started no agent, for its owner (#721 R7 fix 7): what that means and what to do
+   * (state.ts startedNothingNextText). Absent otherwise. The router's name only.
+   */
+  startedNothingNext?: string | null;
   /** On hold (#721 hold and rerun): null when not (and for a share-link visitor). */
   hold?: ReviewHoldView | null;
   currentVersion: number;
@@ -2557,6 +2563,9 @@ export async function getReviewView(
     state,
     ...(addition.addToBrief ? { addToBrief: addition.addToBrief } : {}),
     ...(addition.handAgainAfterEdit ? { handAgainAfterEdit: addition.handAgainAfterEdit } : {}),
+    ...(viewer.kind === "principal" && access === "owner" && routing?.handoff?.nothing === true
+      ? { startedNothingNext: startedNothingNextText(routing.handoff.router) }
+      : {}),
     currentVersion: rule.currentVersion,
     progress: { approved: approvedCount(rule), total: reviewers.length },
     reviewers: reviewerViews,

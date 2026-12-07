@@ -157,6 +157,11 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
       sentence: `${router} ran and started no agent.`,
     });
     expect(view.can.handAgain).toBe(true);
+    // What that means and what to do, for the owner on the page and over MCP (#721 R7-7).
+    const next = `Nothing is being written from this brief. See what ${router} did to learn why, then hand it again, or add what it needs to the brief first.`;
+    expect(view.startedNothingNext).toBe(next);
+    expect(reviewJson(view).startedNothingNext).toBe(next);
+    expect(reviewPayload(view).reviewText).toContain(next);
     const payload = reviewPayload(view);
     expect(payload).toMatchObject({ handoff: { routerRunId: run.id, nothing: true, canHandAgain: true } });
     expect(reviewJson(view).routing?.handoff).toMatchObject({ nothing: true, router });

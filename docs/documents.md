@@ -344,7 +344,10 @@ at a time with **Show all (n)**:
   **See what <router> did** (the brief's Routing log) and **Hand to <router>
   again**, which finishes it again so the router is told again (the person who
   owns it only; `finish_document` with `handAgain: true`, refused with
-  `document_finish_refused` `not_needed` otherwise). Other people's drafts and
+  `document_finish_refused` `not_needed` otherwise). Its card, and
+  `get_document`'s `reviewText` for the owner, add "Nothing is being written
+  from this brief. See what <router> did to learn why, then hand it again, or
+  add what it needs to the brief first." Other people's drafts and
   a set's drafts are never listed.
 - **Your projects in progress** (heading), with **Nothing needed from you**
   beside it on the same line in quieter text: the viewer's features (projects,

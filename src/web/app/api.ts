@@ -232,6 +232,8 @@ export interface ReviewPayload {
   addToBrief?: string | null;
   /** A brief edited after its hand-off started an agent: what finishing it again does (#721 R6-8); absent otherwise. */
   handAgainAfterEdit?: string | null;
+  /** A finished brief whose router started no agent: what that means and what to do (#721 R7-7); absent otherwise. */
+  startedNothingNext?: string | null;
   /** Who declined it (while rejected): "Declined" for a person, "Not chosen" for a choice. Older servers leave it out. */
   declinedBy?: "person" | "choice" | null;
   /** The newer document that replaced this one (while replaced). */

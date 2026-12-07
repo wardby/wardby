@@ -1116,6 +1116,7 @@ export class ReviewPanel {
             r.stateLine?.sentence
               ? h("p", { class: "rv-handoff", attrs: { role: "status", "aria-live": "polite" } }, r.stateLine.sentence)
               : null,
+            hand.nothing && r.startedNothingNext ? text(r.startedNothingNext) : null,
             hand.nothing ? this.button(seeWhatDidText(hand.router), () => this.showRouting(), "neutral") : null,
             hand.nothing && can.handAgain
               ? this.button(
