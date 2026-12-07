@@ -807,15 +807,17 @@ describe("ReviewPanel: review states", () => {
     expect(other.querySelector(".rv-do-after")).toBeNull();
   });
 
-  it("an input whose dependent is on hold (#721 E6): its banner shows the hold, never just its own review", () => {
+  it("a held dependent shows on its own line, not in the document's pill (#721 E6, R8-1)", () => {
     const { banner, panel } = mountPanel({
       dependentHold: { documentId: "d1", title: "Critique", pagePath: "/d/d1", owner: "Frank", rewriting: null },
     });
-    expect(banner.textContent).toContain("Critique: On hold · input changed · waiting for Frank");
-    expect(panel.querySelector(".rv-state")?.textContent).toContain(
-      "Critique: On hold · input changed · waiting for Frank",
-    );
-    const { banner: rw } = mountPanel({
+    // The document's own state only, in the banner and the panel's state line.
+    expect(banner.textContent).not.toContain("Critique");
+    expect(panel.querySelector(".rv-state")?.textContent).not.toContain("Critique");
+    const line = panel.querySelector(".rv-dependent-hold")!;
+    expect(line.textContent).toBe("Critique: On hold · input changed · waiting for Frank");
+    expect(line.querySelector("a")?.getAttribute("href")).toBe("/d/d1");
+    const { panel: rw } = mountPanel({
       dependentHold: {
         documentId: "d1",
         title: "Critique",
@@ -824,7 +826,7 @@ describe("ReviewPanel: review states", () => {
         rewriting: "loop-critic",
       },
     });
-    expect(rw.textContent).toContain("Critique: With loop-critic · rewriting");
+    expect(rw.querySelector(".rv-dependent-hold")?.textContent).toBe("Critique: With loop-critic · rewriting");
   });
 
   it("shows the badge with its label in the banner, and Mark finished on a draft the server lets finish", async () => {

@@ -79,6 +79,7 @@ import {
   verdictChangeAnswerText,
   stageFromText,
   doThisAfterText,
+  dependentHoldText,
 } from "../../core/work/state.js";
 import { ADD_TO_BRIEF_TEXT } from "../../core/documents/brief-addition-words.js";
 import { helpLink } from "./help-link.js";
@@ -547,6 +548,17 @@ export class ReviewPanel {
         helpLink("document-review", "reviewing documents", "rv-help"),
       ),
     );
+    // A document written from this one is on hold because of it (#721 E6): its own line, in its Work row's words,
+    // linked to it, never inside this document's state (#721 R8-1).
+    const dep = r.dependentHold;
+    if (dep)
+      panel.append(
+        h(
+          "div",
+          { class: "rv-dependent-hold", role: "note" },
+          h("a", { attrs: { href: dep.pagePath } }, dependentHoldText(dep.title, dep.owner, dep.rewriting)),
+        ),
+      );
     if (this.error) panel.append(h("div", { class: "err tp-err", role: "alert" }, this.error));
     if (this.raced)
       panel.append(h("div", { class: "rv-race", role: "alert" }, raceNote(this.raced.verdict, this.read)));

@@ -469,16 +469,22 @@ describe("CommentsUI: #721 fix round (document page)", () => {
       },
       s.payload.me,
     );
-    ui.apply({ ...s.payload, nextStage: { id: "n1", title: "Critique" } });
+    const closed = { state: "approved", replacedBy: null } as unknown as DocumentPayload["review"];
+    ui.apply({ ...s.payload, review: closed, nextStage: { id: "n1", title: "Critique" } });
     expect(closedNote.hidden).toBe(false);
     expect(closedNote.textContent).toBe(`${CLOSED_OPEN_COMMENTS_TEXT} ${sendFromNextText("Critique")}`);
     expect(closedNote.querySelector("a")?.getAttribute("href")).toBe("/d/n1?tab=comments#comments-on-inputs");
     // Only open comments: all resolved, nothing to say.
     ui.apply({
       ...s.payload,
+      review: closed,
       threads: [thread("1", "resolved")],
       nextStage: { id: "n1", title: "Critique" },
     });
+    expect(closedNote.hidden).toBe(true);
+    // An open v2 in review with open comments and a Next (#721 R8-1): not closed, so no closed banner.
+    const open = { state: "in_review", replacedBy: null } as unknown as DocumentPayload["review"];
+    ui.apply({ ...s.payload, review: open, nextStage: { id: "n1", title: "Critique" } });
     expect(closedNote.hidden).toBe(true);
   });
 });

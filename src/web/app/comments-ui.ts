@@ -19,6 +19,7 @@ import {
   type Viewer,
 } from "./api.js";
 import { kindIcon, kindTitle } from "./kind-icon.js";
+import { isLockedState } from "./review-model.js";
 import {
   candidateFrom,
   decodeMentions,
@@ -197,6 +198,8 @@ export class CommentsUI {
   private replacedBy: { id: string; title: string; carried?: boolean } | null = null;
   /** A closed document's next stage (#721 E6): where its open comments are sent from. */
   private nextStage: { id: string; title: string } | null = null;
+  /** The document's review state is closed (locked: comments go to no agent from here, the server's canSend rule). */
+  private closed = false;
   /** This document's title and text (#721 E13): an input comment it already quotes is marked "Already in <title>". */
   private docTitle = "";
   /** Whether this version's text quotes a comment (#721 E13): normalised once per version, each thread's answer kept. */
@@ -273,6 +276,7 @@ export class CommentsUI {
     // Done · Replaced (#721 RC): the server sends replacedBy only when the viewer can read the newer document.
     this.replacedBy = payload.review?.state === "replaced" ? (payload.review.replacedBy ?? null) : null;
     this.nextStage = payload.nextStage ?? null;
+    this.closed = payload.review ? isLockedState(payload.review.state) : false;
     this.docTitle = payload.document?.title ?? "";
     const text = payload.version?.format === "markdown" ? payload.version.markdown : null;
     if (text !== this.quotedText) {
@@ -297,7 +301,8 @@ export class CommentsUI {
     const next = this.nextStage;
     // A replaced or carried document's own note (tp-replaced, in the panel) already says where to go: not twice.
     const open = this.threads.some((t) => t.status !== "resolved");
-    const show = next !== null && open && !this.replacedBy;
+    // Only a closed document (#721 R8-1): an open v2 in review with a Next is not closed.
+    const show = next !== null && open && this.closed && !this.replacedBy;
     el.hidden = !show;
     if (!next || !show) return;
     el.append(`${CLOSED_OPEN_COMMENTS_TEXT} `, ...this.sendFromNext(next));
