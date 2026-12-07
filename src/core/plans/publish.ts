@@ -751,6 +751,19 @@ async function publishSet(
     await describe(existing.id, doc, "updated");
   };
 
+  // Every new document is checked before any is written (final review I1): a plan built on a document sent back for
+  // changes is refused whole, never published with that document missing.
+  for (const doc of layoutDocuments) {
+    if (byPath.has(doc.path)) continue;
+    const content = contentOf(doc);
+    if (content.format !== "markdown") continue;
+    await assertInputsNotSentBack(db, {
+      inputIds: linkedDocumentIds({ format: "markdown", markdown: content.markdown }),
+      inSet: true,
+      setId: set.setId,
+      runId,
+    });
+  }
   // A step that throws does not abandon the rest of the set: the first error is thrown at the end.
   for (const doc of layoutDocuments) {
     await hold();

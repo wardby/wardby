@@ -201,6 +201,16 @@ describe.skipIf(!process.env.DATABASE_URL)("publishing a plan set (database)", (
     const out = await publishPlanFromRun(db, deps, runId).catch((err: unknown) => err);
     expect(JSON.stringify(out instanceof Error ? out.message : out)).toContain("input_changes_requested");
     expect(await db.document.count({ where: { agentId } })).toBe(0);
+    // A later file that links it refuses the whole plan before anything is written (final review I1): never a plan
+    // published with that document missing.
+    const later = await planner();
+    const laterRun = await makeRun(later, [
+      { path: "plan.md", content: "# The plan\n\nNo links here.\n" },
+      { path: "api.md", content: `# API\n\nFrom [the overview](/d/${overview}).\n` },
+    ]);
+    const second = await publishPlanFromRun(db, deps, laterRun).catch((err: unknown) => err);
+    expect(JSON.stringify(second instanceof Error ? second.message : second)).toContain("input_changes_requested");
+    expect(await db.document.count({ where: { agentId: later } })).toBe(0);
     await db.document.deleteMany({ where: { setId: dirs } });
     await db.documentSet.delete({ where: { id: dirs } });
   });

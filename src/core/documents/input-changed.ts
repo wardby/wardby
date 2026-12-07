@@ -95,14 +95,43 @@ export async function assertInputsNotSentBack(
       reviewState: "changes_requested",
       setId: input.setId === null ? { not: null } : { not: null, notIn: [input.setId] },
     },
-    select: { setId: true },
+    select: { id: true, setId: true },
   });
   if (sentBack.length === 0) return;
   const run = await db.run.findUnique({ where: { id: input.runId }, select: { agentId: true } });
-  for (const { setId } of sentBack) {
+  const began = await lineageStart(db, input.runId);
+  for (const { id, setId } of sentBack) {
     const router = await routerOfSet(db, setId!);
-    if (router !== null && router !== run?.agentId) throw new Error("input_changes_requested");
+    if (router === null || router === run?.agentId) continue;
+    // Work that had already moved on when the verdict changed is held for its owner (hold.ts), never refused (owner
+    // decision 2026-12-07, final review I1): only a run started after the request for changes is sent back.
+    const verdict = await db.documentReviewEvent.findFirst({
+      where: { documentId: id, kind: "changes_requested" },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    });
+    if (began && verdict && began < verdict.createdAt) continue;
+    throw new Error("input_changes_requested");
   }
+}
+
+/** How many runs up a run's tree are read for when its work began: the agent a router started and its sub-runs. */
+const LINEAGE_MAX = 3;
+
+/** When a run's work began: the earliest start of the run and the runs above it (bounded); null if unknown. */
+async function lineageStart(db: Prisma.TransactionClient, runId: string): Promise<Date | null> {
+  let earliest: Date | null = null;
+  let id: string | null = runId;
+  for (let i = 0; id && i <= LINEAGE_MAX; i++) {
+    const r: { startedAt: Date; parentRunId: string | null } | null = await db.run.findUnique({
+      where: { id },
+      select: { startedAt: true, parentRunId: true },
+    });
+    if (!r) break;
+    if (!earliest || r.startedAt < earliest) earliest = r.startedAt;
+    id = r.parentRunId;
+  }
+  return earliest;
 }
 
 /**

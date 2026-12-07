@@ -89,6 +89,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         verdict: "request_changes",
         versionNumber: 1,
       });
+      // The writer's run starts after the request for changes: work that has not moved on yet.
+      run = (await db.run.create({ data: { agentId: writer, status: "running" } })).id;
       return overview;
     };
     const critiqueFrom = async (overview: string, opts: { runId?: string } = { runId: run }) =>
@@ -112,6 +114,17 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await expect(
         publishVersion(db, cipher, { documentId: overview, markdown: "# O v2\n", via: "agent", runId: run }),
       ).resolves.toBeDefined();
+    });
+
+    // Owner decision 2026-12-07 (final review I1): a stage already started when the verdict changed is held, never
+    // refused: "always send back" applies to work that has not moved on yet.
+    it("a writer already running when the verdict changed may still write: its stage is held instead", async () => {
+      const early = (await db.run.create({ data: { agentId: writer, status: "running" } })).id;
+      await new Promise((r) => setTimeout(r, 5));
+      const overview = await sentBack();
+      await expect(critiqueFrom(overview, { runId: early })).resolves.toBeDefined();
+      const child = (await db.run.create({ data: { agentId: writer, status: "running", parentRunId: early } })).id;
+      await expect(critiqueFrom(overview, { runId: child })).resolves.toBeDefined();
     });
 
     it("a person may still write from it, and a force-approved overview is an input again", async () => {
