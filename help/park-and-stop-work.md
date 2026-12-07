@@ -1,7 +1,7 @@
 ---
 id: park-and-stop-work
 title: Park, stop and complete work (park_work, stop_work, complete_work, reopen_work)
-summary: A person parks or stops a set, or an issue and every set linked to it, with a reason. Nothing in it counts as Waiting, no router run starts for it and agents cannot write into it until a person unparks it (or reopens stopped work). Stop also stops the runs still going on the work and moves it to the Done tab. Mark project done wraps up a whole project as Finished, whatever is still open in it; Mark done ends a finished set. Refused with work_parked.
+summary: A person parks or stops a set, or an issue and every set linked to it, with a reason. Nothing in it counts as Waiting, no router run starts for it and agents cannot write into it until a person unparks it (or reopens stopped work). Stop also stops the runs still going on the work and moves it to the Done tab. Mark project done wraps up a whole project, whatever is still open in it (open stages read Stopped, finished ones Done); Mark done ends a finished set. Refused with work_parked.
 audience: operator
 tags:
   [
@@ -39,7 +39,7 @@ Parking and stopping act on **work**, not on one document: a set, or an issue an
 
 - **Park** pauses the work: it stays in **Active**, and runs already going on it carry on (their writes into the work are refused).
 - **Stop** ends the work: it also stops the runs still going on it, and the work leaves **Waiting for me** and **Active** for the **Done** tab (open there for a day, then under its **Stopped** section).
-- **Mark project done** wraps up a whole project, and **Mark done** ends a set that is finished: see [Mark project done](#mark-project-done). They read **Finished**, not Stopped.
+- **Mark project done** wraps up a whole project, and **Mark done** ends a set that is finished: see [Mark project done](#mark-project-done). A finished stage reads **Finished**; a stage still open when its project was marked done reads **Stopped**.
 
 Only a person parks, stops, unparks or reopens work, and only with write access to one of the set's documents (to every set and document linked to an issue). An agent, a guest or a share-link visitor is refused with `document_review_forbidden`. A work row offers **Park…**, **Stop…**, **Unpark** and **Reopen** only to someone who may use them: a reviewer with comment access sees none of them.
 
@@ -77,11 +77,11 @@ Only the runs you could stop with `stop_run` are stopped (you can execute its ag
 
 Reopening stopped work brings it back to **Waiting for me** or **Active**; the runs that were stopped are not started again.
 
-Stopped or done work offers only what still works there. Its documents' pages lock the editor, with the banner "This work was stopped, so it can't be edited." (or "marked done") and "Reopen it from Projects to work on it again."; their state line ends with the same sentence. They offer no **Make this set a gate** and no **Mark replaced by…**; **Archive** stays. To work on it again, reopen it: a set's row has **Reopen**, an issue's project view has it for the issue, and a project with no issue (work started from a brief) has **Reopen** on its project page once every stage of it is stopped or done, which reopens all of them (`reopen_work` with `work`; `get_project` says so with `canReopen`).
+Stopped or done work offers only what still works there. Its documents' pages lock the editor, with the banner "This work was stopped, so it can't be edited." (or "marked done") and "Reopen it from Projects to work on it again."; their state line ends with the same sentence. They offer no **Make this set a gate** and no **Mark replaced by…**; **Archive** stays. To work on it again, reopen it: a set's row has **Reopen**, an issue's project view has it for the issue, and a project with no issue (work started from a brief) has **Reopen** on its project page and on its row under **Done projects** once every stage of it is stopped or done, which reopens all of them (`reopen_work` with `work`; `get_project` says so with `canReopen`).
 
 ## Mark project done
 
-**Mark project done** wraps up a whole project in one step: an issue and every set linked to it, or work started from a brief with no issue (every stage of it, its brief included). It is offered on the project view (beside **Stop…**, which stays), on the project's row on the **Projects** tab (work with no issue), and on the project's card under **Your projects in progress** on **Waiting for me**, to someone who may stop it (the same write access), for as long as any stage of it has not ended: an ended project is not offered it again. Nothing has to be finished first: whatever is still open is ended with it.
+**Mark project done** wraps up a whole project in one step: an issue and every set linked to it, or work started from a brief with no issue (every stage of it, its brief included). It is offered on the project view (beside **Stop…**, which stays), on the project's row on the **Projects** tab (work with no issue), and on the project's card under **Your projects in progress** on **Waiting for me**, to someone who may stop it (the same write access), for as long as any stage of it has not ended: an ended project is not offered it again. Nothing has to be finished first: whatever is still open is ended with it. A stage that was finished (nothing in it waiting on anyone) is marked done; a stage still open (a document in review, sent back or a draft, or an agent still writing it) is **stopped**, with your reason or, without one, "Stopped when the project was marked done", so it never reads as accepted. The dialog says so.
 
 - The runs still going for the project are stopped, as **Stop…** stops them (only those you could stop with `stop_run`; the rest are counted and can no longer write into the work).
 - No one is asked any more: a review still open is closed, and each reviewer who still owed a verdict is told "Closed by _name_; your review is no longer needed." under **No longer needed** on their **Waiting for me** for a week (`list_work`'s `summary.closed`, each with `closedText`), and on the document, whose state reads **Done** with "No one is being asked any more: open reviews are no longer needed."

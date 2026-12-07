@@ -261,7 +261,11 @@ the newest live one wins; a stopped one gives way. The stage a document was
 carried into by a stage close comes first. A chain people built without a router
 falls back to links: the first stage written from it. Next is hidden from a
 viewer who cannot read that stage, and from share-link visitors. A brief shows
-**Next:** for the first stage its hand-off started. On
+**Next:** for the stage its project is at now: the stage its hand-off started,
+followed stage by stage to the newest (the Critique once the Directions moved on
+to it), and it updates live as later stages change. While an agent is still
+writing a stage, **Next:** names nothing in it until a document of it goes to
+review, never a first draft. On
 **Waiting for me**, the line naming your task (**Your review · <title>**)
 opens that document.
 
@@ -397,20 +401,16 @@ at a time with **Show all (n)**:
   v<n>** (every stage of that project is stopped, with the reason "Started over
   from a new version of its brief", and its runs still going that you may stop;
   then v<n> is handed to the router as a first finish) or **Keep it running**
-  (the finish is recorded, nothing starts, and its card says "Kept the earlier
-  work running: nothing new started from this version."). The line beside
-  **Add to the brief** and the draft's Review tab say so first. Kept, the edit
-  lands where that work is still open: the first stage's reviewed document is a
-  draft, in review or has changes requested (or, before any stage, the agent the
-  router started is still writing); that document goes on hold for the new
-  version, and on it its owner chooses **Redo the <stage> from v<n>** (its agent
-  rewrites it, and every later stage built on it, approved ones included,
-  closes as replaced by it; only the owner's Redo does this, and its confirm
-  says so) or **Keep the <stage>** (Review as is). Once that project ended,
+  (the finish is recorded, nothing starts, no stage goes on hold for the new
+  version, and its card says "Kept the earlier work running: nothing new started
+  from this version."). The line beside **Add to the brief** and the draft's
+  Review tab say so first, naming the stage running now (the Critique once the
+  project reached it). A brief's new version never puts a stage on hold by
+  itself: this choice is the one decision. Once that project ended,
   finishing the new version hands it to the router again, which is told what it
   already started. Over MCP, `get_document`'s `handoff.canAddToBrief`, the same
-  lines in `reviewText`, `finishProject` (the running project's first stage)
-  and `finishHeldBy` on the draft, and `hold.brief` on the held stage. A
+  lines in `reviewText`, and `finishProject` (the stage running now) on the
+  draft. A
   person's `finish_document` on such a draft needs `then: "start_over"` (it
   returns `runsStopped` and `runsNotStopped`) or `then: "keep"`, else it is
   refused with `document_finish_refused` and `project_running`; an agent's
