@@ -34,6 +34,7 @@ import {
   usuallyNextText,
   LAST_REVIEWER_TITLE,
   lastApproveLineText,
+  lastChangesLineText,
   lastReviewerText,
   namesText,
   lateNotePlaceholderText,
@@ -726,7 +727,9 @@ export class ReviewPanel {
     const mineNow = myCurrentVerdict(r);
     if (c.status && (mineNow === "approved" || mineNow === "changes_requested")) {
       // A verdict change answers in one sentence (#721 R6-5): in time, or too late and what goes on hold for whom.
-      const answer = this.changeAnswer();
+      // One current message (#721 R7-2): an "in time" answer is stale once the router has started since, so the late
+      // line alone says where things stand.
+      const answer = this.lateNow() && r.myChange?.late !== true ? null : this.changeAnswer();
       if (answer) box.append(h("p", { class: "rv-change-answer", role: "status" }, answer));
       const until = verdictChangeText({
         router: r.routing?.router?.name ?? null,
@@ -741,6 +744,8 @@ export class ReviewPanel {
     // wait for this review, and what a verdict here changes.
     if (r.stageFrom)
       box.append(h("p", { class: "rv-stage-from", role: "note" }, stageFromText(r.stageFrom, r.currentVersion)));
+    // A stage carried forward is read-only: no verdict buttons on it (#721 R7-2).
+    if (r.state === "replaced") return box;
     if (!c.review && !c.approve && !c.changes) return box;
     // Review order (#721 E3): the input still in review to do first, above the verdict buttons, linked. The server
     // gives it only to a reviewer who still owes a verdict on this version.
@@ -954,7 +959,13 @@ export class ReviewPanel {
       );
     box.append(row);
     if (lastRouter)
-      box.append(h("p", { class: "rv-last muted" }, `${LAST_REVIEWER_TITLE}. ${lastApproveLineText(lastRouter)}`));
+      box.append(
+        h(
+          "p",
+          { class: "rv-last muted" },
+          `${LAST_REVIEWER_TITLE}. ${lastApproveLineText(lastRouter)} ${lastChangesLineText(lastRouter)}`,
+        ),
+      );
     if (alone) box.append(h("p", { class: "rv-set-note muted" }, alone));
     // Before the viewer's verdict, what each verdict does, one short line each (shared with review_document's
     // description), and the router's part. Reject's line is said once, by the Reject button (sections).

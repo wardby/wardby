@@ -1331,7 +1331,12 @@ whole reason), recording the request only on **Send request for changes**. A Wor
 When your approval would be the last verdict owed on the current version of a
 document with a review router, the button reads **Approve and hand to
 <router>**, under "You're the last reviewer. Your approval hands this to
-<router>. Add anything it should know first." It is still one click: the note
+<router>. Add anything it should know first. Requesting changes hands it to
+<router> too: it may send this back for a new version, or carry your points
+into the next stage." Once every verdict is in and one asked for changes, the
+document reads **In review · changes requested by <name>**, not "all verdicts
+in". A stage carried forward offers no verdict buttons, and an "In time" answer
+to a verdict change is not shown once the router has started since. It is still one click: the note
 box's text (it may be empty) is recorded with the verdict, so the router reads
 it. On the Work index the same reviewer's row button reads **Approve v`n`…**
 and opens the document's Review tab with the note box ready instead of
@@ -1523,23 +1528,24 @@ can hold a title or an agent's name) and `get_document` / `review_document`
 (the `State:` line in `reviewText`). The review panel adds one sentence from the
 same function. The naming table:
 
-| Situation                                               | Label                          | Sentence                                                                                       |
-| ------------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Routed, some verdicts owed                              | In review · 1 of 3 verdicts in | Lee asked for changes. Waiting for Priya. Nothing starts until all three have given a verdict. |
-| Routed, every verdict in, settle window                 | In review · all verdicts in    | _router_ starts in about a minute.                                                             |
-| Routed, every verdict in, router deciding               | In review · all verdicts in    | _router_ is deciding what starts next…                                                         |
-| Routed, the router started the next stage's agent       | In review · all verdicts in    | loop-critic is writing the Critique · started 2 min ago.                                       |
-| Sent back by the router, its agent revising             | With loop-explorer · revising  | loop-explorer is working · started 1 min ago.                                                  |
-| A draft an agent is writing                             | With _agent_                   | _agent_ is working · started _n_ min ago.                                                      |
-| Stage closed and carried                                | Carried into Critique          | Its points continue in the Critique. This document will not be revised.                        |
-| A draft beside the document its set is reviewed through | Part of Directions overview    | Reviewed through Directions overview.                                                          |
-| A finished brief handed to its router                   | Handed to _router_             | _router_ is deciding what starts next…                                                         |
-| The brief's router started an agent                     | Handed to _router_             | _router_ started loop-explorer.                                                                |
-| The brief once its first stage started                  | Started Directions             | _router_ started the Directions.                                                               |
-| The brief once the project it started has ended         | Done                           | It started the Directions. The project is done: nothing more starts from it.                   |
-| The brief's router ran and started no agent             | Handed to _router_             | _router_ ran and started no agent.                                                             |
-| Work a person marked done                               | Finished                       |                                                                                                |
-| Nothing happening, the router declares a later stage    | (the state's own label)        | Usually next in this loop: Critique.                                                           |
+| Situation                                               | Label                                   | Sentence                                                                                       |
+| ------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Routed, some verdicts owed                              | In review · 1 of 3 verdicts in          | Lee asked for changes. Waiting for Priya. Nothing starts until all three have given a verdict. |
+| Routed, every verdict in, settle window                 | In review · all verdicts in             | _router_ starts in about a minute.                                                             |
+| Routed, every verdict in, router deciding               | In review · all verdicts in             | _router_ is deciding what starts next…                                                         |
+| Routed, every verdict in, one asked for changes         | In review · changes requested by _name_ | _router_ starts in about a minute. (then _router_ is deciding what starts next…)               |
+| Routed, the router started the next stage's agent       | In review · all verdicts in             | loop-critic is writing the Critique · started 2 min ago.                                       |
+| Sent back by the router, its agent revising             | With loop-explorer · revising           | loop-explorer is working · started 1 min ago.                                                  |
+| A draft an agent is writing                             | With _agent_                            | _agent_ is working · started _n_ min ago.                                                      |
+| Stage closed and carried                                | Carried into Critique                   | Its points continue in the Critique. This document will not be revised.                        |
+| A draft beside the document its set is reviewed through | Part of Directions overview             | Reviewed through Directions overview.                                                          |
+| A finished brief handed to its router                   | Handed to _router_                      | _router_ is deciding what starts next…                                                         |
+| The brief's router started an agent                     | Handed to _router_                      | _router_ started loop-explorer.                                                                |
+| The brief once its first stage started                  | Started Directions                      | _router_ started the Directions.                                                               |
+| The brief once the project it started has ended         | Done                                    | It started the Directions. The project is done: nothing more starts from it.                   |
+| The brief's router ran and started no agent             | Handed to _router_                      | _router_ ran and started no agent.                                                             |
+| Work a person marked done                               | Finished                                |                                                                                                |
+| Nothing happening, the router declares a later stage    | (the state's own label)                 | Usually next in this loop: Critique.                                                           |
 
 "With _agent_" is only ever on the document that agent is writing or
 revising: the reviewed document keeps "In review · all verdicts in" while the

@@ -397,6 +397,12 @@ export const lastApproveLineText = (router: string): string =>
   `Your approval hands this to ${router}. Add anything it should know first.`;
 export const approveAndHandText = (router: string): string => `Approve and hand to ${router}`;
 /**
+ * Beside it, before the last reviewer sends anything (#721 R7-2): a request for changes is handed on too, and the router
+ * decides whether it means a new version or points carried forward. Never a promise either way.
+ */
+export const lastChangesLineText = (router: string): string =>
+  `Requesting changes hands it to ${router} too: it may send this back for a new version, or carry your points into the next stage.`;
+/**
  * The document a routed verdict's router started from this one (review.ts writtenFrom): its title, its owner's name
  * and its agent's name (null when it has none), as the viewer may read them.
  */
@@ -713,6 +719,9 @@ const countWord = (n: number): string => NUMBER_WORDS[n] ?? String(n);
 
 /** "In review · 1 of 3 verdicts in" / "In review · all verdicts in" (#721 critique: "verdict", never "answered"). */
 export const IN_REVIEW_LEAD = "In review · ";
+/** Every verdict in, one or more asking for changes (#721 R7-2): "In review · changes requested by Frankie". */
+export const changesInLabel = (by: readonly string[]): string =>
+  `${IN_REVIEW_LEAD}changes requested by ${namesText(by)}`;
 export const verdictsInLabel = (given: number, total: number): string =>
   given >= total ? `${IN_REVIEW_LEAD}all verdicts in` : `${IN_REVIEW_LEAD}${given} of ${total} verdicts in`;
 /** The agent writing (or, after a send-back, revising) this document. */
@@ -952,7 +961,12 @@ export function documentStateLine(f: StateFacts): StateLine {
       const owed = r.owed?.length ? `Waiting for ${namesText(r.owed)}. ` : "";
       return line(label, `${changes}${owed}${nothingStartsText(r.total)}`);
     }
-    if (f.nextAgent) return line(label, nextAgentText(f.nextAgent, f.now));
+    // Every verdict in with a change request among them (#721 R7-2): the header names it, never "all verdicts in",
+    // which hid the request. Still in review (the lead), so counts and badges treat it as before.
+    const full = r.changesBy?.length ? changesInLabel(r.changesBy) : label;
+    if (f.nextAgent) return line(full, nextAgentText(f.nextAgent, f.now));
+    if (full !== label)
+      return line(full, r.settling ? routerStartsSoonText(r.router) : routerDecidingNowText(r.router));
     // The router deciding: the same words as Work, Your features and list_work (#721 E5, routerDecidingNowText).
     return line(label, r.settling ? routerStartsSoonText(r.router) : routerDecidingNowText(r.router));
   }

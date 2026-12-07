@@ -83,6 +83,21 @@ describe("ReviewPanel: a verdict change answered in one sentence (#721 R6-5)", (
     );
   });
 
+  it("in time, but the router has started since: no stale 'In time' beside the late line (#721 R7-2)", () => {
+    const panel = mount({
+      myChange: { to: "changes_requested", late: false, heldFor: null },
+      writtenFrom: null,
+      routing: { router, jobs: [], lastVerdict: { settling: false, mine: true, started: true } },
+    });
+    expect(panel.textContent).not.toContain("In time");
+  });
+
+  it("a stage carried forward offers no verdict buttons (#721 R7-2)", () => {
+    const panel = mount({ state: "replaced", myChange: null, writtenFrom: null });
+    const buttons = [...panel.querySelectorAll("button")].map((b) => b.textContent ?? "");
+    expect(buttons.some((t) => /^Approve|Request changes/u.test(t))).toBe(false);
+  });
+
   it("no change: no answer", () => {
     const panel = mount({ myChange: null, writtenFrom: null });
     expect(panel.querySelector(".rv-change-answer")).toBeNull();

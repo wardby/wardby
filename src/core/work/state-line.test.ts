@@ -34,6 +34,16 @@ const TABLE: [string, StateFacts, string, string | null][] = [
     "feature-router starts in about a minute.",
   ],
   [
+    "routed, all in, one asked for changes (#721 R7-2: named, never hidden behind all verdicts in)",
+    {
+      state: "changes_requested",
+      changesWaiting: true,
+      review: { router, given: 3, total: 3, settling: true, changesBy: ["Frankie"] },
+    },
+    "In review · changes requested by Frankie",
+    "feature-router starts in about a minute.",
+  ],
+  [
     "routed, all in, router deciding",
     { state: "changes_requested", changesWaiting: true, review: { router, given: 3, total: 3 } },
     "In review · all verdicts in",

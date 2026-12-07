@@ -2106,7 +2106,7 @@ describe("ReviewPanel: a note added after the verdict", () => {
       const panel = mount(routed("approved"), review);
       expect(buttonOf(panel, /^Approve v2$/)).toBeFalsy();
       expect(panel.querySelector(".rv-last")!.textContent).toBe(
-        "You're the last reviewer. Your approval hands this to feature-router. Add anything it should know first.",
+        "You're the last reviewer. Your approval hands this to feature-router. Add anything it should know first. Requesting changes hands it to feature-router too: it may send this back for a new version, or carry your points into the next stage.",
       );
       type(box(panel), "Watch the totals line");
       buttonOf(panel, "Approve and hand to feature-router")!.click();
