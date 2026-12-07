@@ -11,6 +11,7 @@
 import type { PrismaClient, RunStatus } from "#prisma";
 import { documentAccess, type Viewer } from "./access.js";
 import { setInputIds } from "./set-inputs.js";
+import { reviewedDocumentOf } from "./started-from.js";
 
 export interface StageAfter {
   setId: string;
@@ -22,9 +23,6 @@ type Db = Pick<PrismaClient, "document" | "documentSet" | "reviewJob" | "run">;
 
 /** How many router runs of one document's jobs are followed (a loop that rewrote many times). */
 const ROUTER_RUNS_MAX = 50;
-const CLOSED_FOR_GOOD = ["archived", "replaced", "rejected"];
-/** States of a document that went to review: preferred over a draft or scratch document of the same set. */
-const REVIEWED = new Set(["in_review", "changes_requested", "approved", "finished"]);
 
 /**
  * The sets started by the given router runs: the sets that runs below them made (two levels: the agent the router
@@ -105,20 +103,6 @@ async function routerRunsOf(db: Db, documentId: string, setId: string | null): P
     return run ? [run] : [];
   });
   return [...new Set(runs)];
-}
-
-/**
- * The document people review in a set: its oldest non-option document in review or past it, else its oldest
- * non-option document still standing (never a rejected, replaced or archived one).
- */
-async function reviewedDocumentOf(db: Db, setId: string): Promise<{ id: string; title: string } | null> {
-  const docs = await db.document.findMany({
-    where: { setId, option: null, statusPage: false, reviewState: { notIn: CLOSED_FOR_GOOD } },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, title: true, reviewState: true },
-  });
-  const pick = docs.find((d) => REVIEWED.has(d.reviewState)) ?? docs[0];
-  return pick ? { id: pick.id, title: pick.title } : null;
 }
 
 /**

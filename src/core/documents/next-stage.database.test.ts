@@ -13,6 +13,7 @@ import { stageAfter, stageAfterUnchecked } from "./next-stage.js";
 import { documentPayload } from "../../web/api.js";
 import type { WebDeps } from "../../web/context.js";
 import { writtenFrom } from "./late-notes.js";
+import { setInputIds } from "./set-inputs.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("stage after a document (database)", { timeout: 30_000 }, () => {
   const db = createPrismaClient();
@@ -184,6 +185,25 @@ describe.skipIf(!process.env.DATABASE_URL)("stage after a document (database)", 
     expect(await stageAfter(db, b, as(owner))).toEqual({ setId: set, documentId: overview, title: "Overview status" });
   });
 
+  it("a stage's inputs include what its router was started for, with no link (critic check G2)", async () => {
+    const b = await brief(`Brief: no links ${s}`);
+    const dirs = await stage(`nolink-dirs-${s}`, await startedFrom({ documentId: b }));
+    const overview = await doc("Overview no links", { setId: dirs });
+    expect(await setInputIds(db, [overview])).toEqual([b]);
+    // A stage started from a set's job: that set's reviewed document is the input.
+    await db.document.update({ where: { id: overview }, data: { reviewState: "in_review" } });
+    const crit = await stage(`nolink-crit-${s}`, await startedFrom({ setId: dirs, documentId: overview }));
+    const critique = await doc("Critique no links", { setId: crit });
+    expect(await setInputIds(db, [critique])).toEqual([overview]);
+    // A link to the same document is not listed twice; other links follow.
+    const other = await doc("Other input");
+    const both = await doc("Critique with links", {
+      setId: crit,
+      markdown: `# C\n\n[o](/d/${overview}) [x](/d/${other})\n`,
+    });
+    expect(await setInputIds(db, [critique, both])).toEqual([overview, other]);
+  });
+
   it("next_after_none_before_any_document", async () => {
     const b = await brief(`Brief: empty ${s}`);
     await stage(`empty-${s}`, await startedFrom({ documentId: b }));
@@ -214,13 +234,15 @@ describe.skipIf(!process.env.DATABASE_URL)("stage after a document (database)", 
     expect((await documentPayload(web, b, as(owner), false)).nextStage?.id).toBe(overview);
   });
 
-  it("a routed next stage not written from the document is marked so: no hold is promised (final review I7)", async () => {
+  // The stage its router started from this document counts it as an input (started-from.ts), links or not, so the hold
+  // the too-late line promises really happens (final review I7, critic check G2).
+  it("a routed next stage counts the document it was started from, with or without a link", async () => {
     const b = await brief(`Brief: unlinked ${s}`);
     const critSet = await stage(`unl-critique-${s}`, await startedFrom({ documentId: b }));
     const critique = await doc("Critique unlinked", { setId: critSet });
     const propSet = await stage(`unl-proposal-${s}`, await startedFrom({ setId: critSet, documentId: critique }));
     await doc("Proposal unlinked", { setId: propSet, markdown: `# P\n\n[brief](/d/${b})\n` });
-    expect((await writtenFrom(db, critique, as(owner)))?.notFromThis).toBe(true);
+    expect((await writtenFrom(db, critique, as(owner)))?.notFromThis).toBeUndefined();
     const linked = await stage(`lnk-proposal-${s}`, await startedFrom({ setId: critSet, documentId: critique }));
     await doc("Proposal linked", { setId: linked, markdown: `# P\n\n[critique](/d/${critique})\n` });
     expect((await writtenFrom(db, critique, as(owner)))?.notFromThis).toBeUndefined();

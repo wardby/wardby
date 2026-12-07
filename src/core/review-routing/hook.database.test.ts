@@ -1949,10 +1949,15 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       await db.document.update({ where: { id: overview }, data: { reviewState: "rejected" } });
       await routesAgain(brief);
     });
-    it("a first stage not written from the brief: finishing v2 routes as before", async () => {
+    // Started from the brief by its router: written from it whether or not its text links it (critic check G2).
+    it("a first stage that never links the brief still holds the edit: nothing routes", async () => {
       install();
-      const { brief } = await handedOff("Unlinked first stage", { linkBrief: false });
-      await routesAgain(brief);
+      const { brief, overview } = await handedOff("Unlinked first stage", { linkBrief: false });
+      const before = calls.length;
+      await finishV2(brief);
+      expect(calls.length).toBe(before);
+      const hold = await documentHold(db, overview);
+      expect(hold?.inputs.map((i) => [i.id, i.from, i.to])).toEqual([[brief, 1, 2]]);
     });
     // A draft is never held (final review I6): it holds an edit only while its writer may still submit it.
     it("a first stage left as a draft with no writer running: finishing v2 routes as before", async () => {

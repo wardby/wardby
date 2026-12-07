@@ -7,6 +7,7 @@
  */
 import type { PrismaClient } from "#prisma";
 import { loadContent } from "./files.js";
+import { startedFromOfSets } from "./started-from.js";
 import { outsideCode } from "./link-check.js";
 import type { VersionContent } from "./content.js";
 
@@ -36,7 +37,7 @@ export function linkedDocumentIds(content: VersionContent): string[] {
  * first-linked order (members in the order given), at most SET_INPUTS_MAX.
  */
 export async function setInputIds(
-  db: Pick<PrismaClient, "document" | "documentFile">,
+  db: Pick<PrismaClient, "document" | "documentFile" | "documentSet" | "reviewJob" | "run">,
   memberIds: readonly string[],
 ): Promise<string[]> {
   const members = await db.document.findMany({
@@ -49,7 +50,15 @@ export async function setInputIds(
     },
   });
   const byId = new Map(members.map((m) => [m.id, m]));
+  // What the set was started from comes first (started-from.ts): an input whether or not the text links it.
   const linked: string[] = [];
+  const started = await startedFromOfSets(
+    db,
+    members.flatMap((m) => (m.setId ? [m.setId] : [])),
+  );
+  for (const m of members)
+    for (const id of (m.setId ? started.get(m.setId) : undefined) ?? [])
+      if (!memberIds.includes(id) && !linked.includes(id)) linked.push(id);
   for (const id of memberIds) {
     const version = byId.get(id)?.currentVersion;
     if (!version) continue;
