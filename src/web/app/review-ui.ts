@@ -97,6 +97,7 @@ import {
 } from "../../core/documents/brief-addition-words.js";
 import { helpLink } from "./help-link.js";
 import { inputChangedFlag } from "./input-changed-popover.js";
+import { explainToggle, type ExplainGroup } from "./explain-fold.js";
 
 /**
  * The state chip: core's badge wording, with an agent's level and tier read after it and shown on hover. It stays on
@@ -589,8 +590,9 @@ export class ReviewPanel {
         "div",
         { class: "rv-state" },
         badgeChip(r),
-        " ",
-        r.state === "approved" && r.forced ? bannerText(r) : bannerTail(r),
+        // The version and count as one piece beside the chip: it moves under the chip whole rather than leaving a
+        // word alone on a line (layout check).
+        h("span", { class: "rv-state-text" }, r.state === "approved" && r.forced ? bannerText(r) : bannerTail(r)),
         // What each state and action means (#721 D1): the help article, in a new tab.
         helpLink("document-review", "reviewing documents", "rv-help"),
       ),
@@ -645,7 +647,7 @@ export class ReviewPanel {
       this.inputFlag.el.querySelector<HTMLElement>("button.ic-chip")?.focus({ preventScroll: true });
     if (r.events.length) {
       panel.append(
-        h("h3", {}, "History"),
+        h("h3", { class: "rv-heading" }, "History"),
         h(
           "ul",
           { class: "rv-events" },
@@ -660,7 +662,8 @@ export class ReviewPanel {
                   ? ` ${e.actorName} ${e.text}`
                   : ` ${e.actorName} ${eventText(e)} v${e.versionNumber}${redoneSuffix(r.routing?.redoneFinishes, e.id)}`,
               e.evidence ? h("div", { class: "rv-note rv-evidence" }, evidenceText(e.evidence)) : null,
-              e.note ? h("div", { class: "rv-note" }, e.note) : null,
+              // A long note folds as under Reviewers (layout check): History does not repeat it in full.
+              e.note ? this.reviewerNote(`event:${e.id}`, e.note) : null,
             ),
           ),
         ),
@@ -742,7 +745,7 @@ export class ReviewPanel {
           )
         : null;
     return [
-      h("h3", {}, "Reviewers"),
+      h("h3", { class: "rv-heading" }, "Reviewers"),
       h("p", { class: "rv-counts muted" }, verdictCountsText(r.reviewers)),
       list,
       ...(toggle ? [toggle] : []),
@@ -758,7 +761,6 @@ export class ReviewPanel {
       "div",
       { class: `rv-note${open ? "" : " clamped"}` },
       h("span", { class: "rv-note-text" }, note),
-      " ",
       h(
         "button",
         {
@@ -782,7 +784,7 @@ export class ReviewPanel {
     if (!this.review.routing) return;
     const { router, jobs } = this.review.routing;
     panel.append(
-      h("h3", { attrs: { id: ROUTING_HEADING_ID } }, "Routing"),
+      h("h3", { class: "rv-heading", attrs: { id: ROUTING_HEADING_ID } }, "Routing"),
       h("div", { class: "rv-final" }, router ? `Routed to ${router.name}` : "No router: review actions start nothing."),
     );
     // A stage a redo stopped (critic round 14): nothing more starts from it; its new copy is the one to work on.
@@ -1122,15 +1124,29 @@ export class ReviewPanel {
     if (alone) box.append(h("p", { class: "rv-set-note muted" }, alone));
     // Before the viewer's verdict, what each verdict does, one short line each (shared with review_document's
     // description), and the router's part. Reject's line is said once, by the Reject button (sections).
-    if (!given && (c.approve || c.changes))
-      box.append(
-        h(
-          "p",
-          { class: "rv-verdict-help muted" },
-          ...this.verdictHelp().map((line) => h("span", { class: "rv-help-line" }, line)),
-        ),
+    if (!given && (c.approve || c.changes)) {
+      // Approve's line, and Request changes' when no router is named, fold behind the ⓘ (explain-fold.ts); a line
+      // about the router never does.
+      const router = this.review.routing?.router?.name ?? null;
+      const lines = this.verdictHelp().map((line, i) =>
+        h("span", { class: "rv-help-line", attrs: { id: `rv-help-verdict-${i}` } }, line),
       );
+      const foldable = lines.filter((_, i) => i === 0 || (i === 1 && !router));
+      const toggle = this.explainToggle("verdict", foldable);
+      if (toggle) row.append(toggle);
+      box.append(h("p", { class: "rv-verdict-help muted" }, ...lines));
+    }
     return box;
+  }
+
+  /** A group's ⓘ (explain-fold.ts): it folds `lines`; after the redraw, focus stays on it. */
+  private explainToggle(group: ExplainGroup, lines: HTMLElement[]): HTMLButtonElement | null {
+    if (!lines.length) return null;
+    for (const [i, l] of lines.entries()) if (!l.id) l.id = `rv-fold-${group}-${i}`;
+    return explainToggle(group, lines, () => {
+      this.render();
+      this.host.panel.querySelector<HTMLButtonElement>(`button[data-explain="${group}"]`)?.focus();
+    });
   }
 
   /** The verdict box's quiet lines (core work/state.ts APPROVE_MEANING_TEXT, changesMeaningText, routerNextText). */
@@ -1185,8 +1201,11 @@ export class ReviewPanel {
   private nextStep(): HTMLElement {
     const r = this.review;
     const can = r.can;
+    // Ended work's card takes the ended state's edge (layout check, DESIGN.md: Stopped is muted), never the amber of the
+    // review it ended in.
+    const ended = r.workEnded === "stopped" ? "out" : r.workEnded === "completed" ? "done" : null;
     const card = (tone: string, title: string, ...body: Array<Node | string | null>) =>
-      h("section", { class: `rv-card tone-${tone}`, aria: { label: title } }, h("h3", {}, title), ...body);
+      h("section", { class: `rv-card tone-${ended ?? tone}`, aria: { label: title } }, h("h3", {}, title), ...body);
     const text = (t: string) => h("p", {}, t);
     if (this.lastChoice) return card("done", "Choice made", text(this.lastChoice));
     // On hold (#721 hold and rerun): the owner (or a writer) decides; a reviewer is told there is nothing to do yet.
@@ -1661,51 +1680,56 @@ export class ReviewPanel {
     // On an approved loop document, until when Reject stays (#721 R8-3): it goes once the next stage starts.
     if (can.reject && r.rejectWindow)
       out.at(-1)?.append(h("p", { class: "rv-verdict-help rv-reject-window muted" }, r.rejectWindow));
+    // Two tiers (layout check): the everyday actions as one row of buttons, their lines (each named, and tied to its
+    // button by aria-describedby) under the row; then the weightier ones, each a button over its line.
     const manage: HTMLElement[] = [];
-    // Each with one line saying what happens: who is asked, what starts or stops (#721 D3).
-    const withLine = (button: HTMLElement, what: string) =>
-      h("div", { class: "rv-explained" }, button, h("p", { class: "rv-explain muted" }, what));
+    const manageLines: HTMLElement[] = [];
+    const withLine = (button: HTMLElement, name: string, what: string) => {
+      // One review panel per page: the action's name makes its line's id.
+      const id = `rv-explain-${name.toLowerCase().replace(/[^a-z]+/g, "-")}`;
+      button.setAttribute("aria-describedby", id);
+      manage.push(button);
+      manageLines.push(h("p", { class: "rv-explain muted", attrs: { id } }, `${name}: ${what}`));
+    };
     if (can.submit && !startsReview(r.state))
-      manage.push(
-        withLine(
-          this.button(PICKER.edit, () => void this.openSubmit(), "neutral", "reviewers"),
-          EDIT_REVIEWERS_EXPLAIN_TEXT,
-        ),
+      withLine(
+        this.button(PICKER.edit, () => void this.openSubmit(), "neutral", "reviewers"),
+        PICKER.edit,
+        EDIT_REVIEWERS_EXPLAIN_TEXT,
       );
     const more = stateControls(r);
     // When Mark finished leads the draft card (finishLeadsCard), it is there instead.
     if (more.finish && !this.finishLeadsCard())
       manage.push(this.button("Mark finished", () => this.open("finish"), "neutral", "finish"));
     if (more.replace)
-      manage.push(
-        withLine(
-          this.button("Mark replaced by…", () => this.open("replace"), "neutral", "replace"),
-          MARK_REPLACED_EXPLAIN_TEXT,
-        ),
-      );
-    if (can.reopen)
-      manage.push(
-        h(
-          "div",
-          { class: "rv-explained" },
-          this.button("Reopen for review", () => this.open("reopen"), "neutral", "reopen"),
-          h("p", { class: "rv-explain muted" }, this.reopenMeaning()),
-        ),
+      withLine(
+        this.button("Mark replaced by…", () => this.open("replace"), "neutral", "replace"),
+        "Mark replaced by",
+        MARK_REPLACED_EXPLAIN_TEXT,
       );
     // The rarer, weightier ones last, each with what it does: Force approve, Archive, the set's gate.
     const weighty: HTMLElement[] = [];
     const explained = (button: HTMLElement, what: string) =>
       weighty.push(h("div", { class: "rv-explained" }, button, h("p", { class: "rv-explain muted" }, what)));
+    // Reopen for review starts a new version and asks reviewers again: a weightier action, with its line.
+    if (can.reopen)
+      explained(
+        this.button("Reopen for review", () => this.open("reopen"), "neutral", "reopen"),
+        this.reopenMeaning(),
+      );
     if (can.force)
       explained(
         this.button("Force approve", () => this.open("force"), "neutral", "force"),
         forceExplainText(r.routing?.router?.name ?? null),
       );
+    // The lines that fold behind Owner actions' ⓘ: the everyday ones', Archive's and the gate's (explain-fold.ts).
+    const foldable: HTMLElement[] = [];
     if (can.archive)
       explained(
         this.button("Archive", () => this.open("archive"), "neutral", "archive"),
         ARCHIVE_EXPLAIN,
       );
+    if (can.archive) foldable.push(weighty.at(-1)!.querySelector<HTMLElement>(".rv-explain")!);
     if (more.gate && r.set) {
       const on = r.set.gate;
       explained(
@@ -1717,14 +1741,21 @@ export class ReviewPanel {
         ),
         on ? GATE_REMOVE_EXPLAIN : GATE_MAKE_EXPLAIN,
       );
+      foldable.push(weighty.at(-1)!.querySelector<HTMLElement>(".rv-explain")!);
     }
     if (manage.length || weighty.length)
       out.push(
         h(
           "div",
           { class: "rv-section rv-owner" },
-          h("h4", {}, OWNER_ACTIONS),
-          manage.length ? h("div", { class: "rv-actions" }, ...manage) : null,
+          h(
+            "div",
+            { class: "rv-owner-head" },
+            h("h4", {}, OWNER_ACTIONS),
+            this.explainToggle("owner", [...manageLines, ...foldable]),
+          ),
+          manage.length ? h("div", { class: "rv-actions rv-manage" }, ...manage) : null,
+          manageLines.length ? h("div", { class: "rv-manage-lines" }, ...manageLines) : null,
           ...weighty,
         ),
       );

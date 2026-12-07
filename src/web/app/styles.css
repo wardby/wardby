@@ -1482,7 +1482,14 @@ a.plan-review:hover .plan-state {
   opacity: 0.75;
 }
 .rv-state {
-  margin: 0.25rem 0 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.4rem;
+  margin: 0.25rem 0 0.6rem;
+}
+.rv-state .rv-state-text {
+  white-space: nowrap;
 }
 .rv-verdict textarea,
 .rv-form textarea {
@@ -1514,16 +1521,25 @@ a.plan-review:hover .plan-state {
 .rv-pending {
   list-style: none;
   padding: 0;
-  margin: 0.25rem 0 0.75rem;
+  margin: 0;
 }
-.rv-reviewers li,
-.rv-events li {
+.rv-reviewers li {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: 0.25rem 0.4rem;
   align-items: center;
-  padding: 0.3rem 0;
+  padding: 0.4rem 0;
   border-bottom: 1px solid var(--border);
+}
+/* A History or Routing row has one shape (layout check): its time on the first line, then what happened. */
+.rv-events li {
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+.rv-events li > .rv-when {
+  display: block;
+  font-size: 0.82rem;
 }
 /* A routed start in the Routing log: "<router> started <agent>", its task folded under it. */
 .rv-started {
@@ -1554,16 +1570,21 @@ a.plan-review:hover .plan-state {
   overflow: hidden;
 }
 .rv-counts {
-  margin: -0.35rem 0 0.4rem;
+  margin: 0 0 0.25rem;
   font-size: 0.82rem;
 }
 .rv-note-more,
 .rv-reviewers-toggle {
   font-size: 0.82rem;
 }
+/* more and less sit in one place, under the note's text (layout check). */
+.rv-note .rv-note-more {
+  display: block;
+  margin-top: 0.1rem;
+}
 .rv-reviewers-toggle {
   display: block;
-  margin: -0.4rem 0 0.75rem;
+  margin: 0.4rem 0 0;
 }
 .rv-when {
   color: var(--muted);
@@ -1588,6 +1609,12 @@ a.plan-review:hover .plan-state {
 }
 .rv-panel {
   padding: 0.7rem 0.9rem;
+}
+/* Under the page on a narrow screen, the panel keeps a readable measure (layout check), not a full-width line. */
+@media (max-width: 900px) {
+  .rv-panel > * {
+    max-width: 40rem;
+  }
 }
 .rv-form {
   margin: 0.5rem 0;
@@ -1668,14 +1695,54 @@ a.plan-review:hover .plan-state {
   display: inline-flex;
   align-items: center;
 }
-.rv-section {
-  margin: 0.2rem 0 0.7rem;
-}
+/* The panel's rhythm (layout check): the card leads; every section heading is one quiet kind (Reviewers, History,
+   Routing, Owner actions…), tight to its own content (xs) and one generous step (xl) from the group before. */
+.rv-panel > h3.rv-heading,
 .rv-section h4 {
-  margin: 0 0 0.3rem;
+  margin: 1.4rem 0 0.25rem;
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--muted);
+}
+.rv-section {
+  margin: 0;
+}
+/* Owner actions' heading row carries its ⓘ (explain-fold.ts) at the right. */
+.rv-owner-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 1.4rem 0 0.25rem;
+}
+.rv-owner-head h4 {
+  margin: 0;
+}
+/* The ⓘ: a 26px target. Shown: the icon on a tonal fill. Folded: muted, with a visible "Explanations" label. */
+button.link.rv-explain-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-width: 26px;
+  min-height: 26px;
+  margin-left: auto;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  text-decoration: none;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+button.link.rv-explain-toggle.folded {
+  color: var(--muted);
+  background: transparent;
+}
+button.link.rv-explain-toggle:hover {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+}
+button.link.rv-explain-toggle svg {
+  width: 16px;
+  height: 16px;
 }
 .plan-result {
   flex-basis: 100%;
@@ -1858,7 +1925,7 @@ select:not(.gjs-field select):disabled {
 .rv-mine {
   flex-basis: 100%;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.85rem;
 }
 
 /* The top bar's review status: right after the title (the page actions take the free space), and quieter than the
@@ -2131,15 +2198,15 @@ button.bubble .icon {
   color: var(--muted);
   border-color: var(--muted);
 }
+/* A flag under the card is a line, not a second box (layout check: the card is the panel's only box): its chip, then
+   what it means. */
 .rv-flag {
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0.5rem 0;
-  padding: 0.4rem 0.6rem;
-  border: 1px solid var(--warn);
-  border-radius: 6px;
-  font-size: 0.9rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  margin: 0.6rem 0 0;
+  font-size: 0.85rem;
 }
 .rv-flag .icon {
   flex: none;
@@ -2157,7 +2224,14 @@ button.bubble .icon {
 }
 .rv-explain {
   margin: 0.25rem 0 0;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
+}
+/* The everyday tier: one row of buttons, then their lines, tight under the row (layout check). */
+.rv-owner .rv-manage {
+  margin: 0.25rem 0 0;
+}
+.rv-manage-lines {
+  margin-bottom: 0.4rem;
 }
 
 /* Text for screen readers only. */
@@ -2324,7 +2398,7 @@ button.ic-chip .icon {
 }
 .rv-unsaved {
   align-self: center;
-  font-size: 13px;
+  font-size: 0.82rem;
 }
 .rv-changes {
   flex-basis: 100%;
@@ -2342,7 +2416,7 @@ button.ic-chip .icon {
 /* The note box's visible label before a verdict (#721 RQ). */
 .rv-note-label {
   flex-basis: 100%;
-  font-size: 13px;
+  font-size: 0.82rem;
 }
 .tp-by {
   margin: 0.4rem 0;
@@ -2350,7 +2424,7 @@ button.ic-chip .icon {
 }
 .rv-comments {
   display: block;
-  font-size: 13px;
+  font-size: 0.82rem;
 }
 /* A replaced document's Comments panel: where to comment instead (#721 RC). */
 .tp-replaced {
@@ -2395,7 +2469,7 @@ button.ic-chip .icon {
 /* ---- Late verdict notes on a review: "added after …" under the note, and the page's top notice ---- */
 .rv-note-late {
   flex-basis: 100%;
-  font-size: 0.78rem;
+  font-size: 0.82rem;
   font-style: italic;
 }
 .late-notes .late-note-line {
@@ -2439,7 +2513,7 @@ button.ic-chip .icon {
   font-size: 0.85rem;
 }
 .rv-state .rv-help {
-  float: right;
+  margin-left: auto;
   font-size: 0.85rem;
 }
 /* The review panel's lines added in this round (D2, E5). */
@@ -2459,7 +2533,7 @@ button.ic-chip .icon {
 }
 .rv-stage-from {
   margin: 0.2rem 0 0.4rem;
-  font-size: 0.88rem;
+  font-size: 0.85rem;
 }
 /* Send selected's confirm (E1), the "Already in" marker and Send again (E13), Resolve's line (D6), E6's pointer. */
 .tp-send-confirm {

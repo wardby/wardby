@@ -105,6 +105,11 @@ const SHAPES = {
     ["circle", 12, 12, 1],
     ["circle", 19, 12, 1],
   ],
+  /** Explanations (the foldable help lines' toggle): an i in a circle. */
+  info: [
+    ["circle", 12, 12, 9],
+    ["path", "M12 11v5.5M12 7.6v.1"],
+  ],
   /** Pinned: a pin. */
   pin: [["path", "M12 17v5M8 3h8l-1 6 3 4H6l3-4-1-6z"]],
   /** A document (Markdown): a page with a folded corner (core/documents/kind-icons.ts, shared with the tab icon). */

@@ -1050,7 +1050,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       // The page shows v2 in place, so the verdicts are on it: no Review v2 step.
       await expect.poll(() => shownVersion(a)).toBe("v2");
       await expect
-        .poll(() => verdicts.getByRole("button").allTextContents())
+        .poll(() => verdicts.locator("button:not(.rv-explain-toggle)").allTextContents())
         .toEqual(["Approve v2", "Request changes on v2", "Show changes since v1"]);
       expect(await banner(a)).not.toContain("was published while you were reviewing");
       await verdicts.getByRole("button", { name: "Show changes since v1" }).click();
@@ -1494,7 +1494,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await page.getByRole("tab", { name: "Review" }).click();
       const verdicts = page.locator(".rv-panel .rv-verdict");
       await expect
-        .poll(() => verdicts.getByRole("button").allTextContents())
+        .poll(() => verdicts.locator("button:not(.rv-explain-toggle)").allTextContents())
         .toEqual(["Approve v3", "Request changes on v3", "Show changes since v1"]);
       expect(await banner(page)).not.toContain("was published while you were reviewing");
       await verdicts.getByRole("button", { name: "Show changes since v1" }).click();

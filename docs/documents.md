@@ -1447,10 +1447,16 @@ what the router will start.
   parts such as `screens/`) and, after confirming, says under the bar what it
   rejected and what the plan still waits for. The Review tab shows a next-step card (the one main button for the
   state: review, choose, or nothing once approved) and, below it, the other
-  actions under Plan and **Owner actions**. Owner actions lists the everyday
-  ones first (Edit reviewers, Mark finished, Mark replaced by…, Reopen for
-  review), then Force approve, Archive and **Make this set a gate** (or
-  **Remove the gate**) last, each with one line on what it does. Each of those
+  actions under Plan and **Owner actions**. Owner actions puts the everyday
+  ones first as one row of buttons (Edit reviewers, Mark finished, Mark replaced
+  by…), each named in a line below the row; then Reopen for review, Force
+  approve, Archive and **Make this set a gate** (or **Remove the gate**), each a
+  button over its own line on what it does. The ⓘ beside the Owner actions
+  heading, and the one on the verdict buttons' row, folds those lines away for
+  someone who knows them; a folded ⓘ shows the word "Explanations" to bring them
+  back. Lines start shown, the choice is kept in that browser only, and the lines
+  for Force approve and Reopen, and any line about the document's router or its
+  situation, never fold. Each of those
   (choose, reject, force approve, reviewers, reopen, archive) is a confirm step
   that has the Review tab to itself until it is confirmed or cancelled.
 - **Reopen**: a writer reopens an approved or rejected document. Reopen for
