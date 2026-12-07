@@ -3,7 +3,7 @@ import { inputsNotOpenedText } from "../../core/documents/agent-input-words.js";
 import { z } from "zod";
 import { isLocked } from "../../core/documents/review-state.js";
 import { DRAFT_PART_OF_NOTE, draftPartOfText } from "../../core/documents/draft-part-of.js";
-import { NO_VERDICT_TEXT } from "../../core/documents/reviewer-chip.js";
+import { NO_VERDICT_ENDED_TEXT, NO_VERDICT_TEXT } from "../../core/documents/reviewer-chip.js";
 import { briefOfSet } from "../../core/work/feature-names.js";
 import {
   basedOnText,
@@ -388,7 +388,7 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
   for (const r of view.reviewers) {
     const verdict =
       r.verdict === "none"
-        ? NO_VERDICT_TEXT.toLowerCase()
+        ? (view.workState ? NO_VERDICT_ENDED_TEXT : NO_VERDICT_TEXT).toLowerCase()
         : `${r.verdict} v${r.versionNumber}${r.current ? "" : " (older version)"}`;
     // A note saved after the document written from this one was started (#721 change 2): the page's words.
     const late =
@@ -421,6 +421,8 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
       `Final approver ${owner ? `${view.finalApprover.principalId} ` : ""}${JSON.stringify(view.finalApprover.name)}`,
     );
   // The label is text an agent or person chose: reviewText only, never the structure.
+  // Reject on an approved loop document: until when it is offered (#721 R8-3), the page's words.
+  if (view.rejectWindow) lines.push(view.rejectWindow);
   if (view.label) lines.push(`Label: ${JSON.stringify(view.label)}`);
   // A draft whose set has moved on (draft-part-of.ts): the page's state words; the title is text.
   if (view.partOf) lines.push(`${draftPartOfText(JSON.stringify(view.partOf))}. ${DRAFT_PART_OF_NOTE}`);

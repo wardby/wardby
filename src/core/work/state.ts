@@ -748,6 +748,13 @@ export const projectDoneText = (started: string | null): string =>
 export const COMPLETED_LABEL = WORK_STATE_LABELS.completed;
 /** The sentence of a document whose work was stopped or marked done (#721 recovery 4). */
 export const WORK_ENDED_SENTENCE = "No one is being asked any more.";
+/** How stopped work goes on (#721 R8-3): said on its documents, which offer no review actions while it is stopped. */
+export const STOPPED_RESUME_TEXT = "Reopen it from Projects to work on it again.";
+/**
+ * Reject on an approved document of a loop (#721 R8-3): offered only until the stage after it starts, and said so.
+ * `nextStage` is the router's declared next stage, else "the next stage".
+ */
+export const rejectWindowText = (nextStage: string): string => `Reject is available until ${nextStage} starts.`;
 /** Work a person marked done (#721 R7-1): who, before WORK_ENDED_SENTENCE. Names only; the reason stays on the event. */
 export const wrappedUpByText = (name: string): string => `Wrapped up by ${name}.`;
 /**
@@ -927,7 +934,7 @@ export function documentStateLine(f: StateFacts): StateLine {
   // Said how it ended (#721 R7-1): who wrapped it up, never a count of approvals it no longer waits for.
   if (f.workState === "completed")
     return line(COMPLETED_LABEL, f.workStateBy ? `${wrappedUpByText(f.workStateBy)} ${ended}` : ended);
-  if (f.workState === "stopped") return line(WORK_STATE_LABELS.stopped, ended);
+  if (f.workState === "stopped") return line(WORK_STATE_LABELS.stopped, `${ended} ${STOPPED_RESUME_TEXT}`);
   if (f.workState) return line(WORK_STATE_LABELS[f.workState], null);
 
   // On hold: its owner decides (rewrite, or review as is); while its agent rewrites it, that is what happens now. The

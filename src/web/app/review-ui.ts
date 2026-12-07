@@ -1515,6 +1515,9 @@ export class ReviewPanel {
     section(this.options() ? "Options" : "Plan", plan);
     // What Reject does, where Reject is (the same words as under the verdict buttons).
     if (can.reject) out.at(-1)?.append(h("p", { class: "rv-verdict-help rv-reject-note muted" }, REJECT_MEANING_TEXT));
+    // On an approved loop document, until when Reject stays (#721 R8-3): it goes once the next stage starts.
+    if (can.reject && r.rejectWindow)
+      out.at(-1)?.append(h("p", { class: "rv-verdict-help rv-reject-window muted" }, r.rejectWindow));
     const manage: HTMLElement[] = [];
     // Each with one line saying what happens: who is asked, what starts or stops (#721 D3).
     const withLine = (button: HTMLElement, what: string) =>

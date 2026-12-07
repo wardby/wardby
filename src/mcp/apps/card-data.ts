@@ -138,7 +138,7 @@ export async function documentCard(
     myVerdict: mine === "approved" || mine === "changes_requested" ? mine : null,
     reviewers: review.reviewers.map((r) => ({
       name: r.name,
-      chip: reviewerChip(r),
+      chip: reviewerChip({ ...r, ended: Boolean(review.workState) }),
       me: r.me,
       verdict: r.verdict,
       older: r.verdict !== "none" && !r.current,

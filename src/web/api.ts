@@ -573,6 +573,8 @@ export function reviewJson(view: ReviewView) {
       ...(r.noteLate ? { noteLate: r.noteLate } : {}),
       // A verdict changed after it was started (#721 recovery 2): "changed after …".
       ...(r.verdictLate ? { verdictLate: r.verdictLate } : {}),
+      // Stopped or done work (#721 R8-3): no verdict is coming, so the chip says "No verdict", not "yet".
+      ...(view.workState ? { ended: true } : {}),
     })),
     // The document written from this one (late-note wording): title, owner and agent names, readers of it only.
     writtenFrom: view.writtenFrom,
@@ -585,6 +587,8 @@ export function reviewJson(view: ReviewView) {
     stageFrom: view.stageFrom ?? null,
     // The one state line (#721 proposal 2): the label every surface shows and the review panel's sentence.
     stateLine: view.stateLine,
+    // Reject on an approved loop document: until when it is offered (#721 R8-3). Absent otherwise.
+    ...(view.rejectWindow ? { rejectWindow: view.rejectWindow } : {}),
     // Why a finished brief can no longer be taken back (#721 X3): the owner's, agent names only.
     ...(view.takeBackTooLate ? { takeBackTooLate: view.takeBackTooLate } : {}),
     // Adding to a finished brief once too late to take back, and what finishing its edit does (#721 R6-8): the owner's.

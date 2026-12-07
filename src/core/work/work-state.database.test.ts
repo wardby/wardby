@@ -1165,7 +1165,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     // Its review was open: its reviewers read that their review is no longer needed (#721 R6-4).
     expect(view.stateLine).toMatchObject({
       label: "Stopped",
-      sentence: "No one is being asked any more: open reviews are no longer needed.",
+      // Stopped, not done (#721 R8-3): it says how to resume.
+      sentence:
+        "No one is being asked any more: open reviews are no longer needed. Reopen it from Projects to work on it again.",
     });
     expect((await listedStateLabels(db, [{ id, setId, state: "in_review" }])).get(id)).toBe("Stopped");
   });

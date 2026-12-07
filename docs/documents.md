@@ -702,7 +702,9 @@ queue; any new run attributed to a parked issue (a tracker issue event,
 answers `409 work_parked`, and a pull request review, `@mention` run or review-fix
 round on a pull request linked to it, which the check, reply or skipped round
 says, and a plan ticket build, which posts "did not start (`work_parked`)");
-`resume_stage`; and a native agent's
+`resume_stage`; a person's `force_approve_document`, `reject_document` and
+`submit_for_review` (the page offers none of them on such work, and a stopped
+document says "Reopen it from Projects to work on it again."); and a native agent's
 `doc_create`, `doc_publish_version`, `doc_finish`, `doc_set_label`,
 `doc_submit_for_review`, `doc_reply_to_thread`, `doc_resolve_thread`,
 `doc_pin`, `doc_recommend_gate`, `doc_set_gate_tier` and `doc_accept_gate` on

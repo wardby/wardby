@@ -1,0 +1,152 @@
+/**
+ * Ended work offers no meaningless actions (#721 R8-3) against real PostgreSQL: on stopped work the review view
+ * offers no Force approve, no Submit or reviewer edit and no Reject, and the server refuses them with work_parked; a
+ * stopped document says how to resume. Reject on an approved document is offered, with its window said, until the
+ * stage after it starts. Skipped without DATABASE_URL.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createPrismaClient } from "../db.js";
+import type { Viewer } from "./access.js";
+import { forceApprove, getReviewView, rejectDocument, reviewDocument, submitForReview } from "./review.js";
+import { createDocument } from "./service.js";
+import { rejectWindowText, STOPPED_RESUME_TEXT } from "../work/state.js";
+import { reviewJson } from "../../web/api.js";
+import { reviewPayload } from "../../mcp/tools/documents.js";
+
+describe.skipIf(!process.env.DATABASE_URL)(
+  "ended work offers no meaningless actions (database)",
+  { timeout: 30_000 },
+  () => {
+    const db = createPrismaClient();
+    const cipher = { keyId: () => "test", encrypt: async (x: string) => x, decrypt: async (x: string) => x };
+    const s = randomUUID().slice(0, 8);
+    const owner = `ew-owner-${s}`;
+    const reviewer = `ew-reviewer-${s}`;
+    const writer = `ew-writer-${s}`;
+    const router = `ew-router-${s}`;
+    const asOwner: Viewer = { kind: "principal", principalId: owner };
+
+    beforeAll(async () => {
+      for (const id of [owner, reviewer]) await db.principal.create({ data: { id, subject: id } });
+      const setting = { access: "write", reviewers: [], finalApproverId: null, maxNewPerRun: 20, plans: [] };
+      await db.agent.create({
+        data: {
+          id: writer,
+          name: writer,
+          systemPrompt: "t",
+          model: "t",
+          budgetUsd: 1,
+          ownerId: owner,
+          documentTools: setting,
+        },
+      });
+      await db.agent.create({
+        data: { id: router, name: router, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: owner, router: true },
+      });
+    });
+    afterAll(async () => {
+      await db.reviewJob.deleteMany({ where: { routerAgentId: router } });
+      await db.document.deleteMany({ where: { ownerId: owner } });
+      await db.documentSet.deleteMany({ where: { agentId: writer } });
+      await db.run.deleteMany({ where: { agentId: { in: [writer, router] }, parentRunId: { not: null } } });
+      await db.run.deleteMany({ where: { agentId: { in: [writer, router] } } });
+      await db.agent.deleteMany({ where: { id: { in: [writer, router] } } });
+      await db.principal.deleteMany({ where: { id: { in: [owner, reviewer] } } });
+      await db.$disconnect();
+    });
+
+    /** A loop's document in review, in its own set. */
+    const inReview = async () => {
+      const setId = (
+        await db.documentSet.create({
+          data: { agentId: writer, ownerId: owner, name: `ew-${randomUUID().slice(0, 6)}`, routerAgentId: router },
+        })
+      ).id;
+      const id = (
+        await createDocument(db, cipher, { ownerId: owner, title: "Overview", markdown: "# O", agentId: writer, setId })
+      ).id;
+      await submitForReview(db, cipher, { documentId: id, viewer: asOwner, reviewers: [reviewer] });
+      return { id, setId };
+    };
+    const stop = (setId: string) => db.documentSet.update({ where: { id: setId }, data: { workState: "stopped" } });
+
+    it("stopped work: the view has no force, no submit (Edit reviewers), no reject, and says how to resume", async () => {
+      const d = await inReview();
+      await stop(d.setId);
+      const view = await getReviewView(db, d.id, asOwner, cipher);
+      expect([view.can.force, view.can.submit, view.can.reject]).toEqual([false, false, false]);
+      expect(view.stateLine.sentence).toContain(STOPPED_RESUME_TEXT);
+      // The page and MCP get_document say the same: no promise of a verdict to come.
+      const page = reviewJson(view);
+      expect(page.reviewers.every((r) => "ended" in r && r.ended === true)).toBe(true);
+      const text = String(reviewPayload(view).reviewText);
+      expect(text).toContain(": no verdict");
+      expect(text).not.toContain("no verdict yet");
+      expect(text).toContain(STOPPED_RESUME_TEXT);
+    });
+
+    it("force_approve, reject and submit on stopped work are refused with work_parked", async () => {
+      const d = await inReview();
+      await stop(d.setId);
+      await expect(forceApprove(db, cipher, { documentId: d.id, viewer: asOwner, note: "go" })).rejects.toThrow(
+        "work_parked",
+      );
+      await expect(rejectDocument(db, cipher, { documentId: d.id, viewer: asOwner, note: "no" })).rejects.toThrow(
+        "work_parked",
+      );
+      await expect(
+        submitForReview(db, cipher, { documentId: d.id, viewer: asOwner, reviewers: [reviewer, owner] }),
+      ).rejects.toThrow("work_parked");
+    });
+
+    it("reject on an approved document is offered until the next stage starts, then not", async () => {
+      const d = await inReview();
+      await reviewDocument(db, cipher, {
+        documentId: d.id,
+        viewer: { kind: "principal", principalId: reviewer },
+        verdict: "approve",
+        versionNumber: 1,
+      });
+      let view = await getReviewView(db, d.id, asOwner, cipher);
+      expect(view.state).toBe("approved");
+      expect(view.can.reject).toBe(true);
+      expect(view.rejectWindow).toBe(rejectWindowText("the next stage"));
+      expect(reviewJson(view).rejectWindow).toBe(view.rejectWindow);
+      expect(String(reviewPayload(view).reviewText)).toContain(view.rejectWindow!);
+      // The router's run on its set started the next stage, which wrote its document.
+      const routerRun = (await db.run.create({ data: { agentId: router, status: "succeeded" } })).id;
+      await db.reviewJob.create({
+        data: {
+          reviewEventId: `ew-${randomUUID()}`,
+          routerAgentId: router,
+          routerRunId: routerRun,
+          outcome: "started",
+          setId: d.setId,
+        },
+      });
+      const child = (await db.run.create({ data: { agentId: writer, status: "running", parentRunId: routerRun } })).id;
+      const next = (
+        await db.documentSet.create({
+          data: {
+            agentId: writer,
+            ownerId: owner,
+            name: `ew-next-${s}-${randomUUID().slice(0, 4)}`,
+            routerAgentId: router,
+            createdByRunId: child,
+          },
+        })
+      ).id;
+      await createDocument(db, cipher, {
+        ownerId: owner,
+        title: "Critique",
+        markdown: "# C",
+        agentId: writer,
+        setId: next,
+      });
+      view = await getReviewView(db, d.id, asOwner, cipher);
+      expect(view.can.reject).toBe(false);
+      expect(view.rejectWindow ?? null).toBeNull();
+    });
+  },
+);

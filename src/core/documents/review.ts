@@ -73,6 +73,7 @@ import {
   type VerdictChangeFacts,
   type StageFromFacts,
   startedNothingNextText,
+  rejectWindowText,
 } from "../work/state.js";
 import { stageFromOf } from "./stage-from.js";
 import { handoffFacts, listedStateFacts } from "./state-facts.js";
@@ -89,7 +90,8 @@ import { loadContent } from "./files.js";
 import { formatFor } from "./formats/index.js";
 import { DOCUMENT_WRITE_ATTEMPTS, MAX_REVIEW_EVENTS, MAX_REVIEW_NOTE_CHARS, MAX_REVIEWERS } from "./limits.js";
 import { briefHandoffs, type BriefHandoff } from "./brief-handoff.js";
-import { briefEditLanding } from "./next-stage.js";
+import { briefEditLanding, stageAfterUnchecked } from "./next-stage.js";
+import { assertWorkWritable } from "../work/work-state.js";
 import { briefAdditionOf } from "./brief-addition.js";
 import { documentSecretValues, redactForDocumentAgent } from "./redact.js";
 import { redactExactSecretValues } from "../secret-spans.js";
@@ -100,6 +102,7 @@ import {
   countsNow,
   forceCounts,
   isEndedWork,
+  asWorkHold,
   isLocked,
   isReviewState,
   overriddenReviewerIds,
@@ -254,6 +257,8 @@ export interface ReviewView {
   state: ReviewState;
   /** Its set's work was stopped or marked done (#721 recovery 4): the state line says so. Absent otherwise. */
   workState?: "stopped" | "completed" | null;
+  /** Reject on an approved loop document: until when it is offered (#721 R8-3, rejectWindowText). Absent otherwise. */
+  rejectWindow?: string;
   /**
    * A finished brief its owner can no longer take back (#721 X3): why, in the page's words ("Too late: <router> already
    * started <agent>.", or "Too late to take back: <agent> is already working." while it writes). Absent or null
@@ -784,6 +789,9 @@ export async function submitForReview(
   const need = input.viewer.kind === "agent" ? "write" : "owner";
   await requireDocumentAccess(db, input.documentId, input.viewer, need);
   if (input.viewer.kind === "guest") throw new Error("document_access_denied");
+  // Parked, stopped or done work asks no one (#721 R8-3): no submit and no change of reviewers. A plan publish's own
+  // submits (deferRouting) are the publish's, checked where the run writes.
+  if (!input.deferRouting) await assertWorkWritable(db, { documentId: input.documentId });
   const by = input.viewer.kind === "principal" ? input.viewer.principalId : null;
   const refs = [...new Set(input.reviewers)];
   if (refs.length === 0 || refs.length > MAX_REVIEWERS) invalid();
@@ -1268,6 +1276,8 @@ export async function forceApprove(
   if (!docRow) throw new Error("document_not_found");
   const isApprover = docRow.finalApproverId === principalId && atLeast("document", access, "comment");
   if (access !== "owner" && !isApprover) throw new Error("document_review_forbidden");
+  // Parked, stopped or done work is decided by no one (#721 R8-3).
+  await assertWorkWritable(db, { documentId: input.documentId });
   await assertHoldOverride(db, input.documentId, access === "owner");
   if (input.note.trim() === "") invalid();
   const note = await storedNote(db, cipher, docRow.agentId, input.note);
@@ -1312,6 +1322,8 @@ export async function rejectDocument(
   if (access === "none") throw new Error("document_not_found");
   const docRow = await db.document.findUnique({ where: { id: input.documentId }, select: { agentId: true } });
   if (!docRow) throw new Error("document_not_found");
+  // Parked, stopped or done work is decided by no one (#721 R8-3).
+  await assertWorkWritable(db, { documentId: input.documentId });
   await assertHoldOverride(db, input.documentId, access === "owner");
   if (input.note.trim() === "") invalid();
   const note = await storedNote(db, cipher, docRow.agentId, input.note);
@@ -2527,6 +2539,15 @@ export async function getReviewView(
     ? await db.documentSet.findUnique({ where: { id: doc.set.id }, select: { workState: true } })
     : null;
   const endedWork = isEndedWork(setWork?.workState) ? setWork.workState : null;
+  // Parked, stopped or done work (#721 R8-3): no Force approve, Submit (or reviewer edit) or Reject is offered; the
+  // server refuses them with work_parked.
+  const workBlocked = asWorkHold(setWork?.workState ?? null) !== null;
+  // Reject on an approved loop document only until the stage after it starts (#721 R8-3), and said so.
+  const approvedInLoop = state === "approved" && !!routing?.router;
+  const rejectOffered =
+    canReject && !workBlocked && !(approvedInLoop && (await stageAfterUnchecked(db, documentId)) !== null);
+  const rejectWindow =
+    rejectOffered && approvedInLoop ? rejectWindowText(routing?.usuallyNext ?? "the next stage") : null;
   const routerStart = routing?.router && !written ? await routerStartedAt(db, documentId, rule.currentVersion) : null;
   for (const r of reviewerViews) {
     const row = reviewers.find((x) => x.id === r.id);
@@ -2659,17 +2680,22 @@ export async function getReviewView(
     myChange,
     stageFrom: !visitor && reviewerViews.some((r) => r.me) ? await stageFromOf(db, documentId, viewer) : null,
     workState: endedWork,
+    ...(rejectWindow ? { rejectWindow } : {}),
     can: {
-      submit: (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) && SUBMITTABLE.has(state),
+      submit:
+        !workBlocked &&
+        (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) &&
+        SUBMITTABLE.has(state),
       review: canReview,
       force:
+        !workBlocked &&
         FORCEABLE.has(state) &&
         !holdBars(owner) &&
         (owner ||
           (principalId !== null && principalId === doc.finalApproverId && atLeast("document", access, "comment"))),
       reopen: principalId !== null && REOPENABLE.has(state) && atLeast("document", access, "write"),
-      reject: canReject,
-      choose: canReject && (state === "approved" || canReview),
+      reject: rejectOffered,
+      choose: rejectOffered && (state === "approved" || canReview),
       archive: owner && state !== "archived",
       unarchive: owner && state === "archived",
       finish: canFinish,
