@@ -1514,6 +1514,21 @@ export function renderProjectRow(p: ProjectRowView, nav: WorkNav, api?: WorkApi)
             h("span", { class: "w-tracker muted" }, trackerName(p.issue.provider)),
           )
         : null,
+      // Ended work with no issue: Reopen at the top right of its Done projects row, on the name's line, as on its
+      // project page and the Done tab (critic round 10; moved off a line of its own, round 14).
+      p.canReopen && api
+        ? h(
+            "div",
+            { class: "w-actions p-head-actions" },
+            openWorkButton("completed", `project:${p.id}:reopen`, () => {
+              api.workState({ work: p.id }, "open").then(
+                () => nav.refresh(),
+                // The page's refresh shows the state it is really in; the refusal itself carries no content.
+                () => nav.refresh(),
+              );
+            }),
+          )
+        : null,
     ),
     renderStrip(p.strip.stages, nav.now(), (href, e) => navClick(nav, href)(e)),
     h("div", { class: "w-meta muted" }, ...meta),
@@ -1525,20 +1540,6 @@ export function renderProjectRow(p: ProjectRowView, nav: WorkNav, api?: WorkApi)
           markDoneButton("chain", `project:${p.id}:mark-done`, () =>
             markDoneDialog(api, { work: p.id }, p.name, "chain", () => nav.refresh()),
           ),
-        )
-      : null,
-    // Ended work with no issue: Reopen on its Done projects row too, as on its project page (critic round 10).
-    p.canReopen && api
-      ? h(
-          "div",
-          { class: "w-actions" },
-          openWorkButton("completed", `project:${p.id}:reopen`, () => {
-            api.workState({ work: p.id }, "open").then(
-              () => nav.refresh(),
-              // The page's refresh shows the state it is really in; the refusal itself carries no content.
-              () => nav.refresh(),
-            );
-          }),
         )
       : null,
   );

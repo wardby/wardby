@@ -1208,6 +1208,8 @@ describe("a Done projects row offers Reopen where its project page does (critic 
       (b) => b.textContent === WORK_STATE_OPEN_TEXT.completed.label,
     );
     expect(button).toBeDefined();
+    // Top right of the row, on the name's line (as on the project page and the Done tab), not a line of its own.
+    expect(button!.closest(".p-head")).not.toBeNull();
     button!.click();
     await Promise.resolve();
     await Promise.resolve();

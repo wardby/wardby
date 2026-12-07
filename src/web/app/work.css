@@ -392,6 +392,10 @@ a.w-issue:hover {
 .p-name:hover {
   color: var(--accent);
 }
+/* A Done projects row's Reopen: the right end of the name's line (the auto margin keeps the issue tag by the name). */
+.p-head .p-head-actions {
+  margin: 0 0 0 auto;
+}
 .p-row .w-meta {
   font-size: 0.82rem;
   margin-top: 0.3rem;
