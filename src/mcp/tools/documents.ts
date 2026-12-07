@@ -470,6 +470,8 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
     usuallyNext: view.routing?.usuallyNext ? { stageLabel: view.routing.usuallyNext } : null,
     // A draft brief whose project still runs (#721 critic check G4): its first stage; finish_document needs then.
     ...(view.routing?.finishProject ? { finishProject: view.routing.finishProject } : {}),
+    // With finishProject: its stages so far, first to current; finish_document then "redo" names one by setId.
+    ...(view.routing?.finishStages ? { finishStages: view.routing.finishStages } : {}),
     // A finished brief's hand-off (#721 proposal 1): ids and flags only; its words are the state line's.
     ...(view.routing?.handoff
       ? {
@@ -890,13 +892,17 @@ const finishArgs = z
     handAgain: z.boolean().optional(),
     takeBack: z.boolean().optional(),
     stopWork: z.boolean().optional(),
-    then: z.enum(["start_over", "keep"]).optional(),
+    then: z.enum(["start_over", "keep", "redo"]).optional(),
+    redoFrom: id.optional(),
   })
   .refine((a) => [a.handAgain, a.takeBack, a.stopWork, a.then].filter(Boolean).length <= 1, {
     message: "give at most one of handAgain, takeBack, stopWork, then",
   })
   .refine((a) => !((a.handAgain || a.takeBack || a.stopWork) && a.note !== undefined), {
     message: "handAgain, takeBack and stopWork take no note",
+  })
+  .refine((a) => (a.then === "redo") === (a.redoFrom !== undefined), {
+    message: 'then "redo" needs redoFrom (a setId of finishStages), and only it takes one',
   });
 const gateArgs = z.object({ setId: id, gate: z.boolean() });
 const gateTierArgs = z.object({ setId: id, tier: z.number().int().min(MIN_GATE_TIER).max(MAX_GATE_TIER).nullable() });
@@ -2086,7 +2092,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "finish_document",
     permission: "documents:write",
-    description: `Marks a draft you own as finished, without review: for working material the next stage reads, not work a person should decide. The review router is told, as after a submit: ${finishHandsToText("its review router")} Refused with document_finish_refused and a reason: state (it is not a draft), author (you do not own it), plan (a plan's document; a report's, review none, can be finished), status_page, or project_running (a brief whose project still runs: say then, below); an agent is also refused on gate and submitted, a person who owns the document is not. Publishing a new version of a finished document makes it a draft again. note (optional) is stored redacted with the event. handAgain: true hands a finished brief to its router again when its router's run on the newest finish started no agent (state.label "Handed to <router>", usuallyNext aside, and the reviewText's State line say "<router> ran and started no agent."); refused with not_needed otherwise. takeBack: true takes a finished brief you own back to a draft while its hand-off has started no agent: a routing job still pending is cancelled and a router run still going is stopped (when stop_run would let you stop it); a taken_back event is recorded. Refused with too_late once an agent was started (reviewText then says "Too late to take back: <agent> is already working." while that agent writes, and "Too late: <router> already started <agent>." once it has started a stage) or its router's run is going and you may not stop it. stopWork: true then stops the runs the router started, each only if stop_run would let you, then the router's run (stopping it also stops what it started, as stop_run does), leaving the brief finished; runsStopped and runsNotStopped count what was really stopped and what is still going; refused with not_needed when no agent was started. handoff.canTakeBack and handoff.canStopWork say which applies. Once too late, handoff.canAddToBrief is true and reviewText says how to add to the brief: publish_version a new version (it makes the brief a draft again). While the project it started still runs (a first stage neither stopped nor done, or its agent still writing; get_document finishProject names that stage), a person's finish_document must say what happens to it, else it is refused with project_running: then: "start_over" stops that project (every stage of it, and its runs, as Stop work does; runsStopped and runsNotStopped count the runs) and then hands the new version to the router as a first finish; then: "keep" leaves it running as it is and starts nothing: no stage goes on hold for the new version. An agent's finish always keeps it. Once that project ended, finish_document hands it to the router again, whose run is told what it already started. The draft's reviewText says which. Returns the review: reviewState, events; names and notes are in reviewText, wrapped as untrusted tool output.`,
+    description: `Marks a draft you own as finished, without review: for working material the next stage reads, not work a person should decide. The review router is told, as after a submit: ${finishHandsToText("its review router")} Refused with document_finish_refused and a reason: state (it is not a draft), author (you do not own it), plan (a plan's document; a report's, review none, can be finished), status_page, project_running (a brief whose project still runs: say then, below), or stage (redoFrom is not one of its stages); an agent is also refused on gate and submitted, a person who owns the document is not. Publishing a new version of a finished document makes it a draft again. note (optional) is stored redacted with the event. handAgain: true hands a finished brief to its router again when its router's run on the newest finish started no agent (state.label "Handed to <router>", usuallyNext aside, and the reviewText's State line say "<router> ran and started no agent."); refused with not_needed otherwise. takeBack: true takes a finished brief you own back to a draft while its hand-off has started no agent: a routing job still pending is cancelled and a router run still going is stopped (when stop_run would let you stop it); a taken_back event is recorded. Refused with too_late once an agent was started (reviewText then says "Too late to take back: <agent> is already working." while that agent writes, and "Too late: <router> already started <agent>." once it has started a stage) or its router's run is going and you may not stop it. stopWork: true then stops the runs the router started, each only if stop_run would let you, then the router's run (stopping it also stops what it started, as stop_run does), leaving the brief finished; runsStopped and runsNotStopped count what was really stopped and what is still going; refused with not_needed when no agent was started. handoff.canTakeBack and handoff.canStopWork say which applies. Once too late, handoff.canAddToBrief is true and reviewText says how to add to the brief: publish_version a new version (it makes the brief a draft again). While the project it started still runs (a first stage neither stopped nor done, or its agent still writing; get_document finishProject names that stage), a person's finish_document must say what happens to it, else it is refused with project_running. get_document finishStages lists its stages so far, first to current ({ setId, label, briefVersion: the brief version it was written from, or null when it never links the brief }). then: "keep" keeps going: the stage running now continues as is, stages after it read the new version, reviews already given still count, nothing new starts and no stage goes on hold. then: "redo" with redoFrom (a setId of finishStages) keeps the stages before that one and their reviews, stops that stage and every one after it (and their runs), and asks the router of the stage before again (a brief_changed event, its task naming the brief's new version), so it starts that stage again from the new version; redo from the first stage is start over; a stage not in finishStages is refused with stage. then: "start_over" stops that project (every stage of it, approved ones too, and its runs, as Stop work does) and then hands the new version to the router as a first finish. For redo and start_over, runsStopped and runsNotStopped count the runs. An agent's finish always keeps it. Once that project ended, finish_document hands it to the router again, whose run is told what it already started. The draft's reviewText says which. Returns the review: reviewState, events; names and notes are in reviewText, wrapped as untrusted tool output.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -2095,7 +2101,8 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         handAgain: { type: "boolean" },
         takeBack: { type: "boolean" },
         stopWork: { type: "boolean" },
-        then: { type: "string", enum: ["start_over", "keep"] },
+        then: { type: "string", enum: ["keep", "redo", "start_over"] },
+        redoFrom: { type: "string" },
       },
       required: ["documentId"],
     },
@@ -2112,12 +2119,18 @@ function registerContentTools(mcp: WardbyMcpServer): void {
           runsNotStopped: r.runsNotStopped,
         });
       }
-      if (input.then === "start_over") {
+      if (input.then === "start_over" || input.then === "redo") {
+        const then = input.then;
         const r = await mapped(() =>
           finishBrief(
             ctx.db,
             ctx.providers.secrets,
-            { ...who, then: "start_over", ...(input.note !== undefined ? { note: input.note } : {}) },
+            {
+              ...who,
+              then,
+              ...(input.redoFrom !== undefined ? { redoFrom: input.redoFrom } : {}),
+              ...(input.note !== undefined ? { note: input.note } : {}),
+            },
             { runStopper: ctx.providers.executor },
           ),
         );
@@ -2135,7 +2148,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
             : finishDocument(ctx.db, ctx.providers.secrets, {
                 ...who,
                 ...(input.note !== undefined ? { note: input.note } : {}),
-                ...(input.then ? { then: input.then } : {}),
+                ...(input.then === "keep" ? { then: input.then } : {}),
               }),
       );
       return textResult(reviewPayload(view));

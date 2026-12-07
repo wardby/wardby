@@ -50,7 +50,9 @@ export const FINISH_REFUSAL_TEXT: Record<FinishRefusal, string> = {
   not_needed:
     "Only a finished brief whose router's run started no agent is handed to its router again; this one's hand-off did not end that way.",
   project_running:
-    'The project this brief started is still running. Say what happens to it: then "start_over" stops it and starts over from this version; then "keep" keeps it running and starts nothing new.',
+    'The project this brief started is still running. Say what happens to it: then "keep" keeps going (the stage running now continues as is; stages after it use this version); then "redo" with redoFrom, a setId of get_document finishStages, keeps the stages before that one and builds it and the ones after it again from this version; then "start_over" stops everything and starts over from this version.',
+  stage:
+    "Redo names a stage of the project this brief started (get_document finishStages, the stages so far): this one is not.",
 };
 
 /** The refusal reason of a document_finish_refused error, or null for any other error. */

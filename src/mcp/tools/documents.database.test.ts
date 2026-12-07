@@ -2706,6 +2706,14 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
         expect(refused.text).toContain("document_finish_refused: project_running:");
         const both = await callOwner("finish_document", { documentId: brief, then: "keep", stopWork: true });
         expect(both.isError).toBe(true);
+        // Redo names a stage from finishStages (the stages so far); nothing else takes one.
+        expect(got.json.finishStages).toEqual([{ setId: set.id, label: "Directions", briefVersion: null }]);
+        expect((await callOwner("finish_document", { documentId: brief, then: "redo" })).isError).toBe(true);
+        const stray = await callOwner("finish_document", { documentId: brief, then: "keep", redoFrom: set.id });
+        expect(stray.isError).toBe(true);
+        const elsewhere = await callOwner("finish_document", { documentId: brief, then: "redo", redoFrom: "nope" });
+        expect(elsewhere.isError).toBe(true);
+        expect(elsewhere.text).toContain("document_finish_refused: stage:");
         const over = await callOwner("finish_document", { documentId: brief, then: "start_over" });
         expect(over.isError).toBe(false);
         expect(over.json.reviewState).toBe("finished");

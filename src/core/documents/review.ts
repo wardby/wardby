@@ -575,7 +575,16 @@ export function rejectablePlacement(doc: Placement) {
 
 /** Why Finish is refused (finish.ts), as the `cause` of document_finish_refused. */
 export type FinishRefusal =
-  "gate" | "submitted" | "state" | "author" | "plan" | "status_page" | "not_needed" | "too_late" | "project_running";
+  | "gate"
+  | "submitted"
+  | "state"
+  | "author"
+  | "plan"
+  | "status_page"
+  | "not_needed"
+  | "too_late"
+  | "project_running"
+  | "stage";
 
 /**
  * The Finish rule (#721): only the document's own agent, or the person who owns it, closes a draft as finished
