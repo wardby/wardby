@@ -1030,11 +1030,11 @@ describe("review states on a row", () => {
     expect(unpark.title).toBe(WORK_STATE_OPEN_TEXT.parked.help);
     expect(unpark.getAttribute("aria-description")).toBe(WORK_STATE_OPEN_TEXT.parked.help);
     expect(unpark.querySelector("svg.icon")).not.toBeNull();
-    // Stopped work keeps Reopen, the primary pill.
+    // Stopped work keeps Reopen, a quiet pill in a list (critic round 14: one filled primary per view, not per row).
     const stopped = mount(row({ workState: "stopped", workStateReason: "Done" }));
     const reopen = stopped.host.querySelector<HTMLButtonElement>('[data-focus-key="row:s1:work-reopen"]')!;
     expect(reopen.textContent).toBe("Reopen");
-    expect(reopen.className).toBe("pill primary");
+    expect(reopen.className).toBe("pill");
     // A stage a redo stopped, once its new copy is written: a link to the copy, never Reopen (critic round 13).
     const rebuilt = mount(
       row({
@@ -1208,6 +1208,7 @@ describe("a Done projects row offers Reopen where its project page does (critic 
       (b) => b.textContent === WORK_STATE_OPEN_TEXT.completed.label,
     );
     expect(button).toBeDefined();
+    expect(button!.className).toBe("pill");
     // Top right of the row, on the name's line (as on the project page and the Done tab), not a line of its own.
     expect(button!.closest(".p-head")).not.toBeNull();
     button!.click();

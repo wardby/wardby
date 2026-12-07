@@ -552,13 +552,15 @@ export function openWorkButton(
   state: "parked" | "stopped" | "completed",
   focusKey: string,
   onClick: () => void,
+  /** In a list (a row): a quiet pill, so a list of ended work never fills with primaries (critic round 14). */
+  inList = false,
 ): HTMLButtonElement {
   const { label, help } = WORK_STATE_OPEN_TEXT[state];
   return h(
     "button",
     {
       type: "button",
-      class: state === "parked" ? "pill neutral" : "pill primary",
+      class: state === "parked" ? "pill neutral" : inList ? "pill" : "pill primary",
       ...(help ? { title: help, aria: { description: help } } : {}),
       data: { focusKey },
       onClick,
@@ -1327,13 +1329,18 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       if (row.workState)
         append(
           actions,
-          openWorkButton(row.workState, key("work-reopen").focusKey, () => {
-            showStatus(null);
-            ctx.api.workState({ setId: row.id }, "open").then(
-              () => ctx.nav.refresh(),
-              (err: unknown) => showStatus({ text: workErrorMessage(err) }),
-            );
-          }),
+          openWorkButton(
+            row.workState,
+            key("work-reopen").focusKey,
+            () => {
+              showStatus(null);
+              ctx.api.workState({ setId: row.id }, "open").then(
+                () => ctx.nav.refresh(),
+                (err: unknown) => showStatus({ text: workErrorMessage(err) }),
+              );
+            },
+            true,
+          ),
         );
       else if (!row.state.done && !row.state.archived)
         append(
@@ -1520,13 +1527,18 @@ export function renderProjectRow(p: ProjectRowView, nav: WorkNav, api?: WorkApi)
         ? h(
             "div",
             { class: "w-actions p-head-actions" },
-            openWorkButton("completed", `project:${p.id}:reopen`, () => {
-              api.workState({ work: p.id }, "open").then(
-                () => nav.refresh(),
-                // The page's refresh shows the state it is really in; the refusal itself carries no content.
-                () => nav.refresh(),
-              );
-            }),
+            openWorkButton(
+              "completed",
+              `project:${p.id}:reopen`,
+              () => {
+                api.workState({ work: p.id }, "open").then(
+                  () => nav.refresh(),
+                  // The page's refresh shows the state it is really in; the refusal itself carries no content.
+                  () => nav.refresh(),
+                );
+              },
+              true,
+            ),
           )
         : null,
     ),
