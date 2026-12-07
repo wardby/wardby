@@ -13,7 +13,7 @@ import { createDocument } from "../documents/service.js";
 import { linkWork } from "./issue-links.js";
 import { getProject, listProjects } from "./projects.js";
 import { listWork, type WorkList } from "./rows.js";
-import { setWorkState, WRAP_UP_STOP_REASON } from "./work-state.js";
+import { completionBlockers, setWorkState, stageUnfinished, WRAP_UP_STOP_REASON } from "./work-state.js";
 import { runFailed } from "./run-failed.js";
 import { closedReviewText } from "./waiting-summary-text.js";
 import { STOPPED_RESUME_TEXT, WORK_ENDED_REVIEW_SENTENCE } from "./state.js";
@@ -121,6 +121,23 @@ describe.skipIf(!process.env.DATABASE_URL)("Mark project done wraps up (database
       data: { reviewEventId: event.id, setId: open, routerAgentId: router, routerRunId: run.id, outcome: "started" },
     });
     for (const setId of [done, open]) await linkWork(db, { setId }, item.id, "person");
+    // The approved stage's writer still running after its document was approved (the happy path's Proposal, whose
+    // agent had not exited yet): nothing in it waits on anyone, so it stays Done.
+    const writing = await db.run.create({ data: { agentId: writer, status: "running" } });
+    await db.documentSet.update({ where: { id: done }, data: { createdByRunId: writing.id } });
+    // And its approval's router job still waiting to start (marked done right after the last verdict).
+    const approval = await db.documentReviewEvent.create({
+      data: { documentId: doneDoc, kind: "approved", fromState: "in_review", toState: "approved", versionNumber: 1 },
+    });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: approval.id,
+        setId: done,
+        routerAgentId: router,
+        outcome: "settling",
+        settleUntil: new Date(Date.now() + 60_000),
+      },
+    });
 
     // Offered to the owner while a stage is open (not only once every stage is done).
     const key = { issue: { provider: "jira", key: item.key } };
@@ -129,6 +146,10 @@ describe.skipIf(!process.env.DATABASE_URL)("Mark project done wraps up (database
     const before = (await listWork(db, riley, { tab: "waiting", cipher })) as WorkList;
     expect(before.rows.some((r) => r.id === open)).toBe(true);
 
+    // Runs still going on it (they end a moment after the wrap-up's stop, as a real executor's do): it is still done.
+    expect(await completionBlockers(db, [done])).toBeGreaterThan(0);
+    expect(await stageUnfinished(db, done)).toBe(false);
+    expect(await stageUnfinished(db, open)).toBe(true);
     const runs = await setWorkState(
       db,
       cipher,

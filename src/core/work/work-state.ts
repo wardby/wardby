@@ -429,7 +429,7 @@ export async function setWorkState(
     const reason = await redact([...new Set([...issueAgents, ...(await agentsOf([setId]))])]);
     // A wrap-up marks Done only a stage nothing in it waits on (critic round 10): one still in review, sent back, a
     // draft or being written is stopped, so it never reads as accepted. Its reason is the person's, else a fixed one.
-    const unfinished = wrapUp && (await completionBlockers(db, [setId])) > 0;
+    const unfinished = wrapUp && (await stageUnfinished(db, setId));
     const applied = await applyToSet(db, cipher, {
       setId,
       state: unfinished ? "stopped" : state,
@@ -505,6 +505,27 @@ export async function completionBlockers(
   ]);
   return open + openLone + [...working.values()].filter((m) => m.status !== "failed").length;
 }
+
+/**
+ * Whether a stage is unfinished when its project is marked done (critic round 10, happy path round 13): a document in
+ * it is still open (a draft, in review, sent back), or an agent is at work on it and nothing in it was closed yet
+ * (approved, finished or carried on). A run still ending on a stage whose document was approved (its writer not yet
+ * exited, or its router deciding after the verdict) leaves it Done: the wrap-up stops that run anyway.
+ */
+export async function stageUnfinished(db: PrismaClient, setId: string): Promise<boolean> {
+  const where = { removedFromPlan: false, OR: [{ setId }, { planSet: { is: { setId } } }] };
+  if ((await db.document.count({ where: { ...where, reviewState: { in: OPEN_STATES } } })) > 0) return true;
+  const closed = await db.document.count({ where: { ...where, reviewState: { in: CLOSED_DONE_STATES } } });
+  if (closed > 0) return false;
+  const working = await workingOnSets(db, [setId]);
+  return [...working.values()].some((m) => m.status !== "failed");
+}
+
+/**
+ * A stage's documents that mean it was done: approved (by people, or an agent's accept), finished by its author, or
+ * replaced (carried into a later stage).
+ */
+const CLOSED_DONE_STATES = ["approved", "finished", "replaced"];
 
 /**
  * Issue-less work by its first set (#721 Mark project done for work started from a brief): every set the viewer's
