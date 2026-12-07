@@ -81,7 +81,7 @@ A native agent started this way needs `documentTools` when the router was given 
 
 ## What the router can find later
 
-A router with `documentTools` lists, in `doc_list`, the documents made by the agents it started and by the agents those started, with `read` access. Each row names its set (`set.id`, `set.name`) and option label, and `doc_list` `set` (a set's name or id) keeps one set's documents. That lets a router check whether a stage already has work before it starts an agent, so a repeated approval or request does not start a second paid run. A document its owner only linked to the router (`link_document`) is not listed: it must have been made in the router's own runs.
+A router with `documentTools` lists, in `doc_list`, the documents made by the agents it started and by the agents those started, with `read` access. Each row names its set (`set.id`, `set.name`) and option label, and `doc_list` `set` (a set's name or id) keeps one set's documents. That lets a router check whether a stage already has work before it starts an agent, so a repeated approval or request does not start a second paid run. Each row, and `doc_get`, also carries `basedOn`, the brief the set's work started from (`id` and `pagePath`; `null` when none or when the agent cannot read the brief): match a set to its brief by `basedOn`, never by the set's name, since two projects' set names can start alike. A document its owner only linked to the router (`link_document`) is not listed: it must have been made in the router's own runs.
 
 ## Limits
 

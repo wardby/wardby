@@ -17,6 +17,8 @@ import { reviewPayload } from "../../mcp/tools/documents.js";
 import { reviewJson } from "../../web/api.js";
 import { crumbsFor } from "./crumbs.js";
 import { briefOfSet } from "./feature-names.js";
+import { handleDocumentTool } from "../document-tools.js";
+import { agentGranteeKey } from "../grants.js";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import type { McpProviders } from "../../mcp/context.js";
@@ -605,6 +607,43 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     expect(got.reviewText).toContain(`${basedOnText(JSON.stringify(title))}.`);
     expect(got).not.toHaveProperty("basedOn.title");
     expect((await getDocumentOverMcp(other, doc).catch(() => ({}))) as object).not.toHaveProperty("basedOn");
+    // An agent's doc_list and doc_get name the brief too, so a router matches a set to its brief by id, not by name;
+    // only when the agent can read the brief.
+    const reader = `br-reader-${s}`;
+    await db.agent.create({
+      data: {
+        id: reader,
+        name: reader,
+        systemPrompt: "p",
+        model: "m",
+        budgetUsd: 1,
+        ownerId: owner,
+        documentTools: { access: "read", reviewers: ["x"], finalApproverId: null, maxNewPerRun: 5, plans: [] },
+      },
+    });
+    const grant = (resourceId: string) =>
+      db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId,
+          granteeKind: "agent",
+          granteeAgentId: reader,
+          granteeKey: agentGranteeKey(reader),
+          level: "read",
+        },
+      });
+    const ctx = { db, cipher, agentId: reader, runId: (await db.run.create({ data: { agentId: reader } })).id };
+    const tool = async (name: string, args: object) =>
+      JSON.parse(await handleDocumentTool(name, JSON.stringify(args), ctx)) as Record<string, any>;
+    await grant(doc);
+    expect((await tool("doc_list", { set: setId })).documents[0].basedOn).toBeNull();
+    expect((await tool("doc_get", { documentId: doc })).basedOn).toBeNull();
+    await grant(b);
+    const ref = { id: b, pagePath: `/d/${b}` };
+    expect((await tool("doc_list", { set: setId })).documents[0].basedOn).toEqual(ref);
+    expect((await tool("doc_get", { documentId: doc })).basedOn).toEqual(ref);
+    // The brief itself, outside any set, is based on nothing.
+    expect((await tool("doc_get", { documentId: b })).basedOn).toBeNull();
   });
 
   /** get_document over MCP as `principalId`: the JSON result. */

@@ -2379,6 +2379,10 @@ those started (read access; a document its owner only linked to it with
 `link_document` is not included), each row with its set (`set.id`, `set.name`)
 and option label; `doc_list` `set` (a name or id) keeps one set's documents, so
 a router can check whether a stage already has work before it starts an agent.
+Each row, and `doc_get`, also carries `basedOn`: the brief the set's work
+started from (`id` and `pagePath`; `null` outside a set, for a set no brief
+started, or when the agent cannot read the brief). Match a set to its brief by
+`basedOn`, never by the set's name: two projects' set names can start alike.
 A native agent it starts needs `documentTools` when the router was
 given documents, else the start is refused with
 `review_route_target_no_documents` (a `request_work` run has none, so any

@@ -70,3 +70,39 @@ export async function briefOfSet(
   if (!brief || (await documentAccess(db, brief.id, viewer)) === "none") return null;
   return brief;
 }
+
+/**
+ * The brief each set's work started from, for the sets among `setIds` (#721 R7 fix 7): its chain back to the first set,
+ * whose root run is a job on a brief. Ids only, not archived, and only a brief the viewer can read. For agent tools
+ * (doc_list, doc_get), so a router tells which brief a set came from without matching names.
+ */
+export async function briefIdsOfSets(
+  db: PrismaClient,
+  setIds: readonly string[],
+  viewer: Viewer,
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const ids = [...new Set(setIds)];
+  if (ids.length === 0) return out;
+  const chains = await walkChains(db, ids);
+  const firstOf = new Map<string, string>();
+  for (const [setId, c] of chains) if (!c.issue) firstOf.set(setId, c.firstSetId);
+  if (firstOf.size === 0) return out;
+  const briefOf = await briefsOfRootRuns(db, await rootRunsOfSets(db, [...new Set(firstOf.values())]));
+  const live = new Set(
+    (
+      await db.document.findMany({
+        where: { id: { in: [...new Set(briefOf.values())] }, reviewState: { not: "archived" } },
+        select: { id: true },
+      })
+    ).map((b) => b.id),
+  );
+  const readable = new Map<string, boolean>();
+  for (const [setId, first] of firstOf) {
+    const brief = briefOf.get(first);
+    if (!brief || !live.has(brief)) continue;
+    if (!readable.has(brief)) readable.set(brief, (await documentAccess(db, brief, viewer)) !== "none");
+    if (readable.get(brief)) out.set(setId, brief);
+  }
+  return out;
+}
