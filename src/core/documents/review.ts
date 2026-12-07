@@ -90,7 +90,7 @@ import { loadContent } from "./files.js";
 import { formatFor } from "./formats/index.js";
 import { DOCUMENT_WRITE_ATTEMPTS, MAX_REVIEW_EVENTS, MAX_REVIEW_NOTE_CHARS, MAX_REVIEWERS } from "./limits.js";
 import { BRIEF_EDIT_HELD_OUTCOME, briefHandoffs, type BriefHandoff } from "./brief-handoff.js";
-import { briefEditLanding, briefLiveProject, stageAfterUnchecked } from "./next-stage.js";
+import { briefLiveProject, stageAfterUnchecked } from "./next-stage.js";
 import { assertWorkWritable } from "../work/work-state.js";
 import { briefAdditionOf } from "./brief-addition.js";
 import { documentSecretValues, redactForDocumentAgent } from "./redact.js";
@@ -426,11 +426,6 @@ export interface ReviewRoutingView {
    * the review router hook reads it).
    */
   finishRoutes: boolean;
-  /**
-   * A brief whose finish would land on its running project (#721 R8-4, next-stage.ts briefEditLanding): the label of
-   * the stage that goes on hold instead (finishRoutes is then false). Absent otherwise.
-   */
-  finishHeldBy?: string;
   /**
    * A draft brief whose project still runs (#721 critic check G4, next-stage.ts briefLiveProject): its first stage's
    * label. Finishing asks its owner first: stop it and start over, or keep it running (finishRoutes is then false).
@@ -1988,11 +1983,6 @@ async function routingView(
     !doc.planSet && doc.set && doc.option
       ? { setId: doc.set.id, option: doc.option, members: await groupMembers(db, doc.set.id, doc.option) }
       : null;
-  // A brief whose edit lands on its running project hands nothing on when finished (#721 R8-4): the hook's rule.
-  const finishHeldBy =
-    router !== null && !doc.planSet && !doc.set && doc.reviewState === "draft"
-      ? ((await briefEditLanding(db, documentId))?.label ?? null)
-      : null;
   const finishProject =
     router !== null && !doc.planSet && !doc.set && doc.reviewState === "draft"
       ? ((await briefLiveProject(db, documentId))?.label ?? null)
@@ -2008,7 +1998,6 @@ async function routingView(
       : [];
   const finishRoutes =
     router !== null &&
-    finishHeldBy === null &&
     finishProject === null &&
     !(group && (await groupStillOpen(db, { ...group, exceptId: documentId })));
   const finishJobEventId =
@@ -2109,7 +2098,6 @@ async function routingView(
     usuallyNext,
     handoff,
     finishRoutes,
-    ...(finishHeldBy !== null ? { finishHeldBy } : {}),
     ...(finishProject !== null ? { finishProject } : {}),
     ...(keptFinishes.length ? { keptFinishes } : {}),
     finishJobEventId,

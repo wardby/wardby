@@ -12,7 +12,6 @@ import {
   addToBriefText,
   briefEditHoldText,
   briefHeldDraftText,
-  briefWorkHeldDraftText,
   handAgainAfterEditText,
 } from "./brief-addition-words.js";
 import { finishDocument } from "./finish.js";
@@ -190,8 +189,6 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
     expect(view.handAgainAfterEdit).toBe(briefHeldDraftText("Directions", 2));
     // Its draft is not offered "Finish and hand to <router>": finishing hands nothing on (Fable I2).
     expect(view.routing?.finishRoutes).toBe(false);
-    expect(view.routing?.finishHeldBy).toBe("Directions");
-    expect(reviewPayload(view).finishHeldBy).toBe("Directions");
     // Finishing asks first (critic check G4): start over or keep it running.
     expect(view.routing?.finishProject).toBe("Directions");
     expect(view.handAgainAfterEdit).not.toContain("hands it to");
@@ -203,7 +200,7 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
     expect(view.addToBrief).toBe(briefEditHoldText("Directions"));
   });
 
-  it("the agent still writing before any stage: an edit holds its work, never handed on again", async () => {
+  it("the agent still writing before any stage: finishing an edit asks first, never handed on again", async () => {
     const id = await brief(`Brief: still writing ${s}`);
     await finishDocument(db, cipher, { documentId: id, viewer: asOwner });
     await started(id, "running");
@@ -217,6 +214,8 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
       expectedNumber: 1,
     });
     view = await getReviewView(db, id, asOwner, cipher);
-    expect(view.handAgainAfterEdit).toBe(briefWorkHeldDraftText(2));
+    expect(view.handAgainAfterEdit).toBe(briefHeldDraftText("the work", 2));
+    expect(view.handAgainAfterEdit).toContain("The work already started is still running");
+    expect(view.handAgainAfterEdit).not.toContain("on hold");
   });
 });

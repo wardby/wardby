@@ -76,10 +76,39 @@ async function originDocuments(db: Db, runId: string): Promise<string[]> {
   return [...docs].slice(0, DOCUMENTS_MAX);
 }
 
+/** How many stages up a chain of origins is followed (a project's brief above its later stages). */
+const STAGES_UP = 10;
+
+/**
+ * The origins of `runId` and, stage by stage, theirs (critic round 10): a Critique started from the Directions
+ * overview reaches the brief the Directions were started from too, so every page up the project hears it. Documents
+ * in `exclude` (the changed document's own set) are left out. At most DOCUMENTS_MAX in all.
+ */
+async function originsUp(db: Db, runId: string, exclude: ReadonlySet<string> = new Set()): Promise<string[]> {
+  const out = new Set<string>();
+  const seenSets = new Set<string>();
+  let runs = [runId];
+  for (let level = 0; level < STAGES_UP && runs.length > 0 && out.size < DOCUMENTS_MAX; level++) {
+    const found: string[] = [];
+    for (const r of runs)
+      for (const id of await originDocuments(db, r)) if (!exclude.has(id) && !out.has(id)) found.push(id);
+    for (const id of found.slice(0, DOCUMENTS_MAX - out.size)) out.add(id);
+    // The sets those origins sit in, made by a run: one stage further up.
+    const sets = found.length
+      ? await db.documentSet.findMany({
+          where: { documents: { some: { id: { in: found } } }, createdByRunId: { not: null } },
+          select: { id: true, createdByRunId: true },
+        })
+      : [];
+    runs = sets.filter((x) => !seenSets.has(x.id)).map((x) => (seenSets.add(x.id), x.createdByRunId!));
+  }
+  return [...out];
+}
+
 /** Tells the documents a router was asked about that `runId` (an agent it started, or below one) moved. Never throws. */
 export async function notifyOriginOfRun(db: Db, runId: string): Promise<void> {
   try {
-    for (const id of await originDocuments(db, runId)) await sendDocumentEvent(db, id, "review");
+    for (const id of await originsUp(db, runId)) await sendDocumentEvent(db, id, "review");
   } catch (err) {
     log.warn({ errorName: err instanceof Error ? err.name : typeof err }, "could not notify a run's origin");
   }
@@ -87,7 +116,7 @@ export async function notifyOriginOfRun(db: Db, runId: string): Promise<void> {
 
 /**
  * Tells the documents a router was asked about that `documentId`, a document in a set an agent it started made, changed
- * review state. Only the origin hears it (sent directly, never fanned out again), and never the document's own set.
+ * review state. Its origins up the project hear it (sent directly, never fanned out again), never its own set.
  * Never throws.
  */
 export async function notifyOriginOfDocument(db: Db, documentId: string): Promise<void> {
@@ -101,7 +130,7 @@ export async function notifyOriginOfDocument(db: Db, documentId: string): Promis
     const own = new Set(
       (await db.document.findMany({ where: { setId: doc.setId }, select: { id: true } })).map((d) => d.id),
     );
-    for (const id of await originDocuments(db, runId)) if (!own.has(id)) await sendDocumentEvent(db, id, "review");
+    for (const id of await originsUp(db, runId, own)) await sendDocumentEvent(db, id, "review");
   } catch (err) {
     log.warn({ errorName: err instanceof Error ? err.name : typeof err }, "could not notify a document's origin");
   }

@@ -1903,15 +1903,14 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       await settle();
     };
 
-    it("finishing v2 of a brief with a live project queues no router job", async () => {
+    it("finishing v2 of a brief with a live project queues no router job, and Keep holds nothing (critic round 10)", async () => {
       install();
       const { brief, overview } = await handedOff("Live brief");
       const before = calls.length;
       await finishV2(brief);
       expect(calls.length).toBe(before);
       expect(await db.reviewJob.count({ where: { documentId: brief, routerRunId: { not: null } } })).toBe(1);
-      const hold = await documentHold(db, overview);
-      expect(hold?.inputs.map((i) => [i.id, i.from, i.to])).toEqual([[brief, 1, 2]]);
+      expect(await documentHold(db, overview)).toBeNull();
     });
 
     // The decision is recorded when it is made (final review I2), so the brief never later reads as un-handed.
@@ -1924,7 +1923,6 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
         orderBy: { createdAt: "desc" },
       });
       expect(held.outcome).toBe(BRIEF_EDIT_HELD_OUTCOME);
-      expect(held.queuedDocumentIds).toEqual([overview]);
       // Keep, then the Directions are approved: the landing is gone, the record stays.
       await db.document.update({ where: { id: overview }, data: { reviewState: "approved" } });
       const view = await getReviewView(db, brief, as(owner), cipher);
@@ -1990,14 +1988,13 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       expect(await documentHold(db, overview)).toBeNull();
     });
     // Started from the brief by its router: written from it whether or not its text links it (critic check G2).
-    it("a first stage that never links the brief still holds the edit: nothing routes", async () => {
+    it("a first stage that never links the brief still keeps the edit from routing", async () => {
       install();
       const { brief, overview } = await handedOff("Unlinked first stage", { linkBrief: false });
       const before = calls.length;
       await finishV2(brief);
       expect(calls.length).toBe(before);
-      const hold = await documentHold(db, overview);
-      expect(hold?.inputs.map((i) => [i.id, i.from, i.to])).toEqual([[brief, 1, 2]]);
+      expect(await documentHold(db, overview)).toBeNull();
     });
     // A draft is never held (final review I6): it holds an edit only while its writer may still submit it.
     it("a first stage left as a draft with no writer running: keep starts nothing", async () => {

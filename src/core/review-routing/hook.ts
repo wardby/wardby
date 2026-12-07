@@ -28,7 +28,7 @@ import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "../wo
 import { redactExactSecretValues } from "../secret-spans.js";
 import { resolveRouter } from "./lineage.js";
 import { BRIEF_EDIT_HELD_OUTCOME, isBriefShape } from "../documents/brief-handoff.js";
-import { briefEditLanding, briefLiveProject } from "../documents/next-stage.js";
+import { briefLiveProject } from "../documents/next-stage.js";
 import { claimJob, continuedJob, countJobStart, routedIssue } from "./jobs.js";
 import { routerTask } from "./task.js";
 import { drainQueuedReviewJobs, reserveRouterSlot } from "./queue.js";
@@ -270,10 +270,8 @@ async function route(
         },
   );
   if (!routerAgentId) return;
-  let landing: Awaited<ReturnType<typeof briefEditLanding>>;
-  // A brief finished again while the project it started still runs (#721 R8-4, critic check G4): nothing is handed
-  // on, so no second project forks from it. Where the edit lands (next-stage.ts briefEditLanding) that first stage is
-  // on hold for the new version (hold.ts) and its owner chooses there to redo it or keep it; else the project runs on.
+  // A brief finished again while the project it started still runs (#721 critic check G4): nothing is handed on, so
+  // no second project forks from it, and the project runs on as it is (no stage goes on hold for the new version).
   // Its owner chose Keep, or an agent finished it; Start over stopped the project first (start-over.ts), so the
   // finish routes as a first one. Once the project ended, the finish routes as before.
   if (
@@ -281,7 +279,7 @@ async function route(
     !planSet &&
     kinds.every((k) => k === "finished") &&
     isBriefShape({ setId: null, planSetId: null, routerAgentId: doc.routerAgentId }) &&
-    ((landing = await briefEditLanding(db, doc.id)) !== null || (await briefLiveProject(db, doc.id)) !== null)
+    (await briefLiveProject(db, doc.id)) !== null
   ) {
     // Recorded when decided (final review I2): the brief's page reads its hand-off from the earlier finish, never as
     // a finish handed to nobody, and keeps reading it after the landing is gone. No router run: nothing starts.
@@ -292,7 +290,6 @@ async function route(
         routerAgentId,
         documentId: doc.id,
         outcome: BRIEF_EDIT_HELD_OUTCOME,
-        queuedDocumentIds: landing?.documentId ? [landing.documentId] : [],
       },
       update: {},
     });

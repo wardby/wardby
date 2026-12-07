@@ -15,10 +15,9 @@ import {
   addToBriefText,
   briefEditHoldText,
   briefHeldDraftText,
-  briefWorkHeldDraftText,
   handAgainAfterEditText,
 } from "./brief-addition-words.js";
-import { BRIEF_WORK_LABEL, briefEditLanding, briefLiveProject } from "./next-stage.js";
+import { briefLiveProject } from "./next-stage.js";
 
 export interface BriefAddition {
   addToBrief: string | null;
@@ -64,14 +63,7 @@ export async function briefAdditionOf(
       select: { currentVersion: { select: { number: true } } },
     });
     const n = current?.currentVersion?.number;
-    if (n !== undefined) {
-      const holds = (await briefEditLanding(db, input.documentId)) !== null;
-      return {
-        addToBrief: null,
-        handAgainAfterEdit:
-          stage === BRIEF_WORK_LABEL && holds ? briefWorkHeldDraftText(n) : briefHeldDraftText(stage, n, holds),
-      };
-    }
+    if (n !== undefined) return { addToBrief: null, handAgainAfterEdit: briefHeldDraftText(stage, n) };
   }
   const version = await finishVersion(db, h.finishedEventId);
   return version === null
@@ -88,11 +80,11 @@ async function finishVersion(db: PrismaClient, eventId: string): Promise<number 
 }
 
 /**
- * The label of the project the brief started that still runs (#721 R8-4, critic check G4, next-stage.ts
- * briefLiveProject): finishing an edit asks its owner to start over or keep it. Its held stage's label where the edit
- * lands (briefEditLanding). Null once that project ended: the finish then routes as before, and the earlier words
- * hold. The hand-off is unused (the rule reads the routing facts itself); kept for the signature.
+ * The label of the project the brief started that still runs (#721 critic check G4, next-stage.ts briefLiveProject):
+ * the stage running now. Finishing an edit asks its owner to start over or keep it. Null once that project ended: the
+ * finish then routes as before, and the earlier words hold. The hand-off is unused (the rule reads the routing facts
+ * itself); kept for the signature.
  */
 async function liveStage(db: PrismaClient, briefId: string, _h: BriefHandoff): Promise<string | null> {
-  return (await briefEditLanding(db, briefId))?.label ?? (await briefLiveProject(db, briefId))?.label ?? null;
+  return (await briefLiveProject(db, briefId))?.label ?? null;
 }

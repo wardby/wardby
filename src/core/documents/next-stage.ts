@@ -10,8 +10,7 @@
  */
 import type { PrismaClient, RunStatus } from "#prisma";
 import { documentAccess, type Viewer } from "./access.js";
-import { setInputIds } from "./set-inputs.js";
-import { reviewedDocumentOf } from "./started-from.js";
+import { REVIEWED, reviewedDocumentOf } from "./started-from.js";
 
 export interface StageAfter {
   setId: string;
@@ -128,14 +127,68 @@ async function candidates(db: Db, documentId: string): Promise<StageAfter[]> {
       })
     ).map((x) => x.id),
   );
+  // A stage whose agent is still writing it has no document to name yet unless one went to review (critic round 10): its
+  // first draft is not the stage ("Next: Direction A" while the overview is still being written).
+  const makers = await db.documentSet.findMany({
+    where: { id: { in: started.map((x) => x.setId) } },
+    select: { id: true, createdByRunId: true },
+  });
+  const runningMakers = new Set(
+    (
+      await db.run.findMany({
+        where: {
+          id: { in: makers.flatMap((m) => (m.createdByRunId ? [m.createdByRunId] : [])) },
+          status: { in: RUNNING_RUN },
+        },
+        select: { id: true },
+      })
+    ).map((r) => r.id),
+  );
+  const writing = new Set(
+    makers.filter((m) => m.createdByRunId && runningMakers.has(m.createdByRunId)).map((m) => m.id),
+  );
   for (const wantStopped of [false, true]) {
     for (const { setId } of started) {
       if (stopped.has(setId) !== wantStopped) continue;
       const d = await reviewedDocumentOf(db, setId);
-      if (d && !out.some((o) => o.documentId === d.id)) out.push({ setId, documentId: d.id, title: d.title });
+      if (!d || (writing.has(setId) && !REVIEWED.has(d.reviewState))) continue;
+      if (!out.some((o) => o.documentId === d.id)) out.push({ setId, documentId: d.id, title: d.title });
     }
   }
   return out;
+}
+
+/** How many stages a brief's project is followed to its current one. */
+const CHAIN_MAX = 20;
+
+/** The newest stage of the chain that starts at `first`: each stage after the one before, until there is none. */
+async function chainEnd(db: Db, first: StageAfter): Promise<StageAfter> {
+  const seen = new Set([first.setId]);
+  let current = first;
+  for (let i = 0; i < CHAIN_MAX; i++) {
+    const next = await stageAfterUnchecked(db, current.documentId);
+    if (!next || seen.has(next.setId)) break;
+    seen.add(next.setId);
+    current = next;
+  }
+  return current;
+}
+
+/**
+ * The current stage of the project a brief started (critic round 10): the stage after the brief, followed stage by
+ * stage to the newest. A brief's page names this as Next, so it follows the work rather than staying on the first
+ * stage. Null for a viewer who can't read it (as stageAfter), a share-link visitor or an agent.
+ */
+export async function briefCurrentStage(
+  db: Db & Parameters<typeof documentAccess>[0],
+  briefId: string,
+  viewer: Viewer,
+): Promise<StageAfter | null> {
+  if (viewer.kind !== "principal" || viewer.shareLinkId !== undefined) return null;
+  const first = await stageAfterUnchecked(db, briefId);
+  if (!first) return null;
+  const end = await chainEnd(db, first);
+  return (await documentAccess(db, end.documentId, viewer)) === "none" ? null : end;
 }
 
 /** The stage after `documentId`, without an access check: for core callers that already decided access. */
@@ -227,62 +280,19 @@ export async function briefLiveProject(db: Db, briefId: string): Promise<BriefLi
   ).map((r) => r.id);
   const running = runningRunIds.length > 0;
   if (live.length === 0 && !running) return null;
+  // Named by the stage running now (critic round 10), not the first: the Critique once the Directions moved on to it.
   const first = live[0];
-  const label = first
-    ? (first.stage ?? (await reviewedDocumentOf(db, first.id))?.title ?? BRIEF_WORK_LABEL)
-    : BRIEF_WORK_LABEL;
+  const reviewed = first ? await reviewedDocumentOf(db, first.id) : null;
+  const end =
+    first && reviewed ? await chainEnd(db, { setId: first.id, documentId: reviewed.id, title: reviewed.title }) : null;
+  const endSet =
+    end && end.setId !== first?.id
+      ? await db.documentSet.findUnique({ where: { id: end.setId }, select: { stage: true } })
+      : first;
+  const label = end ? (endSet?.stage ?? end.title) : BRIEF_WORK_LABEL;
   return { label, setIds: [...new Set(live.map((x) => x.id))], running, runningRunIds };
 }
 
-/** Where an edit of a handed-off brief lands (#721 R8-4): the stage it holds, by label, and its reviewed document. */
-export interface BriefEditLanding {
-  /** The stage's label: its set's stage label, else its reviewed document's title; "the work" before any stage. */
-  label: string;
-  setId: string | null;
-  documentId: string | null;
-}
-
-const OPEN_FOR_EDIT = new Set(["draft", "in_review", "changes_requested"]);
 const RUNNING_RUN: RunStatus[] = ["pending", "running"];
 /** The label of the work an edit lands on before any stage exists. */
 export const BRIEF_WORK_LABEL = "the work";
-
-/**
- * Where a new version of a handed-off brief lands (#721 R8-4), the one rule the routing hook (no second project), the
- * brief's words and Finish button, and the held stage's choices read. Its newest live first stage (not parked, stopped
- * or done) whose reviewed document is still open (draft, in review, changes requested) and was written from the brief
- * (the brief is among its set's inputs): that stage goes on hold for the new version, and its owner chooses there to
- * redo it or keep it. Before any stage exists, an agent its router started that is still running: its work is built
- * from the old version, and holds when it is submitted. Otherwise null: nothing could hold the edit (the stage was
- * approved, declined, parked, or the project ended), so a finish routes as before and the router is told what it
- * already started.
- */
-export async function briefEditLanding(
-  db: Db & Pick<PrismaClient, "documentFile">,
-  briefId: string,
-): Promise<BriefEditLanding | null> {
-  const runs = await routerRunsOf(db, briefId, null);
-  if (runs.length === 0) return null;
-  const running = async () =>
-    (await db.run.count({ where: { parentRunId: { in: runs }, status: { in: RUNNING_RUN } } })) > 0;
-  const started = await setsStartedBy(db, runs);
-  if (started.length === 0)
-    return (await running()) ? { label: BRIEF_WORK_LABEL, setId: null, documentId: null } : null;
-  const sets = await db.documentSet.findMany({
-    where: { id: { in: started.map((x) => x.setId) } },
-    select: { id: true, workState: true, stage: true },
-  });
-  const byId = new Map(sets.map((x) => [x.id, x]));
-  const first = started.map((x) => byId.get(x.setId)).find((x) => x && x.workState === null);
-  if (!first) return null;
-  const reviewed = await reviewedDocumentOf(db, first.id);
-  if (!reviewed)
-    return (await running()) ? { label: first.stage ?? BRIEF_WORK_LABEL, setId: first.id, documentId: null } : null;
-  const doc = await db.document.findUnique({ where: { id: reviewed.id }, select: { reviewState: true } });
-  if (!doc || !OPEN_FOR_EDIT.has(doc.reviewState)) return null;
-  // A draft is never held (final review I6): it lands only while an agent the router started may still submit it.
-  if (doc.reviewState === "draft" && !(await running())) return null;
-  const members = (await db.document.findMany({ where: { setId: first.id }, select: { id: true } })).map((m) => m.id);
-  if (!(await setInputIds(db, members)).includes(briefId)) return null;
-  return { label: first.stage ?? reviewed.title, setId: first.id, documentId: reviewed.id };
-}

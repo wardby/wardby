@@ -159,6 +159,62 @@ describe.skipIf(!process.env.DATABASE_URL)("origin events (database)", { timeout
     expect(await eventsFor(b, from)).toEqual([]);
   });
 
+  // Critic round 10: the brief named the Directions as Next all through the Critique, live, since only the stage the
+  // Critique was started from heard of it. Every stage up to the brief hears it.
+  it("a document in a later stage notifies the stage it was started from and the brief above it", async () => {
+    const b = await brief(`Brief chain ${s}`);
+    const run = await child(await routerRunFor(b));
+    const dirs = (
+      await db.documentSet.create({
+        data: { agentId: writer, ownerId: owner, name: `oe-dirs-${s}`, routerAgentId: router, createdByRunId: run },
+      })
+    ).id;
+    const overview = (
+      await createDocument(db, cipher, {
+        ownerId: owner,
+        title: "Overview chain",
+        markdown: "# O\n",
+        agentId: writer,
+        runId: run,
+        setId: dirs,
+      })
+    ).id;
+    const critRouter = (await db.run.create({ data: { agentId: router, status: "running" } })).id;
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: `oe-${randomUUID()}`,
+        routerAgentId: router,
+        routerRunId: critRouter,
+        outcome: "started",
+        setId: dirs,
+      },
+    });
+    const critRun = await child(critRouter);
+    let from = seen.length;
+    await notifyOriginOfRun(db, critRun);
+    expect(await eventsFor(b, from)).toEqual([{ documentId: b, kind: "review" }]);
+    const crit = (
+      await db.documentSet.create({
+        data: { agentId: writer, ownerId: owner, name: `oe-crit-${s}`, routerAgentId: router, createdByRunId: critRun },
+      })
+    ).id;
+    const critique = (
+      await createDocument(db, cipher, {
+        ownerId: owner,
+        title: "Critique chain",
+        markdown: "# C\n",
+        agentId: writer,
+        runId: critRun,
+        setId: crit,
+      })
+    ).id;
+    await new Promise((r) => setTimeout(r, 400));
+    from = seen.length;
+    await notifyDocumentChange(db, critique, "review");
+    expect(await eventsFor(b, from)).toEqual([{ documentId: b, kind: "review" }]);
+    expect(await eventsFor(overview, from)).toEqual([{ documentId: overview, kind: "review" }]);
+  });
+
   it("a document in a set no run made notifies only itself", async () => {
     const set = (await db.documentSet.create({ data: { agentId: writer, ownerId: owner, name: `oe-hand-${s}` } })).id;
     const d = (

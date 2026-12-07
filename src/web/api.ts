@@ -12,7 +12,8 @@
  */
 import { finishBrief, FINISH_THEN, type FinishThen } from "../core/documents/start-over.js";
 import { inputsAgentCouldNotOpen } from "../core/documents/input-reach.js";
-import { routedEver, stageAfter } from "../core/documents/next-stage.js";
+import { isBriefShape } from "../core/documents/brief-handoff.js";
+import { briefCurrentStage, routedEver, stageAfter } from "../core/documents/next-stage.js";
 import { briefFeatureNameOf, briefOfSet } from "../core/work/feature-names.js";
 import { draftPartOf, partOfTitle } from "../core/documents/draft-part-of.js";
 import { listedStateMarks } from "../core/documents/state-facts.js";
@@ -214,7 +215,9 @@ export async function documentPayload(
   // Read from what its router started (#721 R8-1); a chain people built with no router keeps the link rule.
   const nextStage = member
     ? (await routedEver(deps.db, documentId))
-      ? await stageAfter(deps.db, documentId, viewer).then((n) => (n ? { id: n.documentId, title: n.title } : null))
+      ? await (isBriefShape(document) ? briefCurrentStage : stageAfter)(deps.db, documentId, viewer).then((n) =>
+          n ? { id: n.documentId, title: n.title } : null,
+        )
       : await nextStageOf(deps, documentId, document.setId, viewer, review)
     : null;
   return {
@@ -642,7 +645,6 @@ export function reviewJson(view: ReviewView) {
           // group's finish, the server's clock, who each verdict waited for, and the last verdict's settle window.
           finishRoutes: view.routing.finishRoutes,
           // A brief's finish while its project runs (#721 R8-4, critic check G4): stage labels and event ids only.
-          ...(view.routing.finishHeldBy ? { finishHeldBy: view.routing.finishHeldBy } : {}),
           ...(view.routing.finishProject ? { finishProject: view.routing.finishProject } : {}),
           ...(view.routing.keptFinishes ? { keptFinishes: view.routing.keptFinishes } : {}),
           // What usually follows in its router's loop (redacted against the router's secret values; null without).

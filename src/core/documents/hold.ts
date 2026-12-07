@@ -33,7 +33,6 @@ import { changesWaitingDocs } from "./review-round.js";
 import { setInputIds } from "./set-inputs.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { isBriefShape } from "./brief-handoff.js";
-import { briefEditLanding, type BriefEditLanding } from "./next-stage.js";
 import { TERMINAL_RUN_STATUSES } from "../host-status.js";
 import type { HoldFacts } from "../work/state.js";
 
@@ -72,11 +71,6 @@ export interface DocumentHold {
   rewriting: { name: string; startedAt: Date; runId: string } | null;
   /** The last rewrite ended without a new version: its agent's name. */
   stoppedWithout: string | null;
-  /**
-   * Held by its brief's edit (#721 R8-4): it is the reviewed document of the first stage its brief's router started,
-   * and that brief is among its changed inputs. Its stage label, the brief and the brief's new version; else null.
-   */
-  brief: { inputId: string; stage: string; version: number } | null;
 }
 
 /** Read when called: a module-level Set could be built before host-status.js has evaluated (an import cycle). */
@@ -235,6 +229,9 @@ export async function documentHolds(
       const input = inputs.get(inputId);
       const current = input?.currentVersion?.number;
       if (!input || current === undefined) continue;
+      // A brief's new version holds nothing (critic round 10): finishing it asks its owner the one question, stop the
+      // running project and start over, or keep it running (start-over.ts). A second ask on the stage would undo it.
+      if (isBriefShape(input)) continue;
       const atWrite = versionAt(inputId, written);
       const candidates = [recorded[inputId], atWrite ?? undefined].filter((n): n is number => n !== undefined);
       if (candidates.length === 0) continue; // an input newer than this document: it was not written from it
@@ -319,9 +316,7 @@ export async function documentHolds(
         ).map((r) => [r.id, r])
       : [],
   );
-  const landings = new Map<string, Promise<BriefEditLanding | null>>();
   for (const x of drafts) {
-    const brief = await briefHolding(db, x.doc, x.inputs, (id) => inputs.get(id), landings);
     const agent = x.doc.agentId ? (agents.get(x.doc.agentId) ?? null) : null;
     const agentName = agent?.name ?? null;
     const after = sends.filter((t) => t.documentId === x.doc.id && t.sentAt && t.sentAt >= x.since);
@@ -339,40 +334,9 @@ export async function documentHolds(
       rewriting: running ? { name: running.agent.name, startedAt: running.startedAt, runId: running.id } : null,
       // A rewrite that wrote a version moved "written" past the cause, so a hold still here means it wrote none.
       stoppedWithout: !running && last && isTerminal(last.status) ? last.agent.name : null,
-      brief,
     });
   }
   return out;
-}
-
-/**
- * The brief behind a hold (#721 R8-4): a changed input of brief shape whose edit lands on this very document
- * (next-stage.ts briefEditLanding: its first stage's reviewed document, written from it and still open), the one rule
- * the routing hook and the brief's words read. The landing's label and the brief's new version; null otherwise.
- * `landings` caches each brief's landing across the held documents of one read.
- */
-async function briefHolding(
-  db: PrismaClient,
-  doc: { id: string },
-  changed: readonly HoldInput[],
-  inputOf: (
-    id: string,
-  ) =>
-    { setId: string | null; planSetId: string | null; routerAgentId: string | null; statusPage: boolean } | undefined,
-  landings: Map<string, Promise<BriefEditLanding | null>>,
-): Promise<DocumentHold["brief"]> {
-  for (const i of changed) {
-    const row = inputOf(i.id);
-    if (!row || !isBriefShape(row)) continue;
-    let landing = landings.get(i.id);
-    if (!landing) {
-      landing = briefEditLanding(db, i.id);
-      landings.set(i.id, landing);
-    }
-    const l = await landing;
-    if (l && l.documentId === doc.id) return { inputId: i.id, stage: l.label, version: i.to };
-  }
-  return null;
 }
 
 /**
@@ -471,11 +435,6 @@ export async function holdFacts(db: PrismaClient, hold: DocumentHold, viewer: Vi
     })),
     rewriting: hold.rewriting ? { name: hold.rewriting.name, startedAt: hold.rewriting.startedAt } : null,
     stoppedWithout: hold.stoppedWithout,
-    // Redo is the owner's (final review I5): only they see it and its closes line; to anyone else a send is a plain
-    // rewrite and the page says so.
-    ...(hold.brief && viewer && (await documentAccess(db, hold.documentId, viewer)) === "owner"
-      ? { brief: { stage: hold.brief.stage, version: hold.brief.version } }
-      : {}),
   };
 }
 

@@ -31,8 +31,6 @@ import {
   REWRITE_CONFIRM_TEXT,
   rewriteConfirmText,
   rewriteWithText,
-  redoStageText,
-  keepStageText,
   seeWhatDidText,
   SEND_ON_TEXT,
   TAKE_BACK_TEXT,
@@ -195,14 +193,14 @@ export function renderHeldRows(s: WaitingSummaryView, nav: WorkNav, actions: Hel
               ? h(
                   "button",
                   { type: "button", class: "link w-rewrite", onClick: () => confirm("rewrite") },
-                  a.hold.brief ? redoStageText(a.hold.brief.stage, a.hold.brief.version) : rewriteWithText(a.agent),
+                  rewriteWithText(a.agent),
                 )
               : h("span", { class: "w-no-rewrite" }, noRewriteText("", true)),
             actions
               ? h(
                   "button",
                   { type: "button", class: "link w-review-as-is", onClick: () => confirm("as_is") },
-                  a.hold.brief ? keepStageText(a.hold.brief.stage) : REVIEW_AS_IS_TEXT,
+                  REVIEW_AS_IS_TEXT,
                 )
               : null,
             // No Open beside it: the title link opens the document (#721 E2).

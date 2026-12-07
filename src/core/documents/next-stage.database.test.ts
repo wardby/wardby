@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import type { Viewer } from "./access.js";
 import { createDocument } from "./service.js";
-import { stageAfter, stageAfterUnchecked } from "./next-stage.js";
+import { briefLiveProject, stageAfter, stageAfterUnchecked } from "./next-stage.js";
 import { documentPayload } from "../../web/api.js";
 import type { WebDeps } from "../../web/context.js";
 import { writtenFrom } from "./late-notes.js";
@@ -66,7 +66,10 @@ describe.skipIf(!process.env.DATABASE_URL)("stage after a document (database)", 
     return id;
   };
   /** The writer run a router run started, for a review job on `job`. */
-  const startedFrom = async (job: { setId?: string; documentId: string }) => {
+  const startedFrom = async (
+    job: { setId?: string; documentId: string },
+    writerStatus: "succeeded" | "running" = "succeeded",
+  ) => {
     const routerRun = (await db.run.create({ data: { agentId: router, status: "succeeded" } })).id;
     await db.reviewJob.create({
       data: {
@@ -79,7 +82,7 @@ describe.skipIf(!process.env.DATABASE_URL)("stage after a document (database)", 
         documentId: job.setId ? null : job.documentId,
       },
     });
-    return (await db.run.create({ data: { agentId: writer, status: "succeeded", parentRunId: routerRun } })).id;
+    return (await db.run.create({ data: { agentId: writer, status: writerStatus, parentRunId: routerRun } })).id;
   };
   const stage = async (name: string, createdByRunId: string, workState: string | null = null) =>
     (
@@ -255,5 +258,38 @@ describe.skipIf(!process.env.DATABASE_URL)("stage after a document (database)", 
     // A draft written later links the brief too: the newest linking document, but not the stage.
     await doc("Direction A late", { setId: set, option: "A", markdown: `# A\n\n[brief](/d/${b})\n` });
     expect((await writtenFrom(db, b, as(owner)))?.id).toBe(overview);
+  });
+  it("brief page Next waits while the stage's agent is still writing its drafts (critic round 10)", async () => {
+    const web = { db, cipher } as unknown as WebDeps;
+    const b = await brief(`Brief: writing ${s}`);
+    const run = await startedFrom({ documentId: b }, "running");
+    const set = await stage(`writing-dirs-${s}`, run);
+    // Its agent wrote a first draft, not yet an option and not in review: not the stage's document.
+    await doc("Direction A writing", { setId: set });
+    expect((await documentPayload(web, b, as(owner), false)).nextStage).toBeUndefined();
+    const overview = await doc("Directions overview writing", { setId: set });
+    await db.document.update({ where: { id: overview }, data: { reviewState: "in_review" } });
+    expect((await documentPayload(web, b, as(owner), false)).nextStage?.id).toBe(overview);
+  });
+
+  it("brief page Next follows the project to its current stage, and the running label names it (critic round 10)", async () => {
+    const web = { db, cipher } as unknown as WebDeps;
+    const b = await brief(`Brief: current ${s}`);
+    const dirs = await stage(`current-dirs-${s}`, await startedFrom({ documentId: b }));
+    await db.documentSet.update({ where: { id: dirs }, data: { stage: "Directions" } });
+    const overview = await doc("Overview current", { setId: dirs });
+    await db.document.update({ where: { id: overview }, data: { reviewState: "approved" } });
+    expect((await briefLiveProject(db, b))?.label).toBe("Directions");
+    const crit = await stage(`current-crit-${s}`, await startedFrom({ setId: dirs, documentId: overview }));
+    await db.documentSet.update({ where: { id: crit }, data: { stage: "Critique" } });
+    const critique = await doc("Critique current", { setId: crit });
+    await db.document.update({ where: { id: critique }, data: { reviewState: "in_review" } });
+    expect((await documentPayload(web, b, as(owner), false)).nextStage).toEqual({
+      id: critique,
+      title: "Critique current",
+    });
+    expect((await briefLiveProject(db, b))?.label).toBe("Critique");
+    // The overview's own Next is still the stage after it.
+    expect((await documentPayload(web, overview, as(owner), false)).nextStage?.id).toBe(critique);
   });
 });

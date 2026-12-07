@@ -32,18 +32,12 @@ export const briefEditHoldText = (stage: string): string =>
   `${stage} is still running from this brief. To add to it, edit the brief: when you finish the new version, you choose to stop ${stage} and start over from it, or keep ${stage} running.`;
 
 /**
- * A brief edited while its project is still running, back in draft (#721 R8-4, critic check G4): finishing it asks
- * first. `version` is the edit's version; `holds` when keeping puts that first stage on hold for the edit.
+ * A brief edited while its project is still running, back in draft (#721 critic check G4, round 10): finishing it
+ * asks first. Kept, nothing goes on hold and nothing new starts. `stage` is the stage running now ("the work" before
+ * any); `version` is the edit's version.
  */
-export const briefHeldDraftText = (stage: string, version: number, holds = true): string =>
-  `${stage} is still running from an earlier version. Finishing v${version} asks you first: stop it and start over from v${version}, or keep it running${holds ? `, and ${stage} goes on hold for this edit so you can redo it or keep it` : ", and nothing new starts"}.`;
-
-/**
- * A brief edited while the agent its router started is still writing, before any stage is in review (#721 R8-4):
- * finishing it asks first; kept, that work goes on hold for the edit once it is in review. `version` is the edit's.
- */
-export const briefWorkHeldDraftText = (version: number): string =>
-  `The work already started is still running. Finishing v${version} asks you first: stop it and start over from v${version}, or keep it running, and it goes on hold for this edit once it is in review.`;
+export const briefHeldDraftText = (stage: string, version: number): string =>
+  `${stage === "the work" ? "The work already started" : stage} is still running from an earlier version. Finishing v${version} asks you first: stop it and start over from v${version}, or keep it running as it is and start nothing new.`;
 
 /** The finish step's heading and line for a brief whose project still runs (#721 critic check G4). */
 export const finishProjectRunningText = (stage: string, version: number): string =>

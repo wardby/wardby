@@ -21,7 +21,6 @@ import { listProjects } from "../work/projects.js";
 import { listWork, type WorkList } from "../work/rows.js";
 import { setWorkState } from "../work/work-state.js";
 import { heldRowText } from "../work/waiting-summary-text.js";
-import { keepStageText, redoStageText } from "../work/state.js";
 import {
   DOCUMENT_ON_HOLD_TEXT,
   dependentHoldText,
@@ -37,7 +36,7 @@ import {
 } from "../work/state.js";
 import type { Viewer } from "./access.js";
 import { createThread, principalNames } from "./comments.js";
-import { documentHold, holdFacts, routerHeldBy } from "./hold.js";
+import { documentHold, routerHeldBy } from "./hold.js";
 import { clearInputChange } from "./input-changed.js";
 import { lateNoteNotices, listInputThreads, sendWithInputThreads } from "./input-threads.js";
 import { chooseOption, forceApprove, getReviewView, reviewDocument, submitForReview } from "./review.js";
@@ -990,78 +989,19 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
       };
     };
 
-    it("labels on a brief-held overview are Redo the Directions from v2 and Keep the Directions", async () => {
+    it("editing the brief puts no stage on hold: its finish asks the one question (critic round 10)", async () => {
       const p = await project();
-      const view = await getReviewView(db, p.overview, as(owner), cipher);
-      expect(view.hold?.facts.brief).toEqual({ stage: "Directions", version: 2 });
-      expect(redoStageText("Directions", 2)).toBe("Redo the Directions from v2");
-      expect(keepStageText("Directions")).toBe("Keep the Directions");
-      const held = (await waiting(owner)).summary!.held!.find((h) => h.documentId === p.overview)!;
-      expect(held.hold.brief).toEqual({ stage: "Directions", version: 2 });
-      // A draft option of the same set, held by the same edit, is not the stage: no Redo on it (Fable I8).
-      expect((await documentHold(db, p.option))?.brief ?? null).toBeNull();
+      for (const id of [p.overview, p.option, p.critique, p.proposal]) expect(await documentHold(db, id)).toBeNull();
+      expect((await getReviewView(db, p.overview, as(owner), cipher)).hold ?? null).toBeNull();
+      expect(
+        (await waiting(owner)).summary?.held?.some((h) => [p.overview, p.critique].includes(h.documentId)) ?? false,
+      ).toBe(false);
     });
 
-    it("redo on a brief-held overview replaces the Critique and Proposal built on it", async () => {
+    it("a changed input that is not a brief still holds the stage built on it", async () => {
       const p = await project();
-      await sendWithInputThreads(db, deps, { documentId: p.overview, viewer: as(owner), threadIds: [], rewrite: true });
-      for (const id of [p.critique, p.proposal]) {
-        const d = await db.document.findUniqueOrThrow({
-          where: { id },
-          select: { reviewState: true, replacedById: true },
-        });
-        expect(d).toEqual({ reviewState: "replaced", replacedById: p.overview });
-      }
-      expect((await db.document.findUniqueOrThrow({ where: { id: p.overview } })).reviewState).toBe("in_review");
-      // Editing a handed-off brief never makes a second project: one open project holds its stages.
-      const open = (await listProjects(db, owner.id, { done: false })).rows.filter((r) => p.sets.includes(r.id));
-      expect(open).toHaveLength(1);
-    });
-
-    const stateOf = async (id: string) => (await db.document.findUniqueOrThrow({ where: { id } })).reviewState;
-
-    it("redo also replaces an approved later stage, recorded as redone, not carried (Fable I6, I7)", async () => {
-      const p = await project();
-      await db.document.update({ where: { id: p.critique }, data: { reviewState: "approved" } });
-      await sendWithInputThreads(db, deps, { documentId: p.overview, viewer: as(owner), threadIds: [], rewrite: true });
-      expect(await stateOf(p.critique)).toBe("replaced");
-      const e = await db.documentReviewEvent.findFirstOrThrow({
-        where: { documentId: p.critique, kind: "replaced" },
-        orderBy: { createdAt: "desc" },
-      });
-      expect(e.declinedBy).toBeNull();
-    });
-
-    it("only the owner's explicit Redo closes later stages: a plain send, or another writer's, closes nothing (Fable I4)", async () => {
-      const p = await project();
-      await sendWithInputThreads(db, deps, { documentId: p.overview, viewer: as(owner), threadIds: [] });
-      expect([await stateOf(p.critique), await stateOf(p.proposal)]).toEqual(["in_review", "in_review"]);
-      const q = await project();
-      await grant("document", q.overview, editor, "write");
-      await sendWithInputThreads(db, deps, {
-        documentId: q.overview,
-        viewer: as(editor),
-        threadIds: [],
-        rewrite: true,
-      });
-      expect([await stateOf(q.critique), await stateOf(q.proposal)]).toEqual(["in_review", "in_review"]);
-    });
-
-    it("Redo and its closes line are offered only to whom the server does them for (final review I5)", async () => {
-      const p = await project();
-      await grant("document", p.overview, editor, "write");
-      const hold = (await documentHold(db, p.overview))!;
-      expect((await holdFacts(db, hold, as(owner))).brief).toBeDefined();
-      // Another writer's send is a plain rewrite: their page says Rewrite, not Redo, and promises no closes.
-      expect((await holdFacts(db, hold, as(editor))).brief).toBeUndefined();
-    });
-
-    it("keep on a brief-held overview clears the hold and leaves the later stages as they are", async () => {
-      const p = await project();
-      await clearInputChange(db, { documentId: p.overview, viewer: as(owner) });
-      expect(await documentHold(db, p.overview)).toBeNull();
-      for (const id of [p.critique, p.proposal])
-        expect((await db.document.findUniqueOrThrow({ where: { id } })).reviewState).toBe("in_review");
+      await newVersion(p.overview, "# O v2");
+      expect(await documentHold(db, p.critique)).not.toBeNull();
     });
   });
 });

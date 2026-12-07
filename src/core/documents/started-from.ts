@@ -14,7 +14,7 @@ type Db = Pick<PrismaClient, "document" | "documentSet" | "reviewJob" | "run">;
 const ROOT_DEPTH = 4;
 const CLOSED_FOR_GOOD = ["archived", "replaced", "rejected"];
 /** States of a document that went to review: preferred over a draft or scratch document of the same set. */
-const REVIEWED = new Set(["in_review", "changes_requested", "approved", "finished"]);
+export const REVIEWED = new Set(["in_review", "changes_requested", "approved", "finished"]);
 
 /**
  * The document people review in a set: its oldest non-option, non-status-page document in review or past it, else its
@@ -24,14 +24,14 @@ const REVIEWED = new Set(["in_review", "changes_requested", "approved", "finishe
 export async function reviewedDocumentOf(
   db: Pick<PrismaClient, "document">,
   setId: string,
-): Promise<{ id: string; title: string } | null> {
+): Promise<{ id: string; title: string; reviewState: string } | null> {
   const docs = await db.document.findMany({
     where: { setId, option: null, statusPage: false, reviewState: { notIn: CLOSED_FOR_GOOD } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, title: true, reviewState: true },
   });
   const pick = docs.find((d) => REVIEWED.has(d.reviewState)) ?? docs[0];
-  return pick ? { id: pick.id, title: pick.title } : null;
+  return pick ? { id: pick.id, title: pick.title, reviewState: pick.reviewState } : null;
 }
 
 /** For each of `setIds`, the documents its router was started for (see the file comment); sets with none are absent. */

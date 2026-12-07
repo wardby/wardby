@@ -63,8 +63,6 @@ import {
   rewriteConfirmText,
   forceOnHoldText,
   rewriteWithText,
-  redoStageText,
-  keepStageText,
   verdictChangedAfterText,
   STOP_THE_WORK_TEXT,
   stopTheWorkConfirmText,
@@ -1420,7 +1418,7 @@ export class ReviewPanel {
     const name = routing.router.name;
     // Routed with its group, but that job is past the view's newest jobs: no outcome to show.
     if (viaGroup) return { lines: [handedWithGroupText(name)], pending: false };
-    if (routing.finishHeldBy) return { lines: [], pending: false };
+    if (routing.finishProject) return { lines: [], pending: false };
     if (routing.finishRoutes === false) return { lines: [`${groupWaitText(name)}.`], pending: false };
     // Measured on the server's clock (the view's `now`), never this browser's.
     const now = routing.now ? Date.parse(routing.now) : Date.now();
@@ -2349,9 +2347,7 @@ export class ReviewPanel {
         { class: "rv-actions" },
         hold.canRewrite && hold.agent
           ? this.button(
-              hold.facts.brief
-                ? redoStageText(hold.facts.brief.stage, hold.facts.brief.version)
-                : rewriteWithText(hold.agent),
+              rewriteWithText(hold.agent),
               () => {
                 this.holdConfirm = "rewrite";
                 this.render();
@@ -2361,7 +2357,7 @@ export class ReviewPanel {
           : null,
         hold.canReviewAsIs
           ? this.button(
-              hold.facts.brief ? keepStageText(hold.facts.brief.stage) : REVIEW_AS_IS_TEXT,
+              REVIEW_AS_IS_TEXT,
               () => {
                 this.holdConfirm = "as_is";
                 this.render();

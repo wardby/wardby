@@ -21,7 +21,7 @@
 import type { PrismaClient } from "#prisma";
 import type { SetInputView } from "../plans/set-view.js";
 import { readableInputs } from "./input-reach.js";
-import { documentAccess, requireDocumentAccess, type Viewer } from "./access.js";
+import { requireDocumentAccess, type Viewer } from "./access.js";
 import {
   assertSendable,
   assertSendAllowance,
@@ -55,10 +55,6 @@ import { lateNotes, type LateNoteNotice, type LateNoteView } from "./late-notes.
 import { documentHold, documentsOfHeldWork, type DocumentHold } from "./hold.js";
 import { recordRewriteAsked } from "./input-changed.js";
 import { assertWorkWritable } from "../work/work-state.js";
-import { closeStage, stageCloseRefusalOf } from "./close-stage.js";
-import { TERMINAL_RUN_STATUSES } from "../host-status.js";
-import { stageAfterUnchecked } from "./next-stage.js";
-import type { Cipher } from "./review.js";
 
 export { broughtIntoText, SENT_ON_REPLY } from "./input-thread-words.js";
 export { readableInputs } from "./input-reach.js";
@@ -426,29 +422,17 @@ async function claimRewrite(
     rewrite?: boolean;
   },
 ): Promise<SendResult> {
-  const { redo, ...out } = await db.$transaction(
-    async (tx): Promise<SendResult & { redo?: true }> => {
+  return db.$transaction(
+    async (tx): Promise<SendResult> => {
       await tx.$executeRaw`SELECT set_config('lock_timeout', ${`${REWRITE_LOCK_TIMEOUT_MS}ms`}, true)`;
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`wardby-rewrite:${input.documentId}`}))`;
       const hold = await documentHold(db, input.documentId);
       // Cleared while this ask waited (a Review as is, or the rewrite already wrote its version): a plain send.
       if (!hold) return sendNow(db, deps, input);
-      const sent = await rewriteHeldDocument(db, deps, input, hold);
-      // The owner's explicit Redo of a stage held by its brief's edit (#721 R8-4), with its run going (a retry finds
-      // that run and closes what is still open): the later stages built on it close, after the lock is released.
-      const redo =
-        input.rewrite === true &&
-        hold.brief !== null &&
-        input.viewer.kind === "principal" &&
-        // The same test the page uses to offer it (hold.ts holdFacts): the owner, or someone acting for them.
-        (await documentAccess(db, input.documentId, input.viewer)) === "owner" &&
-        !(TERMINAL_RUN_STATUSES as readonly string[]).includes(sent.status);
-      return redo ? { ...sent, redo: true } : sent;
+      return rewriteHeldDocument(db, deps, input, hold);
     },
     { maxWait: REWRITE_LOCK_TIMEOUT_MS, timeout: REWRITE_LOCK_TIMEOUT_MS * 3 },
   );
-  if (redo) await replaceLaterStages(db, deps.cipher, input.documentId, input.viewer);
-  return out;
 }
 
 type SendResult = {
@@ -512,42 +496,6 @@ async function rewriteHeldDocument(
   }
   await recordRewriteAsked(db, { documentId, viewer });
   return out;
-}
-
-/** How many stages after a redone one are followed (a loop that ran long). */
-const LATER_STAGES_MAX = 20;
-
-/**
- * Redo of a stage held by its brief's edit (#721 R8-4): every later stage built on it (the stage-after chain from the
- * held document) closes as replaced by it, reviews and all, so nothing reviewed is left standing on the old version.
- * Its router is not started: the redo writes the stage again and the loop carries on from there. A stage the viewer
- * may not close is left as it is (logged by error name only).
- */
-async function replaceLaterStages(db: PrismaClient, cipher: Cipher, heldId: string, viewer: Viewer): Promise<void> {
-  // The whole chain first: once a stage closes as replaced by the held document, the stage after it reads that
-  // replacement (the held document's own set), so the walk is done before anything closes.
-  const own = (await db.document.findUnique({ where: { id: heldId }, select: { setId: true } }))?.setId ?? null;
-  const seen = new Set<string>(own ? [own] : []);
-  const chain: string[] = [];
-  let from = heldId;
-  for (let i = 0; i < LATER_STAGES_MAX; i++) {
-    const next = await stageAfterUnchecked(db, from);
-    if (!next || seen.has(next.setId)) break;
-    seen.add(next.setId);
-    chain.push(next.setId);
-    from = next.documentId;
-  }
-  for (const setId of chain) {
-    try {
-      await closeStage(db, cipher, { setId, outcome: "replaced", byDocumentId: heldId, redo: true, viewer });
-    } catch (err) {
-      // The refusal's fixed reason and the set id only: never an error message.
-      log.warn(
-        { setId, reason: stageCloseRefusalOf(err), errorName: err instanceof Error ? err.name : typeof err },
-        "redo could not replace a later stage",
-      );
-    }
-  }
 }
 
 /** The send itself (see sendWithInputThreads). */
