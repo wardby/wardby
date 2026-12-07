@@ -151,6 +151,15 @@ describe.skipIf(!process.env.DATABASE_URL)("a draft whose set has moved on (data
     }
   });
 
+  it("a draft beside an overview that was accepted or carried on is part of it, never Working (#721 R7-8)", async () => {
+    const { ids } = await setWith(`Closed ${s}`, ["Overview", "Direction A"]);
+    const [overview, a] = ids;
+    await db.document.update({ where: { id: overview }, data: { reviewState: "approved" } });
+    expect((await draftPartOf(db, [a])).get(a)?.documentId).toBe(overview);
+    await db.document.update({ where: { id: overview }, data: { reviewState: "replaced" } });
+    expect((await draftPartOf(db, [a])).get(a)?.documentId).toBe(overview);
+  });
+
   it("a draft whose set an agent is working on (the router's run, or its child that has not published yet) is not 'part of'", async () => {
     const { set, ids } = await setWith(`Busy ${s}`, ["Direction B", "Direction A"]);
     const [bId, aId] = ids;

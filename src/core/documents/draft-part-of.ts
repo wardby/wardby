@@ -1,7 +1,7 @@
 /**
  * A draft whose set has moved on (#721 AA): another document of its native set has an open review round (in review,
  * or changes requested while that round is undecided: a reviewer still owes a verdict on its current version or its
- * router has not acted yet, undecided-rounds.ts), or a finish of another
+ * router has not acted yet, undecided-rounds.ts) or has closed it (approved, or carried on: #721 R7-8), or a finish of another
  * alternative of its own group already handed that group to its router after the draft's current version. No run is
  * writing the draft and no agent is working on its set (a live run of the draft's writer, of the set's router or below
  * either is Working, as before), so it reads
@@ -130,7 +130,12 @@ export async function draftPartOf(db: Db, ids: readonly string[]): Promise<Map<s
           m.reviewState === state &&
           (state !== "changes_requested" || undecided.has(m.id)),
       );
-    const inReview = sibling("in_review") ?? sibling("changes_requested");
+    // Or, once that round is over (#721 R7-8), the document it went through: accepted, or carried on by its loop. The
+    // draft never reads Working beside a closed overview: no run writes it and no agent works on the set.
+    const inReview =
+      sibling("in_review") ??
+      sibling("changes_requested") ??
+      (d.option === null ? (sibling("approved") ?? sibling("replaced")) : undefined);
     if (inReview) {
       out.set(d.id, { documentId: inReview.id, title: inReview.title, setName });
       continue;
