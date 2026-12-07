@@ -7,11 +7,11 @@ status: stable
 generated: { by: wardby-architect/gpt-6.1-sol, at: 2026-10-16T18:34:00.557Z }
 sources:
   - id: read
-    url: https://github.com/wardby/wardby/blob/744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be/src/coding-worker/artifact.ts#L12-L48
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/coding-worker/artifact.ts#L13-L51
   - id: skills
     url: https://github.com/wardby/wardby/blob/744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be/src/coding-worker/skills.ts#L43-L54
   - id: result
-    url: https://github.com/wardby/wardby/blob/744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be/src/providers/jobs/docker.ts#L1263-L1277
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/providers/jobs/docker.ts#L1581-L1596
 wardby:
   schema: 1
   roles: [builder, reviewer]
@@ -20,10 +20,10 @@ wardby:
     - id: read
       repo: github:wardby/wardby
       path: src/coding-worker/artifact.ts
-      lines: [12, 48]
+      lines: [13, 51]
       symbol: readBoundedRegularFile
-      sha: 744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be
-      spanHash: sha256:ce5173dc2723b798c03e33fcb780c5c4da5b2dd15f2b517c4db77fec841f788d
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:c019df9fe0a18b5e994939d89824529f4eb3f42946a489ee4d04073d1e928ea8
     - id: skills
       repo: github:wardby/wardby
       path: src/coding-worker/skills.ts
@@ -34,10 +34,10 @@ wardby:
     - id: result
       repo: github:wardby/wardby
       path: src/providers/jobs/docker.ts
-      lines: [1263, 1277]
+      lines: [1581, 1596]
       symbol: readResultArtifact
-      sha: 744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be
-      spanHash: sha256:da6466b5dc44b1de79f473668648048b3f3ef3f82a6cce61516e8bfa76efb996
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:865a03da4b9265ee794e455b5311770533b09f68829a08c88704cca0fb4a7d23
   confidence: high
 ---
 
@@ -45,8 +45,8 @@ The bounded reader opens without following a final symlink and without blocking 
 
 **What to do:** preserve descriptor checks and the bounded read together. Replacing them with a path stat followed by readFile reopens substitution and growth races even when the initial size was safe.
 
-[^read]: src/coding-worker/artifact.ts, lines 12-48.
+[^read]: src/coding-worker/artifact.ts, lines 13-51.
 
 [^skills]: src/coding-worker/skills.ts, lines 43-54.
 
-[^result]: src/providers/jobs/docker.ts, lines 1263-1277.
+[^result]: src/providers/jobs/docker.ts, lines 1581-1596.

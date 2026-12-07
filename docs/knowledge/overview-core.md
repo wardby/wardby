@@ -4,16 +4,18 @@ title: Run admission and execution
 description: Dispatch persists admitted work before executors drive native or coding runs and recovery settles orphans.
 tags: [execution, budgets, scheduling]
 status: stable
-generated: { by: wardby-architect/gpt-6.1-sol, at: 2026-10-17T08:22:13.475Z }
+generated: { by: wardby-architect/gpt-6.1-sol, at: 2026-12-07T06:07:16.578Z }
 sources:
   - id: schedule
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/core/scheduler.ts#L55-L82
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/core/scheduler.ts#L64-L95
   - id: dispatch
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/core/dispatch.ts#L634-L684
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/core/dispatch.ts#L1378-L1415
   - id: engine
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/core/engine-native.ts#L90-L156
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/core/engine-native.ts#L223-L260
   - id: finish
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/core/runner.ts#L499-L516
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/core/runner.ts#L734-L741
+  - id: durable
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/core/runner.ts#L2498-L2518
 wardby:
   schema: 1
   roles: [planner, builder, reviewer]
@@ -22,31 +24,38 @@ wardby:
     - id: schedule
       repo: github:wardby/wardby
       path: src/core/scheduler.ts
-      lines: [55, 82]
+      lines: [64, 95]
       symbol: claimDueRun
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
-      spanHash: sha256:73b642e5042e6553e4585eed6577d243f772826f7cf84a63a3b57a85d28318f5
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:cb605177c8f132eec33ee4249b74fe88025fa721fe467f9c6a7557cfb06ff73b
     - id: dispatch
       repo: github:wardby/wardby
       path: src/core/dispatch.ts
-      lines: [634, 684]
+      lines: [1378, 1415]
       symbol: dispatchRun
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
-      spanHash: sha256:2e9f0d8d431b6e7d2571f0126a39763be2f87f8ff2f0147a17c7fb69f144054e
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:24db960e1cfa075d099eb74057d0e3fe182803fccf04d96d3b38ff54441e0aa8
     - id: engine
       repo: github:wardby/wardby
       path: src/core/engine-native.ts
-      lines: [90, 156]
+      lines: [223, 260]
       symbol: NativeEngine.run
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
-      spanHash: sha256:c38a58677db93241b5ddb7ffd85cae0af88d69903f018d47ca6282c9bb402070
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:b990a0474ecceffd7c55ab69775dcf4066d0057a8d4e131c4d9ce3960e312f16
     - id: finish
       repo: github:wardby/wardby
       path: src/core/runner.ts
-      lines: [499, 516]
+      lines: [734, 741]
       symbol: finishRunClaimed
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
-      spanHash: sha256:258b0ccb1bf328fef95a5e459858eb3f02ecc3d600f6ff4a7aae562a6416936c
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:1e03e70d33a94e9077cd47327969c18f8d4783a07404c1feb5c4e82ce074606e
+    - id: durable
+      repo: github:wardby/wardby
+      path: src/core/runner.ts
+      lines: [2498, 2518]
+      symbol: durableDelegate
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:095ee27d580bf13ca17c344a9d4c8cbcc4736f548891e9db7a0f12f9b9904a47
   confidence: high
 ---
 
@@ -57,16 +66,18 @@ A run proceeds through these steps:
 1. A schedule, management call or event selects an agent and calls dispatch. Dispatch reads external declarations before persistence, then re-reads the agent inside the transaction.
 2. Dispatch records the run and execution snapshot. Coding admission resolves its reservation and profile; the native runner loads its effective execution context.
 3. The executor routes work to a native engine, isolated native worker or coding job. The native engine estimates input with tool definitions, checks budget before a model call, streams usage and invokes attached tools.
-4. Completion conditionally changes an active run and reads back the persisted result. Reconciliation handles abandoned managed executions and downstream status cleanup.[^dispatch][^engine][^finish]
+4. In-process delegation gates live in the attempt; gateway delegation keeps progress in a ledger and dispatches managed children under a transaction lock.[^durable] Completion conditionally changes an active run and reads back the persisted result. Reconciliation handles abandoned managed executions and downstream status cleanup.[^dispatch][^engine][^finish]
 
 Core orchestrates Run, delegation edges, budget reservations and integration state in [Prisma](overview-prisma.md). It receives [provider interfaces](overview-providers.md), exposes operations through [MCP](overview-mcp.md), and hands isolated execution to [native isolation](overview-sandbox.md) or [coding workers](overview-coding.md). See [runtime architecture](../architecture-runtime.md) for the process model.
 
-**What to do:** consult [schedule claims](schedule-claim-transaction.md), [delegation admission](delegation-admission-slots.md), [terminal-state ownership](terminal-run-first-writer.md) and [pricing races](run-pricing-first-writer.md) before changing admission or resume paths.
+**What to do:** consult [schedule claims](schedule-claim-transaction.md), [delegation admission](delegation-admission-slots.md), [durable delegation](durable-delegation-admission.md), [terminal-state ownership](terminal-run-first-writer.md) and [pricing races](run-pricing-first-writer.md) before changing admission or resume paths.
 
-[^schedule]: src/core/scheduler.ts, lines 55-82.
+[^schedule]: src/core/scheduler.ts, lines 64-95.
 
-[^dispatch]: src/core/dispatch.ts, lines 634-684.
+[^dispatch]: src/core/dispatch.ts, lines 1378-1415.
 
-[^engine]: src/core/engine-native.ts, lines 90-156.
+[^engine]: src/core/engine-native.ts, lines 223-260.
 
-[^finish]: src/core/runner.ts, lines 499-516.
+[^finish]: src/core/runner.ts, lines 734-741.
+
+[^durable]: src/core/runner.ts, lines 2498-2518.

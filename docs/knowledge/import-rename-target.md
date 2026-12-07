@@ -9,9 +9,9 @@ sources:
   - id: rename
     url: https://github.com/wardby/wardby/blob/744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be/src/import/preflight.ts#L38-L61
   - id: abort
-    url: https://github.com/wardby/wardby/blob/744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be/src/import/index.ts#L98-L106
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/import/index.ts#L99-L108
   - id: upsert
-    url: https://github.com/wardby/wardby/blob/744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be/src/import/create.ts#L134-L155
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/import/create.ts#L175-L200
 wardby:
   schema: 1
   roles: [builder, reviewer]
@@ -27,17 +27,17 @@ wardby:
     - id: abort
       repo: github:wardby/wardby
       path: src/import/index.ts
-      lines: [98, 106]
+      lines: [99, 108]
       symbol: runImport
-      sha: 744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be
-      spanHash: sha256:e7463bf861fefd8157eaa21c951c8f635fe2b41d25f80e4d77c500eae82021a4
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:74c197f4f6f1ee1828243ca0c277e054bc9d179f9a625ac852f0d4fcb1af021b
     - id: upsert
       repo: github:wardby/wardby
       path: src/import/create.ts
-      lines: [134, 155]
+      lines: [175, 200]
       symbol: createFromBundle
-      sha: 744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be
-      spanHash: sha256:010d97c925923a101c0cedb4d148e39f6ba70aec7b0f4e1d2355fddb4855e6a8
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:d935b2127bd8b4cd26155d805ae4d516a52086b4eb9aa3bcdfa76c3a8fff017f
   confidence: high
 ---
 
@@ -47,6 +47,6 @@ Preflight treats an occupied prefixed rename target as fatal even under the rena
 
 [^rename]: src/import/preflight.ts, lines 38-61.
 
-[^abort]: src/import/index.ts, lines 98-106.
+[^abort]: src/import/index.ts, lines 99-108.
 
-[^upsert]: src/import/create.ts, lines 134-155.
+[^upsert]: src/import/create.ts, lines 175-200.

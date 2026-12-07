@@ -7,9 +7,9 @@ status: stable
 generated: { by: wardby-architect/gpt-6.1-sol, at: 2026-10-16T18:34:00.557Z }
 sources:
   - id: settle
-    url: https://github.com/wardby/wardby/blob/744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be/src/providers/coding-proxy/prisma-ledger.ts#L274-L309
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/providers/coding-proxy/prisma-ledger.ts#L448-L496
   - id: totals
-    url: https://github.com/wardby/wardby/blob/744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be/src/providers/coding-proxy/prisma-ledger.ts#L316-L369
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/providers/coding-proxy/prisma-ledger.ts#L502-L551
 wardby:
   schema: 1
   roles: [builder, reviewer]
@@ -18,17 +18,17 @@ wardby:
     - id: settle
       repo: github:wardby/wardby
       path: src/providers/coding-proxy/prisma-ledger.ts
-      lines: [274, 309]
+      lines: [448, 496]
       symbol: complete
-      sha: 744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be
-      spanHash: sha256:1e1afa8d2b3ac5786e85308f314d76d5cb955b81a05320bad70d37ab398026d1
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:37e1324344f0be9918619f2c17e34bf950be21e169a03afbaf49f82d4ac00a0e
     - id: totals
       repo: github:wardby/wardby
       path: src/providers/coding-proxy/prisma-ledger.ts
-      lines: [316, 369]
+      lines: [502, 551]
       symbol: recomputeRunTotals
-      sha: 744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be
-      spanHash: sha256:f43cf2ec538c24cd65f4a454e6940007226750e06b3cb3ee6668f6ffe2b48a06
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:00e3e7c48214db9a04bd525d4ed2172cdafd64c638c4b4017f74c8d00336b217
   confidence: high
 ---
 
@@ -36,6 +36,6 @@ Completion locks the session before changing the request. Totals are assigned fr
 
 **Why:** settling an uncertain request can replace an estimate with actual usage. Incrementing would count both, while allowing a reporting-table failure to abort the transaction would discard the authoritative settlement. Keep ledger and Run writes authoritative and the per-model projection best effort.
 
-[^settle]: src/providers/coding-proxy/prisma-ledger.ts, lines 274-309.
+[^settle]: src/providers/coding-proxy/prisma-ledger.ts, lines 448-496.
 
-[^totals]: src/providers/coding-proxy/prisma-ledger.ts, lines 316-369.
+[^totals]: src/providers/coding-proxy/prisma-ledger.ts, lines 502-551.

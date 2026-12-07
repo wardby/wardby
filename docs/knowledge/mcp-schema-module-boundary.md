@@ -7,9 +7,9 @@ status: stable
 generated: { by: wardby-architect/gpt-6.1-sol, at: 2026-10-15T11:18:44.473Z }
 sources:
   - id: schema
-    url: https://github.com/wardby/wardby/blob/0cd83fece6e5dafbb229aee4c293953e354cb42d/src/mcp/server.ts#L55-L65
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/mcp/server.ts#L75-L89
   - id: registration
-    url: https://github.com/wardby/wardby/blob/0cd83fece6e5dafbb229aee4c293953e354cb42d/src/mcp/server.ts#L256-L263
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/mcp/server.ts#L328-L339
 wardby:
   schema: 1
   roles: [builder, reviewer]
@@ -18,17 +18,17 @@ wardby:
     - id: schema
       repo: github:wardby/wardby
       path: src/mcp/server.ts
-      lines: [55, 65]
+      lines: [75, 89]
       symbol: ToolSpec
-      sha: 0cd83fece6e5dafbb229aee4c293953e354cb42d
-      spanHash: sha256:bac668c827f34c5a3c952226092c734f54e2c50d0f66ac55a3c15a369b4cfb1b
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:5cc6356a1714c56954888cbe0bafd8c99c3b5178902d1444f0d581404445433d
     - id: registration
       repo: github:wardby/wardby
       path: src/mcp/server.ts
-      lines: [256, 263]
+      lines: [328, 339]
       symbol: factory
-      sha: 0cd83fece6e5dafbb229aee4c293953e354cb42d
-      spanHash: sha256:6d9cdfe4089e7c9f1be23fb35e8a348407bfc70a2dd611d04875f32ef287f0d3
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:7951dd8c04ab1e503b00b7fe8ff8d4ab5686dc219295ecc870f43e5ebf58bea0
   confidence: high
 ---
 
@@ -36,6 +36,6 @@ The SDK bundles its own Zod module instance, so matching the package version doe
 
 **What to do:** keep schemas crossing this seam as plain JSON; replacing the converter with an application Zod shape can break registration even without a version mismatch.
 
-[^schema]: src/mcp/server.ts, lines 55-65.
+[^schema]: src/mcp/server.ts, lines 75-89.
 
-[^registration]: src/mcp/server.ts, lines 256-263.
+[^registration]: src/mcp/server.ts, lines 328-339.
