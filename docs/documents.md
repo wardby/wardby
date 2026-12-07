@@ -397,25 +397,35 @@ at a time with **Show all (n)**:
   new version (a draft again). While the project the brief started is still
   running (a first stage not stopped or done, parked ones included, or an agent
   its router started still going), finishing the new version never starts a
-  second project beside it: **Finish v<n>** asks **Stop it and start over from
-  v<n>** (every stage of that project is stopped, with the reason "Started over
-  from a new version of its brief", and its runs still going that you may stop;
-  then v<n> is handed to the router as a first finish) or **Keep it running**
-  (the finish is recorded, nothing starts, no stage goes on hold for the new
-  version, and its card says "Kept the earlier work running: nothing new started
-  from this version."). The line beside **Add to the brief** and the draft's
-  Review tab say so first, naming the stage running now (the Critique once the
-  project reached it). A brief's new version never puts a stage on hold by
-  itself: this choice is the one decision. Once that project ended,
-  finishing the new version hands it to the router again, which is told what it
-  already started. Over MCP, `get_document`'s `handoff.canAddToBrief`, the same
-  lines in `reviewText`, and `finishProject` (the stage running now) on the
-  draft. A
-  person's `finish_document` on such a draft needs `then: "start_over"` (it
-  returns `runsStopped` and `runsNotStopped`) or `then: "keep"`, else it is
-  refused with `document_finish_refused` and `project_running`; an agent's
-  finish keeps the project, and the review router never starts beside a running
-  project whatever finished it.
+  second project beside it. **Finish v<n>** names the stage running now and the
+  brief version it was written from, and asks you to choose. **Keep going** (the
+  default): that stage continues as it is, the stages after it read v<n>, reviews
+  already given still count, and nothing new starts or goes on hold (its card
+  says "Kept the earlier work running: nothing new started from this
+  version."). **Redo from** a stage of the project so far: the stages before it
+  are kept with their reviews; that stage and every one after it are stopped,
+  with the reason "Built again from a new version of its brief", with their runs
+  still going that you may stop; the router of the stage before is asked again
+  (a `brief_changed` action naming the brief's new version) and starts that
+  stage again from v<n>. Redo from the first stage is start over. **Start over
+  with v<n>** (never the default): every stage of that project is stopped,
+  approved ones too, with the reason "Started over from a new version of its
+  brief", and its runs still going that you may stop; then v<n> is handed to the
+  router as a first finish. **Cancel** finishes nothing. The line beside **Add
+  to the brief** and the draft's Review tab say so first, naming the stage
+  running now (the Critique once the project reached it). A brief's new version
+  never puts a stage on hold by itself: this choice is the one decision. Once
+  that project ended, finishing the new version hands it to the router again,
+  which is told what it already started. Over MCP, `get_document`'s
+  `handoff.canAddToBrief`, the same lines in `reviewText`, and on the draft
+  `finishProject` (the stage running now) and `finishStages` (the stages so
+  far, each with `setId`, `label` and `briefVersion`). A person's
+  `finish_document` on such a draft needs `then: "keep"`, `then: "redo"` with
+  `redoFrom` (a `setId` of `finishStages`; any other is refused with `stage`),
+  or `then: "start_over"`; redo and start over return `runsStopped` and
+  `runsNotStopped`. Without `then` it is refused with `document_finish_refused`
+  and `project_running`; an agent's finish keeps the project, and the review
+  router never starts beside a running project whatever finished it.
   Each row has the feature's name (to its project view),
   its set name in grey, the project's stages up to the current one (done and
   current; stages still to come are not drawn), who it is with or waits on in
