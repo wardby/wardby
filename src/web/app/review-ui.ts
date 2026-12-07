@@ -126,6 +126,7 @@ import {
   stateControls,
   ASK_TO_REOPEN,
   openRebuiltText,
+  redoAskedText,
   ASK_TO_UNLOCK_BELOW,
   reviewerMayUnlock,
   askToReopen,
@@ -519,7 +520,8 @@ export class ReviewPanel {
     const r = this.review;
     const { banner } = this.host;
     clear(banner);
-    banner.className = `review-banner state-${r.state}`;
+    // Ended work's class (critic round 13): its dot reads as stopped or done, never as the review state it ended in.
+    banner.className = `review-banner state-${r.state}${r.workEnded ? ` work-${r.workEnded}` : ""}`;
     // The review status sits in the top bar beside the title: the state and its progress, opening the Review tab.
     append(
       banner,
@@ -698,6 +700,14 @@ export class ReviewPanel {
             "li",
             {},
             timeEl(j.at, relativeTime(j.at), { class: "rv-when" }),
+            // A redo's ask, on the brief it was redone from (critic round 13): why this router ran.
+            j.briefChanged
+              ? h(
+                  "div",
+                  { class: "rv-redo" },
+                  ` ${redoAskedText(j.routerName, j.briefChanged.stage, j.briefChanged.version)}`,
+                )
+              : null,
             // What the run decided, in one line from what it did (#721 change 7, core decisionText).
             j.decision ? h("div", { class: "rv-decision" }, ` ${j.decision}`) : null,
             ...(j.outcome === "started" && j.started.length

@@ -2126,6 +2126,10 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       await db.run.update({ where: { id: asking.routerRunId! }, data: { status: "running" } });
       const view = await getReviewView(db, p.brief, as(owner), cipher);
       expect(view.routing?.redoneFinishes).toEqual([{ eventId: finish.id, stage: "Critique" }]);
+      // Its Routing log shows the router asked to build the Critique again (critic round 13), named as a redo.
+      const redoJob = view.routing?.jobs.find((j) => j.briefChanged);
+      expect(redoJob?.briefChanged).toEqual({ stage: "Critique", version: 2 });
+      expect(redoJob?.eventId).not.toBe(finish.id);
       // Its add-to-brief line says the Critique is being built again, not that it still runs (critic round 11).
       expect(view.addToBrief).toBe(briefRebuildingText("Critique"));
       // Its state line names the redo, never "Directions started" alone (critic round 12).

@@ -43,6 +43,10 @@ export const isLockedReview = (r: { state: ReviewState; workEnded?: "stopped" | 
   isLockedState(r.state) || r.workEnded !== undefined;
 
 /** The lock banner of a stage a redo stopped (critic round 11): it is being built again, nothing to reopen. */
+/** A brief's Routing log entry for a redo's ask (critic round 13), before what the router decided. */
+export const redoAskedText = (router: string, stage: string, version: number): string =>
+  `Redo from ${stage} with v${version} of this brief: ${router} was asked to build it again.`;
+
 /** The link to a redone stage's new copy, on its banner and its work row (critic rounds 12, 13). */
 export const openRebuiltText = (title: string): string => `Open the new ${title}`;
 

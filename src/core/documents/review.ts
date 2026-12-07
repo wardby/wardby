@@ -473,6 +473,11 @@ export interface ReviewRoutingView {
     waitingFor: string[];
     /** What the run decided, in one line (work/state.ts decisionText); null while it has not run or was refused. */
     decision: string | null;
+    /**
+     * On a brief: a router asked on another stage because its owner redid a stage from this brief (start-over.ts
+     * brief_changed, critic round 13): the stage built again and the brief version. Absent on every other job.
+     */
+    briefChanged?: { stage: string; version: number };
   }[];
   /** The stage after this document's own in its router's declared loop (loopStages); null when none. */
   usuallyNext: string | null;
@@ -1867,10 +1872,19 @@ async function routingView(
     routerAgentId: true,
     queuedDocumentIds: true,
   } as const;
+  // A brief's redo asks the router of the stage before the one built again (critic round 13): its job is on that
+  // stage's document, and shows in the brief's log too, for a viewer who may read that document.
+  const redoAsks = set
+    ? new Map<string, { stage: string; version: number }>()
+    : await briefChangedAsks(db, documentId, viewer);
   // A brief's finish its own edit held ran no router (final review I2): its line is the hold's, not a routing row.
   const jobScope = {
     AND: [
-      set ? { OR: [{ documentId }, { setId: set.id }] } : { documentId },
+      set
+        ? { OR: [{ documentId }, { setId: set.id }] }
+        : redoAsks.size
+          ? { OR: [{ documentId }, { reviewEventId: { in: [...redoAsks.keys()] } }] }
+          : { documentId },
       { OR: [{ outcome: null }, { outcome: { not: BRIEF_EDIT_HELD_OUTCOME } }] },
     ],
   };
@@ -2160,6 +2174,7 @@ async function routingView(
           ),
           waitingFor: waitingAt.get(j.reviewEventId) ?? [],
           decision: decide(j, waitingAt.get(j.reviewEventId) ?? []),
+          ...(redoAsks.has(j.reviewEventId) ? { briefChanged: redoAsks.get(j.reviewEventId)! } : {}),
         })),
     ),
   };
@@ -2995,6 +3010,29 @@ async function routerStartedAt(db: PrismaClient, documentId: string, version: nu
   });
   if (!job?.routerRunId) return null;
   return (await db.run.findUnique({ where: { id: job.routerRunId }, select: { startedAt: true } }))?.startedAt ?? null;
+}
+
+/**
+ * The brief_changed events a redo from this brief recorded (start-over.ts), on documents the viewer may read: each
+ * event's id, with the stage built again and the brief version.
+ */
+async function briefChangedAsks(
+  db: PrismaClient,
+  briefId: string,
+  viewer: Viewer,
+): Promise<Map<string, { stage: string; version: number }>> {
+  const asked = await db.documentReviewEvent.findMany({
+    where: { kind: "brief_changed", evidence: { path: ["briefId"], equals: briefId } },
+    select: { id: true, documentId: true, evidence: true },
+  });
+  const out = new Map<string, { stage: string; version: number }>();
+  for (const a of asked) {
+    const e = a.evidence as Record<string, unknown> | null;
+    if (!e || typeof e.version !== "number" || typeof e.stage !== "string") continue;
+    if ((await documentAccess(db, a.documentId, viewer)) === "none") continue;
+    out.set(a.id, { stage: e.stage, version: e.version });
+  }
+  return out;
 }
 
 /**

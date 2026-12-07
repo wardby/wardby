@@ -677,6 +677,8 @@ export function reviewJson(view: ReviewView) {
             started: j.started.map((c) => ({ agentName: c.agentName, task: c.task })),
             waitingFor: j.waitingFor,
             decision: j.decision,
+            // A redo's ask on a brief (critic round 13): a stage label and a version only.
+            ...(j.briefChanged ? { briefChanged: j.briefChanged } : {}),
           })),
         }
       : null,

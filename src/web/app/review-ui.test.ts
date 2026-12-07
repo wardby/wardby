@@ -813,7 +813,7 @@ describe("ReviewPanel: review states", () => {
 
   it("a stage a redo stopped links to its new copy once written (critic round 12)", () => {
     const lockBanner = document.createElement("div");
-    mountPanel(
+    const { banner } = mountPanel(
       {
         state: "in_review",
         workEnded: "stopped",
@@ -827,6 +827,8 @@ describe("ReviewPanel: review states", () => {
     const link = lockBanner.querySelector("a")!;
     expect(link.getAttribute("href")).toBe("/d/c2");
     expect(lockBanner.textContent).toContain("Open the new Critique");
+    // Its top-bar pill reads as ended work (critic round 13): the work state's class greys the dot, not in review's.
+    expect(banner.classList.contains("work-stopped")).toBe(true);
   });
 
   it("review order (#721 E3): 'Do this after <input>.' above the verdict buttons, linked, only while a verdict is owed", () => {
@@ -1191,6 +1193,26 @@ describe("ReviewPanel: review states", () => {
           createdAt: at,
         },
       ],
+    });
+
+    it("the Routing log names a redo's ask on the brief (critic round 13)", () => {
+      const asked = {
+        ...job("started", [{ agentName: "loop-critic", task: null }]),
+        eventId: "ev-redo",
+        routerName: "feature-router",
+        decision: "Moved on: loop-critic is writing the Critique (feature-router decided).",
+        briefChanged: { stage: "Critique", version: 2 },
+      };
+      const { panel } = mountPanel(finishedOver([asked]));
+      const entry = [...panel.querySelectorAll(".rv-events li")].find((li) => li.querySelector(".rv-redo"))!;
+      expect(entry.querySelector(".rv-redo")?.textContent).toBe(
+        " Redo from Critique with v2 of this brief: feature-router was asked to build it again.",
+      );
+      // Before the decision line.
+      const decision = entry.querySelector(".rv-decision")!;
+      expect(
+        entry.querySelector(".rv-redo")!.compareDocumentPosition(decision) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
     });
 
     it("the draft card says what finishing does, with Finish and hand to <router> its one primary action", () => {

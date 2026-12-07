@@ -371,6 +371,8 @@ export interface ReviewPayload {
       waitingFor?: string[];
       /** What the run decided (#721 change 7): "Moved on: …", "Sent back: …". Older servers leave it out. */
       decision?: string | null;
+      /** On a brief: the router asked because its owner redid this stage from that version (critic round 13). */
+      briefChanged?: { stage: string; version: number };
     }[];
   } | null;
   can: {

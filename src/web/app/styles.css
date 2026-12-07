@@ -1054,7 +1054,8 @@ img.ProseMirror-separator {
 .topbar .review-banner {
   position: relative;
   flex-wrap: nowrap;
-  min-width: 0;
+  /* Never squeezed past its state word ("Stopped", "In review"): the title and crumbs give way first (round 13). */
+  min-width: min(8.5rem, 100%);
   padding: 0;
   border: 0;
   background: transparent;
@@ -1090,6 +1091,14 @@ img.ProseMirror-separator {
   background: var(--warn);
 }
 .review-banner.state-approved .rb-status::before {
+  background: var(--ok);
+}
+/* Ended work (critic round 13): stopped greys the dot, done is the finished colour, whatever review state it ended in. */
+/* (The class is doubled to outrank every state's colour, the finished one later in this file included.) */
+.review-banner.work-stopped.work-stopped .rb-status::before {
+  background: var(--muted);
+}
+.review-banner.work-completed.work-completed .rb-status::before {
   background: var(--ok);
 }
 .rb-status .rb-text {
