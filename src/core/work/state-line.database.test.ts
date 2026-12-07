@@ -13,7 +13,8 @@ import { getReviewView, reviewDocument, submitForReview } from "../documents/rev
 import { createDocument } from "../documents/service.js";
 import { listedStateMarks } from "../documents/state-facts.js";
 import { reviewPayload } from "../../mcp/tools/documents.js";
-import { reviewJson } from "../../web/api.js";
+import { documentPayload, reviewJson } from "../../web/api.js";
+import type { WebDeps } from "../../web/context.js";
 import { loadWork } from "./loader.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("one state line on every surface (database)", { timeout: 60_000 }, () => {
@@ -188,6 +189,9 @@ describe.skipIf(!process.env.DATABASE_URL)("one state line on every surface (dat
     expect(await decision()).toBe(`Moved on: ${writer} is writing the Critique (${router} decided).`);
     expect(await rowDecision()).toBe(`Moved on: ${writer} is writing the Critique (${router} decided).`);
     expect(await canMark()).toBe(false);
+    // The Critique exists, so no one works on the Directions any more: no working bar on its page (#721 R7-4).
+    const web = { db, cipher } as unknown as WebDeps;
+    expect((await documentPayload(web, overview, asOwner, false)).working ?? null).toBeNull();
     const view = await getReviewView(db, overview, asOwner, cipher);
     expect(reviewPayload(view).reviewText).toContain(`Routing: Moved on: ${writer} is writing the Critique`);
     // Had it written this document instead: sent back.

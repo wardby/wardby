@@ -147,6 +147,16 @@ describe("the working bar", () => {
     );
     expect(bar({ agentName: "pm-stories", startedAt: at(9), status: "failed" })).toBe("the last run failed");
     expect(renderWorkingBar(null)).toBeNull();
+    // The router deciding, then the agent it started: Work's words, one name each, never "<router> is working" then
+    // "<agent> is working" (#721 R7-4).
+    const deciding = { kind: "deciding" as const, agentName: "feature-router", startedAt: at(1) };
+    expect(bar({ agentName: "feature-router", startedAt: at(1), status: "working", stage: deciding })).toBe(
+      "feature-router is deciding what starts next…",
+    );
+    const next = { kind: "next" as const, agentName: "loop-critic", startedAt: at(3) };
+    expect(bar({ agentName: "loop-critic", startedAt: at(3), status: "working", stage: next })).toBe(
+      "loop-critic is writing the next stage · started 3 min ago",
+    );
     expect(workingBarText({ agentName: "a", startedAt: at(0), status: "working" }, NOW)).toContain("started 0 min ago");
   });
 

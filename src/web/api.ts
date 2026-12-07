@@ -196,8 +196,11 @@ export async function documentPayload(
   const lateNotices = fromInputs?.notices ?? [];
   // Inputs the document's agent could not open in its newest run on it (#721 R6-7): the viewer's readable ones only.
   const inputsNotOpened = member ? await inputsAgentCouldNotOpen(deps.db, documentId, viewer) : null;
-  const working =
+  const mark =
     member && document.setId ? ((await workingOnSets(deps.db, [document.setId])).get(document.setId) ?? null) : null;
+  // Once the agent its router started has written the next stage, no one works on this set any more (#721 R7-4): the
+  // bar would say "<agent> is working on this set" while that stage already waits on a person. Next: links to it.
+  const working = mark?.stage?.kind === "next" && mark.stage.published ? null : mark;
   // The brief the document's work started from (#721 E2): "Based on: <brief>" beside the title, and the brief under
   // Inputs in the rail (E11). A brief the viewer reads only; never on the brief itself.
   const brief = member && document.setId ? await briefOfSet(deps.db, document.setId, viewer) : null;
