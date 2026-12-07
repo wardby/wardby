@@ -173,7 +173,11 @@ describe.skipIf(!process.env.DATABASE_URL)("origin events (database)", { timeout
     const from = seen.length;
     await notifyDocumentChange(db, d, "review");
     await new Promise((r) => setTimeout(r, 400));
-    expect(seen.slice(from)).toEqual([{ documentId: d, kind: "review" }]);
+    // Other suites share the channel: only events about this suite's documents count (no brief or other origin).
+    const ours = new Set(
+      (await db.document.findMany({ where: { ownerId: owner }, select: { id: true } })).map((x) => x.id),
+    );
+    expect(seen.slice(from).filter((e) => ours.has(e.documentId))).toEqual([{ documentId: d, kind: "review" }]);
   });
 
   it("the event payload holds only documentId and kind", async () => {
