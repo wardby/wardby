@@ -37,7 +37,7 @@ import {
 } from "../work/state.js";
 import type { Viewer } from "./access.js";
 import { createThread, principalNames } from "./comments.js";
-import { documentHold, routerHeldBy } from "./hold.js";
+import { documentHold, holdFacts, routerHeldBy } from "./hold.js";
 import { clearInputChange } from "./input-changed.js";
 import { lateNoteNotices, listInputThreads, sendWithInputThreads } from "./input-threads.js";
 import { chooseOption, forceApprove, getReviewView, reviewDocument, submitForReview } from "./review.js";
@@ -1045,6 +1045,15 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
         rewrite: true,
       });
       expect([await stateOf(q.critique), await stateOf(q.proposal)]).toEqual(["in_review", "in_review"]);
+    });
+
+    it("Redo and its closes line are offered only to whom the server does them for (final review I5)", async () => {
+      const p = await project();
+      await grant("document", p.overview, editor, "write");
+      const hold = (await documentHold(db, p.overview))!;
+      expect((await holdFacts(db, hold, as(owner))).brief).toBeDefined();
+      // Another writer's send is a plain rewrite: their page says Rewrite, not Redo, and promises no closes.
+      expect((await holdFacts(db, hold, as(editor))).brief).toBeUndefined();
     });
 
     it("keep on a brief-held overview clears the hold and leaves the later stages as they are", async () => {

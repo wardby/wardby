@@ -471,7 +471,11 @@ export async function holdFacts(db: PrismaClient, hold: DocumentHold, viewer: Vi
     })),
     rewriting: hold.rewriting ? { name: hold.rewriting.name, startedAt: hold.rewriting.startedAt } : null,
     stoppedWithout: hold.stoppedWithout,
-    ...(hold.brief ? { brief: { stage: hold.brief.stage, version: hold.brief.version } } : {}),
+    // Redo is the owner's (final review I5): only they see it and its closes line; to anyone else a send is a plain
+    // rewrite and the page says so.
+    ...(hold.brief && viewer && (await documentAccess(db, hold.documentId, viewer)) === "owner"
+      ? { brief: { stage: hold.brief.stage, version: hold.brief.version } }
+      : {}),
   };
 }
 

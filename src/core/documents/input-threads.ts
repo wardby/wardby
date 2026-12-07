@@ -21,7 +21,7 @@
 import type { PrismaClient } from "#prisma";
 import type { SetInputView } from "../plans/set-view.js";
 import { readableInputs } from "./input-reach.js";
-import { requireDocumentAccess, type Viewer } from "./access.js";
+import { documentAccess, requireDocumentAccess, type Viewer } from "./access.js";
 import {
   assertSendable,
   assertSendAllowance,
@@ -440,7 +440,8 @@ async function claimRewrite(
         input.rewrite === true &&
         hold.brief !== null &&
         input.viewer.kind === "principal" &&
-        input.viewer.principalId === hold.ownerId &&
+        // The same test the page uses to offer it (hold.ts holdFacts): the owner, or someone acting for them.
+        (await documentAccess(db, input.documentId, input.viewer)) === "owner" &&
         !(TERMINAL_RUN_STATUSES as readonly string[]).includes(sent.status);
       return redo ? { ...sent, redo: true } : sent;
     },
