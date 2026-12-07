@@ -252,9 +252,16 @@ its title and lists the brief first under **Inputs**, for a viewer who can read
 the brief. `get_document` returns it as `basedOn.documentId`, with a
 "Based on:" line in `reviewText`. A document whose points went on to a later
 stage you can read shows **Next: <title>** beside it too, a link to the stage
-right after it (the stage it was carried into, else the first stage written
-from it, never a later one that skips a stage), still there after it is
-reopened. A brief shows **Next:** for the first stage its hand-off started. On
+right after it, still there after it is reopened. On a routed document, Next is
+what its router actually started: the stage the router's run (or an agent it
+started) created, read from the routing record and never from links in the text.
+It names that stage's reviewed document, never a draft option or a status page.
+When the router started more than one (a brief finished again, a stage redone),
+the newest live one wins; a stopped one gives way. The stage a document was
+carried into by a stage close comes first. A chain people built without a router
+falls back to links: the first stage written from it. Next is hidden from a
+viewer who cannot read that stage, and from share-link visitors. A brief shows
+**Next:** for the first stage its hand-off started. On
 **Waiting for me**, the line naming your task (**Your review · <title>**)
 opens that document.
 
@@ -965,7 +972,8 @@ An open document page listens on `GET /d/api/<documentId>/events`, a
 Server-Sent Events stream (`text/event-stream`). When anyone comments,
 replies, edits or deletes a comment, resolves, reopens or sends a thread, when
 an agent replies, when the review state or reviewers change (`review`), when a version is published (from the editor, MCP or an
-agent), when one of its inputs gets a new version (`review`, for the Input changed flag), or when a share link is
+agent), when one of its inputs gets a new version (`review`, for the Input changed flag), when the stage after it
+starts or first publishes (`review`, so **Next** appears without a reload), or when a share link is
 revoked, every page showing that document
 refetches what changed through the page API. Events name only the document and
 the kind of change, never its content, so access checks stay on the page API.
@@ -1349,7 +1357,12 @@ document with a review router, the button reads **Approve and hand to
 always sends the document back for a new version: it is never carried into the
 next stage, and only a person's **Force approve** overrides it. If the next
 stage already started (from an earlier approval), it waits for its owner, who
-decides to rewrite it or send it to review as is. A request for changes in time
+decides to rewrite it or send it to review as is. An agent's run that started
+after the request for changes may not write a next stage from that document:
+`doc_create`, a version that newly links it, and a plan publish are refused with
+`input_changes_requested` (a plan is refused whole, before any document is
+written). Work that had already started when the verdict changed is not refused:
+it is held for its owner. A request for changes in time
 is answered "Sent back: <router> will ask <author> for a new version." On a
 draft option of a set, which the loop may still carry with its group, the
 words promise no send-back: "Requesting changes hands it to <router> too: it
@@ -1615,9 +1628,9 @@ the drafts read **Working** again and **Finish and hand to <router>** is back.
 | in_review, approved                                               | Request changes                                  | changes_requested             | A named reviewer with comment access                                                         | On the current version. Not on a document a force approval or an agent's gate close decided.                                                                                                                                                                                                                                                                     |
 | changes_requested                                                 | A new version                                    | in_review                     | Anyone who can write it                                                                      | Verdicts on older versions stop counting. The first such version is recorded as **revised**.                                                                                                                                                                                                                                                                     |
 | in_review, changes_requested                                      | Approve                                          | approved                      | Named reviewers                                                                              | Every reviewer's verdict on the current version is approve.                                                                                                                                                                                                                                                                                                      |
-| in_review, changes_requested                                      | Force approve                                    | approved                      | The owner, or the final approver with comment access                                         | Needs a note. Final: reviewers' verdicts no longer change it.                                                                                                                                                                                                                                                                                                    |
+| in_review, changes_requested                                      | Force approve                                    | approved                      | The owner, or the final approver with comment access                                         | Needs a note. Final: reviewers' verdicts no longer change it. Never on parked, stopped or done work (`work_parked`), nor Submit again.                                                                                                                                                                                                                           |
 | in_review                                                         | Agent closes a gate                              | approved                      | An agent at or above the gate's tier                                                         | Gate sets only. Shown as Done · Accepted by agent _name_.                                                                                                                                                                                                                                                                                                        |
-| in_review, changes_requested, approved                            | Decline (Reject)                                 | rejected                      | The owner, or a named member reviewer or the final approver with comment access              | Only a document of a set, never a plan's `plan.md`. Choosing another option declines its alternatives (Not chosen).                                                                                                                                                                                                                                              |
+| in_review, changes_requested, approved                            | Decline (Reject)                                 | rejected                      | The owner, or a named member reviewer or the final approver with comment access              | Only a document of a set, never a plan's `plan.md`. Choosing another option declines its alternatives (Not chosen). An approved document whose next stage started is refused (`document_review_state_invalid`): reopen it instead. Never on parked, stopped or done work (`work_parked`), nor Choose.                                                            |
 | approved, rejected, replaced                                      | Reopen                                           | in_review                     | A person with write access                                                                   | Starts a new version, a copy of the current one. A rejected document goes back into its plan; a replaced one loses its link to the newer document.                                                                                                                                                                                                               |
 | draft, changes_requested, finished, approved, rejected            | Replace (`replaces`)                             | replaced                      | An agent with write on it, through its own newer document's `replaces`                       | The newer document is in the same set or by the same agent. Never a plan's document or a status page.                                                                                                                                                                                                                                                            |
 | draft, changes_requested, in_review, finished, approved, rejected | Mark replaced by…                                | replaced                      | A person with write access                                                                   | As for an agent; only a person replaces a document in review.                                                                                                                                                                                                                                                                                                    |

@@ -18,6 +18,6 @@ What to do:
 - **An agent or router:** write the new version of the document that was sent back (its own new versions are always allowed), not the next stage. Do not retry the same create.
 - **A person who wants the work to go on anyway:** **Force approve** (`force_approve_document`, see [Reviewing documents](../document-review.md)) the document with a note. It is then approved, and new documents can be written from it.
 
-Not refused: a person writing a document by hand that links it; a run's document outside any set; a status page; the sent-back document's own set router writing its own summary; and a new version that keeps a link its previous version already had. A draft option's request for changes does not block anything outside that option.
+Not refused: a run that started (or whose parent run started) before the request for changes, since that work had already moved on and its stage is held for its owner instead; a person writing a document by hand that links it; a run's document outside any set; a status page; the sent-back document's own set router writing its own summary; and a new version that keeps a link its previous version already had. A draft option's request for changes does not block anything outside that option.
 
 Related: [`stage_close_refused`](stage-close-refused.md) (reason `changes_requested`: a stage close never carries such a document forward) · [Reviewing documents](../document-review.md) · [Close a stage the loop moved past](../close-stage.md)
