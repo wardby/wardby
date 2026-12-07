@@ -413,16 +413,27 @@ export interface WrittenFrom {
   title: string;
   owner: string;
   agent: string | null;
+  /**
+   * The stage its router started was not written from this document (final review I7): its inputs do not include it,
+   * so it is never held for a change here and lists no late note from it. The words promise neither.
+   */
+  notFromThis?: boolean;
 }
+
+/** A late change or note on a document the next stage was not written from (final review I7): who to tell. */
+const notFromThisText = (next: WrittenFrom, held: boolean): string =>
+  `It was not written from this document${held ? ", so it does not go on hold" : ""}: tell ${next.owner} if it should change.`;
 
 /**
  * A note saved on a verdict whose router had already started (#721 change 2): it did not reach the run. Where it goes
  * instead: the document written from this one lists it under Comments on inputs, where its owner can send it on.
  */
 export const noteAfterStartText = (router: string, next: WrittenFrom | null = null): string =>
-  next
-    ? `Saved, but too late for ${next.title}: ${router} had already started. ${next.owner} can still send it to ${next.agent ?? "its agent"} from ${next.title}.`
-    : `Saved, but too late: ${router} had already started. The next stage's owner can send it on.`;
+  next?.notFromThis
+    ? `Saved, but too late for ${next.title}: ${router} had already started. ${notFromThisText(next, false)}`
+    : next
+      ? `Saved, but too late for ${next.title}: ${router} had already started. ${next.owner} can still send it to ${next.agent ?? "its agent"} from ${next.title}.`
+      : `Saved, but too late: ${router} had already started. The next stage's owner can send it on.`;
 
 /**
  * A note saved on a verdict whose router run waits behind the work's running one: that run's task was written with
@@ -1483,6 +1494,7 @@ export function verdictChangeAnswerText(i: {
   if (!next)
     return `${lead}: ${i.router ?? "the router"} had already started from v${v}. The change is recorded, and the next stage's owner is asked to send it on.`;
   const started = `${lead}: ${next.title} was started from v${v} without your change.`;
+  if (next.notFromThis) return `${started} ${notFromThisText(next, change.to === "changes_requested")}`;
   return change.to === "changes_requested"
     ? `${started} Once it's in review it goes on hold for ${next.owner}, who will see your change.`
     : `${started} ${next.owner} can send it on from ${next.title}.`;

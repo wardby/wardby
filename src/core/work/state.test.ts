@@ -447,3 +447,26 @@ describe("Redo of a stage held by its brief's edit says what it closes (#721 R8-
     expect(w.rewriteConfirmText({ ...base, h: { inputs, verdicts: [] } })).not.toContain("closes as replaced");
   });
 });
+
+describe("a late change never promises a hold the next stage cannot get (#721 R8 final review I7)", () => {
+  it("a next stage not written from this document: no 'goes on hold', no 'send it on'", async () => {
+    const w = await import("./state.js");
+    const next = { title: "Proposal", owner: "Sam", agent: "proposer", notFromThis: true };
+    const late = (to: "changes_requested" | "approved") =>
+      w.verdictChangeAnswerText({ change: { to, late: true, heldFor: null }, version: 1, router: "r", next });
+    expect(late("changes_requested")).toBe(
+      "Too late for the run already started: Proposal was started from v1 without your change. It was not written from this document, so it does not go on hold: tell Sam if it should change.",
+    );
+    expect(late("approved")).not.toContain("send it on");
+    expect(w.noteAfterStartText("r", next)).not.toContain("send it to");
+    // Written from it: the hold is promised as before.
+    expect(
+      w.verdictChangeAnswerText({
+        change: { to: "changes_requested", late: true, heldFor: null },
+        version: 1,
+        router: "r",
+        next: { title: "Proposal", owner: "Sam", agent: "proposer" },
+      }),
+    ).toContain("goes on hold for Sam");
+  });
+});

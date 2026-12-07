@@ -19,6 +19,7 @@
  * input's agent when stored, and the same viewer reads it on the input's Review tab, so listing it here adds no
  * exposure. Nothing here logs.
  */
+import { setInputIds } from "./set-inputs.js";
 import type { PrismaClient } from "#prisma";
 import { documentAccess, type Viewer } from "./access.js";
 import { principalNames } from "./comments.js";
@@ -212,14 +213,15 @@ export async function writtenFrom(
 ): Promise<(WrittenFrom & { id: string; startedAt: Date }) | null> {
   if (viewer.kind !== "principal" || viewer.shareLinkId !== undefined) return null;
   // What its router started (#721 R8-1), the same stage the page's Next names; a chain people built keeps links.
-  const ids = (await routedEver(db, inputId))
+  const routed = await routedEver(db, inputId);
+  const ids = routed
     ? await stageAfter(db, inputId, viewer).then((n) => (n ? [n.documentId] : []))
     : await dependentsOf(db, inputId, WRITTEN_FROM_MAX);
   if (ids.length === 0) return null;
   const docs = await db.document.findMany({
     where: { id: { in: ids } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { id: true, title: true, ownerId: true, agentId: true },
+    select: { id: true, title: true, ownerId: true, agentId: true, setId: true },
   });
   for (const d of docs) {
     if ((await documentAccess(db, d.id, viewer)) === "none") continue;
@@ -230,7 +232,15 @@ export async function writtenFrom(
       ? ((await db.agent.findUnique({ where: liveAgentWhere({ id: d.agentId }), select: { name: true } }))?.name ??
         null)
       : null;
-    return { id: d.id, title: d.title, owner, agent, startedAt };
+    // The stage its router started, when not written from this document (final review I7): the hold and late notes read
+    // its set's inputs (hold.ts), so neither reaches it, and the words say so.
+    const members = d.setId
+      ? (await db.document.findMany({ where: { setId: d.setId, removedFromPlan: false }, select: { id: true } })).map(
+          (m) => m.id,
+        )
+      : [d.id];
+    const fromThis = !routed || (await setInputIds(db, members)).includes(inputId);
+    return { id: d.id, title: d.title, owner, agent, startedAt, ...(fromThis ? {} : { notFromThis: true }) };
   }
   return null;
 }

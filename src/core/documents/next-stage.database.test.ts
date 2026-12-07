@@ -214,6 +214,18 @@ describe.skipIf(!process.env.DATABASE_URL)("stage after a document (database)", 
     expect((await documentPayload(web, b, as(owner), false)).nextStage?.id).toBe(overview);
   });
 
+  it("a routed next stage not written from the document is marked so: no hold is promised (final review I7)", async () => {
+    const b = await brief(`Brief: unlinked ${s}`);
+    const critSet = await stage(`unl-critique-${s}`, await startedFrom({ documentId: b }));
+    const critique = await doc("Critique unlinked", { setId: critSet });
+    const propSet = await stage(`unl-proposal-${s}`, await startedFrom({ setId: critSet, documentId: critique }));
+    await doc("Proposal unlinked", { setId: propSet, markdown: `# P\n\n[brief](/d/${b})\n` });
+    expect((await writtenFrom(db, critique, as(owner)))?.notFromThis).toBe(true);
+    const linked = await stage(`lnk-proposal-${s}`, await startedFrom({ setId: critSet, documentId: critique }));
+    await doc("Proposal linked", { setId: linked, markdown: `# P\n\n[critique](/d/${critique})\n` });
+    expect((await writtenFrom(db, critique, as(owner)))?.notFromThis).toBeUndefined();
+  });
+
   it("the too-late line names the stage the router started, not a document that only links the input", async () => {
     const b = await brief(`Brief: late ${s}`);
     const set = await stage(`late-dirs-${s}`, await startedFrom({ documentId: b }));

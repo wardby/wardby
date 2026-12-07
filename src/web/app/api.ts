@@ -300,7 +300,8 @@ export interface ReviewPayload {
   progress: { approved: number; total: number };
   reviewers: ReviewerPayload[];
   /** The newest document written from this one the viewer reads (late-note wording). Older servers leave it out. */
-  writtenFrom?: { title: string; owner: string; agent: string | null } | null;
+  /** notFromThis: the next stage was not written from this document, so no hold is promised (older servers omit it). */
+  writtenFrom?: { title: string; owner: string; agent: string | null; notFromThis?: boolean } | null;
   /** Review order (#721 E3): the input still in review to do first, for a reviewer who owes a verdict. */
   doAfter?: { documentId: string; title: string; pagePath: string } | null;
   /** A document written from this one, on hold because of it (#721 E6): the banner shows its hold. */
