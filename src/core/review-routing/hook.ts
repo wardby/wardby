@@ -30,7 +30,7 @@ import { resolveRouter } from "./lineage.js";
 import { BRIEF_EDIT_HELD_OUTCOME, isBriefShape } from "../documents/brief-handoff.js";
 import { briefLiveProject } from "../documents/next-stage.js";
 import { claimJob, continuedJob, countJobStart, routedIssue } from "./jobs.js";
-import { routerTask } from "./task.js";
+import { routerTask, type BriefChanged } from "./task.js";
 import { drainQueuedReviewJobs, reserveRouterSlot } from "./queue.js";
 import {
   AWAITING_VERDICTS,
@@ -543,17 +543,30 @@ async function route(
   }
 }
 
-/** The brief and its new version a brief_changed event carries (documents/start-over.ts), with the brief's title. */
+/** The redo facts a brief_changed event carries (documents/start-over.ts), with the brief's title and the stage's agent. */
 async function briefChangedOf(
   db: PrismaClient,
   events: readonly { evidence: unknown }[],
-): Promise<{ id: string; title: string; version: number } | null> {
+): Promise<BriefChanged | null> {
   const e = events[events.length - 1]?.evidence;
   if (!e || typeof e !== "object" || Array.isArray(e)) return null;
-  const { briefId, version } = e as Record<string, unknown>;
+  const { briefId, version, stage, stageSetId } = e as Record<string, unknown>;
   if (typeof briefId !== "string" || typeof version !== "number") return null;
   const brief = await db.document.findUnique({ where: { id: briefId }, select: { title: true } });
-  return brief ? { id: briefId, title: brief.title, version } : null;
+  if (!brief) return null;
+  const set =
+    typeof stageSetId === "string"
+      ? await db.documentSet.findUnique({ where: { id: stageSetId }, select: { agent: { select: { name: true } } } })
+      : null;
+  return {
+    id: briefId,
+    title: brief.title,
+    version,
+    stage:
+      typeof stage === "string" && typeof stageSetId === "string"
+        ? { label: stage, setId: stageSetId, agentName: set?.agent?.name ?? null }
+        : null,
+  };
 }
 
 /** Every reviewer's verdict on `version` of the document, oldest first, with its stored note. */

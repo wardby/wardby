@@ -48,7 +48,7 @@ export interface RouterTaskInput {
    * The owner of the brief this work started from finished a new version and chose to build the stage after this one
    * again from it (a brief_changed event, documents/start-over.ts): the stage started before was stopped.
    */
-  briefChanged?: { id: string; title: string; version: number };
+  briefChanged?: BriefChanged;
   /** An agent closed a gate (agent_accepted, #721 §11): the agent, its level and the gate's tier. */
   agentAccepted?: { agentName: string; level: number; tier: number };
   /**
@@ -252,11 +252,28 @@ export function routerTask(input: RouterTaskInput): string {
 export const SENT_BACK_INSTRUCTION =
   "A reviewer requested changes: send it back to its author for a new version, or close the stage as declined. Do not start the next stage from it or carry it into one.";
 
-/** What a router does when the brief changed and its owner asked for the stage after this one again (redo). */
-export function briefChangedInstruction(b: { id: string; title: string; version: number }): string {
-  return (
-    `Its brief ${b.id} (${oneLine(b.title)}) has a new version, version ${b.version}, and its owner asked for the ` +
-    "stage after this one to be built again from it. The stage started from the earlier version was stopped: start " +
-    "it again, as you started it before, and tell its agent to read the brief's new version."
-  );
+/** A redo's facts for its router (documents/start-over.ts): the brief, its new version, and the stage to build again. */
+export interface BriefChanged {
+  id: string;
+  title: string;
+  version: number;
+  /** The stage built again: its label, its stopped set, and the agent that wrote it (null when unknown). */
+  stage: { label: string; setId: string; agentName: string | null } | null;
+}
+
+/**
+ * What a router does when the brief changed and its owner asked for a later stage again (redo). The stage is named,
+ * with its set and agent: told only "the stage after this one", a router rebuilt the stage it was asked on (critic
+ * round 11).
+ */
+export function briefChangedInstruction(b: BriefChanged): string {
+  const brief = `Its brief ${b.id} (${oneLine(b.title)}) has a new version, version ${b.version}.`;
+  const kept =
+    "These documents stay as they are: they are approved and their reviews still count, so do not build it or its stage again.";
+  if (!b.stage)
+    return `${brief} Its owner asked for the stage after this one to be built again from it; that stage was stopped. Start it again, as you started it before, and tell its agent to read the brief's new version. ${kept}`;
+  const label = oneLine(b.stage.label);
+  const by = b.stage.agentName ? `, written by ${oneLine(b.stage.agentName)}` : "";
+  const who = b.stage.agentName ? oneLine(b.stage.agentName) : "the agent that wrote it";
+  return `${brief} Its owner asked for ${label} (set ${b.stage.setId}${by}) to be built again from it: that set was stopped. Start ${who} again for ${label} from these documents, as you did before, and tell it to read the brief's new version. ${kept}`;
 }

@@ -2104,6 +2104,9 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       const task = asked[0].task;
       expect(task).toContain(`brief ${p.brief}`);
       expect(task).toContain("version 2");
+      // Named, so the router rebuilds the Critique and not the stage it is asked on (critic round 11).
+      expect(task).toContain(`Critique (set ${p.critiqueSet}`);
+      expect(task).toContain("do not build it or its stage again");
       expect(await db.reviewJob.count({ where: { setId: p.set, routerRunId: { not: null } } })).toBe(jobsBefore + 1);
       // The brief's card reads the redo, never "kept the earlier work running".
       const finish = await db.documentReviewEvent.findFirstOrThrow({

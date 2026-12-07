@@ -145,7 +145,12 @@ async function askAgain(
       toState: doc.reviewState,
       versionNumber: doc.currentVersion?.number ?? 1,
       // The redone stage's label too: the brief's card says which stage is being built again.
-      evidence: { briefId: input.briefId, version: brief.currentVersion?.number ?? 1, stage: input.stage.label },
+      evidence: {
+        briefId: input.briefId,
+        version: brief.currentVersion?.number ?? 1,
+        stage: input.stage.label,
+        stageSetId: input.stage.setId,
+      },
     },
     select: { id: true },
   });
