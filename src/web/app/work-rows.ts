@@ -1106,10 +1106,24 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
           return h(
             "span",
             { class: "w-task" },
-            yourTaskText(
-              row.ask,
-              own.map((d) => d.title),
-            ),
+            // The task opens the document it names (#721 R7-5): the whole card's text leads somewhere.
+            own[0]?.pagePath
+              ? h(
+                  "a",
+                  {
+                    class: "w-task-link",
+                    attrs: { href: own[0].pagePath },
+                    onClick: navClick(ctx.nav, own[0].pagePath),
+                  },
+                  yourTaskText(
+                    row.ask,
+                    own.map((d) => d.title),
+                  ),
+                )
+              : yourTaskText(
+                  row.ask,
+                  own.map((d) => d.title),
+                ),
             ageText ? " · " : null,
             ageText
               ? row.waitingSince

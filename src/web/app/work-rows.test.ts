@@ -552,6 +552,8 @@ describe("Waiting for me: the row leads with the viewer's task", () => {
     const { host } = mount(waitingRow(), { mine: true });
     const head = host.querySelector(".w-head")!;
     expect(head.querySelector(".w-task")?.textContent).toBe("Your review · Checkout UI build notes · 9 days");
+    // The task opens the document it names (#721 R7-5).
+    expect(head.querySelector<HTMLAnchorElement>(".w-task a.w-task-link")?.getAttribute("href")).toMatch(/^\/d\//u);
     const order = [...head.children].map((c) => c.className.split(" ")[0]);
     expect(order.indexOf("w-task")).toBeLessThan(order.indexOf("w-state"));
     // The task carries the age: no second age slot.

@@ -133,7 +133,7 @@ The page also shows:
 - **Help** at the end of the top bar, and beside the state on the Review tab: it opens the matching help article (this one, from the Review tab) in a new browser tab. Every article is at `/web/help/<id>` on your Wardby address; it needs no sign-in and shows only the help that ships with this release.
 - **vN is new: show what changed**, under the banner, when a version was published since your last visit by someone else (an agent included). **show what changed** opens History with the changes from the version you last saw to the current one. Versions you published yourself do not count.
 - **Based on: <brief>** beside the title, when the document's work started from a brief you can read; the brief is also listed first under **Inputs** in the set rail.
-- **Next: <title>** beside the title, when the document is closed and its points went on to a later stage you can read, a link to that stage's document.
+- **Next: <title>** beside the title, when its points went on to a later stage you can read: a link to the stage right after it (the one it was carried into, else the first written from it), still there after a Reopen. A brief links this way to the first stage it started.
 - In **Your next step**, when you have no verdict on the current version: "Reopened by <name>. Your approval is on v3." (or "Your request for changes is on v3.") after a reopen, else your last verdict here ("You approved v3."), else a pointer to your verdict on one of its inputs ("You approved v2 of <input>", a link). The same pointer sits under your **No verdict yet** row in Reviewers.
 
 ### Choose the reviewers on the page

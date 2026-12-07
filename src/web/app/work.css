@@ -962,6 +962,15 @@ button.w-menu-item.danger {
   color: var(--text);
   overflow-wrap: anywhere;
 }
+/* The task opens the document it names (#721 R7-5): it reads as the line's text, underlined on hover. */
+.w-task-link {
+  color: inherit;
+  text-decoration: none;
+}
+.w-task-link:hover,
+.w-task-link:focus-visible {
+  text-decoration: underline;
+}
 .w-task .w-age {
   font-weight: 400;
 }

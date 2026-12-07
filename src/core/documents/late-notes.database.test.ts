@@ -26,7 +26,8 @@ import { lateNoteNoticeText, lateVerdictNoticeText, verdictChangedAfterText } fr
 import { listWork, type WorkList } from "../work/rows.js";
 import { lateVerdictRowText, waitingSummaryText } from "../work/waiting-summary-text.js";
 import { writeStartOf } from "./late-notes.js";
-import { getReviewView, reviewDocument, submitForReview } from "./review.js";
+import { getReviewView, reopenDocument, reviewDocument, submitForReview } from "./review.js";
+import { dependentsOf } from "./dependents.js";
 import { createDocument, publishVersion } from "./service.js";
 import { documentPayload } from "../../web/api.js";
 import { replaceDocuments } from "./replace.js";
@@ -164,6 +165,29 @@ describe.skipIf(!process.env.DATABASE_URL)("late verdict notes (database)", { ti
     const other = await mk("Unrelated");
     await replaceDocuments(db, cipher, { byDocumentId: other, replacedIds: [y], viewer: as(docOwner) });
     expect((await documentPayload(web, y, as(docOwner), false)).nextStage).toBeUndefined();
+  });
+
+  it("Next is the immediate next stage, not the newest, and stays after a Reopen (#721 R7-5)", async () => {
+    const web = { db, cipher } as unknown as WebDeps;
+    const owner = as(docOwner);
+    const x = (await createDocument(db, cipher, { ownerId: docOwner.id, title: "Directions next", markdown: "x" })).id;
+    const mk = async (title: string, inputs: string[]) =>
+      (
+        await createDocument(db, cipher, {
+          ownerId: docOwner.id,
+          title,
+          markdown: inputs.map((id) => `[in](/d/${id})`).join(" "),
+          agentId,
+        })
+      ).id;
+    const critique = await mk("Critique next", [x]);
+    const proposal = await mk("Proposal next", [x, critique]);
+    expect(await dependentsOf(db, x)).toEqual(expect.arrayContaining([critique, proposal]));
+    await submitForReview(db, cipher, { documentId: x, viewer: owner, reviewers: [docOwner.id] });
+    await reviewDocument(db, cipher, { documentId: x, viewer: owner, verdict: "approve", versionNumber: 1 });
+    expect((await documentPayload(web, x, owner, false)).nextStage?.id).toBe(critique);
+    await reopenDocument(db, cipher, { documentId: x, viewer: owner });
+    expect((await documentPayload(web, x, owner, false)).nextStage?.id).toBe(critique);
   });
 
   it("noteAt is set with a verdict's note, moved by Save note, and cleared with the note", async () => {

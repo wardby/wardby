@@ -58,7 +58,8 @@ import { finishDocument, handToRouterAgain, stopHandoff, takeBackFinish } from "
 import { replaceDocuments } from "../core/documents/replace.js";
 import { clearInputChange } from "../core/documents/input-changed.js";
 import { inputThreadsSendRefusal, listInputThreads } from "../core/documents/input-threads.js";
-import { writtenFrom } from "../core/documents/late-notes.js";
+import { WRITTEN_FROM_MAX } from "../core/documents/late-notes.js";
+import { dependentsOf } from "../core/documents/dependents.js";
 import { MAX_LABEL_CHARS, setDocumentLabel } from "../core/documents/labels.js";
 import { setGate, setGateTier } from "../core/documents/set-flags.js";
 import type { VersionWarning } from "../core/documents/warnings.js";
@@ -203,9 +204,12 @@ export async function documentPayload(
   const basedOn = brief && brief.id !== documentId ? brief : null;
   if (basedOn && plan?.planSet && !plan.planSet.asInput)
     plan.planSet = await withBriefInput(deps, plan.planSet, basedOn);
-  // A closed document's next stage (#721 E6): where its open comments can be sent from (that document's Comments on
-  // inputs). The stage it was carried into, else the newest document written from it the viewer reads.
-  const nextStage = member && isLocked(review.state) ? await nextStageOf(deps, documentId, viewer, review) : null;
+  // A document's next stage (#721 E6, R7-5), closed or reopened: the stage it was carried into, else the first stage
+  // written from it that the viewer reads.
+  const nextStage = member
+    ? ((await nextStageOf(deps, documentId, document.setId, viewer, review)) ??
+      (await startedStageOf(deps, review.routing?.handoff?.started?.setId ?? null, viewer)))
+    : null;
   return {
     document: {
       id: document.id,
@@ -248,16 +252,51 @@ export async function documentPayload(
 async function nextStageOf(
   deps: WebDeps,
   documentId: string,
+  setId: string | null,
   viewer: Viewer,
   review: { replacedBy: { id: string; title: string } | null },
 ): Promise<{ id: string; title: string } | null> {
-  const next = review.replacedBy
-    ? { id: review.replacedBy.id, title: review.replacedBy.title }
-    : await writtenFrom(deps.db, documentId, viewer);
-  if (!next) return null;
-  // Only a stage whose Comments on inputs lists this document's comments: it has this document among its inputs.
-  const inputs = await readableSetInputs(deps.db, [next.id], viewer);
-  return inputs.some((d) => d.id === documentId) ? { id: next.id, title: next.title } : null;
+  if (review.replacedBy) {
+    // Only a stage whose Comments on inputs lists this document's comments: it has this document among its inputs.
+    const inputs = await readableSetInputs(deps.db, [review.replacedBy.id], viewer);
+    return inputs.some((d) => d.id === documentId)
+      ? { id: review.replacedBy.id, title: review.replacedBy.title }
+      : null;
+  }
+  if (viewer.kind !== "principal" || viewer.shareLinkId !== undefined) return null;
+  // The immediate next stage (#721 R7-5), not the newest document written from it: every later stage reads the earlier
+  // ones too, so the newest would skip a stage. The first live document of another set whose current version was
+  // written from this one, oldest first.
+  const ids = await dependentsOf(deps.db, documentId, WRITTEN_FROM_MAX);
+  if (ids.length === 0) return null;
+  const docs = await deps.db.document.findMany({
+    where: {
+      id: { in: ids },
+      reviewState: { notIn: ["archived", "replaced"] },
+      ...(setId ? { NOT: { setId } } : {}),
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, title: true },
+  });
+  for (const d of docs) if ((await documentAccess(deps.db, d.id, viewer)) !== "none") return d;
+  return null;
+}
+
+/** A brief's first stage (#721 R7-5): the oldest live document of the set its hand-off started that the viewer reads. */
+async function startedStageOf(
+  deps: WebDeps,
+  setId: string | null,
+  viewer: Viewer,
+): Promise<{ id: string; title: string } | null> {
+  if (!setId) return null;
+  const docs = await deps.db.document.findMany({
+    where: { setId, reviewState: { notIn: ["archived", "replaced"] } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, title: true },
+    take: 20,
+  });
+  for (const d of docs) if ((await documentAccess(deps.db, d.id, viewer)) !== "none") return d;
+  return null;
 }
 
 /**

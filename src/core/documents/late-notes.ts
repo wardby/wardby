@@ -197,7 +197,7 @@ export async function lateNotes(
 }
 
 /** The most dependents writtenFrom reads to find the newest one the viewer can read. */
-const WRITTEN_FROM_MAX = 20;
+export const WRITTEN_FROM_MAX = 20;
 
 /**
  * The newest document written from `inputId` (a dependent: its current version records the input) that `viewer` can
