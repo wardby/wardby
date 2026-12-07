@@ -34,6 +34,8 @@ import {
   seeWhatDidText,
   SEND_ON_TEXT,
   TAKE_BACK_TEXT,
+  unsentDraftsText,
+  YOU,
 } from "../../core/work/state.js";
 import { h } from "./dom.js";
 import type { WaitingSummaryView } from "./work-api.js";
@@ -343,7 +345,8 @@ export function renderSummarySections(
                 : f.waitingOn
                   ? h("span", {}, f.waitingOn)
                   : null,
-              h("span", { class: "w-nothing" }, NOTHING_FOR_YOU_TEXT),
+              // Unsent drafts wait on the viewer (#721 R7-14): never "Nothing for you to do" beside that.
+              f.waitingOn === unsentDraftsText(YOU) ? null : h("span", { class: "w-nothing" }, NOTHING_FOR_YOU_TEXT),
               f.open
                 ? h(
                     "a",

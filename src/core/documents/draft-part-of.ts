@@ -52,7 +52,7 @@ export async function draftPartOf(db: Db, ids: readonly string[]): Promise<Map<s
       removedFromPlan: false,
       statusPage: false,
     },
-    select: { id: true, setId: true, option: true, currentVersion: { select: { createdAt: true } } },
+    select: { id: true, setId: true, option: true, createdAt: true, currentVersion: { select: { createdAt: true } } },
   });
   // A draft a run is still writing (any of its versions' runs pending or running) is Working, not "part of".
   const versions = found.length
@@ -88,7 +88,7 @@ export async function draftPartOf(db: Db, ids: readonly string[]): Promise<Map<s
   const members = await db.document.findMany({
     where: { setId: { in: setIds }, removedFromPlan: false, statusPage: false },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, setId: true, title: true, reviewState: true, option: true },
+    select: { id: true, setId: true, title: true, reviewState: true, option: true, updatedAt: true },
   });
   // The finishes that handed an alternative group to its router (hook.ts: a group's finish routes on the set's job).
   const finishes = await db.documentReviewEvent.findMany({
@@ -130,12 +130,22 @@ export async function draftPartOf(db: Db, ids: readonly string[]): Promise<Map<s
           m.reviewState === state &&
           (state !== "changes_requested" || undecided.has(m.id)),
       );
-    // Or, once that round is over (#721 R7-8), the document it went through: accepted, or carried on by its loop. The
-    // draft never reads Working beside a closed overview: no run writes it and no agent works on the set.
+    // Or, once that round is over (#721 R7-8), the document it went through: accepted, or carried on by its loop, and
+    // closed after the draft was made. The draft never reads Working beside the overview it fed. A draft written after
+    // it closed is new work, not part of it.
+    const closedSibling = (state: string) =>
+      members.find(
+        (m) =>
+          m.setId === set &&
+          m.id !== d.id &&
+          m.reviewState === state &&
+          m.option === null &&
+          m.updatedAt >= d.createdAt,
+      );
     const inReview =
       sibling("in_review") ??
       sibling("changes_requested") ??
-      (d.option === null ? (sibling("approved") ?? sibling("replaced")) : undefined);
+      (d.option === null ? (closedSibling("approved") ?? closedSibling("replaced")) : undefined);
     if (inReview) {
       out.set(d.id, { documentId: inReview.id, title: inReview.title, setName });
       continue;

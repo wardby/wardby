@@ -75,6 +75,15 @@ describe("Waiting for me's summary", () => {
     expect([...row.querySelectorAll(".strip .stage-name")].map((s) => s.textContent)).toEqual(["Brief", "Critique"]);
     const meta = row.querySelector(".w-meta")!.textContent;
     expect(meta).toBe("With loop-critic · changes requested by Lee · Nothing for you to do · Open Critique");
+    // Unsent drafts waiting on you (#721 R7-14): the line says so, and never "Nothing for you to do" beside it.
+    const unsent = draw(
+      summary({
+        reviewed: [],
+        moving: [{ ...feature(1), waitingOn: "Written but not sent for review: send it or finish it." }],
+      }),
+    ).querySelector("section.w-moving li .w-meta")!.textContent;
+    expect(unsent).toContain("Written but not sent for review");
+    expect(unsent).not.toContain("Nothing for you to do");
     // No tick: "Nothing for you to do" is not a done mark.
     expect(row.querySelector(".w-nothing")?.textContent).not.toContain("✓");
     expect(row.querySelector<HTMLAnchorElement>("a.w-open-stage")?.getAttribute("href")).toBe("/d/doc1");

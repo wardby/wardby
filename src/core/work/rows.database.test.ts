@@ -298,6 +298,15 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     }
   });
 
+  it("an agent's drafts left unsent, with no agent at work, wait on the owner (#721 R7-14)", async () => {
+    const setId = await newSet("Unsent drafts");
+    await doc("Proposal left unsent", { setId });
+    const row = (await list(ownerId, { tab: "active" })).rows.find((r) => r.id === setId);
+    expect(row?.waitingFor).toMatchObject({ on: "unsent" });
+    expect(row?.waitingOn).toBe("Written but not sent for review: send it or finish it.");
+    expect(row?.waitingOn).not.toContain(writer);
+  });
+
   it("a Working set reads working, a status page is not counted, and a finished set is done", async () => {
     const setId = await newSet("Working set");
     const changes = await doc("Needs changes", { setId });

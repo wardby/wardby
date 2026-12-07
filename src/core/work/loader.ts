@@ -1188,12 +1188,19 @@ export async function loadWork(
         // While reviewers still owe a verdict it waits on them, not on its writer, when a router acts once every
         // verdict is in, and always for a viewer who owes one. Without a router the writer may start on the changes at
         // once: everyone else sees it with the writer (as before). The line covers only the documents still owed one.
-        waitingFor = (state.tone === "changes" ? verdictsLine(members) : null) ?? {
-          on: "author",
-          who: writer,
-          changesRequested: state.tone === "changes",
-          requestedBy: [...requestedBy].map(nameOfKey),
-        };
+        // An agent's drafts left unsent, with no agent at work on the set now (#721 R7-14): its owner's turn.
+        const live = mark && mark.status !== "failed";
+        const unsent =
+          !live &&
+          state.tone !== "changes" &&
+          members.some((d) => d.state === "draft" && d.agentId !== null && !partOf.has(d.id) && !d.statusPage);
+        waitingFor = (state.tone === "changes" ? verdictsLine(members) : null) ??
+          (unsent ? { on: "unsent", owner: nameOf(first.ownerId) } : null) ?? {
+            on: "author",
+            who: writer,
+            changesRequested: state.tone === "changes",
+            requestedBy: [...requestedBy].map(nameOfKey),
+          };
       }
     }
     const waitingOn = waitingFor ? waitingOnText(waitingFor) : "";

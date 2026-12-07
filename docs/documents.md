@@ -1543,7 +1543,11 @@ same function. The naming table:
 
 "With _agent_" is only ever on the document that agent is writing or
 revising: the reviewed document keeps "In review · all verdicts in" while the
-next stage's agent writes the next document. "Working" means an agent's run or
+next stage's agent writes the next document. On the work index, a stage whose
+agent stopped with drafts it never sent for review, and no agent at work on it
+now, reads "Written but not sent for review: send it or finish it." for its
+owner ("… · waiting for <owner>" for anyone else), never "With <agent>".
+"Working" means an agent's run or
 the author's own work is in progress; "changes requested" is a state only when
 someone is expected to revise (an unrouted document, or after the router sends
 it back and nobody works on it yet). Lists that cannot name the later stage

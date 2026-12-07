@@ -158,6 +158,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a draft whose set has moved on (data
     expect((await draftPartOf(db, [a])).get(a)?.documentId).toBe(overview);
     await db.document.update({ where: { id: overview }, data: { reviewState: "replaced" } });
     expect((await draftPartOf(db, [a])).get(a)?.documentId).toBe(overview);
+    // A draft made after the overview closed is new work, not part of it.
+    await db.document.update({ where: { id: a }, data: { createdAt: new Date(Date.now() + 60_000) } });
+    expect((await draftPartOf(db, [a])).has(a)).toBe(false);
   });
 
   it("a draft whose set an agent is working on (the router's run, or its child that has not published yet) is not 'part of'", async () => {

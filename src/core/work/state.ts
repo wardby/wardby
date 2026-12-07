@@ -235,7 +235,21 @@ export type WaitingOn =
   /** On hold (#721 E6): its reviewers are not asked; its owner (YOU for the viewer) decides. */
   | { on: "hold"; owner: string }
   /** On hold while its agent rewrites it (#721 E6): it waits on that agent's run, said as the state line says it. */
-  | { on: "rewriting"; agent: string };
+  | { on: "rewriting"; agent: string }
+  /**
+   * Drafts an agent wrote and left unsent, with no agent at work on the set (#721 R7-14): it waits on its owner (YOU
+   * for the viewer) to send them for review or finish them, never "With <agent>".
+   */
+  | { on: "unsent"; owner: string };
+
+/**
+ * A stage whose agent stopped with drafts unsent (#721 R7-14): "Written but not sent for review: send it or finish it."
+ * for its owner; "… · waiting for Marla" for anyone else.
+ */
+export const unsentDraftsText = (owner: string): string =>
+  owner === YOU
+    ? "Written but not sent for review: send it or finish it."
+    : `Written but not sent for review · waiting for ${owner}`;
 
 /** The viewer, as the loader names them among the people a row waits on. */
 export const YOU = "you";
@@ -277,6 +291,8 @@ export function waitingOnText(w: WaitingOn, opts: { author?: string | null } = {
       return heldWaitingText(w.owner);
     case "rewriting":
       return rewritingLabel(w.agent);
+    case "unsent":
+      return unsentDraftsText(w.owner);
   }
 }
 
