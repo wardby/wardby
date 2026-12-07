@@ -220,7 +220,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         expect(started[0].task).toContain("Keep the totals line");
         await a.reload();
         await a.getByRole("tab", { name: "Review" }).click();
-        await expect.poll(() => panel.textContent()).toContain(`${router.name} decides what comes next.`);
+        // Once its run has decided, the panel says what it decided, never "decides what comes next" (#721 R7-3).
+        await expect.poll(() => panel.textContent()).toContain(`(${router.name} decided).`);
+        expect(await panel.textContent()).not.toContain("decides what comes next");
         await a.context().close();
       } finally {
         setReviewActionHook(undefined);
