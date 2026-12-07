@@ -63,6 +63,8 @@ import {
   rewriteConfirmText,
   forceOnHoldText,
   rewriteWithText,
+  redoStageText,
+  keepStageText,
   verdictChangedAfterText,
   STOP_THE_WORK_TEXT,
   stopTheWorkConfirmText,
@@ -2295,7 +2297,9 @@ export class ReviewPanel {
         { class: "rv-actions" },
         hold.canRewrite && hold.agent
           ? this.button(
-              rewriteWithText(hold.agent),
+              hold.facts.brief
+                ? redoStageText(hold.facts.brief.stage, hold.facts.brief.version)
+                : rewriteWithText(hold.agent),
               () => {
                 this.holdConfirm = "rewrite";
                 this.render();
@@ -2305,7 +2309,7 @@ export class ReviewPanel {
           : null,
         hold.canReviewAsIs
           ? this.button(
-              REVIEW_AS_IS_TEXT,
+              hold.facts.brief ? keepStageText(hold.facts.brief.stage) : REVIEW_AS_IS_TEXT,
               () => {
                 this.holdConfirm = "as_is";
                 this.render();

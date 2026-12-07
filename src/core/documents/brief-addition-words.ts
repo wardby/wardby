@@ -23,3 +23,17 @@ export const addToBriefText = (o: { router: string; agent: string; version: numb
  */
 export const handAgainAfterEditText = (o: { router: string; agent: string; version: number }): string =>
   `${o.router} already started ${o.agent} from v${o.version}. Finishing this version hands it to ${o.router} again: it is told what it already started and decides what happens next. Nothing already started is stopped.`;
+
+/**
+ * Before editing a brief whose project is going (#721 R8-4): the edit puts its first stage on hold, and its owner
+ * chooses there. `stage` is that stage's label.
+ */
+export const briefEditHoldText = (stage: string): string =>
+  `Editing the brief now puts ${stage} on hold: you then choose to redo it from the new version or keep it.`;
+
+/**
+ * A brief edited while its project is going, back in draft (#721 R8-4): its first stage is on hold for the edit, and
+ * finishing it hands nothing on. `version` is the edit's version.
+ */
+export const briefHeldDraftText = (stage: string, version: number): string =>
+  `${stage} is on hold for this edit: on ${stage}, choose to redo it from v${version} or keep it.`;

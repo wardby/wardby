@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import type { Viewer } from "./access.js";
-import { addToBriefText, handAgainAfterEditText } from "./brief-addition-words.js";
+import { addToBriefText, briefHeldDraftText, handAgainAfterEditText } from "./brief-addition-words.js";
 import { finishDocument } from "./finish.js";
 import { getReviewView } from "./review.js";
 import { createDocument, publishVersion } from "./service.js";
@@ -45,6 +45,8 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
   afterAll(async () => {
     await db.reviewJob.deleteMany({ where: { routerAgentId: router } });
     await db.document.deleteMany({ where: { ownerId: { in: [owner, other] } } });
+    await db.documentSet.deleteMany({ where: { agentId: writer } });
+    await db.run.deleteMany({ where: { agentId: { in: [writer, router] }, parentRunId: { not: null } } });
     await db.run.deleteMany({ where: { agentId: { in: [writer, router] } } });
     await db.agent.deleteMany({ where: { id: { in: [router, writer] } } });
     await db.principal.deleteMany({ where: { id: { in: [owner, other] } } });
@@ -73,7 +75,7 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
         outcome: "started",
       },
     });
-    await db.run.create({ data: { agentId: writer, parentRunId: run.id, status, triggeredById: owner } });
+    return db.run.create({ data: { agentId: writer, parentRunId: run.id, status, triggeredById: owner } });
   };
 
   it("before an agent started: Take it back, and no Add to the brief", async () => {
@@ -149,5 +151,37 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
     await started(id, "succeeded");
     const view = await getReviewView(db, id, asOwner, cipher);
     expect(view.addToBrief).toBe(addToBriefText({ router, agent: writer, version: 2 }));
+  });
+
+  it("the add-to-brief panel no longer promises the work is untouched", async () => {
+    const id = await brief(`Brief: staged ${s}`);
+    await finishDocument(db, cipher, { documentId: id, viewer: asOwner });
+    const explorer = await started(id);
+    const set = await db.documentSet.create({
+      data: { agentId: writer, ownerId: owner, name: `ba-dirs-${s}`, stage: "Directions", createdByRunId: explorer.id },
+    });
+    await createDocument(db, cipher, {
+      ownerId: owner,
+      title: "Directions overview",
+      markdown: `# O\n\n[brief](/d/${id})`,
+      agentId: writer,
+      setId: set.id,
+      runId: explorer.id,
+    });
+    let view = await getReviewView(db, id, asOwner, cipher);
+    expect(view.addToBrief).toBe(
+      "Editing the brief now puts Directions on hold: you then choose to redo it from the new version or keep it.",
+    );
+    expect(reviewPayload(view).reviewText).toContain(view.addToBrief!);
+    await publishVersion(db, cipher, {
+      documentId: id,
+      markdown: "# v2",
+      via: "editor",
+      createdById: owner,
+      expectedNumber: 1,
+    });
+    view = await getReviewView(db, id, asOwner, cipher);
+    expect(view.handAgainAfterEdit).toBe(briefHeldDraftText("Directions", 2));
+    expect(view.handAgainAfterEdit).not.toContain("hands it to");
   });
 });

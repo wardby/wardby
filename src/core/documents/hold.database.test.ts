@@ -21,6 +21,7 @@ import { listProjects } from "../work/projects.js";
 import { listWork, type WorkList } from "../work/rows.js";
 import { setWorkState } from "../work/work-state.js";
 import { heldRowText } from "../work/waiting-summary-text.js";
+import { keepStageText, redoStageText } from "../work/state.js";
 import {
   DOCUMENT_ON_HOLD_TEXT,
   dependentHoldText,
@@ -903,5 +904,106 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
     await db.document.update({ where: { id: y }, data: { reviewState: "replaced", replacedById: z } });
     expect((await getReviewView(db, y, as(frankie), cipher)).can.review).toBe(false);
     await expect(verdict(y, frankie, "request_changes", 1)).rejects.toThrow();
+  });
+
+  describe("a brief edited while its project is going (#721 R8-4)", () => {
+    /** A run of the router for a job on `on` (a document, or a set), and the agent run it started. */
+    const startedFrom = async (on: { documentId?: string; setId?: string }) => {
+      const routerRun = (await db.run.create({ data: { agentId, status: "succeeded" } })).id;
+      await db.reviewJob.create({
+        data: {
+          reviewEventId: `hold-brief-${randomUUID()}`,
+          routerAgentId: agentId,
+          routerRunId: routerRun,
+          outcome: "started",
+          setId: on.setId ?? null,
+          documentId: on.setId ? null : on.documentId!,
+        },
+      });
+      return (await db.run.create({ data: { agentId, status: "succeeded", parentRunId: routerRun } })).id;
+    };
+    const stage = async (stageLabel: string, runId: string, title: string, markdown: string) => {
+      const set = (
+        await db.documentSet.create({
+          data: {
+            agentId,
+            ownerId: owner.id,
+            name: `${stageLabel.toLowerCase()}-${randomUUID().slice(0, 6)}`,
+            stage: stageLabel,
+            routerAgentId: agentId,
+            createdByRunId: runId,
+          },
+        })
+      ).id;
+      const id = (await createDocument(db, cipher, { ownerId: owner.id, title, markdown, agentId, setId: set, runId }))
+        .id;
+      await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [rev.id] });
+      return { set, id };
+    };
+    /** Brief v1 handed off: Directions overview → Critique → Proposal, each in review; then the owner writes v2. */
+    const project = async () => {
+      const brief = (
+        await createDocument(db, cipher, {
+          ownerId: owner.id,
+          title: `Brief ${randomUUID().slice(0, 4)}`,
+          markdown: "# B",
+        })
+      ).id;
+      await db.document.update({ where: { id: brief }, data: { routerAgentId: agentId, reviewState: "finished" } });
+      const dirs = await stage(
+        "Directions",
+        await startedFrom({ documentId: brief }),
+        "Directions overview",
+        `# O\n\n[brief](/d/${brief})`,
+      );
+      const crit = await stage(
+        "Critique",
+        await startedFrom({ setId: dirs.set }),
+        "Critique",
+        `# C\n\n[overview](/d/${dirs.id})`,
+      );
+      const prop = await stage(
+        "Proposal",
+        await startedFrom({ setId: crit.set }),
+        "Proposal",
+        `# P\n\n[brief](/d/${brief})`,
+      );
+      await newVersion(brief, "# B v2");
+      return { brief, overview: dirs.id, critique: crit.id, proposal: prop.id, sets: [dirs.set, crit.set, prop.set] };
+    };
+
+    it("labels on a brief-held overview are Redo the Directions from v2 and Keep the Directions", async () => {
+      const p = await project();
+      const view = await getReviewView(db, p.overview, as(owner), cipher);
+      expect(view.hold?.facts.brief).toEqual({ stage: "Directions", version: 2 });
+      expect(redoStageText("Directions", 2)).toBe("Redo the Directions from v2");
+      expect(keepStageText("Directions")).toBe("Keep the Directions");
+      const held = (await waiting(owner)).summary!.held!.find((h) => h.documentId === p.overview)!;
+      expect(held.hold.brief).toEqual({ stage: "Directions", version: 2 });
+    });
+
+    it("redo on a brief-held overview replaces the Critique and Proposal built on it", async () => {
+      const p = await project();
+      await sendWithInputThreads(db, deps, { documentId: p.overview, viewer: as(owner), threadIds: [], rewrite: true });
+      for (const id of [p.critique, p.proposal]) {
+        const d = await db.document.findUniqueOrThrow({
+          where: { id },
+          select: { reviewState: true, replacedById: true },
+        });
+        expect(d).toEqual({ reviewState: "replaced", replacedById: p.overview });
+      }
+      expect((await db.document.findUniqueOrThrow({ where: { id: p.overview } })).reviewState).toBe("in_review");
+      // Editing a handed-off brief never makes a second project: one open project holds its stages.
+      const open = (await listProjects(db, owner.id, { done: false })).rows.filter((r) => p.sets.includes(r.id));
+      expect(open).toHaveLength(1);
+    });
+
+    it("keep on a brief-held overview clears the hold and leaves the later stages as they are", async () => {
+      const p = await project();
+      await clearInputChange(db, { documentId: p.overview, viewer: as(owner) });
+      expect(await documentHold(db, p.overview)).toBeNull();
+      for (const id of [p.critique, p.proposal])
+        expect((await db.document.findUniqueOrThrow({ where: { id } })).reviewState).toBe("in_review");
+    });
   });
 });

@@ -26,6 +26,7 @@ import { finishDocument } from "../documents/finish.js";
 import { groupFinishJobEventId } from "../documents/alternative-group.js";
 import { replaceDocuments } from "../documents/replace.js";
 import { closeStage } from "../documents/close-stage.js";
+import { documentHold } from "../documents/hold.js";
 import { createDocument, publishVersion } from "../documents/service.js";
 import { createShareLink, registerGuest } from "../documents/share-links.js";
 import { createPlanReviewHook, setPlanReviewHook } from "../plans/approval.js";
@@ -1847,5 +1848,75 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await submit(fromTree);
     await settle();
     expect(calls.map((c) => c.routerAgentId)).toEqual([bobRouter, bobRouter]);
+  });
+
+  describe("editing a handed-off brief (#721 R8-4)", () => {
+    /** A brief handed off: v1 finished and routed, its router's agent made the Directions set with an overview in review. */
+    const handedOff = async (title: string) => {
+      const brief = await doc({ title });
+      await routed(brief);
+      await finishDocument(db, cipher, { documentId: brief, viewer: as(owner) });
+      await settle();
+      const job = await db.reviewJob.findFirstOrThrow({ where: { documentId: brief } });
+      const explorer = await db.run.create({
+        data: { agentId: writer, status: "succeeded", parentRunId: job.routerRunId! },
+      });
+      const set = (
+        await db.documentSet.create({
+          data: {
+            agentId: writer,
+            ownerId: owner.id,
+            name: `dirs-${randomUUID().slice(0, 6)}`,
+            stage: "Directions",
+            routerAgentId: router,
+            createdByRunId: explorer.id,
+          },
+        })
+      ).id;
+      const overview = (
+        await createDocument(db, cipher, {
+          ownerId: owner.id,
+          title: "Directions overview",
+          markdown: `# Overview\n\nFrom the [brief](/d/${brief}).`,
+          agentId: writer,
+          setId: set,
+          runId: explorer.id,
+        })
+      ).id;
+      await submit(overview);
+      await settle();
+      return { brief, set, overview };
+    };
+    const finishV2 = async (brief: string) => {
+      await publishVersion(db, cipher, {
+        documentId: brief,
+        markdown: "# Spec\n\nhello, and gift orders too",
+        via: "editor",
+        createdById: owner.id,
+      });
+      await finishDocument(db, cipher, { documentId: brief, viewer: as(owner) });
+      await settle();
+    };
+
+    it("finishing v2 of a brief with a live project queues no router job", async () => {
+      install();
+      const { brief, overview } = await handedOff("Live brief");
+      const before = calls.length;
+      await finishV2(brief);
+      expect(calls.length).toBe(before);
+      expect(await db.reviewJob.count({ where: { documentId: brief } })).toBe(1);
+      const hold = await documentHold(db, overview);
+      expect(hold?.inputs.map((i) => [i.id, i.from, i.to])).toEqual([[brief, 1, 2]]);
+    });
+
+    it("finishing v2 after the project ended queues a router job as before", async () => {
+      install();
+      const { brief, set } = await handedOff("Ended brief");
+      await db.documentSet.update({ where: { id: set }, data: { workState: "stopped" } });
+      const before = calls.length;
+      await finishV2(brief);
+      expect(calls.length).toBe(before + 1);
+      expect(await db.reviewJob.count({ where: { documentId: brief } })).toBe(2);
+    });
   });
 });

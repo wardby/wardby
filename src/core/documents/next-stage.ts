@@ -167,3 +167,23 @@ export async function routedEver(db: Db, documentId: string): Promise<boolean> {
   });
   return job !== null;
 }
+
+/**
+ * Whether a brief's project is still going (#721 R8-4): a set its router started from any finish of it is neither
+ * parked, stopped nor done (workState null) and still holds a document that is not archived. A new finish of a brief
+ * whose project is going hands nothing on: the stages built on the earlier version go on hold (hold.ts) and its owner
+ * chooses there to redo them from the new version or keep them. With no such set the finish routes as before.
+ */
+export async function briefProjectLive(db: Db, briefId: string): Promise<boolean> {
+  const started = await setsStartedBy(db, await routerRunsOf(db, briefId, null));
+  if (started.length === 0) return false;
+  const live = await db.documentSet.findFirst({
+    where: {
+      id: { in: started.map((x) => x.setId) },
+      workState: null,
+      documents: { some: { reviewState: { not: "archived" } } },
+    },
+    select: { id: true },
+  });
+  return live !== null;
+}

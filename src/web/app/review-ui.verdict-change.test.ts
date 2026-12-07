@@ -73,10 +73,10 @@ describe("ReviewPanel: a verdict change answered in one sentence (#721 R6-5)", (
     );
   });
 
-  it("in time: the answer, and the window still open says so", () => {
+  it("in time: a request for changes sends it back (#721 R8-5), and the window still open says so", () => {
     const panel = mount({ myChange: { to: "changes_requested", late: false, heldFor: null }, writtenFrom: null });
     expect(panel.querySelector(".rv-change-answer")?.textContent).toBe(
-      "In time: nothing had started from v1 yet, so the next stage won't start on your earlier verdict.",
+      "Sent back: frank-router will ask the author for a new version.",
     );
     expect(panel.querySelector(".rv-change-until")?.textContent).toBe(
       "You can change this until frank-router starts the next stage.",

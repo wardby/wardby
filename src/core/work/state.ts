@@ -1222,6 +1222,11 @@ export interface HoldFacts {
   rewriting?: { name: string; startedAt: Date } | null;
   /** The last rewrite's agent, when that run ended without a new version. */
   stoppedWithout?: string | null;
+  /**
+   * Held because its brief was edited while the project was going (#721 R8-4): its stage label and the brief's new
+   * version. The choices then read redoStageText / keepStageText. Absent otherwise.
+   */
+  brief?: { stage: string; version: number };
 }
 
 const AN_INPUT = "an input";
@@ -1306,6 +1311,10 @@ export const heldWaitingText = (owner: string): string =>
 /** The owner's two actions. */
 export const rewriteWithText = (agent: string): string => `Rewrite with ${agent}`;
 export const REVIEW_AS_IS_TEXT = "Review as is";
+/** A stage held by its brief's edit (#721 R8-4): the rewrite from the brief's new version (later stages are replaced). */
+export const redoStageText = (stage: string, n: number): string => `Redo the ${stage} from v${n}`;
+/** A stage held by its brief's edit (#721 R8-4): Review as is, keeping the stage and what was built on it. */
+export const keepStageText = (stage: string): string => `Keep the ${stage}`;
 export const REWRITE_CONFIRM_TEXT = "Rewrite";
 /**
  * In place of Rewrite when no agent can rewrite it (none, or not one the viewer may send to). A design's agent cannot

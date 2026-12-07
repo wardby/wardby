@@ -55,6 +55,9 @@ import { lateNotes, type LateNoteNotice, type LateNoteView } from "./late-notes.
 import { documentHold, documentsOfHeldWork, type DocumentHold } from "./hold.js";
 import { recordRewriteAsked } from "./input-changed.js";
 import { assertWorkWritable } from "../work/work-state.js";
+import { closeStage } from "./close-stage.js";
+import { stageAfterUnchecked } from "./next-stage.js";
+import type { Cipher } from "./review.js";
 
 export { broughtIntoText, SENT_ON_REPLY } from "./input-thread-words.js";
 export { readableInputs } from "./input-reach.js";
@@ -488,7 +491,40 @@ async function rewriteHeldDocument(
     throw err;
   }
   await recordRewriteAsked(db, { documentId, viewer });
+  if (hold.brief) await replaceLaterStages(db, deps.cipher, documentId, viewer);
   return out;
+}
+
+/** How many stages after a redone one are followed (a loop that ran long). */
+const LATER_STAGES_MAX = 20;
+
+/**
+ * Redo of a stage held by its brief's edit (#721 R8-4): every later stage built on it (the stage-after chain from the
+ * held document) closes as replaced by it, reviews and all, so nothing reviewed is left standing on the old version.
+ * Its router is not started: the redo writes the stage again and the loop carries on from there. A stage the viewer
+ * may not close is left as it is (logged by error name only).
+ */
+async function replaceLaterStages(db: PrismaClient, cipher: Cipher, heldId: string, viewer: Viewer): Promise<void> {
+  // The whole chain first: once a stage closes as replaced by the held document, the stage after it reads that
+  // replacement (the held document's own set), so the walk is done before anything closes.
+  const own = (await db.document.findUnique({ where: { id: heldId }, select: { setId: true } }))?.setId ?? null;
+  const seen = new Set<string>(own ? [own] : []);
+  const chain: string[] = [];
+  let from = heldId;
+  for (let i = 0; i < LATER_STAGES_MAX; i++) {
+    const next = await stageAfterUnchecked(db, from);
+    if (!next || seen.has(next.setId)) break;
+    seen.add(next.setId);
+    chain.push(next.setId);
+    from = next.documentId;
+  }
+  for (const setId of chain) {
+    try {
+      await closeStage(db, cipher, { setId, outcome: "replaced", byDocumentId: heldId, redo: true, viewer });
+    } catch (err) {
+      log.warn({ errorName: err instanceof Error ? err.name : typeof err }, "redo could not replace a later stage");
+    }
+  }
 }
 
 /** The send itself (see sendWithInputThreads). */

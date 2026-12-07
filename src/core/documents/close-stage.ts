@@ -128,6 +128,12 @@ export async function closeStage(
      * note. Not allowed to agents (document_access_denied, as forceApprove).
      */
     force?: boolean;
+    /**
+     * Internal (#721 R8-4), never from a tool: a person's Redo of a stage held by its brief's edit closes the stages
+     * built on it as replaced by the held document, reviews and all (the redo writes them again, and their reviewers are
+     * asked then). People only; nothing is routed, since the redo is already the decision.
+     */
+    redo?: boolean;
     viewer: Viewer;
   },
 ): Promise<{ closed: string[]; approved: string[]; state: "replaced" | "rejected" }> {
@@ -135,6 +141,8 @@ export async function closeStage(
   const to = input.outcome === "replaced" ? "replaced" : "rejected";
   if (viewer.kind === "guest") throw new Error("document_review_forbidden");
   const force = input.force === true;
+  const redo = input.redo === true;
+  if (redo && (viewer.kind !== "principal" || input.outcome !== "replaced")) throw new Error("document_access_denied");
   // An agent never force-approves (review.ts denies it), so it never forces a close.
   if (force && viewer.kind !== "principal") throw new Error("document_access_denied");
   if (force && (input.note === undefined || input.note.trim() === "")) {
@@ -266,6 +274,10 @@ export async function closeStage(
         // A request for changes sends the document back (#721 R8-5): the set's reviewed document (option null) with
         // one is never carried forward as replaced. Only a person's Force approve overrides it (close_stage force
         // force-approves it below); a draft option's request counts for that option alone.
+        if (redo) {
+          reads.push(read);
+          continue;
+        }
         if (input.outcome === "replaced" && option === null && doc.reviewState === "changes_requested") {
           if (!force) refuse("changes_requested");
           forced.push({ id: doc.id, agentId: doc.agentId });
@@ -331,7 +343,7 @@ export async function closeStage(
   // The hooks take one document per action (the first changed, with every event); the others' issue blocks are
   // asked for here, and their level memory after the hooks.
   for (const id of changed.slice(1)) await requestBlockWritesForDocument(db, id);
-  const own = viewer.kind === "agent";
+  const own = viewer.kind === "agent" || redo;
   await runReviewHooks(db, {
     documentId: changed[0],
     eventIds,

@@ -32,6 +32,8 @@ import { dependentsOfAny } from "./dependents.js";
 import { changesWaitingDocs } from "./review-round.js";
 import { setInputIds } from "./set-inputs.js";
 import { liveAgentWhere } from "../live-agent.js";
+import { isBriefShape } from "./brief-handoff.js";
+import { stageAfterUnchecked } from "./next-stage.js";
 import { TERMINAL_RUN_STATUSES } from "../host-status.js";
 import type { HoldFacts } from "../work/state.js";
 
@@ -70,6 +72,11 @@ export interface DocumentHold {
   rewriting: { name: string; startedAt: Date; runId: string } | null;
   /** The last rewrite ended without a new version: its agent's name. */
   stoppedWithout: string | null;
+  /**
+   * Held by its brief's edit (#721 R8-4): it is the reviewed document of the first stage its brief's router started,
+   * and that brief is among its changed inputs. Its stage label, the brief and the brief's new version; else null.
+   */
+  brief: { inputId: string; stage: string; version: number } | null;
 }
 
 /** Read when called: a module-level Set could be built before host-status.js has evaluated (an import cycle). */
@@ -165,6 +172,10 @@ export async function documentHolds(
           id: true,
           title: true,
           reviewState: true,
+          setId: true,
+          planSetId: true,
+          routerAgentId: true,
+          statusPage: true,
           currentVersion: { select: { number: true, createdAt: true } },
         },
       })
@@ -309,6 +320,7 @@ export async function documentHolds(
       : [],
   );
   for (const x of drafts) {
+    const brief = await briefHolding(db, x.doc, x.inputs, (id) => inputs.get(id));
     const agent = x.doc.agentId ? (agents.get(x.doc.agentId) ?? null) : null;
     const agentName = agent?.name ?? null;
     const after = sends.filter((t) => t.documentId === x.doc.id && t.sentAt && t.sentAt >= x.since);
@@ -326,9 +338,35 @@ export async function documentHolds(
       rewriting: running ? { name: running.agent.name, startedAt: running.startedAt, runId: running.id } : null,
       // A rewrite that wrote a version moved "written" past the cause, so a hold still here means it wrote none.
       stoppedWithout: !running && last && isTerminal(last.status) ? last.agent.name : null,
+      brief,
     });
   }
   return out;
+}
+
+/**
+ * The brief behind a hold (#721 R8-4): a changed input of brief shape whose first started stage is this document's set,
+ * with a stage label. Null otherwise.
+ */
+async function briefHolding(
+  db: PrismaClient,
+  doc: { id: string; setId: string | null },
+  changed: readonly HoldInput[],
+  inputOf: (
+    id: string,
+  ) =>
+    { setId: string | null; planSetId: string | null; routerAgentId: string | null; statusPage: boolean } | undefined,
+): Promise<DocumentHold["brief"]> {
+  if (!doc.setId) return null;
+  for (const i of changed) {
+    const row = inputOf(i.id);
+    if (!row || !isBriefShape(row)) continue;
+    const next = await stageAfterUnchecked(db, i.id);
+    if (next?.setId !== doc.setId) continue;
+    const set = await db.documentSet.findUnique({ where: { id: doc.setId }, select: { stage: true } });
+    if (set?.stage) return { inputId: i.id, stage: set.stage, version: i.to };
+  }
+  return null;
 }
 
 /**
@@ -427,6 +465,7 @@ export async function holdFacts(db: PrismaClient, hold: DocumentHold, viewer: Vi
     })),
     rewriting: hold.rewriting ? { name: hold.rewriting.name, startedAt: hold.rewriting.startedAt } : null,
     stoppedWithout: hold.stoppedWithout,
+    ...(hold.brief ? { brief: { stage: hold.brief.stage, version: hold.brief.version } } : {}),
   };
 }
 

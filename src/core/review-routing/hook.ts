@@ -27,6 +27,8 @@ import { liveAgentWhere } from "../live-agent.js";
 import { ageTimeZone, isOverdue, waitingStarts, workingDaysBetween } from "../work/waiting-age.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { resolveRouter } from "./lineage.js";
+import { isBriefShape } from "../documents/brief-handoff.js";
+import { briefProjectLive } from "../documents/next-stage.js";
 import { claimJob, continuedJob, countJobStart, routedIssue } from "./jobs.js";
 import { routerTask } from "./task.js";
 import { drainQueuedReviewJobs, reserveRouterSlot } from "./queue.js";
@@ -268,6 +270,18 @@ async function route(
         },
   );
   if (!routerAgentId) return;
+  // A brief finished again while the project its earlier finish started is going (#721 R8-4): nothing is handed on,
+  // so no second project forks from it. Its stages are on hold for the new version (hold.ts), and its owner chooses
+  // there to redo them from it or keep them.
+  if (
+    !set &&
+    !planSet &&
+    kinds.every((k) => k === "finished") &&
+    isBriefShape({ setId: null, planSetId: null, routerAgentId: doc.routerAgentId }) &&
+    (await briefProjectLive(db, doc.id))
+  ) {
+    return;
+  }
 
   const continued = await continuedJob(db, firstEventId, action.actorRunId);
   const rootJobId = continued ? (continued.rootJobId ?? continued.id) : null;

@@ -11,7 +11,13 @@
  */
 import type { PrismaClient } from "#prisma";
 import { briefHandoffs, type BriefHandoff } from "./brief-handoff.js";
-import { addToBriefText, handAgainAfterEditText } from "./brief-addition-words.js";
+import {
+  addToBriefText,
+  briefEditHoldText,
+  briefHeldDraftText,
+  handAgainAfterEditText,
+} from "./brief-addition-words.js";
+import { briefProjectLive } from "./next-stage.js";
 
 export interface BriefAddition {
   addToBrief: string | null;
@@ -37,6 +43,8 @@ export async function briefAdditionOf(
   if (input.state === "finished") {
     const h = input.handoff;
     if (!h?.firstAgent) return NONE;
+    const stage = await liveStage(db, input.documentId, h);
+    if (stage) return { addToBrief: briefEditHoldText(stage), handAgainAfterEdit: null };
     const version = await finishVersion(db, h.finishedEventId);
     return version === null
       ? NONE
@@ -48,6 +56,15 @@ export async function briefAdditionOf(
     await briefHandoffs(db, [{ id: input.documentId, reviewState: "finished", setId: null, planSetId: null }])
   ).get(input.documentId);
   if (!h?.firstAgent) return NONE;
+  const stage = await liveStage(db, input.documentId, h);
+  if (stage) {
+    const current = await db.document.findUnique({
+      where: { id: input.documentId },
+      select: { currentVersion: { select: { number: true } } },
+    });
+    const n = current?.currentVersion?.number;
+    if (n !== undefined) return { addToBrief: null, handAgainAfterEdit: briefHeldDraftText(stage, n) };
+  }
   const version = await finishVersion(db, h.finishedEventId);
   return version === null
     ? NONE
@@ -60,4 +77,15 @@ export async function briefAdditionOf(
 async function finishVersion(db: PrismaClient, eventId: string): Promise<number | null> {
   const e = await db.documentReviewEvent.findUnique({ where: { id: eventId }, select: { versionNumber: true } });
   return e?.versionNumber ?? null;
+}
+
+/**
+ * The label of the first stage the hand-off started, while the brief's project is going (#721 R8-4): an edit then puts
+ * that stage on hold instead of being handed on. Null before a labelled stage exists, or once the project ended: the
+ * finish then routes as before, and the earlier words hold.
+ */
+async function liveStage(db: PrismaClient, briefId: string, h: BriefHandoff): Promise<string | null> {
+  const stage = h.started?.stage ?? null;
+  if (stage === null) return null;
+  return (await briefProjectLive(db, briefId)) ? stage : null;
 }
