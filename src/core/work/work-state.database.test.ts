@@ -1154,8 +1154,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     await setWorkState(racing, cipher, { target: { workItemId: itemId }, state: "completed", viewer: person() });
     expect(linked).toBe(true);
     expect((await state(setId)).workState).toBe("completed");
-    // The whole project's wrap-up reaches a set linked meanwhile, open or not.
-    expect((await state(late)).workState).toBe("completed");
+    // The whole project's wrap-up reaches a set linked meanwhile, open or not: its open draft makes it stopped, not done
+    // (critic round 10).
+    expect((await state(late)).workState).toBe("stopped");
   });
 
   it("documents of a stopped stage say Stopped and that no one is asked any more (#721 recovery 4)", async () => {

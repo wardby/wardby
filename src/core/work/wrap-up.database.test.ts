@@ -13,7 +13,7 @@ import { createDocument } from "../documents/service.js";
 import { linkWork } from "./issue-links.js";
 import { getProject, listProjects } from "./projects.js";
 import { listWork, type WorkList } from "./rows.js";
-import { setWorkState } from "./work-state.js";
+import { setWorkState, WRAP_UP_STOP_REASON } from "./work-state.js";
 import { runFailed } from "./run-failed.js";
 import { closedReviewText } from "./waiting-summary-text.js";
 import { STOPPED_RESUME_TEXT, WORK_ENDED_REVIEW_SENTENCE } from "./state.js";
@@ -103,7 +103,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Mark project done wraps up (database
   const workState = (id: string) =>
     db.documentSet.findUniqueOrThrow({ where: { id }, select: { workState: true } }).then((x) => x.workState);
 
-  it("an issue's project with a review open and its router running: offered, and wraps up as Done", async () => {
+  it("an issue's project with a review open and its router running: offered; the done stage reads Done, the open one Stopped (critic round 10)", async () => {
     const item = await db.workItem.create({
       data: { provider: "jira", key: `WU${s.toUpperCase()}-1`, scopeKey: `WU${s.toUpperCase()}` },
     });
@@ -137,16 +137,14 @@ describe.skipIf(!process.env.DATABASE_URL)("Mark project done wraps up (database
     );
     expect(runs.runsStopped).toBe(1);
     expect(stopped).toContain(run.id);
+    // A stage that was done is Done; one still in review was stopped, never shown as accepted (critic round 10).
     expect(await workState(done)).toBe("completed");
-    expect(await workState(open)).toBe("completed");
-    // Its documents read Done, no one is asked any more, and the project is under Done projects.
+    expect(await workState(open)).toBe("stopped");
     const view = await getReviewView(db, critique, person(), cipher);
-    // A document still in review says its open reviews are no longer needed (#721 R6-4).
-    // Who wrapped it up comes first (#721 R7-1).
-    expect(view.stateLine?.label).toBe("Done");
-    expect(view.stateLine?.sentence).toMatch(/^Wrapped up by .+\. /u);
-    // Then how to work on it again (#721 critic check G5).
+    // A document still in review says its open reviews are no longer needed (#721 R6-4), and how to resume.
+    expect(view.stateLine?.label).toBe("Stopped");
     expect(view.stateLine?.sentence?.endsWith(`${WORK_ENDED_REVIEW_SENTENCE} ${STOPPED_RESUME_TEXT}`)).toBe(true);
+    expect((await db.documentSet.findUniqueOrThrow({ where: { id: open } })).workStateReason).toBe(WRAP_UP_STOP_REASON);
     const after = (await listWork(db, riley, { tab: "waiting", cipher })) as WorkList;
     expect(after.rows.some((r) => r.id === open)).toBe(false);
     expect((await getProject(db, owner, key, cipher, person()))?.park?.state).toBe("completed");
@@ -194,7 +192,9 @@ describe.skipIf(!process.env.DATABASE_URL)("Mark project done wraps up (database
       { runStopper },
     );
     expect(await workState(halted)).toBe("stopped");
-    expect(await workState(open)).toBe("completed");
+    // Still in review when it was wrapped up: stopped too (critic round 10), keeping its own reason apart from halted's.
+    expect(await workState(open)).toBe("stopped");
+    expect((await db.documentSet.findUniqueOrThrow({ where: { id: halted } })).workStateReason).toBe("not needed");
     // The run the wrap-up stopped ends as a person's stop does; ended work never reads Run failed.
     await db.run.update({ where: { id: run.id }, data: { status: "cancelled" } });
     expect((await runFailed(db, [open, halted])).get(open)).toBeNull();
@@ -233,8 +233,11 @@ describe.skipIf(!process.env.DATABASE_URL)("Mark project done wraps up (database
       runsStopped: 0,
       finishedText: "Done: no one is asked any more and nothing new starts. No agent was working on it.",
     });
-    expect(await workState(first)).toBe("completed");
+    // Its one stage still had a draft open: stopped, not shown as done (critic round 10).
+    expect(await workState(first)).toBe("stopped");
     expect((await listProjects(db, viewer, { done: true })).rows.map((p) => p.id)).toContain(first);
+    // Reopen is on its Done projects row too.
+    expect((await listProjects(db, viewer, { done: true })).rows.find((p) => p.id === first)?.canReopen).toBe(true);
     // Nothing left open: no longer offered.
     expect((await getProject(db, owner, { work: first }, cipher, person()))?.canComplete).toBeUndefined();
   });

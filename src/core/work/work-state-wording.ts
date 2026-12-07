@@ -82,7 +82,7 @@ export const MARK_DONE_DIALOG_TEXT =
   "Work marked done asks no one and starts no new runs. It stays in Done until a person reopens it.";
 /** Mark project done's dialog (#721 R6-1): the whole project's wrap-up, whatever is still open in it. */
 export const MARK_PROJECT_DONE_DIALOG_TEXT =
-  "Finishes the whole project: no one is asked any more, nothing new starts, and the runs still going for it are stopped. Reviewers still asked are told their review is no longer needed. It moves to Done projects until a person reopens it.";
+  "Finishes the whole project: no one is asked any more, nothing new starts, and the runs still going for it are stopped. Stages that were done read Done; a stage still in review or being written reads Stopped. Reviewers still asked are told their review is no longer needed. It moves to Done projects until a person reopens it.";
 export const MARK_DONE_REASON_LABEL = "Why (optional)";
 
 /** The Input changed flag's chip, on work rows and the document page: "Input changed · 2" (no count: the name alone). */

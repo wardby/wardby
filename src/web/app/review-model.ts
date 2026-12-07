@@ -64,6 +64,7 @@ export const EVENT_LABEL: Record<string, string> = {
   taken_back: "took back the finish of",
   parked: "parked the work",
   stopped: "stopped the work",
+  completed: "marked the project done",
   work_reopened: "reopened the work",
   agent_accepted: "accepted it as an agent",
   input_change_cleared: "cleared the Input changed flag on",
@@ -444,11 +445,21 @@ export function lockBannerText(i: {
 }
 
 /**
- * The lock's word after "Read only: " in the page's save state: the stored state, except a stage the loop carried on,
- * which is "carried forward" (#721 FR1), never "replaced".
+ * The lock's word after "Read only: " in the page's save state: the stored state in words, except a stage the loop
+ * carried on, which is "carried forward" (#721 FR1), never "replaced", and work that ended, said as it ended
+ * ("stopped" or "marked done", critic round 10), never the review state it was left in.
  */
-export const lockWord = (state: string, r?: { replacedBy?: { carried?: boolean } | null } | null): string =>
-  state === "replaced" && r?.replacedBy?.carried ? "carried forward" : state;
+export const lockWord = (
+  state: string,
+  r?: { replacedBy?: { carried?: boolean } | null; workEnded?: "stopped" | "completed" } | null,
+): string =>
+  r?.workEnded
+    ? r.workEnded === "stopped"
+      ? "stopped"
+      : "marked done"
+    : state === "replaced" && r?.replacedBy?.carried
+      ? "carried forward"
+      : state.replace(/_/gu, " ");
 
 /** The reviewer picker's wording (review-ui.ts). */
 export const PICKER = {

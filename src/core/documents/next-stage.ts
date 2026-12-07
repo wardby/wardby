@@ -108,7 +108,7 @@ async function routerRunsOf(db: Db, documentId: string, setId: string | null): P
  * Candidates, newest first: the document's own replacement in another set (a stage close's carry) leads, then each set
  * its router started (newest router run first; within one run, the first set it made), live ones before stopped ones.
  */
-async function candidates(db: Db, documentId: string): Promise<StageAfter[]> {
+async function candidates(db: Db, documentId: string, named = false): Promise<StageAfter[]> {
   const doc = await db.document.findUnique({
     where: { id: documentId },
     select: { setId: true, replacedBy: { select: { id: true, title: true, setId: true } } },
@@ -127,8 +127,9 @@ async function candidates(db: Db, documentId: string): Promise<StageAfter[]> {
       })
     ).map((x) => x.id),
   );
-  // A stage whose agent is still writing it has no document to name yet unless one went to review (critic round 10): its
-  // first draft is not the stage ("Next: Direction A" while the overview is still being written).
+  // Named (a page's Next): a stage whose agent is still writing it has no document to name yet unless one went to
+  // review (critic round 10): its first draft is not the stage ("Next: Direction A" while the overview is still being
+  // written). Unnamed (a reject window, a chain's label): the stage counts as started as soon as it has a document.
   const makers = await db.documentSet.findMany({
     where: { id: { in: started.map((x) => x.setId) } },
     select: { id: true, createdByRunId: true },
@@ -151,7 +152,7 @@ async function candidates(db: Db, documentId: string): Promise<StageAfter[]> {
     for (const { setId } of started) {
       if (stopped.has(setId) !== wantStopped) continue;
       const d = await reviewedDocumentOf(db, setId);
-      if (!d || (writing.has(setId) && !REVIEWED.has(d.reviewState))) continue;
+      if (!d || (named && writing.has(setId) && !REVIEWED.has(d.reviewState))) continue;
       if (!out.some((o) => o.documentId === d.id)) out.push({ setId, documentId: d.id, title: d.title });
     }
   }
@@ -162,11 +163,11 @@ async function candidates(db: Db, documentId: string): Promise<StageAfter[]> {
 const CHAIN_MAX = 20;
 
 /** The newest stage of the chain that starts at `first`: each stage after the one before, until there is none. */
-async function chainEnd(db: Db, first: StageAfter): Promise<StageAfter> {
+async function chainEnd(db: Db, first: StageAfter, named = false): Promise<StageAfter> {
   const seen = new Set([first.setId]);
   let current = first;
   for (let i = 0; i < CHAIN_MAX; i++) {
-    const next = await stageAfterUnchecked(db, current.documentId);
+    const next = (await candidates(db, current.documentId, named))[0] ?? null;
     if (!next || seen.has(next.setId)) break;
     seen.add(next.setId);
     current = next;
@@ -185,9 +186,9 @@ export async function briefCurrentStage(
   viewer: Viewer,
 ): Promise<StageAfter | null> {
   if (viewer.kind !== "principal" || viewer.shareLinkId !== undefined) return null;
-  const first = await stageAfterUnchecked(db, briefId);
+  const first = (await candidates(db, briefId, true))[0];
   if (!first) return null;
-  const end = await chainEnd(db, first);
+  const end = await chainEnd(db, first, true);
   return (await documentAccess(db, end.documentId, viewer)) === "none" ? null : end;
 }
 
@@ -206,7 +207,7 @@ export async function stageAfter(
   viewer: Viewer,
 ): Promise<StageAfter | null> {
   if (viewer.kind !== "principal" || viewer.shareLinkId !== undefined) return null;
-  const list = await candidates(db, documentId);
+  const list = await candidates(db, documentId, true);
   const first = list[0];
   if (!first) return null;
   // The first candidate is the stage after; a viewer who can't read it gets nothing rather than a later one.

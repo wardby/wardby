@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { agentAcceptedText, CHANGES_REQUESTED_TEXT } from "../../core/documents/review-state.js";
 import { icon } from "./icons.js";
 import { docFeatureName, docLinkText, LINK_TEXT_CHARS, shortLinkText } from "../../core/work/stage-title.js";
-import { ApiError, workErrorMessage, type WorkApi, type WorkRowView } from "./work-api.js";
+import { ApiError, workErrorMessage, type ProjectRowView, type WorkApi, type WorkRowView } from "./work-api.js";
 import {
   archiveConfirmText,
   currentRefresh,
@@ -14,6 +14,7 @@ import {
   docBadgeText,
   doneText,
   reasonOk,
+  renderProjectRow,
   renderRow,
   rowClass,
   rowAgeText,
@@ -1172,5 +1173,40 @@ describe("kind icons (#721)", () => {
     expect(kindSvg(items[1])).toBe(svgOf("page"));
     // The tooltip is the whole link text (#721 FN): "<feature> · <title>".
     expect(items[0].querySelector("a")?.getAttribute("title")).toBe("Stories · Doc a (design)");
+  });
+});
+
+describe("a Done projects row offers Reopen where its project page does (critic round 10)", () => {
+  const project = (over: Partial<ProjectRowView> = {}): ProjectRowView => ({
+    id: "chain-1",
+    name: "order notes",
+    issue: null,
+    strip: { stages: [], children: [], done: true, here: null },
+    waitingOn: "",
+    updatedAt: "2026-11-29T11:00:00Z",
+    href: "/d/?project=chain-1",
+    ...over,
+  });
+
+  it("Reopen on an ended project's row reopens it and refreshes the list", async () => {
+    const workState = vi.fn(() => Promise.resolve({}));
+    const refresh = vi.fn();
+    const li = renderProjectRow(project({ canReopen: true }), { ...nav, refresh }, { workState } as unknown as WorkApi);
+    const button = [...li.querySelectorAll("button")].find(
+      (b) => b.textContent === WORK_STATE_OPEN_TEXT.completed.label,
+    );
+    expect(button).toBeDefined();
+    button!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(workState).toHaveBeenCalledWith({ work: "chain-1" }, "open");
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("no Reopen on a project still open, or without an api (a share link)", () => {
+    const label = WORK_STATE_OPEN_TEXT.completed.label;
+    const has = (li: HTMLLIElement) => [...li.querySelectorAll("button")].some((b) => b.textContent === label);
+    expect(has(renderProjectRow(project(), nav, {} as WorkApi))).toBe(false);
+    expect(has(renderProjectRow(project({ canReopen: true }), nav))).toBe(false);
   });
 });

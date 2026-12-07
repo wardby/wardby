@@ -427,7 +427,16 @@ export async function setWorkState(
   for (const setId of setIds) {
     if (keptStopped.has(setId)) continue;
     const reason = await redact([...new Set([...issueAgents, ...(await agentsOf([setId]))])]);
-    const applied = await applyToSet(db, cipher, { setId, state, reason, viewer, byIssueId: issueId });
+    // A wrap-up marks Done only a stage nothing in it waits on (critic round 10): one still in review, sent back, a
+    // draft or being written is stopped, so it never reads as accepted. Its reason is the person's, else a fixed one.
+    const unfinished = wrapUp && (await completionBlockers(db, [setId])) > 0;
+    const applied = await applyToSet(db, cipher, {
+      setId,
+      state: unfinished ? "stopped" : state,
+      reason: unfinished ? (reason ?? WRAP_UP_STOP_REASON) : reason,
+      viewer,
+      byIssueId: issueId,
+    });
     if (!applied || applied.documentIds.length === 0) continue;
     for (const documentId of applied.documentIds) await notifyDocumentChange(db, documentId, "review");
     await runReviewHooks(db, {
@@ -447,6 +456,9 @@ export async function setWorkState(
     who: { principalId: viewer.principalId, actsFor: viewer.actsFor, operator: viewer.operator },
   });
 }
+
+/** The reason a stage stopped by its project's wrap-up records when the person gave none (critic round 10). */
+export const WRAP_UP_STOP_REASON = "Stopped when the project was marked done";
 
 /** Document states that still wait on someone: a person's verdict, or a writer (a person or an agent). */
 const OPEN_STATES = ["draft", "in_review", "changes_requested"];

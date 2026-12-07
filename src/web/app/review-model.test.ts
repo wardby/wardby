@@ -490,6 +490,10 @@ describe("lockBannerText", () => {
     ).toBe("Done · Replaced (v1) and locked. To change it, ask someone who can edit it to reopen it.");
     expect(lockWord("replaced", { replacedBy: carried })).toBe("carried forward");
     expect(lockWord("replaced", { replacedBy: { carried: false } })).toBe("replaced");
+    // Locked because its work ended (critic round 10): said as such, never the raw review state.
+    expect(lockWord("in_review", { workEnded: "stopped" })).toBe("stopped");
+    expect(lockWord("in_review", { workEnded: "completed" })).toBe("marked done");
+    expect(lockWord("changes_requested")).toBe("changes requested");
     // The stage close's label repeats the badge: said once.
     expect(
       badgeText({
@@ -606,6 +610,8 @@ describe("review states wording", () => {
       "Done · Accepted by agent gate-keeper",
     );
     expect(EVENT_LABEL.agent_accepted).toBe("accepted it as an agent");
+    // A stage its project's wrap-up marked done (critic round 10): never the raw "completed".
+    expect(EVENT_LABEL.completed).toBe("marked the project done");
     expect(
       evidenceText({
         gateKind: "gate-3-design",

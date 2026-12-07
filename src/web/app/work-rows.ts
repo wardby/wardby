@@ -1516,5 +1516,19 @@ export function renderProjectRow(p: ProjectRowView, nav: WorkNav, api?: WorkApi)
           ),
         )
       : null,
+    // Ended work with no issue: Reopen on its Done projects row too, as on its project page (critic round 10).
+    p.canReopen && api
+      ? h(
+          "div",
+          { class: "w-actions" },
+          openWorkButton("completed", `project:${p.id}:reopen`, () => {
+            api.workState({ work: p.id }, "open").then(
+              () => nav.refresh(),
+              // The page's refresh shows the state it is really in; the refusal itself carries no content.
+              () => nav.refresh(),
+            );
+          }),
+        )
+      : null,
   );
 }
