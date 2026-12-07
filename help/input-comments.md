@@ -34,7 +34,7 @@ A document built on other documents (its **inputs**) often gets its reviewers' c
 
 ## Which comments are listed
 
-- **Inputs** are exactly the documents the Inputs rail lists for the document's set: the documents its set's open documents link to by page path (`/d/<id>`), outside the set. A document in no set uses the documents its own current version links to. Only inputs you can read are used; a share-link guest sees none.
+- **Inputs** are exactly the documents the Inputs rail lists for the document's set: the document its router started the set from (linked or not), and the documents its set's open documents link to by page path (`/d/<id>`), outside the set. A document in no set uses the documents its own current version links to. Only inputs you can read are used; a share-link guest sees none.
 - From those inputs: every **open** thread with at least one comment that is not deleted, of any kind of input (a text document or a design), that was **not already brought into this document**. The newest 50 are listed, with the total.
 
 Each entry shows the input's title, where on it the thread is (the quoted text, or a design's board and element), and its comments as "Author: text" ("Comment deleted" for a deleted one that has replies after it).

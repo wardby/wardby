@@ -390,25 +390,32 @@ at a time with **Show all (n)**:
   started <agent>." and the work is stopped from its project.
   Once it is too late to take back, the owner is also offered **Add to the
   brief**; the button puts the cursor in the brief. The edit is the brief's own
-  new version (a draft again). The edit lands on the work the brief started
-  while that work is open: its first stage is not parked, stopped or done, and
-  that stage's reviewed document is a draft, in review or has changes
-  requested and was written from the brief (or, before any stage, the agent
-  the router started is still writing). Then the line beside the button says
-  "Editing the brief now puts <stage> on hold: you then choose to redo it from
-  the new version or keep it.", the stage's document goes on hold for the new
-  version, and finishing the brief again hands nothing on (no second project;
-  the brief keeps its earlier hand-off, and its draft is not offered **Finish
-  and hand to <router>**). On the held stage its owner chooses **Redo the
-  <stage> from v<n>** (its agent rewrites it, and every later stage built on
-  it, approved ones included, closes as replaced by it; only the owner's Redo
-  does this, and its confirm says so) or **Keep the <stage>** (Review as is).
-  Where the edit has nowhere to land (the first stage approved or declined,
-  the work parked, stopped or done), the earlier words hold and finishing the
-  new version hands it to the router again, which is told what it already
-  started. Over MCP, `get_document`'s `handoff.canAddToBrief`, the same lines
-  in `reviewText`, `finishHeldBy` on the draft, and `hold.brief` on
-  the held stage.
+  new version (a draft again). While the project the brief started is still
+  running (a first stage not stopped or done, parked ones included, or an agent
+  its router started still going), finishing the new version never starts a
+  second project beside it: **Finish v<n>** asks **Stop it and start over from
+  v<n>** (every stage of that project is stopped, with the reason "Started over
+  from a new version of its brief", and its runs still going that you may stop;
+  then v<n> is handed to the router as a first finish) or **Keep it running**
+  (the finish is recorded, nothing starts, and its card says "Kept the earlier
+  work running: nothing new started from this version."). The line beside
+  **Add to the brief** and the draft's Review tab say so first. Kept, the edit
+  lands where that work is still open: the first stage's reviewed document is a
+  draft, in review or has changes requested (or, before any stage, the agent the
+  router started is still writing); that document goes on hold for the new
+  version, and on it its owner chooses **Redo the <stage> from v<n>** (its agent
+  rewrites it, and every later stage built on it, approved ones included,
+  closes as replaced by it; only the owner's Redo does this, and its confirm
+  says so) or **Keep the <stage>** (Review as is). Once that project ended,
+  finishing the new version hands it to the router again, which is told what it
+  already started. Over MCP, `get_document`'s `handoff.canAddToBrief`, the same
+  lines in `reviewText`, `finishProject` (the running project's first stage)
+  and `finishHeldBy` on the draft, and `hold.brief` on the held stage. A
+  person's `finish_document` on such a draft needs `then: "start_over"` (it
+  returns `runsStopped` and `runsNotStopped`) or `then: "keep"`, else it is
+  refused with `document_finish_refused` and `project_running`; an agent's
+  finish keeps the project, and the review router never starts beside a running
+  project whatever finished it.
   Each row has the feature's name (to its project view),
   its set name in grey, the project's stages up to the current one (done and
   current; stages still to come are not drawn), who it is with or waits on in
@@ -783,8 +790,15 @@ event); its strip marks the stage done, and its documents' state reads
 **Done** with "Wrapped up by <name>. No one is being asked any more." ("…
 No one is being asked any more: open reviews are no longer needed." for a
 document whose review was still open; the documents of a stopped stage read
-**Stopped** with the same sentences, without who). The banner of such a
-document shows no "n of m reviewers approved": it no longer waits on them. A stage a person stopped before the wrap-up stays **Stopped**, and ended
+**Stopped** with the same sentences, without who), followed by "Reopen it from
+Projects to work on it again.". The banner of such a
+document shows no "n of m reviewers approved": it no longer waits on them. The
+page of a document in stopped or done work locks its editor ("This work was
+stopped, so it can't be edited." or "marked done") and offers no **Make this
+set a gate** and no **Mark replaced by…** (`can.gate` and `can.replace` are
+false); **Archive** stays. A project with no issue whose every stage is stopped
+or done has **Reopen** on its project page (`get_project`'s `canReopen`;
+`reopen_work` with `work`). A stage a person stopped before the wrap-up stays **Stopped**, and ended
 work never shows **Run failed**. `reopen_work` (**Reopen**) undoes it. Work search also matches the
 feature a set belongs to (the brief's name).
 Errors: `work_parked` and `work_not_done` (409), `work_reason_required` and
@@ -973,7 +987,8 @@ Server-Sent Events stream (`text/event-stream`). When anyone comments,
 replies, edits or deletes a comment, resolves, reopens or sends a thread, when
 an agent replies, when the review state or reviewers change (`review`), when a version is published (from the editor, MCP or an
 agent), when one of its inputs gets a new version (`review`, for the Input changed flag), when the stage after it
-starts or first publishes (`review`, so **Next** appears without a reload), or when a share link is
+starts or first publishes, or a document of it changes review state (`review`, so **Next** and a brief's
+hand-off lines move without a reload), or when a share link is
 revoked, every page showing that document
 refetches what changed through the page API. Events name only the document and
 the kind of change, never its content, so access checks stay on the page API.
@@ -2624,8 +2639,9 @@ published.
 
 A document's Comments panel also lists, under **Comments on inputs (N)** ("Open
 comments on the documents this one is built on."), the open comments on its
-inputs: exactly the documents its set's Inputs rail lists (what the set's open
-documents link to by page path, outside the set), or, for a document in no set,
+inputs: exactly the documents its set's Inputs rail lists (the document its
+router was asked about when it started the set, linked or not, then what the
+set's open documents link to by page path, outside the set), or, for a document in no set,
 what its own current version links to. Only inputs the viewer can read count,
 and a share-link guest sees none. Listed are threads that are open, have a
 comment that is not deleted, and were not already brought into this document;

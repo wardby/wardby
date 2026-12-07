@@ -126,7 +126,9 @@ An agent that writes one document of a set reads its other documents, and
 `[Wireframes](/d/<id>)`, so a link works on whatever host serves Wardby.
 Linking the documents a set's work was based on (a brief, a source plan,
 research) by page path makes them the set's **inputs**: the set's rail lists
-them, and its router reads them (see
+them, and its router reads them. The document a review router started the set
+from (the brief or stage it was asked about) is an input whether or not it is
+linked (see
 [Document review](document-review.md#sets-made-by-native-agents)).
 
 `doc_create` and `doc_publish_version` describe the

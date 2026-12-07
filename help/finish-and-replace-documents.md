@@ -13,6 +13,10 @@ tags:
     undo finish,
     stop the work,
     too_late,
+    start over,
+    keep it running,
+    project_running,
+    finishProject,
     brief,
     finished,
     doc_finish,
@@ -59,12 +63,19 @@ It is refused with `document_finish_refused` and `too_late` once the router has 
 
 Once it is too late to take it back, the brief's Review tab also offers **Add to the brief** to the person who owns it. The button puts the cursor at the end of the brief. There is no separate action: your edit is the brief's next version, which makes it a draft (Working) again.
 
-An edit lands on the work the brief started when that work is still open: its first stage is not parked, stopped or done, and that stage's reviewed document (its overview, not a draft option) is still a draft, in review or has changes requested, and was written from the brief. Before any stage exists, it also lands while the agent the router started is still writing. Then the line beside the button says "Editing the brief now puts <stage> on hold: you then choose to redo it from the new version or keep it." (before any stage, "the work"). The stage's document goes on hold for the new version (an agent's document written later from the old version is held when it is submitted), and finishing the brief again hands nothing on: a second project never starts from it, and the brief keeps its earlier hand-off. Its draft is not offered **Finish and hand to <router>**; its Review tab says "<stage> is on hold for this edit: on <stage>, choose to redo it from v<n> or keep it." On the held stage, its owner chooses:
+While the project the brief started is still running (a first stage that is not stopped or done, parked ones included, or an agent its router started that is still going), finishing a new version never starts a second project beside it. The line beside **Add to the brief** says so: "<stage> is still running from this brief. To add to it, edit the brief: when you finish the new version, you choose to stop <stage> and start over from it, or keep <stage> running." Its draft's Review tab says the same, and **Finish v<n>** asks you first:
+
+- **Stop it and start over from v<n>**: every stage of that project is stopped (its documents read **Stopped**, with the reason "Started over from a new version of its brief"), and so are its runs still going, each only when `stop_run` would let you stop it. Then v<n> is handed to the router as a first finish: it starts the loop again from the new version, told what it already started.
+- **Keep it running**: the finish is recorded and nothing new starts. The finished brief's card says "Kept the earlier work running: nothing new started from this version." and the brief keeps its earlier hand-off.
+
+When you keep it and the edit lands on the work (its first stage's reviewed document, its overview rather than a draft option, is still a draft, in review or has changes requested; before any stage exists, while the agent the router started is still writing), that stage goes on hold for the new version (an agent's document written later from the old version is held when it is submitted). A stage counts as written from the brief when the router started it from the brief, whether or not its text links the brief. On the held stage, its owner chooses:
 
 - **Redo the <stage> from v<n>**: its agent rewrites the stage from the new version, and every later stage built on it, approved ones included, closes as **replaced** by it. The confirm says so: "Every later stage built on it closes as replaced: the loop builds them again once it is approved." Only the owner's Redo does this; another writer's rewrite, or a plain send of comments, rewrites the stage alone.
 - **Keep the <stage>**: Review as is. The stage and everything after it stay as they are.
 
-When the edit has nowhere to land (the first stage was approved or declined, the work is parked, stopped or done, or the stage was not written from the brief), nothing is held: "To add to the brief, edit it: your edit makes v<n+1> and puts it back to Working. <agent> started from v<n>; your edit does not reach it or stop it. Finish v<n+1> to hand it to <router> again: it is told what it already started and decides what happens next." Finishing it hands the new version to the router, whose run is told which agents its earlier runs on the brief started. Over MCP: `get_document`'s `handoff.canAddToBrief`, the same lines in `reviewText` and `finishHeldBy` on the draft, then `publish_version`; on the held stage, `hold.brief`, and `send_threads_to_agent` with `rewrite: true` (Redo) or `clear_input_change` (Keep).
+Once that project ended (every first stage stopped or done, and no agent of its router still going), nothing asks: "To add to the brief, edit it: your edit makes v<n+1> and puts it back to Working. <agent> started from v<n>; your edit does not reach it or stop it. Finish v<n+1> to hand it to <router> again: it is told what it already started and decides what happens next." Finishing it hands the new version to the router, whose run is told which agents its earlier runs on the brief started.
+
+Over MCP: `get_document`'s `handoff.canAddToBrief`, the same lines in `reviewText`, and on the draft `finishProject` (the running project's first stage) and `finishHeldBy` (the stage that goes on hold), then `publish_version`. A person's `finish_document` on such a draft must say what happens: `then: "start_over"` (returns `runsStopped` and `runsNotStopped`) or `then: "keep"`; without it, it is refused with `document_finish_refused` and `project_running`. An agent's finish keeps the project. On the held stage, `hold.brief`, and `send_threads_to_agent` with `rewrite: true` (Redo) or `clear_input_change` (Keep).
 
 Only a **draft** can be finished. A finished document is not locked: a new version published by its author (a run of the document's own agent) or its owner makes it a draft (Working) again; a new version from anyone else with write access leaves it finished. A [report's](report-documents.md) own run publishes its new version finished, and the Review tab of a report's document says so. An agent cannot finish a document in a gate set or one ever submitted for review, a plan's documents are never finished (a [report's](report-documents.md) are: they are published finished, and the owner can finish one again after editing it), and a status page never is. Refusals carry a reason: [`document_finish_refused`](errors/document-finish-refused.md).
 
