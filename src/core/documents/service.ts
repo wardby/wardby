@@ -11,6 +11,7 @@ import { preferIndexScans, withSerializableRetry } from "../serializable-retry.j
 import type { VersionContent } from "./content.js";
 import { requireDocumentAccess, type Viewer } from "./access.js";
 import { notifyDocumentChange } from "./events.js";
+import { notifyOriginOfRun } from "./origin-events.js";
 import { inputVersionsFor, notifyDependents } from "./input-changed.js";
 import { DOCUMENT_WRITE_ATTEMPTS } from "./limits.js";
 import { loadContent, storeVersionFiles } from "./files.js";
@@ -123,6 +124,8 @@ export async function createDocument(
   if (input.runId && !input.setId) await linkCreatedWork(db, { documentId: created.id }, input.runId);
   // A document created into a set with an issue: what it links to may join that issue (rule 3).
   if (input.setId) await joinInputsOfDocument(db, created.id);
+  // A run writing a set's document is a stage moving: the documents its router was asked about hear it (#721 R8-2).
+  if (input.setId && input.runId) await notifyOriginOfRun(db, input.runId);
   return created;
 }
 

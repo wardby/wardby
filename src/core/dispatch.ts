@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient, type Run, type RunTrigger, type Task } from "#prisma";
 import { runProtectedPaths } from "../coding/protected-paths.js";
+import { canNotifyOrigin, notifyOriginOfRun } from "./documents/origin-events.js";
 import { ExecutorClosingError, type Executor } from "../providers/executor/types.js";
 import { codeProviderOf } from "../coding/code-host.js";
 import {
@@ -1783,6 +1784,9 @@ export async function dispatchRun(options: DispatchRunOptions): Promise<Dispatch
 
   if (!persisted) return null;
   options.onPersisted?.(persisted.run);
+  // An agent started under another run (a router's, or below one): the documents that router was asked about hear
+  // it at once (#721 R8-2). Ids and a kind only; never throws.
+  if (options.parentRunId && canNotifyOrigin(options.db)) await notifyOriginOfRun(options.db, persisted.run.id);
   if (persisted.run.status === "refused" || persisted.run.status === "failed") {
     dispatchLog.warn(
       { runId: persisted.run.id, agentId: options.agentId, reason: persisted.run.error },
