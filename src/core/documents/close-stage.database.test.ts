@@ -219,7 +219,7 @@ describe.skipIf(!process.env.DATABASE_URL)("closeStage (database)", { timeout: 6
     for (const id of d.drafts) expect(await stateOf(id)).toBe("draft");
     expect(await eventsOf([d.overview, ...d.drafts], "replaced")).toBe(0);
     expect(STAGE_CLOSE_REFUSAL_TEXT.changes_requested).toBe(
-      "A document of the set has a request for changes: it goes back for a new version, and is never carried into the next stage. Only a person's Force approve overrides a request for changes.",
+      "A document of the set has a reviewer's request for changes on its current version: the loop sends it back for a new version, or declines the stage. A person who owns it can force approve.",
     );
   });
 

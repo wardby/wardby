@@ -139,7 +139,7 @@ const MESSAGES: Record<string, string> = {
   document_replace_refused: "The documents cannot be replaced; reason says why.",
   stage_close_refused: "The stage cannot be closed; reason says why. Nothing was changed.",
   input_changes_requested:
-    "A document this one is written from has a request for changes: it goes back for a new version, and nothing is built on it until then (or until a person force-approves it). Nothing was stored. Do not retry: write that document's new version instead.",
+    "This document builds on one that a reviewer asked to change: write that document's next version instead, or wait for it.",
   label_unknown: "That label is not declared by the document's router (or among the defaults when it declares none).",
   stage_unknown:
     "That stage is not one the set's router declares in its loopStages (matched ignoring case); nothing was stored.",

@@ -52,7 +52,7 @@ export const STAGE_CLOSE_REFUSAL_TEXT: Record<StageCloseRefusal, string> = {
   review_pending:
     "A document of the set is under review (in review, or changes requested) and not every reviewer has given a verdict on its current version: a stage close never cuts a review short. A person who owns that document, or is its final approver, can close the stage with force (close_stage force and a note): it is force-approved and the rest close.",
   changes_requested:
-    "A document of the set has a request for changes: it goes back for a new version, and is never carried into the next stage. Only a person's Force approve overrides a request for changes.",
+    "A document of the set has a reviewer's request for changes on its current version: the loop sends it back for a new version, or declines the stage. A person who owns it can force approve.",
   by_invalid:
     "replaced needs by, a document in another set of the same loop that is not itself closed as replaced, declined or archived; declined takes no by.",
 };
