@@ -196,7 +196,13 @@ a {
   padding: 0.05rem 0.5rem;
   color: var(--muted);
 }
-.save,
+.save {
+  font-size: 0.82rem;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
 /* The shared menu (overflow-menu.ts): a row's "⋯" on the work page, and the account menu on every page. */
 .w-menu {
   position: absolute;
