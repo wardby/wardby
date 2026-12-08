@@ -74,6 +74,8 @@ While the project the brief started is still running (a first stage that is not 
 - **Start over with v<n>** (shown in red, never the default): every stage of that project is stopped, approved ones too (their documents read **Stopped**, with the reason "Started over from a new version of its brief"), and so are its runs still going, each only when `stop_run` would let you stop it. Then v<n> is handed to the router as a first finish: it starts the loop again from the new version, told what it already started. Reviews already given no longer count.
 - **Cancel**: nothing is finished, and the brief stays a draft.
 
+The choice is recorded with the finish: History reads "finished v<n> and kept the earlier work running" (or "and asked for <stage> to be built again", or "and started over from it"), and `get_document`'s events carry it as `then`.
+
 The question names the stage running now (the Critique once the project reached it), and so do the line beside **Add to the brief** and the draft's Review tab. A brief's new version never puts a stage on hold by itself, while you edit it or after: this choice is the one decision.
 
 Once that project ended (every first stage stopped or done, and no agent of its router still going), nothing asks: "To add to the brief, edit it: your edit makes v<n+1> and puts it back to Working. <agent> started from v<n>; your edit does not reach it or stop it. Finish v<n+1> to hand it to <router> again: it is told what it already started and decides what happens next." Finishing it hands the new version to the router, whose run is told which agents its earlier runs on the brief started.

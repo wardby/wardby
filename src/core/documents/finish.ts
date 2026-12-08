@@ -12,6 +12,7 @@
  * Secrets: the note is redacted by exact value against the document agent's secret values before the transaction
  * (storedNote); errors are codes and reasons, never text.
  */
+import type { FinishThen } from "./start-over.js";
 import type { Prisma, PrismaClient } from "#prisma";
 import { atLeast } from "../grants.js";
 import { documentAccess, requireDocumentAccess, type Viewer } from "./access.js";
@@ -71,7 +72,7 @@ type Tx = Prisma.TransactionClient;
  */
 export async function recordFinished(
   tx: Tx,
-  input: { documentId: string; viewer: Viewer; note?: string | null },
+  input: { documentId: string; viewer: Viewer; note?: string | null; then?: FinishThen },
 ): Promise<string | null> {
   const { doc, rule, lastEventAt } = await readReview(tx, input.documentId);
   if (doc.reviewState !== "draft" && doc.reviewState !== "finished") return null;
@@ -84,13 +85,15 @@ export async function recordFinished(
     versionNumber: rule.currentVersion,
     at: await actionTime(tx, lastEventAt),
     note: input.note ?? null,
+    // The owner's choice about the brief's running project, with the finish it is for (#721 R16 4.3).
+    ...(input.then ? { then: input.then } : {}),
   });
 }
 
 export async function finishDocument(
   db: PrismaClient,
   cipher: Cipher,
-  input: { documentId: string; viewer: Viewer; note?: string; then?: "start_over" | "keep" },
+  input: { documentId: string; viewer: Viewer; note?: string; then?: FinishThen },
 ): Promise<ReviewView> {
   const { viewer } = input;
   // No access at all is document_not_found, as everywhere: a refusal never confirms a document exists.
@@ -125,7 +128,13 @@ export async function finishDocument(
       // The document's own agent still needs write on it now.
       if (viewer.kind === "agent" && !atLeast("document", access, "write")) throw new Error("document_access_denied");
       // finishRefusal leaves only a draft here, so the write always records.
-      const eventId = await recordFinished(tx, { documentId: row.id, viewer, note });
+      const eventId = await recordFinished(tx, {
+        documentId: row.id,
+        viewer,
+        note,
+        // Recorded only where it was a choice: a person's finish of a brief whose project runs (asked above).
+        ...(input.then && viewer.kind === "principal" ? { then: input.then } : {}),
+      });
       if (eventId) eventIds.push(eventId);
     },
     eventIds,

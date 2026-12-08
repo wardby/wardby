@@ -88,6 +88,7 @@ import { runReviewHooks } from "./review-hooks.js";
 import { loadContent } from "./files.js";
 import { formatFor } from "./formats/index.js";
 import { DOCUMENT_WRITE_ATTEMPTS, MAX_REVIEW_EVENTS, MAX_REVIEW_NOTE_CHARS, MAX_REVIEWERS } from "./limits.js";
+import type { FinishThen } from "./start-over.js";
 import { BRIEF_EDIT_HELD_OUTCOME, briefHandoffs, type BriefHandoff } from "./brief-handoff.js";
 import { briefLiveProject, briefStages, rebuiltCopyOf, rebuiltFromOf, stageAfterUnchecked } from "./next-stage.js";
 import { REDO_REASON } from "./brief-addition-words.js";
@@ -187,6 +188,11 @@ export interface ReviewEventView {
   declinedBy: "person" | "choice" | null;
   /** On an `agent_accepted` event: what the close was decided on (numbers and a gate kind). Null on every other. */
   evidence: GateEvidence | null;
+  /**
+   * On a `finished` event of a brief whose project still ran (#721 R16 4.3): what its owner chose, recorded with the
+   * finish (keep going, redo from a stage, start over). Absent on every other event.
+   */
+  then?: FinishThen;
   /** On a `replaced` event: the loop carried this stage into a later one (a stage close, #721 FR1), not a replacement. */
   carried?: true;
   /**
@@ -740,6 +746,8 @@ export async function record(
     declinedBy?: "person" | "choice" | "stage";
     /** agent_accepted only (accept-gate.ts). */
     evidence?: GateEvidence;
+    /** finished only (#721 R16 4.3): the owner's choice about the brief's running project, stored in evidence. */
+    then?: FinishThen;
     extra?: Prisma.DocumentUpdateInput;
   },
 ): Promise<string> {
@@ -765,7 +773,7 @@ export async function record(
       createdAt: input.at,
       ...(input.overridden ? { overridden: input.overridden } : {}),
       ...(input.declinedBy ? { declinedBy: input.declinedBy } : {}),
-      ...(input.evidence ? { evidence: { ...input.evidence } } : {}),
+      ...(input.evidence ? { evidence: { ...input.evidence } } : input.then ? { evidence: { then: input.then } } : {}),
     },
   });
   return event.id;
@@ -2074,14 +2082,26 @@ async function routingView(
           briefVersion: s.briefVersion,
         }))
       : null;
+  // The finishes that kept the running project: recorded on the finish when its owner chose (#721 R16 4.3: keep, or a
+  // redo, which keeps the stages before it), and the hook's held job (an agent's finish, and finishes from before).
   const keptFinishes =
     router !== null && !doc.planSet && !doc.set
-      ? (
-          await db.reviewJob.findMany({
-            where: { documentId, outcome: BRIEF_EDIT_HELD_OUTCOME },
-            select: { reviewEventId: true },
-          })
-        ).map((j) => j.reviewEventId)
+      ? [
+          ...new Set([
+            ...(
+              await db.documentReviewEvent.findMany({
+                where: { documentId, kind: "finished" },
+                select: { id: true, kind: true, evidence: true },
+              })
+            ).flatMap((e) => (["keep", "redo"].includes(finishThenOf(e) ?? "") ? [e.id] : [])),
+            ...(
+              await db.reviewJob.findMany({
+                where: { documentId, outcome: BRIEF_EDIT_HELD_OUTCOME },
+                select: { reviewEventId: true },
+              })
+            ).map((j) => j.reviewEventId),
+          ]),
+        ]
       : [];
   const redoneFinishes = keptFinishes.length ? await redoneFinishesOf(db, documentId, keptFinishes) : [];
   const keptOnly = keptFinishes.filter((id) => !redoneFinishes.some((r) => r.eventId === id));
@@ -2283,6 +2303,14 @@ async function siblingRoundsWaiting(
  */
 function eventDeclinedBy(e: { kind: string; declinedBy: string | null } | null): "person" | "choice" | null {
   return e?.kind === "rejected" && (e.declinedBy === "person" || e.declinedBy === "choice") ? e.declinedBy : null;
+}
+
+/** A `finished` event's recorded choice about its brief's running project (#721 R16 4.3); null when none. */
+function finishThenOf(e: { kind: string; evidence: Prisma.JsonValue | null }): FinishThen | null {
+  if (e.kind !== "finished" || typeof e.evidence !== "object" || e.evidence === null || Array.isArray(e.evidence))
+    return null;
+  const then = (e.evidence as Record<string, unknown>).then;
+  return then === "keep" || then === "redo" || then === "start_over" ? then : null;
 }
 
 /** The stored evidence of an `agent_accepted` event (numbers and a gate kind); null for any other event. */
@@ -2793,6 +2821,7 @@ export async function getReviewView(
       overridden: (e.overridden as string[] | null) ?? [],
       declinedBy: eventDeclinedBy(e),
       evidence: eventEvidence(e),
+      ...(finishThenOf(e) ? { then: finishThenOf(e)! } : {}),
       ...(e.kind === "replaced" && e.declinedBy === "stage" ? { carried: true as const } : {}),
       ...(holdEventText.has(e.id) ? { text: holdEventText.get(e.id)! } : {}),
       createdAt: e.createdAt,

@@ -1,4 +1,8 @@
-import { REBUILT_BANNER_TEXT, rebuiltFromText } from "../../core/documents/brief-addition-words.js";
+import {
+  REBUILT_BANNER_TEXT,
+  finishThenHistoryText,
+  rebuiltFromText,
+} from "../../core/documents/brief-addition-words.js";
 import { inputsAgentCouldNotOpen } from "../../core/documents/input-reach.js";
 import { finishBrief } from "../../core/documents/start-over.js";
 import { inputsNotOpenedText } from "../../core/documents/agent-input-words.js";
@@ -468,7 +472,7 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
           )}${e.note ? ` — note: ${e.note}` : ""}`
         : e.text
           ? `${e.createdAt.toISOString()} ${JSON.stringify(e.actorName)} ${e.text}${e.note ? ` — note: ${e.note}` : ""}`
-          : `${e.createdAt.toISOString()} ${e.kind} v${e.versionNumber} by ${JSON.stringify(e.actorName)}${e.note ? ` — note: ${e.note}` : ""}`,
+          : `${e.createdAt.toISOString()} ${e.kind} v${e.versionNumber} by ${JSON.stringify(e.actorName)}${e.then ? ` ${finishThenHistoryText(e.then)}` : ""}${e.note ? ` — note: ${e.note}` : ""}`,
     );
     if (e.evidence) {
       const v = e.evidence;
@@ -558,6 +562,8 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
       toState: e.toState,
       versionNumber: e.versionNumber,
       ...(e.carried ? { carried: true } : {}),
+      // A brief's finish: its owner's choice about the running project (#721 R16 4.3).
+      ...(e.then ? { then: e.then } : {}),
       ...(owner ? { actorRef: e.actorRef } : {}),
       overridden: e.overridden,
       // An agent's close: its evidence as numbers (the gate kind is a name, in reviewText).

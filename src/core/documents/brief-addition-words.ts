@@ -100,6 +100,18 @@ export const redoneText = (stage: string): string =>
 /** A redone finish in History, after "finished v<n>". */
 export const redoneHistoryText = (stage: string): string => `and asked for ${stage} to be built again`;
 
+/**
+ * A finish's recorded choice about the brief's running project, in History after "finished v<n>" (#721 R16 4.3). A
+ * redo says its stage instead (redoneHistoryText), once its stage is known.
+ */
+export function finishThenHistoryText(then: "keep" | "redo" | "start_over"): string {
+  return then === "keep"
+    ? "and kept the earlier work running"
+    : then === "redo"
+      ? "and asked for a stage to be built again"
+      : "and started over from it";
+}
+
 /** A finish its owner kept the running project for: what its card says in place of a hand-off. */
 export const KEPT_RUNNING_TEXT = "Kept the earlier work running: nothing new started from this version.";
 

@@ -90,6 +90,7 @@ import {
   keepGoingText,
   KEPT_RUNNING_TEXT,
   redoneHistoryText,
+  finishThenHistoryText,
   redoneText,
   REDO_BUTTON_TEXT,
   REDO_FROM_TEXT,
@@ -733,7 +734,7 @@ export class ReviewPanel {
                 ? ` ${e.actorName} ${carriedEventText(e.versionNumber, r.replacedBy?.carried ? r.replacedBy.title : null)}`
                 : e.text
                   ? ` ${e.actorName} ${e.text}`
-                  : ` ${e.actorName} ${eventText(e)} v${e.versionNumber}${redoneSuffix(r.routing?.redoneFinishes, e.id)}`,
+                  : ` ${e.actorName} ${eventText(e)} v${e.versionNumber}${redoneSuffix(r.routing?.redoneFinishes, e.id, e.then)}`,
               e.evidence ? h("div", { class: "rv-note rv-evidence" }, evidenceText(e.evidence)) : null,
               // A long note folds as under Reviewers (layout check): History does not repeat it in full.
               e.note ? this.reviewerNote(`event:${e.id}`, e.note) : null,
@@ -2836,7 +2837,13 @@ export class ReviewPanel {
 }
 
 /** A finish that redid a stage, in History: " and asked for <stage> to be built again" after "finished v<n>". */
-function redoneSuffix(redone: readonly { eventId: string; stage: string }[] | undefined, eventId: string): string {
+function redoneSuffix(
+  redone: readonly { eventId: string; stage: string }[] | undefined,
+  eventId: string,
+  then?: "keep" | "redo" | "start_over",
+): string {
   const r = redone?.find((x) => x.eventId === eventId);
-  return r ? ` ${redoneHistoryText(r.stage)}` : "";
+  if (r) return ` ${redoneHistoryText(r.stage)}`;
+  // The owner's recorded choice (#721 R16 4.3): History says it from the finish, as the card does.
+  return then ? ` ${finishThenHistoryText(then)}` : "";
 }

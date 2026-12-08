@@ -1690,6 +1690,28 @@ describe("ReviewPanel: review states", () => {
       expect(panel.textContent).not.toContain("Kept the earlier work running");
     });
 
+    it("a kept finish says so in History and on its card, from the choice recorded with it (#721 R16 4.3)", () => {
+      const { panel } = mountPanel({
+        state: "finished",
+        reviewers: [],
+        events: [
+          {
+            ...payload(2).events[0],
+            id: "ev-keep",
+            kind: "finished",
+            versionNumber: 2,
+            actorName: "Dana",
+            then: "keep",
+            createdAt: new Date().toISOString(),
+          },
+        ],
+        routing: { router, finishRoutes: false, keptFinishes: ["ev-keep"], jobs: [], now: new Date().toISOString() },
+        can: draft,
+      });
+      expect(panel.querySelector(".rv-events")?.textContent).toContain("finished v2 and kept the earlier work running");
+      expect(panel.textContent).toContain("Kept the earlier work running");
+    });
+
     it("an alternative whose group is still open: no hand-off promised, and Mark finished stays under Manage", () => {
       const { panel } = mountPanel({
         state: "draft",

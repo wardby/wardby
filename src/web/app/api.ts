@@ -214,6 +214,8 @@ export interface ReviewEventPayload {
   carried?: true;
   /** A hold's Review as is or rewrite ask: History's words after the actor's name (core state.ts). */
   text?: string;
+  /** On a brief's `finished` event: its owner's choice about the running project (#721 R16 4.3). Older servers leave it out. */
+  then?: "keep" | "redo" | "start_over";
   createdAt: string;
 }
 

@@ -681,6 +681,7 @@ export function reviewJson(view: ReviewView) {
       evidence: e.evidence,
       ...(e.carried ? { carried: e.carried } : {}),
       ...(e.text ? { text: e.text } : {}),
+      ...(e.then ? { then: e.then } : {}),
       createdAt: e.createdAt.toISOString(),
     })),
     declinedBy: view.declinedBy,
