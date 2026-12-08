@@ -1374,7 +1374,7 @@ export class ReviewPanel {
         // what it decided, in the past tense (#721 R7-3: never "decides" after it acted).
         const settle = this.settleLine();
         const lastVerdict = r.routing?.lastVerdict;
-        const decided = r.routing?.jobs.find((j) => j.decision)?.decision ?? null;
+        const decided = r.routing?.newestDecision ?? null; // the one newest decision (#721 R16 review-2 I1')
         if (settle) lines.push(text(settle));
         else if (r.routing?.router && (lastVerdict?.started || lastVerdict?.queued) && !r.forced)
           lines.push(text(decided ?? routerDecidingNowText()));

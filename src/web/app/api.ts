@@ -369,6 +369,8 @@ export interface ReviewPayload {
     /** The server's clock when the view was read. */
     now?: string;
     /** The verdict that completed the reviewers: settling until its router starts; mine when the viewer gave it. */
+    /** The one newest decision (core newestDecisionOf); absent from an older server. */
+    newestDecision?: string | null;
     lastVerdict?: { settling: boolean; mine: boolean; pending?: true; started?: true; queued?: true } | null;
     /** A finished brief's hand-off (#721 proposal 1). Older servers leave it out. */
     handoff?: {

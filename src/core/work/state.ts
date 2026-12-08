@@ -1701,6 +1701,18 @@ export const ROUTING_REFUSAL_TEXT: Readonly<Record<string, string>> = {
   superseded: ROUTING_SUPERSEDED,
 };
 
+/**
+ * The one "newest decision" of a document's routing (#721 R16 review-2 I1'), read by the Approved card, the state line
+ * and MCP's Routing line. Jobs newest first. A superseded entry belongs to the Routing log only, never here; the newest
+ * other job says what it decided, or its refusal in the page's words; while it has not decided (being claimed, or its
+ * router is starting) there is no decision, never an older job's.
+ */
+export function newestDecisionOf(jobs: readonly { outcome: string | null; decision: string | null }[]): string | null {
+  const newest = jobs.find((j) => j.outcome !== "superseded");
+  if (!newest) return null;
+  return newest.decision ?? (newest.outcome ? (ROUTING_REFUSAL_TEXT[newest.outcome] ?? null) : null);
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The document page and its review panel (#721 fix round, builder 1): findable or explained in place. One wording for
 // the page and, where it applies, MCP (review_document, get_document).

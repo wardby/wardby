@@ -73,6 +73,7 @@ import {
   type StageFromFacts,
   rejectWindowText,
   supersededText,
+  newestDecisionOf,
 } from "../work/state.js";
 import { stageFromOf } from "./stage-from.js";
 import { handoffFacts, listedStateFacts } from "./state-facts.js";
@@ -499,6 +500,11 @@ export interface ReviewRoutingView {
      */
     briefChanged?: { stage: string; version: number };
   }[];
+  /**
+   * The one newest decision (#721 R16 review-2 I1', core newestDecisionOf): what the newest job that is not superseded
+   * decided, or its refusal; null while it has not decided. The Approved card, the state line and MCP all read it.
+   */
+  newestDecision: string | null;
   /** The stage after this document's own in its router's declared loop (loopStages); null when none. */
   usuallyNext: string | null;
   /**
@@ -1933,6 +1939,7 @@ async function routingView(
       now: new Date(),
       jobs: [],
       lastVerdict: null,
+      newestDecision: null,
       usuallyNext: null,
       handoff: null,
     };
@@ -2257,6 +2264,29 @@ async function routingView(
       : null;
   // The project it started has ended: the project page's own end, on the brief as on its Inputs chips (#721 R15 1.3).
   if (handoff) await withProjectEnd(db, handoff, viewer, cipher);
+  const routedJobs = await Promise.all(
+    jobs
+      .filter((j) => {
+        if (!siblingWaiting.has(j.reviewEventId)) return true;
+        const startedAny = j.routerRunId !== null && (childrenOf.get(j.routerRunId)?.length ?? 0) > 0;
+        return startedAny || (j.outcome !== "started" && j.outcome !== "awaiting_verdicts");
+      })
+      .map(async (j) => ({
+        at: j.createdAt,
+        eventId: j.reviewEventId,
+        outcome: j.outcome,
+        routerName: routers.get(j.routerAgentId)?.name ?? "The router",
+        started: await Promise.all(
+          (j.routerRunId ? (childrenOf.get(j.routerRunId) ?? []) : []).map(async (c) => ({
+            agentName: c.agent.name,
+            task: await taskLine(j.routerAgentId, c),
+          })),
+        ),
+        waitingFor: waitingAt.get(j.reviewEventId) ?? [],
+        decision: decide(j, waitingAt.get(j.reviewEventId) ?? []),
+        ...(redoAsks.has(j.reviewEventId) ? { briefChanged: redoAsks.get(j.reviewEventId)! } : {}),
+      })),
+  );
   return {
     router,
     usuallyNext,
@@ -2271,29 +2301,8 @@ async function routingView(
     finishJobEventId,
     lastVerdict,
     now: new Date(),
-    jobs: await Promise.all(
-      jobs
-        .filter((j) => {
-          if (!siblingWaiting.has(j.reviewEventId)) return true;
-          const startedAny = j.routerRunId !== null && (childrenOf.get(j.routerRunId)?.length ?? 0) > 0;
-          return startedAny || (j.outcome !== "started" && j.outcome !== "awaiting_verdicts");
-        })
-        .map(async (j) => ({
-          at: j.createdAt,
-          eventId: j.reviewEventId,
-          outcome: j.outcome,
-          routerName: routers.get(j.routerAgentId)?.name ?? "The router",
-          started: await Promise.all(
-            (j.routerRunId ? (childrenOf.get(j.routerRunId) ?? []) : []).map(async (c) => ({
-              agentName: c.agent.name,
-              task: await taskLine(j.routerAgentId, c),
-            })),
-          ),
-          waitingFor: waitingAt.get(j.reviewEventId) ?? [],
-          decision: decide(j, waitingAt.get(j.reviewEventId) ?? []),
-          ...(redoAsks.has(j.reviewEventId) ? { briefChanged: redoAsks.get(j.reviewEventId)! } : {}),
-        })),
-    ),
+    jobs: routedJobs,
+    newestDecision: newestDecisionOf(routedJobs),
   };
 }
 
@@ -3062,9 +3071,8 @@ export function reviewStateFacts(
         : null,
     withAgent: live?.withAgent ?? null,
     nextAgent: live?.nextAgent ? { ...live.nextAgent, stage: live.nextAgent.stage ?? null } : null,
-    // The newest run's decision; a superseded entry's line is about the log, never the document's state.
-    decision:
-      live?.decision ?? view.routing?.jobs.find((j) => j.decision && j.outcome !== SUPERSEDED)?.decision ?? null,
+    // The one newest decision (#721 R16 review-2 I1'); a superseded entry's line is about the log, never the state.
+    decision: live?.decision ?? view.routing?.newestDecision ?? null,
     usuallyNext: live?.usuallyNext ?? view.routing?.usuallyNext ?? null,
     changeWindow:
       view.state === "approved" && !view.forced && !view.acceptedByAgent && view.routing?.lastVerdict?.settling === true

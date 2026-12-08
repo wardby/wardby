@@ -5,7 +5,7 @@ import {
   handAgainAfterEditText,
 } from "../../core/documents/brief-addition-words.js";
 import { describe, expect, it, vi } from "vitest";
-import { APPROVE_MEANING_TEXT } from "../../core/work/state.js";
+import { APPROVE_MEANING_TEXT, newestDecisionOf } from "../../core/work/state.js";
 import { ApiError, errorMessage, type Api, type ReviewPayload } from "./api.js";
 import { ARCHIVE_EXPLAIN, FORCE_EXPLAIN, GATE_MAKE_EXPLAIN, ReviewPanel, type ReviewHost } from "./review-ui.js";
 import { foldAllExplanations } from "./explain-fold.js";
@@ -2798,7 +2798,13 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
           ...payload(2),
           state: "approved",
           reviewers: [reviewer("r1", "Ada", "approved", true), reviewer("r2", "Lee Reviewer", "approved")],
-          routing: { router: { id: "fr", name: "feature-router" }, jobs: jobs as never[], lastVerdict },
+          routing: {
+            router: { id: "fr", name: "feature-router" },
+            jobs: jobs as never[],
+            // As the server computes it (core newestDecisionOf).
+            newestDecision: newestDecisionOf(jobs as { outcome: string | null; decision: string | null }[]),
+            lastVerdict,
+          },
         },
         2,
       );
@@ -2844,6 +2850,34 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
       );
       expect(decided).toContain("Nothing started after this (feature-router decided).");
       expect(decided).not.toContain("decides what comes next");
+    });
+
+    it("a change of mind inside the settle minute: never the superseded entry while the router starts (#721 R16 review-2 I1')", () => {
+      const at = new Date().toISOString();
+      const text = card(
+        mountLast({ settling: false, mine: true, started: true }, [
+          {
+            at,
+            eventId: "e2",
+            outcome: null,
+            routerName: "feature-router",
+            started: [],
+            waitingFor: [],
+            decision: null,
+          },
+          {
+            at,
+            eventId: "e1",
+            outcome: "superseded",
+            routerName: "feature-router",
+            started: [],
+            waitingFor: [],
+            decision: "Not started: Lee's approval took its place.",
+          },
+        ]).panel,
+      );
+      expect(text).toContain("Choosing what starts next…");
+      expect(text).not.toContain("took its place");
     });
 
     it("the Routing log shows a settling job as starting soon, and one waiting for verdicts by who it waits for", () => {
