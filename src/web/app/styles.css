@@ -2636,10 +2636,22 @@ button.ic-chip .icon {
   overflow: visible;
   text-overflow: clip;
   white-space: normal;
-  overflow-wrap: anywhere;
+  /* Between words only, never mid-word ("Critiq / ue", #721 D-R16-5). */
+  overflow-wrap: normal;
 }
 .crumbs .crumb.crumb-mid:not(.crumb-stage) {
   flex-shrink: 12;
+}
+/* On a phone the stage crumb is one line: the title gives way first, and if the stage name still cannot fit it is cut
+   with an ellipsis (its whole name is the tooltip), never broken mid-word (#721 D-R16-5). */
+@media (max-width: 639px) {
+  .crumbs .crumb.crumb-stage {
+    flex: none;
+    max-width: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 /* "v<n> is new: show what changed" (D4). */
 .topbar .new-version {

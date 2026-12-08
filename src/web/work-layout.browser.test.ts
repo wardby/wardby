@@ -207,15 +207,18 @@ describe.skipIf(!existsSync(chromium.executablePath()))("work row layout (browse
           `<span class="next-stage based-on"><a href="#">${next}</a></span><span class="based-on" hidden></span></div>` +
           `</div>`,
       );
-      // The stage crumb is whole (at phone width it may wrap, never an ellipsis).
-      const stageCut = await page
-        .locator(".crumb-stage")
-        .evaluate(
-          (el) =>
-            el.scrollWidth > el.clientWidth + 1 ||
-            el.ownerDocument.defaultView!.getComputedStyle(el).textOverflow === "ellipsis",
-        );
-      expect(stageCut, `stage crumb at ${width}`).toBe(false);
+      // The stage crumb is whole above phone width (at phone width it is one line, cut with an ellipsis if it must:
+      // D-R16-5, the next test).
+      if (width > 639) {
+        const stageCut = await page
+          .locator(".crumb-stage")
+          .evaluate(
+            (el) =>
+              el.scrollWidth > el.clientWidth + 1 ||
+              el.ownerDocument.defaultView!.getComputedStyle(el).textOverflow === "ellipsis",
+          );
+        expect(stageCut, `stage crumb at ${width}`).toBe(false);
+      }
       // Next is whole too: under the top bar, wrapping.
       const nextEl = page.locator(".status-row .next-stage");
       expect(await nextEl.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `next at ${width}`).toBe(true);
@@ -248,6 +251,37 @@ describe.skipIf(!existsSync(chromium.executablePath()))("work row layout (browse
           return { size: cs.fontSize, x: Math.round(range.getBoundingClientRect().x) };
         });
       expect(await look(".w-decision"), `at ${width}`).toEqual(await look(".w-meta"));
+      await page.close();
+    }
+  }, 60_000);
+
+  it("on a phone the stage crumb never breaks mid-word: one line, the title cut first (#721 D-R16-5)", async () => {
+    for (const stage of ["Critique", "Critique of gift wrap directions"]) {
+      const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+      await page.setContent(
+        `<!doctype html><style>${css}</style><div class="app"><header class="topbar">` +
+          `<div class="crumbs"><a class="crumb muted crumb-root" href="#">Work</a>` +
+          `<button type="button" class="crumb-fold">…</button><span class="muted crumb-sep crumb-fold-sep">/</span>` +
+          `<a class="crumb muted crumb-mid" href="#">pickup slots (smooth)</a><span class="crumb-sep">/</span>` +
+          `<a class="crumb muted crumb-stage" href="#" title="${stage}">${stage}</a><span class="crumb-sep">/</span>` +
+          `<b class="title">Critique: Directions overview (pickup slots)</b><span class="badge">v1</span></div>` +
+          `<div class="review-banner state-in_review" style="--status-ch:9"><button class="rb-status"><span class="rb-text">` +
+          `<span class="rb-part">In review · 1 of 3 verdicts in</span></span></button></div>` +
+          `<div class="group page-actions"><button>Share</button><button>Comment</button></div></header></div>`,
+      );
+      const crumb = page.locator(".crumb-stage");
+      const shape = await crumb.evaluate((el) => {
+        const r = el.ownerDocument.createRange();
+        r.selectNodeContents(el);
+        const lines = new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size;
+        const cs = el.ownerDocument.defaultView!.getComputedStyle(el);
+        return { lines, cut: el.scrollWidth > el.clientWidth, ellipsis: cs.textOverflow === "ellipsis" };
+      });
+      expect(shape.lines, `${stage}: one line`).toBe(1);
+      // Cut only with an ellipsis (the whole name is its tooltip).
+      if (shape.cut) expect(shape.ellipsis, stage).toBe(true);
+      // A one-word stage name fits whole: the title takes the cut.
+      if (stage === "Critique") expect(shape.cut, stage).toBe(false);
       await page.close();
     }
   }, 60_000);
