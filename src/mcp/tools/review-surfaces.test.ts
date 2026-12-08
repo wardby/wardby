@@ -182,22 +182,22 @@ describe("reviewPayload: the last verdict's settle window (#721)", () => {
     const out = reviewPayload(routed({ settling: true, mine: true }));
     expect(out.routerStartsSoon).toBe(true);
     expect(out.reviewText).toContain(
-      "You're the last reviewer. feature-router starts in about a minute: add or change your note before then.",
+      "You're the last reviewer. The next step starts in about a minute: add or change your note before then.",
     );
     expect(reviewPayload(routed({ settling: true, mine: false })).reviewText).toContain(
-      "Every reviewer has given a verdict. feature-router starts in about a minute.",
+      "Every reviewer has given a verdict. The next step starts in about a minute.",
     );
   });
 
   it("a note saved after the router started says it did not reach it and where it goes; otherwise nothing is added", () => {
     const started = routed({ settling: false, mine: true, started: true });
     expect(reviewPayload(started, [], { noted: true }).reviewText).toContain(
-      "Saved, but too late: feature-router had already started. The next stage's owner can send it on.",
+      "Saved, but too late: the next step had already started. The next stage's owner can send it on.",
     );
     expect(
       reviewPayload(routed({ settling: false, mine: true, queued: true }), [], { noted: true }).reviewText,
     ).toContain(
-      "Saved, but too late: feature-router's next run already has this verdict as it was. The next stage's owner can send it on.",
+      "Saved, but too late: the next step already has this verdict as it was. The next stage's owner can send it on.",
     );
     // With a document written from it (#721 change 2): the page's words, naming it, its owner and agent; and the
     // reviewer's line marks the note.
@@ -208,7 +208,7 @@ describe("reviewPayload: the last verdict's settle window (#721)", () => {
     } as unknown as ReviewView;
     const text = reviewPayload(written, [], { noted: true }).reviewText;
     expect(text).toContain(
-      "Saved, but too late for Critique: gifts: feature-router had already started. Dana Owner can still send it to loop-critic from Critique: gifts.",
+      "Saved, but too late for Critique: gifts: the next step had already started. Dana Owner can still send it on from Critique: gifts.",
     );
     expect(text).toContain('Reviewer "Ann": approved v2 — note: late (added after Critique: gifts was started)');
     // A router that never started (refused, failed): nothing about the router.
@@ -218,11 +218,11 @@ describe("reviewPayload: the last verdict's settle window (#721)", () => {
     // Once it has started: the router decides what comes next, as the Review tab says (#721 MC4).
     const plain = reviewPayload(started);
     expect(plain.routerStartsSoon).toBe(false);
-    expect(plain.reviewText).toContain("feature-router decides what comes next.");
+    expect(plain.reviewText).toContain("Then the next step is chosen.");
   });
 
   it("says how long the caller's verdict can still change, as the Review tab (#721 D2)", () => {
-    const until = verdictChangeUntilText("feature-router");
+    const until = verdictChangeUntilText(true);
     // In review, others still owe one: until the router starts.
     const open = { ...routed(null), state: "in_review", forced: null } as unknown as ReviewView;
     expect(reviewPayload(open).reviewText).toContain(until);
@@ -251,7 +251,7 @@ describe("reviewPayload: the last verdict's settle window (#721)", () => {
       reviewers: [reviewer(true), { ...reviewer(false), verdict: "none", versionNumber: null }],
     } as unknown as ReviewView;
     expect(reviewPayload(waiting).reviewText).toContain(
-      "Waiting for Lee. When every reviewer has given a verdict, feature-router decides what comes next.",
+      "Waiting for Lee. When every reviewer has given a verdict, the next step is chosen.",
     );
     // No "Waiting for…" once the document has an outcome, or on a forced approval (#721 MC4).
     for (const over of [{ state: "rejected" }, { forced: { byName: "Ann", versionNumber: 2, notes: [] } }]) {

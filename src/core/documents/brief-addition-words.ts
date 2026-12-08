@@ -14,15 +14,15 @@ export const ADD_TO_BRIEF_TEXT = "Add to the brief";
  * What adding to a finished brief does, said beside the button and in get_document's reviewText: `version` is the
  * finished version the router's agent started from.
  */
-export const addToBriefText = (o: { router: string; agent: string; version: number }): string =>
-  `To add to the brief, edit it: your edit makes v${o.version + 1} and puts it back to Working. ${o.agent} started from v${o.version}; your edit does not reach it or stop it. Finish v${o.version + 1} to hand it to ${o.router} again: it is told what it already started and decides what happens next.`;
+export const addToBriefText = (o: { version: number }): string =>
+  `To add to the brief, edit it: your edit makes v${o.version + 1} and puts it back to Working. The work already started from v${o.version}; your edit does not reach it or stop it. Finish v${o.version + 1} to send it on again: the team is told what already started, and the next step is chosen.`;
 
 /**
  * A brief edited after its hand-off started an agent, back in draft: what finishing it again does. `version` is the
  * version that earlier finish handed on.
  */
-export const handAgainAfterEditText = (o: { router: string; agent: string; version: number }): string =>
-  `${o.router} already started ${o.agent} from v${o.version}. Finishing this version hands it to ${o.router} again: it is told what it already started and decides what happens next. Nothing already started is stopped.`;
+export const handAgainAfterEditText = (o: { version: number }): string =>
+  `Work already started from v${o.version}. Finishing this version sends it on again: the team is told what already started, and the next step is chosen. Nothing already started is stopped.`;
 
 /**
  * A brief version as the finish step says it: "v1"; when the stage never linked the brief, "an earlier version" only

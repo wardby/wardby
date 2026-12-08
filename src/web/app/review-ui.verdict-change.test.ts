@@ -76,10 +76,10 @@ describe("ReviewPanel: a verdict change answered in one sentence (#721 R6-5)", (
   it("in time: a request for changes sends it back (#721 R8-5), and the window still open says so", () => {
     const panel = mount({ myChange: { to: "changes_requested", late: false, heldFor: null }, writtenFrom: null });
     expect(panel.querySelector(".rv-change-answer")?.textContent).toBe(
-      "Sent back: frank-router will ask the author for a new version.",
+      "Sent back: the author is asked for a new version.",
     );
     expect(panel.querySelector(".rv-change-until")?.textContent).toBe(
-      "You can change this until frank-router starts the next stage.",
+      "You can change this until the next stage starts.",
     );
   });
 
@@ -130,6 +130,8 @@ describe("ReviewPanel: the lock banner carries Request changes (#721 R6-6)", () 
         reviewers: [{ ...base.reviewers[0], verdict: "approved", note: "Looks good" }],
         myChange: null,
         writtenFrom: null,
+        // Past the settle minute (its router started): locked, not the change window (#721 R15 2.2).
+        routing: { ...base.routing!, lastVerdict: { settling: false, mine: true } },
       },
       1,
     );

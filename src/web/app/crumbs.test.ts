@@ -139,11 +139,11 @@ describe("the working bar", () => {
   it("says who is working and for how long, starting, failed, or nothing", () => {
     const bar = (m: Parameters<typeof renderWorkingBar>[0]) => renderWorkingBar(m, NOW)?.textContent;
     expect(bar({ agentName: "pm-stories", startedAt: at(4), status: "working" })).toBe(
-      "pm-stories is working on this set · started 4 min ago",
+      "Being written · started 4 min ago",
     );
-    expect(bar({ agentName: "pm-stories", startedAt: at(0), status: "starting" })).toBe("pm-stories starting");
+    expect(bar({ agentName: "pm-stories", startedAt: at(0), status: "starting" })).toBe("Starting");
     expect(bar({ agentName: "pm", startedAt: "not a date", status: "working" })).toBe(
-      "pm is working on this set · started 0 min ago",
+      "Being written · started 0 min ago",
     );
     expect(bar({ agentName: "pm-stories", startedAt: at(9), status: "failed" })).toBe("the last run failed");
     expect(renderWorkingBar(null)).toBeNull();
@@ -155,7 +155,7 @@ describe("the working bar", () => {
     );
     const next = { kind: "next" as const, agentName: "loop-critic", startedAt: at(3) };
     expect(bar({ agentName: "loop-critic", startedAt: at(3), status: "working", stage: next })).toBe(
-      "loop-critic is writing the next stage · started 3 min ago",
+      "The next stage is being written · started 3 min ago",
     );
     expect(workingBarText({ agentName: "a", startedAt: at(0), status: "working" }, NOW)).toContain("started 0 min ago");
   });

@@ -97,7 +97,7 @@ describe.skipIf(!process.env.DATABASE_URL)("list state between stages (database)
     expect(row).toBeDefined();
     // The settle minute reads as on every other surface (one source): the next step starts
     // in about a minute. No Mark done in the gap.
-    expect(row!.decision).toBe(routerStartsSoonText(router));
+    expect(row!.decision).toBe(routerStartsSoonText());
     expect(row!.canComplete).toBe(false);
     expect((await list("approved")).rows.some((r) => r.id === setId)).toBe(false);
     // Your projects in progress: the feature is moving, its router deciding.

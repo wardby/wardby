@@ -52,9 +52,7 @@ export async function briefAdditionOf(
       };
     }
     const version = await finishVersion(db, h.finishedEventId);
-    return version === null
-      ? NONE
-      : { addToBrief: addToBriefText({ router: h.router, agent: h.firstAgent, version }), handAgainAfterEdit: null };
+    return version === null ? NONE : { addToBrief: addToBriefText({ version }), handAgainAfterEdit: null };
   }
   if (input.state !== "draft") return NONE;
   // A draft brief: the hand-off of its newest finish, read as if it were still finished.
@@ -77,7 +75,7 @@ export async function briefAdditionOf(
     ? NONE
     : {
         addToBrief: null,
-        handAgainAfterEdit: handAgainAfterEditText({ router: h.router, agent: h.firstAgent, version }),
+        handAgainAfterEdit: handAgainAfterEditText({ version }),
       };
 }
 

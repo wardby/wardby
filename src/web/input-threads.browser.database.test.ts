@@ -330,12 +330,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect
         .poll(() => card.textContent(), { timeout: 20_000 })
         .toContain("Rewrite it, or send it to review as is?");
-      await card.getByRole("button", { name: rewriteWithText(agent.name) }).click();
+      await card.getByRole("button", { name: rewriteWithText() }).click();
       await expect.poll(() => card.textContent()).toContain(`${agent.name} writes a new version of this document from`);
       await card.getByRole("button", { name: REWRITE_CONFIRM_TEXT, exact: true }).click();
-      await expect
-        .poll(() => o.locator(".rv-panel").textContent(), { timeout: 20_000 })
-        .toContain(rewritingLabel(agent.name));
+      await expect.poll(() => o.locator(".rv-panel").textContent(), { timeout: 20_000 }).toContain(rewritingLabel());
       expect(
         await server.db.commentThread.count({ where: { documentId: critique.id, sentRunId: { not: null } } }),
       ).toBe(1);

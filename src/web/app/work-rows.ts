@@ -634,7 +634,7 @@ export function markDoneDialog(
     body: [
       h("p", { class: "dlg-what" }, name),
       h("p", {}, scope === "set" ? MARK_DONE_DIALOG_TEXT : MARK_PROJECT_DONE_DIALOG_TEXT),
-      ...(nextStageWriter ? [h("p", { class: "dlg-next-stage" }, nextStageStillWritingText(nextStageWriter))] : []),
+      ...(nextStageWriter ? [h("p", { class: "dlg-next-stage" }, nextStageStillWritingText())] : []),
       h("label", { attrs: { for: inputId } }, MARK_DONE_REASON_LABEL),
       reason,
       h("p", { class: "muted dlg-hint", attrs: { id: `${inputId}-hint` } }, `At most ${MAX_REASON} characters.`),

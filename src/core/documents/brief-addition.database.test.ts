@@ -100,10 +100,13 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
     let view = await getReviewView(db, id, asOwner, cipher);
     expect(view.can.takeBack).toBe(false);
     expect(view.can.addToBrief).toBe(true);
-    const line = addToBriefText({ router, agent: writer, version: 1 });
+    const line = addToBriefText({ version: 1 });
     expect(line).toBe(
-      `To add to the brief, edit it: your edit makes v2 and puts it back to Working. ${writer} started from v1; your edit does not reach it or stop it. Finish v2 to hand it to ${router} again: it is told what it already started and decides what happens next.`,
+      "To add to the brief, edit it: your edit makes v2 and puts it back to Working. The work already started from v1; your edit does not reach it or stop it. Finish v2 to send it on again: the team is told what already started, and the next step is chosen.",
     );
+    // Agent names stay in the details (#721 D8).
+    expect(line).not.toContain(writer);
+    expect(line).not.toContain(router);
     expect(view.addToBrief).toBe(line);
     // The same words on the page and in MCP.
     expect(reviewJson(view).addToBrief).toBe(line);
@@ -126,9 +129,9 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
     view = await getReviewView(db, id, asOwner, cipher);
     expect(view.state).toBe("draft");
     expect(view.can.finish).toBe(true);
-    const again = handAgainAfterEditText({ router, agent: writer, version: 1 });
+    const again = handAgainAfterEditText({ version: 1 });
     expect(again).toBe(
-      `${router} already started ${writer} from v1. Finishing this version hands it to ${router} again: it is told what it already started and decides what happens next. Nothing already started is stopped.`,
+      "Work already started from v1. Finishing this version sends it on again: the team is told what already started, and the next step is chosen. Nothing already started is stopped.",
     );
     expect(view.handAgainAfterEdit).toBe(again);
     expect(reviewJson(view).handAgainAfterEdit).toBe(again);
@@ -156,7 +159,7 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
     await finishDocument(db, cipher, { documentId: id, viewer: asOwner });
     await started(id, "succeeded");
     const view = await getReviewView(db, id, asOwner, cipher);
-    expect(view.addToBrief).toBe(addToBriefText({ router, agent: writer, version: 2 }));
+    expect(view.addToBrief).toBe(addToBriefText({ version: 2 }));
   });
 
   it("the add-to-brief panel no longer promises the work is untouched", async () => {

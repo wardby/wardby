@@ -121,11 +121,11 @@ same function. The naming table:
 | A draft an agent is writing                                     | With _agent_                                                            | _agent_ is working · started _n_ min ago.                                                                      |
 | Stage closed and carried                                        | Carried into Critique                                                   | Its points continue in the Critique. This document will not be revised.                                        |
 | A draft beside the document its set is reviewed through         | Part of Directions overview                                             | Reviewed through Directions overview.                                                                          |
-| A finished brief handed to its router                           | Handed to _router_                                                      | Choosing what starts next…                                                                                     |
-| The brief's router started an agent                             | Handed to _router_                                                      | _router_ started loop-explorer.                                                                                |
+| A finished brief handed to its router                           | Sent on                                                                 | Choosing what starts next…                                                                                     |
+| The brief's router started an agent                             | Sent on                                                                 | _router_ started loop-explorer.                                                                                |
 | The brief once its first stage started                          | Started Directions                                                      | _router_ started the Directions.                                                                               |
 | The brief once the project it started has ended                 | The project page's end: Done, Stopped, or Ended · _n_ done, _m_ stopped | It started the Directions. The project is done (or was stopped, or has ended): nothing more starts from it.    |
-| The brief's router ran and started no agent                     | Handed to _router_                                                      | _router_ ran and started no agent.                                                                             |
+| The brief's router ran and started no agent                     | Sent on                                                                 | _router_ ran and started no agent.                                                                             |
 | In review, an input changed after it was written                | On hold · input changed                                                 | On hold: Directions overview changed after this was written (v2 → v3).                                         |
 | On hold, its agent rewriting it                                 | With loop-critic · rewriting                                            | loop-critic is rewriting this from Directions overview v3 · started 2 min ago.                                 |
 | Work a person marked done (Mark project done, a finished stage) | Done                                                                    | Wrapped up by _name_. No one is asked any more.                                                                |
@@ -161,13 +161,13 @@ and `list_work` (`partOf`, in `titlesText`) say the same, and its Review tab
 says "Nothing is being worked on it now." (**Start review** stays for its
 owner only when that document is not in review). While that other document's
 review round is open, the draft is reviewed through it: its page offers no
-**Start review**, no **Finish and hand to <router>** (finishing it would start
+**Start review**, no **Finish and send on** (finishing it would start
 the router in the middle of that review) and no **Mark finished**, and the
-`get_document` card offers no **Submit for review**. In the routed-group case, **Finish and hand to <router>** stays only
+`get_document` card offers no **Submit for review**. In the routed-group case, **Finish and send on** stays only
 when finishing the draft would hand it to the router (for example, the last
 open alternative of its group); otherwise it is not offered. Once the round is
 decided (every verdict is in and the router acted, even if it started nothing),
-the drafts read **Working** again and **Finish and hand to <router>** is back.
+the drafts read **Working** again and **Finish and send on** is back.
 
 | From                                                              | Action                                           | To                            | Who                                                                                          | Notes                                                                                                                                                                                                                                                                                                                                                            |
 | ----------------------------------------------------------------- | ------------------------------------------------ | ----------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -223,7 +223,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await expect
           .poll(() => panel.textContent())
           .toContain(
-            `You're the last reviewer. ${router.name} starts in about a minute: add or change your note before then.`,
+            "You're the last reviewer. The next step starts in about a minute: add or change your note before then.",
           );
         await a.getByRole("textbox", { name: "Add a note to your approval" }).fill("Keep the totals line");
         await a.getByRole("button", { name: "Save note" }).click();
@@ -603,7 +603,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           .poll(() => card.textContent())
           .toContain(`Marking it finished hands it to Loop router ${tag}, which decides what starts next.`);
         // Finish and hand to <router> is the card's one primary action; Start review is beside it, tonal.
-        const finishName = `Finish and hand to Loop router ${tag}`;
+        const finishName = "Finish and send on";
         expect(await card.locator("button.primary").count()).toBe(1);
         expect(await card.getByRole("button", { name: finishName }).count()).toBe(1);
         // The top bar shows it too, as a visible button beside the status: it opens the finish step.
@@ -636,7 +636,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await o.locator(".rv-form").getByRole("button", { name: finishName }).click();
         await expect.poll(() => o.locator(".topbar .rb-finish").count()).toBe(0);
         // A brief (no set, a router): the state line's label and sentence (#721 proposal 1), no "Nothing waits on it".
-        await expect.poll(() => card.textContent()).toContain(`Handed to Loop router ${tag}`);
+        await expect.poll(() => card.textContent()).toContain("Sent to the team.");
         expect(await card.textContent()).not.toContain("Nothing waits on it");
         // Announced as it changes: the hand-off line is one polite status region.
         expect(await card.getByRole("status").textContent()).toBe("Choosing what starts next…");
@@ -1945,7 +1945,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         ]);
         expect(await p.locator(".topbar .crumbs .title").textContent()).toBe("Story: quote");
         const bar = p.getByRole("status").filter({ hasText: "working on this set" });
-        expect(await bar.textContent()).toMatch(/^pm-\w+ is working on this set · started [34] min ago$/);
+        expect(await bar.textContent()).toMatch(/^Being written · started [34] min ago$/);
         await p.locator(".topbar .crumbs a", { hasText: "Work" }).click();
         await p.waitForURL(/\/d\/$/);
         await p.context().close();

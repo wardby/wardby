@@ -64,7 +64,7 @@ On a routed document, the Review tab's panel also says in one sentence who is st
 - **No Start review, reviewer edits, Force approve or Reject**: the work is parked, stopped or done, so nothing is waiting on a verdict. See the error article for `work_parked`.
 - **A button you expected is missing**: the Review tab offers an action only where the server allows it. See [document_review_forbidden](errors/document-review-forbidden.md) and [document_review_state_invalid](errors/document-review-state-invalid.md).
 - **Edits are refused on an approved, rejected or archived document**: it is locked. See [document_locked](errors/document-locked.md) and "The locked banner" below.
-- **The document is on hold**: an input changed after it was written. Use **Rewrite with _agent_** or **Review as is**. See the help article _On hold_.
+- **The document is on hold**: an input changed after it was written. Use **Rewrite it** or **Review as is**. See the help article _On hold_.
 
 ## Details
 
@@ -88,7 +88,7 @@ On a routed document, the Review tab's panel also says in one sentence who is st
 
 - **Edit reviewers**: "Changes who is asked. People you add are asked for a verdict on the current version; people you remove are not asked any more."
 - **Mark replaced by…**: "Closes it as replaced by a newer document: its reviewers are not asked any more and it becomes a read-only record."
-- **Force approve**: "Approves the current version now, over the reviewers who have not approved; needs a note. No one else is asked." On a routed document, "<router> then decides what comes next." follows.
+- **Force approve**: "Approves the current version now, over the reviewers who have not approved; needs a note. No one else is asked." On a routed document, "Then the next step is chosen." follows.
 - **Stop the work…**, on a finished brief whose router already started an agent: "Stops the runs <router> started from this brief that are still going and that you may stop, then <router>'s own run. Nothing starts again by itself; the brief stays finished." See the help article _Finish and replace documents_.
 
 ### Folding the explanations
@@ -102,14 +102,14 @@ On a routed document, the Review tab's panel also says in one sentence who is st
 
 - **Mark finished** is for the owner, on a draft outside a gate, a plan and a status page. A confirm step takes an optional note, then the document is **Finished by author**.
 - Nothing waits on a finished document, and it is not locked. Publishing a new version puts it back to **Working**.
-- On a document with a review router, finishing hands it to the router. The draft card says so and leads with **Finish and hand to <router>**, also a button in the top bar.
+- On a document with a review router, finishing hands it to the router. The draft card says so and leads with **Finish and send on**, also a button in the top bar.
 - The finish step is headed and confirmed with the same name. The finished card shows what the router started. See [Route work from reviews](route-work-from-reviews.md).
 - **Mark replaced by…**: pick a newer document of the same set, or paste a document link or id. The document becomes **Done · Replaced by** that document, with a link. Reopen brings it back.
 
 ### Flags, hold and loop controls
 
 - **Input changed** (the chip, with **Dismiss flag** in its popover's footer) and **Run failed** are shown above the actions. See the help article _Flags and Resume stage_.
-- On a document in review whose input changed after it was written, **On hold** takes the place of Input changed. Its owner and writers get **Rewrite with _agent_** and **Review as is**; its reviewers get a line in place of the verdict buttons. See the help article _On hold_.
+- On a document in review whose input changed after it was written, **On hold** takes the place of Input changed. Its owner and writers get **Rewrite it** and **Review as is**; its reviewers get a line in place of the verdict buttons. See the help article _On hold_.
 - Under Loop: **Label**, a picker of the labels the document's router declares that fit its state. See the help article _Loop labels_.
 - For the person who owns the set, also under Loop: the gate's **tier** (1 to 5, or people only). **Make this set a gate** / **Remove the gate** is the last of the owner actions. See the help article _Gates and status pages_.
 - A gate an agent closed reads **Done · Accepted by agent <name>**. Its level and the gate's tier are the badge's tooltip. It never reads as a person's approval, and the History lists the evidence it was decided on.

@@ -395,7 +395,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       // The reviewer who requested changes: who it waits for, and what the router does then.
       const theirs = (await list(pagerId, { tab: "active" })).rows.find((r) => r.id === setId);
       expect(theirs?.waitingOn).toBe(
-        `Changes requested by you. Waiting for ${owes}. When every reviewer has given a verdict, ${router} decides what comes next.`,
+        `Changes requested by you. Waiting for ${owes}. When every reviewer has given a verdict, the next step is chosen.`,
       );
       // Once every verdict is in, it is with the writer again.
       await db.documentReviewer.updateMany({
@@ -1169,9 +1169,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
         await db.run.create({ data: { agentId: critic, status: "running", parentRunId: routerRun.id } });
         const next = (await list(danaId, { tab: "waiting" })).summary!.moving.find((m) => m.id === d1);
         expect(next?.nextStage).toMatchObject({ agentName: critic, kind: "next" });
-        expect(nextStageText(next!.nextStage!, new Date())).toBe(
-          `${critic} is writing the next stage · started just now`,
-        );
+        expect(nextStageText(next!.nextStage!, new Date())).toBe("The next stage is being written · started just now");
         // The reviewer's "Waiting for others" row says the same while an agent works on its set.
         // The router's run of E's job (it ended) started the critic: the critic's run is below it.
         const eRun = await db.run.create({ data: { agentId: router, status: "succeeded", finishedAt: new Date() } });

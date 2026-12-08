@@ -107,7 +107,7 @@ In this order, the last two shown only when they have rows, newest first, five a
 ### Your documents on hold
 
 - A document of yours whose input changed after it was written is [on hold](hold-and-rerun.md): **Critique is on hold: Directions overview changed. Rewrite it, or send it to review as is?**
-- It offers **Rewrite with _agent_** and **Review as is**, each confirmed in place. Its title opens it.
+- It offers **Rewrite it** and **Review as is**, each confirmed in place. Its title opens it.
 - It is counted in the top line. A document on hold is not asked of its reviewers.
 
 ### Your briefs
@@ -116,7 +116,7 @@ In this order, the last two shown only when they have rows, newest first, five a
 - A brief you own that is not finished yet reads **Your brief: gift messages on orders · Finish it to start the loop (next: Directions)**, its name opening it.
 - The stage named is the one after **Brief** in the router's declared loop (see [Loop stages](loop-stages.md)). Other people's drafts and a set's drafts are never listed.
 - A finished brief whose router's run ended having started no agent reads **<router> ran and started no agent**.
-- It offers **See what <router> did** (the brief's Routing log) and **Hand to <router> again**. That finishes it again so the router is told again; it needs the same permission as Finish (the person who owns it).
+- It offers **See what the team did** (the brief's Routing log) and **Send on again**. That finishes it again so the router is told again; it needs the same permission as Finish (the person who owns it).
 
 ### Late verdict changes
 
@@ -161,7 +161,7 @@ On a row under Your projects in progress, the row says so in place of who it is 
 - Documents you gave a verdict on (this version) that are still in review or have changes requested, and ask nothing of you.
 - Each row shows the document, its set, **You approved vN** or **You requested changes on vN**, and the other reviewers (**_reviewer C_ requested changes · waiting for _reviewer B_**).
 - Reviewers who still owe a verdict are named, share-link guests included (**Gwen (guest)**).
-- Once every verdict is in on a routed document, and until its router has acted on the last one, it adds **<router> decides what comes next.** In the minute after the last verdict, before the router starts: **<router> starts in about a minute.**
+- Once every verdict is in on a routed document, and until its router has acted on the last one, it adds **Then the next step is chosen.** In the minute after the last verdict, before the router starts: **The next step starts in about a minute.**
 - Then **Usually next in this loop: Critique.** when its router declares a later stage, never on a row that was sent back (a request for changes always brings it back for a new version).
 - While an agent is at work on its set (its router deciding, or the agent it started), the row says that instead of the other reviewers' verdicts, in the same words as Your projects in progress.
 - It leaves when the document gets an outcome. What the router starts next arrives in your list as usual.

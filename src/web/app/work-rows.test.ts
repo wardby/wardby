@@ -336,7 +336,7 @@ describe("row actions: per document", () => {
     const link = host.querySelector<HTMLAnchorElement>(".w-docs a.w-approve")!;
     expect(link.textContent).toBe("Approve v3…");
     expect(link.getAttribute("href")).toBe("/d/a?step=approve");
-    expect(link.title).toBe("Your approval hands this to feature-router. Add anything it should know first.");
+    expect(link.title).toBe("Your approval sends this on. Add anything the next step should know first.");
     expect(host.querySelector(".w-docs button.w-approve")).toBeNull();
     expect(approve).not.toHaveBeenCalled();
   });
@@ -554,7 +554,7 @@ describe("Waiting for me: the row leads with the viewer's task", () => {
     const brief = docView("br", {
       state: "finished",
       superState: "closed",
-      stateLabel: "Handed to feature-router",
+      stateLabel: "Sent on",
       stateDetail: "Choosing what starts next…",
     });
     const { host } = mount(row({ kind: "document", documents: [brief] }), { expanded: new Set(["Row"]) });

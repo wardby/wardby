@@ -31,7 +31,7 @@ const TABLE: [string, StateFacts, string, string | null][] = [
     "routed, all in, settle window",
     { state: "changes_requested", changesWaiting: true, review: { router, given: 3, total: 3, settling: true } },
     "In review · all verdicts in",
-    "feature-router starts in about a minute.",
+    "The next step starts in about a minute.",
   ],
   [
     "routed, all in, one asked for changes (#721 R7-2: named, never hidden behind all verdicts in)",
@@ -41,7 +41,7 @@ const TABLE: [string, StateFacts, string, string | null][] = [
       review: { router, given: 3, total: 3, settling: true, changesBy: ["Frankie"] },
     },
     "In review · changes requested by Frankie",
-    "feature-router starts in about a minute.",
+    "The next step starts in about a minute.",
   ],
   [
     "routed, all in, router deciding",
@@ -59,7 +59,7 @@ const TABLE: [string, StateFacts, string, string | null][] = [
       now,
     },
     "In review · all verdicts in",
-    "loop-critic is writing the Critique · started 2 min ago.",
+    "The Critique is being written · started 2 min ago.",
   ],
   [
     "routed send-back, the agent revising it",
@@ -69,14 +69,14 @@ const TABLE: [string, StateFacts, string, string | null][] = [
       withAgent: { name: "loop-explorer", startedAt: ago(1) },
       now,
     },
-    "With loop-explorer · revising",
-    "loop-explorer is working · started 1 min ago.",
+    "Being revised",
+    "Being written · started 1 min ago.",
   ],
   [
     "draft an agent is writing",
     { state: "draft", withAgent: { name: "loop-critic", startedAt: ago(0) }, now },
-    "With loop-critic",
-    "loop-critic is working · started just now.",
+    "Being written",
+    "Being written · started just now.",
   ],
   [
     "stage carried",
@@ -99,20 +99,20 @@ const TABLE: [string, StateFacts, string, string | null][] = [
   [
     "brief handed to its router",
     { state: "finished", handoff: { router, started: null } },
-    "Handed to feature-router",
+    "Sent on",
     "Choosing what starts next…",
   ],
   [
     "brief, first stage started",
     { state: "finished", handoff: { router, started: "Directions" } },
-    "Handed off · Directions started",
-    "feature-router started the Directions.",
+    "Sent on",
+    "Sent to the team · Directions started.",
   ],
   [
     "brief, router started nothing",
     { state: "finished", handoff: { router, started: null, nothing: true } },
-    "Handed to feature-router",
-    "feature-router ran and started no agent.",
+    "Sent on",
+    "Nothing started: no agent was started from it.",
   ],
   // Unrouted documents keep their states and wording.
   ["unrouted in review", { state: "in_review" }, "Waiting", null],
@@ -163,7 +163,7 @@ const TABLE: [string, StateFacts, string, string | null][] = [
     "with a next stage declared, nothing happening",
     { state: "draft", usuallyNext: "Critique" },
     "Working",
-    "Usually next in this loop: Critique.",
+    "Usually next: Critique.",
   ],
 ];
 

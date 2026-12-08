@@ -110,7 +110,7 @@ describe("Waiting for me's summary", () => {
     expect(nav.go).toHaveBeenCalledWith("/d/d1");
     expect(row.querySelector(".w-set-name")?.textContent).toBe("ux1 order notes");
     expect(row.querySelector(".w-meta")?.textContent).toBe(
-      "You approved v2 · Lee Reviewer requested changes · feature-router decides what comes next.",
+      "You approved v2 · Lee Reviewer requested changes · Then the next step is chosen.",
     );
   });
 
@@ -122,10 +122,10 @@ describe("Waiting for me's summary", () => {
     };
     const host = draw(summary({ moving: [{ ...feature(1), nextStage }], reviewed: [{ ...reviewed, nextStage }] }));
     expect(host.querySelector("section.w-moving .w-meta")?.textContent).toBe(
-      "loop-critic is writing the next stage · started 4 min ago · Nothing for you to do · Open Critique",
+      "The next stage is being written · started 4 min ago · Nothing for you to do · Open Critique",
     );
     expect(host.querySelector("section.w-reviewed .w-meta")?.textContent).toBe(
-      "You approved v2 · loop-critic is writing the next stage · started 4 min ago",
+      "You approved v2 · The next stage is being written · started 4 min ago",
     );
   });
 
@@ -316,7 +316,7 @@ describe("Waiting for me's summary", () => {
     // No extra Open (#721 E2): its name opens it.
     expect(finish.querySelector("a.w-open-stage")).toBeNull();
     expect(nothing.querySelector(".w-meta")?.textContent).toBe(
-      "feature-router ran and started no agent · See what feature-router did · Hand to feature-router again",
+      "Nothing started: no agent was started from it · See what the team did · Send on again",
     );
     expect(nothing.querySelector<HTMLAnchorElement>("a.w-see-routing")?.getAttribute("href")).toBe(
       "/d/b-nothing#rv-routing",

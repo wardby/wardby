@@ -103,13 +103,13 @@ export function renderBriefRows(
                     attrs: { href: `${b.pagePath}${ROUTING_ANCHOR}` },
                     onClick: navClick(nav, `${b.pagePath}${ROUTING_ANCHOR}`),
                   },
-                  seeWhatDidText(b.router),
+                  seeWhatDidText(),
                 ),
             b.briefAsk === "nothing" && handAgain
               ? h(
                   "button",
                   { type: "button", class: "link w-hand-again", onClick: () => handAgain(b.documentId) },
-                  handAgainText(b.router),
+                  handAgainText(),
                 )
               : null,
           ),
@@ -194,7 +194,7 @@ export function renderHeldRows(s: WaitingSummaryView, nav: WorkNav, actions: Hel
               ? h(
                   "button",
                   { type: "button", class: "link w-rewrite", onClick: () => confirm("rewrite") },
-                  rewriteWithText(a.agent),
+                  rewriteWithText(),
                 )
               : h("span", { class: "w-no-rewrite" }, noRewriteText("", true)),
             actions

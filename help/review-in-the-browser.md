@@ -79,8 +79,8 @@ This is the reviewer's side, in the browser. What the review states mean, and th
 
 - You are offered only the verdict you have not already given on the current version.
 - With no verdict yet, one short line each: "Approve: you're fine with this version." and "Request changes: your note goes to the author." On a routed document the second ends "…and to <router>."
-- On a routed document the lines end "When every reviewer has given a verdict, <router> decides what comes next. A request for changes sends this back for a new version."
-- On a draft option of a set (which the loop may still carry with its group), the line is "When every reviewer has given a verdict, <router> decides what comes next." No send-back is promised.
+- On a routed document the lines end "When every reviewer has given a verdict, the next step is chosen. A request for changes sends this back for a new version."
+- On a draft option of a set (which the loop may still carry with its group), the line is "When every reviewer has given a verdict, the next step is chosen." No send-back is promised.
 - Someone who may reject the document reads, once, under **Options** beside **Reject**: "Reject: takes this document out of its set; it stays as a read-only record until someone reopens it." See [Choose between options in a set](choose-an-option-in-the-browser.md).
 - In a set with other documents not approved yet, under **Approve**: "Not approved yet in this set: Wireframes (Draft). Approving approves only this document."
 
@@ -88,11 +88,11 @@ This is the reviewer's side, in the browser. What the review states mean, and th
 
 - After approving, the card reads **Your review** with "You approved vN". It names the reviewers who have not given a verdict on this version yet ("Waiting for …"). Once everyone has, it says who requested changes ("Every reviewer has given a verdict. … requested changes.").
 - After requesting changes, it reads "You requested changes on vN", and says a new version comes back to you.
-- On a routed document, while others still owe a verdict, it says who it waits for, without naming what the router will start: "Changes requested by you. Waiting for _reviewer A_ and _reviewer B_. When every reviewer has given a verdict, feature-router decides what comes next."
+- On a routed document, while others still owe a verdict, it says who it waits for, without naming what the router will start: "Changes requested by you. Waiting for _reviewer A_ and _reviewer B_. When every reviewer has given a verdict, the next step is chosen."
 
 ### When you are the last reviewer on a routed document
 
-- The router starts only once every reviewer has given a verdict, about a minute after the last one. The last reviewer can still add or change a note: "You're the last reviewer. <router> starts in about a minute: add or change your note before then."
+- The router starts only once every reviewer has given a verdict, about a minute after the last one. The last reviewer can still add or change a note: "You're the last reviewer. The next step starts in about a minute: add or change your note before then."
 - Before that, when your approval would be the last verdict owed, the button reads **Approve and hand to <router>**. It records in one click, with the note box's text.
 - A line above it says "You're the last reviewer. Your approval hands this to <router>. Add anything it should know first. Requesting changes hands it to <router> too: it sends this back for a new version."
 - A request for changes in time reads "Sent back: <router> will ask <author> for a new version."

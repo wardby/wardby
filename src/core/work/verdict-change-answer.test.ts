@@ -13,7 +13,7 @@ describe("verdictChangeAnswerText (#721 R6-5): one sentence at the moment of a v
         next: null,
         author: "loop-explorer",
       }),
-    ).toBe("Sent back: feature-router will ask loop-explorer for a new version.");
+    ).toBe("Sent back: loop-explorer is asked for a new version.");
     // Without the author's name the page may show: "the author".
     expect(
       verdictChangeAnswerText({
@@ -22,7 +22,7 @@ describe("verdictChangeAnswerText (#721 R6-5): one sentence at the moment of a v
         router: "feature-router",
         next: null,
       }),
-    ).toBe("Sent back: feature-router will ask the author for a new version.");
+    ).toBe("Sent back: the author is asked for a new version.");
   });
 
   it("in time, to approve: the next stage won't start on the earlier verdict", () => {

@@ -98,7 +98,7 @@ describe("Waiting for others' rows", () => {
   });
 
   it("names the router only once every verdict is in, without promising what it starts", () => {
-    expect(othersNextText(row({ router: "feature-router" }))).toBe("feature-router decides what comes next.");
+    expect(othersNextText(row({ router: "feature-router" }))).toBe("Then the next step is chosen.");
     expect(othersNextText(row({ router: "feature-router", waitingFor: ["Priya"] }))).toBe("");
     expect(othersNextText(row())).toBe("");
   });
@@ -134,8 +134,8 @@ describe("the index's landing tab", () => {
 describe("Waiting for others: the router line", () => {
   const r = { approvedBy: [], requestedBy: [], waitingFor: [], router: "feature-router" };
   it("starts soon during the last verdict's settle window, then decides what comes next", () => {
-    expect(othersNextText({ ...r, routerStartsSoon: true })).toBe("feature-router starts in about a minute.");
-    expect(othersNextText(r)).toBe("feature-router decides what comes next.");
+    expect(othersNextText({ ...r, routerStartsSoon: true })).toBe("The next step starts in about a minute.");
+    expect(othersNextText(r)).toBe("Then the next step is chosen.");
     expect(othersNextText({ ...r, waitingFor: ["Lee"], routerStartsSoon: true })).toBe("");
   });
 });
@@ -155,11 +155,9 @@ describe("an agent at work on the next stage (#721 CG)", () => {
   it("names the router deciding, the agent it started (with when), or the writer revising, from the run tree", () => {
     expect(nextStageText(nextStageOf(mark("deciding", "feature-router"))!, now)).toBe("Choosing what starts next…");
     expect(nextStageText(nextStageOf(mark("next", "loop-critic", { status: "starting" }))!, now)).toBe(
-      "loop-critic is writing the next stage · started 3 min ago",
+      "The next stage is being written · started 3 min ago",
     );
-    expect(nextStageText(nextStageOf(mark("revising", "pm-writer"))!, now)).toBe(
-      "pm-writer is working · started 3 min ago",
-    );
+    expect(nextStageText(nextStageOf(mark("revising", "pm-writer"))!, now)).toBe("Being written · started 3 min ago");
   });
   it("is gone once the next document exists, for a failed run, and with no mark", () => {
     expect(nextStageOf(mark("next", "loop-critic", { published: true }))).toBeNull();
@@ -167,7 +165,7 @@ describe("an agent at work on the next stage (#721 CG)", () => {
     expect(nextStageOf(null)).toBeNull();
     expect(nextStageOf({ agentName: "x", startedAt: now, status: "working" })).toBeNull();
     expect(nextStageText({ agentName: "loop-critic", startedAt: now.toISOString(), kind: "next" }, now)).toBe(
-      "loop-critic is writing the next stage · started just now",
+      "The next stage is being written · started just now",
     );
   });
 });

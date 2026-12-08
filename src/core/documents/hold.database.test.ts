@@ -374,7 +374,7 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
     ).toBe(owner.id);
 
     const rewriting = await getReviewView(db, d, as(owner), cipher);
-    expect(rewriting.stateLine?.label).toBe(rewritingLabel(agentName));
+    expect(rewriting.stateLine?.label).toBe(rewritingLabel());
     expect(rewriting.stateLine?.sentence).toContain(`${agentName} is rewriting this from`);
     expect(JSON.stringify(reviewPayload(rewriting))).not.toContain(SECRET);
     expect((await waiting(owner)).summary?.held?.some((a) => a.documentId === d)).toBe(false);
@@ -383,7 +383,7 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
     await db.run.update({ where: { id: out.runId }, data: { status: "failed", finishedAt: new Date() } });
     const back = await getReviewView(db, d, as(owner), cipher);
     expect(back.stateLine?.label).toBe(ON_HOLD_LABEL);
-    expect(back.stateLine?.sentence).toContain(`${agentName} stopped without a new version.`);
+    expect(back.stateLine?.sentence).toContain("The rewrite stopped without a new version.");
 
     // A second rewrite writes a version: the hold ends, and the document written from it goes on hold. No run starts.
     start.mockClear();
@@ -453,9 +453,9 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
       threadIds: [],
       rewrite: true,
     });
-    expect((await activeRow(owner))?.waitingOn).toBe(rewritingLabel(agentName));
-    expect((await activeRow(rev))?.waitingOn).toBe(rewritingLabel(agentName));
-    expect((await projectRow(owner))?.waitingOn).toBe(rewritingLabel(agentName));
+    expect((await activeRow(owner))?.waitingOn).toBe(rewritingLabel());
+    expect((await activeRow(rev))?.waitingOn).toBe(rewritingLabel());
+    expect((await projectRow(owner))?.waitingOn).toBe(rewritingLabel());
     expect(await moving()).toBe(true);
     expect((await waiting(owner)).summary?.held?.some((a) => a.documentId === d)).toBe(false);
     await sameCount(owner);
@@ -802,7 +802,7 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
     });
     const row = async () =>
       ((await listWork(db, owner.id, { tab: "active", cipher })) as WorkList).rows.find((r) => r.id === setId);
-    expect((await row())?.decision).toBe(routerStartsSoonText(agentName));
+    expect((await row())?.decision).toBe(routerStartsSoonText());
     // The input changes: the Critique is on hold. Its owner decides, so no surface says the router is deciding.
     await newVersion(x, "Go south.\n\nThen west.");
     expect(await documentHold(db, d)).not.toBeNull();

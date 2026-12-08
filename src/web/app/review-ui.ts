@@ -81,8 +81,15 @@ import {
   doThisAfterText,
   dependentHoldText,
   routerDecidingNowText,
+  NEXT_IS_CHOSEN_TEXT,
+  decisionDetailText,
+  routedToDetailText,
   stateTone,
   CHANGE_WINDOW_LABEL,
+  finishAndHandText,
+  CHANGES_HINT,
+  handedToText,
+  handedWithGroupText,
 } from "../../core/work/state.js";
 import {
   ADD_TO_BRIEF_TEXT,
@@ -193,26 +200,25 @@ const ROUTING_REFUSAL: Record<string, string> = {
 const ROUTING_HEADING_ID = "rv-routing";
 
 /** A routed action's outcome, in the Routing log and the finished card alike. */
-export const routingStartedText = (router: string, agent: string): string => `${router} started ${agent}`;
-export const routingNothingText = (router: string): string => `${router} started nothing.`;
+export const routingStartedText = (agent: string): string => `Started ${agent}`;
+export const routingNothingText = (): string => "Nothing started.";
 /** A job that started nothing while reviewers were still to give a verdict on that version. */
 /** A Routing log entry, said as what happened then (#721 R7-8): never "is waiting for" someone who has since answered. */
-export const routingWaitingText = (router: string, names: readonly string[]): string =>
-  `${router} waited for ${namesText(names)}.`;
+export const routingWaitingText = (names: readonly string[]): string => `Waited for ${namesText(names)}.`;
+/** The Routing details' line for a job that started nothing: who it waited for, or that it started no agent. */
+const waitedDetail = (router: string, who: readonly string[] | undefined): string =>
+  decisionDetailText(router, who?.length ? { kind: "waiting", who } : { kind: "nothing" });
 export { allVerdictsInText };
 /** The review panel's owner section (#721 S): everyday actions first, then the weightier ones, each explained. */
 export const OWNER_ACTIONS = "Owner actions";
 /** Force approve's line on a document without a router; with one, forceExplainText names it (#721 D3). */
-export const FORCE_EXPLAIN = forceExplainText(null);
+export const FORCE_EXPLAIN = forceExplainText(false);
 export const ARCHIVE_EXPLAIN = "Makes it read-only and takes it out of the document lists; you can unarchive it later.";
 export const GATE_MAKE_EXPLAIN = "Makes the whole set a gate: a person closes it, or an agent at or above its tier.";
 export const GATE_REMOVE_EXPLAIN =
   "The set is a gate: a person closes it, or an agent at or above its tier; no agent can finish it.";
 /** What Mark finished does on a document with a router (Review tab card and the finish step). */
-export const finishHandoffText = (router: string): string =>
-  `Marking it finished hands it to ${router}, which decides what starts next.`;
-/** The finish action's label on a document whose finish goes to a router (top bar, draft card, finish step). */
-export const finishAndHandText = (router: string): string => `Finish and hand to ${router}`;
+export const finishHandoffText = (): string => `Marking it finished sends it on. ${NEXT_IS_CHOSEN_TEXT}`;
 /** The verdict note box once the viewer's verdict on the current version is in: what it adds the note to. */
 export const addNoteLabel = (mine: "approved" | "changes_requested"): string =>
   mine === "approved" ? "Add a note to your approval" : "Add a note to your change request";
@@ -228,21 +234,17 @@ export const NOTE_SAVED = "Note saved";
 export const VERDICT_NOTE_LABEL = "Your note (optional): sent with your verdict";
 /** Request changes asks what needs to change before anything is recorded. */
 export const CHANGES_TITLE = "What needs to change?";
-export const CHANGES_HINT = "(the author and the next agent will read it)";
 export const SEND_CHANGES = "Send request for changes";
 /** Grows a text box to show all of its text (no hidden first lines); never shrinks below its rows. */
 function fitToText(el: HTMLTextAreaElement): void {
   el.style.height = "auto";
   if (el.scrollHeight > el.clientHeight) el.style.height = `${el.scrollHeight + 2}px`;
 }
-export const handedToText = (router: string): string => `Handed to ${router}.`;
-/** A finished alternative whose group went to the router as one, on another member's finish. */
-export const handedWithGroupText = (router: string): string => `Handed to ${router} with the rest of its group.`;
 /** The finished card once its hand-off has been asked for ROUTING_POLLS times without an outcome. */
 export const ROUTING_NO_OUTCOME = "No outcome yet; reload to check.";
 /** One alternative finished while another of its group is still open: the group goes to the router as one. */
-export const groupWaitText = (router: string): string =>
-  `${router} gets it with the rest of its group, once the other alternatives are finished`;
+export const groupWaitText = (): string =>
+  "It is sent on with the rest of its group, once the other alternatives are finished";
 /** How long after a finish a missing routing job still reads as "deciding" (the hook has not claimed it yet). */
 const ROUTING_FRESH_MS = 60_000;
 
@@ -545,7 +547,7 @@ export class ReviewPanel {
         },
       },
       icon("finish"),
-      finishAndHandText(router.name),
+      finishAndHandText(),
     );
   }
 
@@ -833,7 +835,11 @@ export class ReviewPanel {
     const { router, jobs } = this.review.routing;
     panel.append(
       h("h3", { class: "rv-heading", attrs: { id: ROUTING_HEADING_ID } }, "Routing"),
-      h("div", { class: "rv-final" }, router ? `Routed to ${router.name}` : "No router: review actions start nothing."),
+      h(
+        "div",
+        { class: "rv-final" },
+        router ? routedToDetailText(router.name) : "No router: review actions start nothing.",
+      ),
     );
     // A stage a redo stopped (critic round 14): nothing more starts from it; its new copy is the one to work on.
     const r = this.review;
@@ -874,7 +880,7 @@ export class ReviewPanel {
                   h(
                     "div",
                     { class: "rv-started" },
-                    ` ${routingStartedText(j.routerName, c.agentName)}`,
+                    ` ${decisionDetailText(j.routerName, { kind: "started", agent: c.agentName })}`,
                     // The task as the server sent it (redacted there), folded so the log stays readable.
                     c.task
                       ? h(
@@ -891,9 +897,9 @@ export class ReviewPanel {
                   j.outcome === null || j.outcome === "starting" || j.outcome === "settle_leased"
                     ? " Routing…"
                     : j.outcome === "settling"
-                      ? ` ${routerStartsSoonText(j.routerName)}`
+                      ? ` ${routerStartsSoonText()}`
                       : j.outcome === "awaiting_verdicts"
-                        ? ` ${j.waitingFor?.length ? routingWaitingText(j.routerName, j.waitingFor) : routingNothingText(j.routerName)}`
+                        ? ` ${waitedDetail(j.routerName, j.waitingFor)}`
                         : j.outcome in ROUTING_WAIT
                           ? ` ${ROUTING_WAIT[j.outcome]}`
                           : j.outcome === "started"
@@ -901,7 +907,7 @@ export class ReviewPanel {
                               // The decision line above says it when the server sent one.
                               j.decision
                               ? ""
-                              : ` ${j.waitingFor?.length ? routingWaitingText(j.routerName, j.waitingFor) : routingNothingText(j.routerName)}`
+                              : ` ${waitedDetail(j.routerName, j.waitingFor)}`
                             : j.decision
                               ? ""
                               : ` ${ROUTING_REFUSAL[j.outcome] ?? "Not routed."}`,
@@ -998,7 +1004,7 @@ export class ReviewPanel {
           "p",
           { class: "rv-verdict-late muted" },
           // An approval changed now puts the document written from it on hold for its owner (#721 hold and rerun).
-          verdictChangeLateText(changeRouter, r.writtenFrom ?? null, myCurrentVerdict(r) === "approved"),
+          verdictChangeLateText(r.writtenFrom ?? null, myCurrentVerdict(r) === "approved"),
         ),
       );
     const btn = (label: string, run: () => void, variant: ButtonVariant) =>
@@ -1060,11 +1066,7 @@ export class ReviewPanel {
     // Once the verdict's router has started (or queued the verdict as it was), the box says so before a note is typed
     // (#721 change 2): a note added now goes to the next document's owner to send on.
     const lateRouter = r.routing?.router?.name && this.lateNow() ? r.routing.router.name : null;
-    const label = given
-      ? lateRouter
-        ? lateNotePlaceholderText(lateRouter, r.writtenFrom ?? null)
-        : addNoteLabel(given)
-      : null;
+    const label = given ? (lateRouter ? lateNotePlaceholderText(r.writtenFrom ?? null) : addNoteLabel(given)) : null;
     const unsaved = h("span", { class: "rv-unsaved muted", role: "status" });
     let saveButton: HTMLButtonElement | null = null;
     const showUnsaved = () => {
@@ -1077,9 +1079,9 @@ export class ReviewPanel {
         ? NOTE_NOT_SAVED
         : this.noteSaved && given
           ? router && (last?.started || r.myChange?.late)
-            ? noteAfterStartText(router, r.writtenFrom ?? null)
+            ? noteAfterStartText(r.writtenFrom ?? null)
             : router && last?.queued
-              ? noteQueuedText(router, r.writtenFrom ?? null)
+              ? noteQueuedText(r.writtenFrom ?? null)
               : NOTE_SAVED
           : "";
       unsaved.hidden = unsaved.textContent === "";
@@ -1204,7 +1206,7 @@ export class ReviewPanel {
   private verdictHelp(): string[] {
     const router = this.review.routing?.router?.name ?? null;
     const option = this.review.set?.option === true;
-    return [APPROVE_MEANING_TEXT, changesMeaningText(router), ...(router ? [routerNextText(router, { option })] : [])];
+    return [APPROVE_MEANING_TEXT, changesMeaningText(router !== null), ...(router ? [routerNextText({ option })] : [])];
   }
 
   /** Closes "What needs to change?" (Cancel, Escape): nothing recorded, focus back on Request changes. */
@@ -1286,10 +1288,10 @@ export class ReviewPanel {
             "draft",
             "Not in review yet",
             partOf,
-            text(finishHandoffText(router.name)),
+            text(finishHandoffText()),
             // Edited after a hand-off that started an agent (#721 R6-8): what finishing it again does.
             r.handAgainAfterEdit ? text(r.handAgainAfterEdit) : null,
-            this.button(finishAndHandText(router.name), () => this.open("finish"), "primary", "finish"),
+            this.button(finishAndHandText(), () => this.open("finish"), "primary", "finish"),
             can.submit ? this.button(PICKER.start, () => void this.openSubmit(), "tonal", "send") : null,
           );
         }
@@ -1334,7 +1336,7 @@ export class ReviewPanel {
         const decided = r.routing?.jobs.find((j) => j.decision)?.decision ?? null;
         if (settle) lines.push(text(settle));
         else if (r.routing?.router && (lastVerdict?.started || lastVerdict?.queued) && !r.forced)
-          lines.push(text(decided ?? `${r.routing.router.name} decides what comes next.`));
+          lines.push(text(decided ?? routerDecidingNowText()));
         lines.push(
           text(
             // While the change window is open (#721 R15 2.2): changeable, never "locked" beside "You can change this".
@@ -1359,24 +1361,19 @@ export class ReviewPanel {
           if (by && this.handoffLines(by).pending) this.watchRouting(by.id);
           return card(
             hand.nothing ? "wait" : "done",
-            r.stateLine?.label ?? handedToLabel(hand.router),
+            r.stateLine?.label ?? handedToLabel(),
             text(`Finished v${r.currentVersion}${by ? ` by ${by.actorName}` : ""}, without review.`),
             by?.note ? text(`Note: “${by.note}”`) : null,
             r.stateLine?.sentence
               ? h("p", { class: "rv-handoff", attrs: { role: "status", "aria-live": "polite" } }, r.stateLine.sentence)
               : null,
             hand.nothing && r.startedNothingNext ? text(r.startedNothingNext) : null,
-            hand.nothing ? this.button(seeWhatDidText(hand.router), () => this.showRouting(), "neutral") : null,
+            hand.nothing ? this.button(seeWhatDidText(), () => this.showRouting(), "neutral") : null,
             hand.nothing && can.handAgain
-              ? this.button(
-                  handAgainText(hand.router),
-                  () => void this.act({ action: "hand_again" }),
-                  "primary",
-                  "send",
-                )
+              ? this.button(handAgainText(), () => void this.act({ action: "hand_again" }), "primary", "send")
               : null,
             // Take it back (#721 recovery 3): while the hand-off has started no agent (core can.takeBack).
-            can.takeBack ? text(takeBackHintText(hand.router)) : null,
+            can.takeBack ? text(takeBackHintText()) : null,
             can.takeBack ? this.button(TAKE_BACK_TEXT, () => void this.takeBack(), "neutral", "undo") : null,
             // Once an agent started: why it can't be taken back (core takeBackTooLate, #721 X3), then Stop the work…
             // (core can.stopHandoff) while that agent still writes.
@@ -1392,7 +1389,7 @@ export class ReviewPanel {
               ? this.button(STOP_THE_WORK_TEXT, () => this.open("stop_handoff"), "neutral", "stop")
               : null,
             // What it stops (#721 D3), under the button.
-            can.stopHandoff ? h("p", { class: "rv-explain muted" }, stopTheWorkExplainText(hand.router)) : null,
+            can.stopHandoff ? h("p", { class: "rv-explain muted" }, stopTheWorkExplainText()) : null,
             // Handed to its router: no "Want it reviewed?" offer (#721 E2: core offersSubmit).
             text(finishedRepublishText(r.set?.report === true)),
           );
@@ -1543,7 +1540,7 @@ export class ReviewPanel {
     if (r.myChange?.late) return null;
     if (r.reviewers.length === 0 || r.reviewers.some((x) => !(x.current && x.verdict !== "none"))) return null;
     this.watchSettle();
-    return last.mine ? lastReviewerText(router) : allVerdictsInText([], router, true);
+    return last.mine ? lastReviewerText() : allVerdictsInText([], true);
   }
 
   /**
@@ -1599,11 +1596,10 @@ export class ReviewPanel {
     const job =
       routing.jobs.find((j) => j.eventId === event.id) ??
       (viaGroup ? routing.jobs.find((j) => j.eventId === viaGroup) : undefined);
-    const handed = (router: string) => (viaGroup ? handedWithGroupText(router) : handedToText(router));
+    const handed = () => (viaGroup ? handedWithGroupText() : handedToText());
     const watch = this.routingWatch?.eventId === event.id ? this.routingWatch : null;
     const exhausted = watch !== null && watch.count >= ROUTING_POLLS;
     if (job) {
-      const name = job.routerName;
       if (
         job.outcome === null ||
         job.outcome === "starting" ||
@@ -1611,17 +1607,17 @@ export class ReviewPanel {
         job.outcome in ROUTING_WAIT
       ) {
         const now = job.outcome === "queued" || job.outcome === "combined" ? ROUTING_WAIT[job.outcome] : null;
-        const lines = [handed(name), now ?? routerDecidingNowText()];
+        const lines = [handed(), now ?? routerDecidingNowText()];
         if (exhausted) lines.push(ROUTING_NO_OUTCOME);
         return { lines, pending: job.outcome !== "combined" && !exhausted };
       }
       if (job.outcome === "started")
         return {
           lines: [
-            handed(name),
+            handed(),
             ...(job.started.length
-              ? job.started.map((c) => `${routingStartedText(name, c.agentName)}.`)
-              : [routingNothingText(name)]),
+              ? job.started.map((c) => `${routingStartedText(c.agentName)}.`)
+              : [routingNothingText()]),
           ],
           pending: false,
         };
@@ -1632,17 +1628,16 @@ export class ReviewPanel {
     const redone = routing.redoneFinishes?.find((r) => r.eventId === event.id);
     if (redone) return { lines: [redoneText(redone.stage)], pending: false };
     if (routing.keptFinishes?.includes(event.id)) return { lines: [KEPT_RUNNING_TEXT], pending: false };
-    const name = routing.router.name;
     // Routed with its group, but that job is past the view's newest jobs: no outcome to show.
-    if (viaGroup) return { lines: [handedWithGroupText(name)], pending: false };
+    if (viaGroup) return { lines: [handedWithGroupText()], pending: false };
     if (routing.finishProject) return { lines: [], pending: false };
-    if (routing.finishRoutes === false) return { lines: [`${groupWaitText(name)}.`], pending: false };
+    if (routing.finishRoutes === false) return { lines: [`${groupWaitText()}.`], pending: false };
     // Measured on the server's clock (the view's `now`), never this browser's.
     const now = routing.now ? Date.parse(routing.now) : Date.now();
     const fresh = now - Date.parse(event.createdAt) < ROUTING_FRESH_MS;
     if (!fresh && watch === null) return { lines: [], pending: false };
-    if (exhausted) return { lines: [handedToText(name), ROUTING_NO_OUTCOME], pending: false };
-    return { lines: [handedToText(name), routerDecidingNowText()], pending: true };
+    if (exhausted) return { lines: [handedToText(), ROUTING_NO_OUTCOME], pending: false };
+    return { lines: [handedToText(), routerDecidingNowText()], pending: true };
   }
 
   /** The finished card's hand-off lines, announced as they change; asks again while the outcome is pending. */
@@ -1783,7 +1778,7 @@ export class ReviewPanel {
     if (can.force)
       explained(
         this.button("Force approve", () => this.open("force"), "neutral", "force"),
-        forceExplainText(r.routing?.router?.name ?? null),
+        forceExplainText(Boolean(r.routing?.router)),
       );
     // The lines that fold behind Owner actions' ⓘ: the everyday ones', Archive's and the gate's (explain-fold.ts).
     const foldable: HTMLElement[] = [];
@@ -1936,7 +1931,7 @@ export class ReviewPanel {
     // Where the finish goes to the router now (not an alternative waiting on its group), the step says so: its
     // heading, its name and its confirm.
     const handsTo = routing?.router && routing.finishRoutes !== false ? routing.router.name : null;
-    const title = handsTo ? finishAndHandText(handsTo) : "Mark finished";
+    const title = handsTo ? finishAndHandText() : "Mark finished";
     const form = h("div", { class: "rv-form", role: "group", aria: { label: title } });
     const note = h("textarea", {
       attrs: { placeholder: "Note (optional)", rows: "3" },
@@ -1953,11 +1948,9 @@ export class ReviewPanel {
         // A finish that reaches the router says what starts (#721 FH); never "nothing waits on it", which its router
         // makes untrue (#721 E-3).
         handsTo
-          ? `${finishHandsToText(handsTo)}${routing?.usuallyNext ? ` ${usuallyNextText(routing.usuallyNext)}` : ""} ${finishedRepublishText(this.review.set?.report === true)}`
+          ? `${finishHandsToText()}${routing?.usuallyNext ? ` ${usuallyNextText(routing.usuallyNext)}` : ""} ${finishedRepublishText(this.review.set?.report === true)}`
           : `This closes the document as finished without a review: nothing waits on it${
-              this.review.routing?.router
-                ? `. ${groupWaitText(this.review.routing.router.name)}`
-                : ", and the loop is told"
+              this.review.routing?.router ? `. ${groupWaitText()}` : ", and the loop is told"
             }. ${finishedRepublishText(this.review.set?.report === true)}`,
       ),
       // Edited after a hand-off that started an agent (#721 R6-8): what finishing it again does.
@@ -2198,11 +2191,10 @@ export class ReviewPanel {
 
   /** Stop the work… on a brief whose router already started an agent (finish.ts stopHandoff). */
   private stopHandoffForm(): HTMLElement {
-    const agent = this.review.routing?.handoff?.agent?.name ?? "the agent";
     return this.confirmStep(
       STOP_THE_WORK_TEXT,
       STOP_THE_WORK_TEXT,
-      stopTheWorkConfirmText(agent),
+      stopTheWorkConfirmText(),
       "Stop",
       () => void this.act({ action: "stop_handoff" }),
       "stop",
@@ -2631,7 +2623,7 @@ export class ReviewPanel {
         { class: "rv-actions" },
         hold.canRewrite && hold.agent
           ? this.button(
-              rewriteWithText(hold.agent),
+              rewriteWithText(),
               () => {
                 this.holdConfirm = "rewrite";
                 this.render();

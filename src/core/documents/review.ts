@@ -1160,8 +1160,8 @@ export function routerStatusText(view: ReviewView, opts: { noted?: boolean } = {
   const router = view.routing?.router?.name;
   if (!router) return null;
   const last = view.routing?.lastVerdict ?? null;
-  if (opts.noted && last?.started) return noteAfterStartText(router, view.writtenFrom);
-  if (opts.noted && last?.queued) return noteQueuedText(router, view.writtenFrom);
+  if (opts.noted && last?.started) return noteAfterStartText(view.writtenFrom);
+  if (opts.noted && last?.queued) return noteQueuedText(view.writtenFrom);
   // Never on a forced approval: it is final, and nobody's verdict is waited for.
   if (view.forced) return null;
   const mine = view.reviewers.find((r) => r.me && r.current && r.verdict !== "none")?.verdict;
@@ -2762,7 +2762,7 @@ export async function getReviewView(
     ...(addition.addToBrief && !routing?.handoff?.projectDone ? { addToBrief: addition.addToBrief } : {}),
     ...(addition.handAgainAfterEdit ? { handAgainAfterEdit: addition.handAgainAfterEdit } : {}),
     ...(viewer.kind === "principal" && access === "owner" && routing?.handoff?.nothing === true
-      ? { startedNothingNext: startedNothingNextText(routing.handoff.router) }
+      ? { startedNothingNext: startedNothingNextText() }
       : {}),
     currentVersion: rule.currentVersion,
     progress: { approved: approvedCount(rule), total: reviewers.length },
@@ -2910,9 +2910,9 @@ export async function getReviewView(
       routing?.handoff &&
       !routing.handoff.projectDone
         ? routing.handoff.agent
-          ? tooLateToTakeBackText(routing.handoff.agent.name)
+          ? tooLateToTakeBackText()
           : routing.handoff.started && routing.handoff.firstAgent
-            ? tooLateRouterStartedText(routing.handoff.router, routing.handoff.firstAgent)
+            ? tooLateRouterStartedText()
             : null
         : null,
   };

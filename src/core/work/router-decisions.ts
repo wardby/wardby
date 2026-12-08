@@ -64,8 +64,7 @@ export async function setDecisions(
   );
   // The settle minute reads as the Review panel says it (#721 R15 1.7): the router starts in about a minute.
   for (const [setId, mark] of pending)
-    if (!held.has(setId))
-      out.set(setId, mark.settling ? routerStartsSoonText(mark.agentName) : routerDecidingNowText());
+    if (!held.has(setId)) out.set(setId, mark.settling ? routerStartsSoonText() : routerDecidingNowText());
   const jobs = await db.reviewJob.findMany({
     where: {
       outcome: { in: DECIDED },

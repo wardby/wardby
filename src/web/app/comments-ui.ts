@@ -64,6 +64,7 @@ import {
   lateNoteNoticeText,
   lateVerdictEntryText,
   lateVerdictNoticeText,
+  SEND_TO_AGENT_TEXT,
 } from "../../core/work/state.js";
 import { append, clear, h, placeAt, renderBody, trapFocus } from "./dom.js";
 import { timeEl } from "./time.js";
@@ -740,7 +741,7 @@ export class CommentsUI {
 
   private menuItems(t: ThreadView): [string, string, boolean?][] {
     const items: [string, string, boolean?][] = [];
-    if (this.canSend && t.status !== "resolved" && !this.working(t)) items.push(["send", "✦ Send to agent"]);
+    if (this.canSend && t.status !== "resolved" && !this.working(t)) items.push(["send", SEND_TO_AGENT_TEXT]);
     items.push(["link", "🔗 Copy link"]);
     if (this.lastOwn(t)) {
       items.push(["edit", "Edit my comment"]);
@@ -1607,7 +1608,7 @@ export class CommentsUI {
                       this.renderPanel();
                     },
                   },
-                  sending ? "Sending…" : `✦ Send to ${agent}`,
+                  sending ? "Sending…" : SEND_TO_AGENT_TEXT,
                 ),
           ),
           asking && !refused
@@ -1692,7 +1693,7 @@ export class CommentsUI {
                 disabled: this.sendingInput !== null,
                 onClick: () => void this.sendInputThread(n),
               },
-              sending ? "Sending…" : `✦ Send to ${agent}`,
+              sending ? "Sending…" : SEND_TO_AGENT_TEXT,
             ),
       ),
     );

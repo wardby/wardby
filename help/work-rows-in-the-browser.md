@@ -142,7 +142,7 @@ The line is about the work and the people. Which agent the router started is in 
 - A reviewer who still owes a verdict is still asked. The row stays in their **Waiting for me** and reads **Waiting for your review**.
 - Its line says what the others gave: **_reviewer A_ approved · _reviewer C_ requested changes · you're the last reviewer**, or **· waiting for you, _reviewer D_ and _reviewer B_**.
 - With a review router, which acts once every verdict is in, the row waits on those reviewers rather than its author: **Waiting for _reviewer A_ and _reviewer B_ · changes requested by _reviewer C_**.
-- To _reviewer C_ it reads **Changes requested by you. Waiting for _reviewer A_ and _reviewer B_. When every reviewer has given a verdict, feature-router decides what comes next.**
+- To _reviewer C_ it reads **Changes requested by you. Waiting for _reviewer A_ and _reviewer B_. When every reviewer has given a verdict, the next step is chosen.**
 
 ### On hold
 

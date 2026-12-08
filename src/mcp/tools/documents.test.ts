@@ -22,9 +22,9 @@ describe("document tool descriptions", () => {
   });
   it("review_document says what a verdict does in the page's words, and how to change one (#721 AV, MC)", () => {
     const text = descriptions().get("review_document")!;
-    expect(text).toContain(verdictMeaningText("its router (on a routed document)"));
+    expect(text).toContain(verdictMeaningText(true));
     expect(text).toContain(REJECT_MEANING_TEXT);
-    expect(text).toContain(routerNextText("its router"));
+    expect(text).toContain(routerNextText());
     expect(text).toContain("To change your verdict, give the other verdict on the same versionNumber");
   });
 });

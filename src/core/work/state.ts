@@ -304,7 +304,7 @@ export function waitingOnText(w: WaitingOn, opts: { author?: string | null } = {
     case "hold":
       return heldWaitingText(w.owner);
     case "rewriting":
-      return rewritingLabel(w.agent);
+      return rewritingLabel();
     case "unsent":
       return unsentDraftsText(w.owner);
   }
@@ -317,17 +317,39 @@ export function waitingOnText(w: WaitingOn, opts: { author?: string | null } = {
 export const namesText = (names: readonly string[]): string =>
   names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
-/** The last verdict's router, in its settle window (review-routing/settle.ts): it has not started yet. */
-export const routerStartsSoonText = (router: string): string => `${router} starts in about a minute.`;
+/**
+ * Who acts in a step, as a line says it (#721 R15 3.1, D8: describe the step, keep the person's name, agent names only
+ * in Routing details and history): a person by name; the agents a project's router starts as "the team", which only
+ * "Sent to the team" says.
+ */
+export const actorPhrase = (a: { person: string } | { agent: true }): string => ("person" in a ? a.person : "the team");
+/** A finished document sent to its router (the hand-off), on the page's finished card and the brief's line. */
+export const SENT_ON_LABEL = "Sent on";
+/** Sends a comment thread on an input to the agent that writes this document (#721 D8: never its name). */
+export const SEND_TO_AGENT_TEXT = "✦ Send to agent";
+export const sentToTeamText = (stage: string | null = null): string =>
+  `Sent to ${actorPhrase({ agent: true })}${stage ? ` · ${stage} started` : ""}.`;
+/** The finish action's label on a document whose finish goes to a router (top bar, draft card, finish step). */
+export const finishAndHandText = (): string => "Finish and send on";
+/** Under "What needs to change?": who reads the request. */
+export const CHANGES_HINT = "(the author and whoever writes the next version read it)";
+/** On the finished card: the hand-off went to the router. */
+export const handedToText = (): string => sentToTeamText();
+/** A finished alternative whose group went to the router as one, on another member's finish. */
+export const handedWithGroupText = (): string => `Sent to ${actorPhrase({ agent: true })} with the rest of its group.`;
+/** After the verdicts: what starts next is chosen (the router's step, never its name). */
+export const NEXT_IS_CHOSEN_TEXT = "Then the next step is chosen.";
+/** The last verdict's settle window (review-routing/settle.ts): its router has not started yet. */
+export const routerStartsSoonText = (): string => "The next step starts in about a minute.";
 /** To the reviewer whose verdict completed the reviewers, while its router has not started. */
-export const lastReviewerText = (router: string): string =>
-  `You're the last reviewer. ${router} starts in about a minute: add or change your note before then.`;
+export const lastReviewerText = (): string =>
+  "You're the last reviewer. The next step starts in about a minute: add or change your note before then.";
 /**
  * What finishing a draft whose finish reaches a router does (#721 FH): it starts something, it does not just close.
  * The page's confirm step and finish_document's description say it.
  */
-export const finishHandsToText = (router: string): string =>
-  `This hands this document to ${router}, which decides what happens next (for example starting an agent to work on it). You'll see it under ${YOUR_FEATURES_HEADING}.`;
+export const finishHandsToText = (): string =>
+  `This sends this document on: the next step is chosen for it (for example an agent starts work on it). You'll see it under ${YOUR_FEATURES_HEADING}.`;
 /** The finish's second sentence: no review, nothing waits on it. */
 export const FINISHED_WITHOUT_REVIEW_TEXT = "It is finished without a review: nothing waits on it.";
 
@@ -363,7 +385,7 @@ function reopenEffectLines(i: Parameters<typeof reopenPreviewLines>[0]): string[
     i.reviewers.length
       ? `Earlier verdicts no longer count: ${namesText(i.reviewers)} ${i.reviewers.length === 1 ? "is" : "are"} asked again.`
       : "No reviewer is asked: add reviewers to have it reviewed.",
-    i.router ? `${i.router} is told at once and decides what starts next.` : "No agent starts.",
+    i.router ? `The team is told at once, and the next step is chosen.` : "No agent starts.",
     ...(i.replacedBy
       ? [
           i.replacedBy.carried
@@ -407,18 +429,18 @@ export function reopenLinesOf(view: ReopenView): string[] {
  * <router>", one click, the note box going with the verdict, so the note reaches the router before it starts.
  */
 export const LAST_REVIEWER_TITLE = "You're the last reviewer";
-export const lastApproveLineText = (router: string): string =>
-  `Your approval hands this to ${router}. Add anything it should know first.`;
-export const approveAndHandText = (router: string): string => `Approve and hand to ${router}`;
+export const lastApproveLineText = (_router: string): string =>
+  "Your approval sends this on. Add anything the next step should know first.";
+export const approveAndHandText = (_router: string): string => "Approve: the next stage starts";
 /**
  * Beside it, before the last reviewer sends anything (#721 R7-2): a request for changes is handed on too, and always
  * sends the document back for a new version (#721 R8-5): it is never carried into the next stage.
  */
-export const lastChangesLineText = (router: string, o: { option?: boolean } = {}): string =>
+export const lastChangesLineText = (_router: string, o: { option?: boolean } = {}): string =>
   o.option
     ? // A draft option may still be carried with its group (close-stage.ts): no send-back is promised.
-      `Requesting changes hands it to ${router} too: it decides what comes next for this option.`
-    : `Requesting changes hands it to ${router} too: it sends this back for a new version.`;
+      "Requesting changes sends it on too: the next step for this option is chosen then."
+    : "Requesting changes sends it on too: it comes back for a new version.";
 /**
  * The document a routed verdict's router started from this one (review.ts writtenFrom): its title, its owner's name
  * and its agent's name (null when it has none), as the viewer may read them.
@@ -442,34 +464,34 @@ const notFromThisText = (next: WrittenFrom, held: boolean): string =>
  * A note saved on a verdict whose router had already started (#721 change 2): it did not reach the run. Where it goes
  * instead: the document written from this one lists it under Comments on inputs, where its owner can send it on.
  */
-export const noteAfterStartText = (router: string, next: WrittenFrom | null = null): string =>
+export const noteAfterStartText = (next: WrittenFrom | null = null): string =>
   next?.notFromThis
-    ? `Saved, but too late for ${next.title}: ${router} had already started. ${notFromThisText(next, false)}`
+    ? `Saved, but too late for ${next.title}: the next step had already started. ${notFromThisText(next, false)}`
     : next
-      ? `Saved, but too late for ${next.title}: ${router} had already started. ${next.owner} can still send it to ${next.agent ?? "its agent"} from ${next.title}.`
-      : `Saved, but too late: ${router} had already started. The next stage's owner can send it on.`;
+      ? `Saved, but too late for ${next.title}: the next step had already started. ${next.owner} can still send it on from ${next.title}.`
+      : `Saved, but too late: the next step had already started. The next stage's owner can send it on.`;
 
 /**
  * A note saved on a verdict whose router run waits behind the work's running one: that run's task was written with
  * the verdict as it was, so it does not carry the note.
  */
-export const noteQueuedText = (router: string, next: WrittenFrom | null = null): string =>
+export const noteQueuedText = (next: WrittenFrom | null = null): string =>
   next
-    ? `Saved, but too late for ${next.title}: ${router}'s next run already has this verdict as it was. ${next.owner} can still send it to ${next.agent ?? "its agent"} from ${next.title}.`
-    : `Saved, but too late: ${router}'s next run already has this verdict as it was. The next stage's owner can send it on.`;
+    ? `Saved, but too late for ${next.title}: the next step already has this verdict as it was. ${next.owner} can still send it on from ${next.title}.`
+    : `Saved, but too late: the next step already has this verdict as it was. The next stage's owner can send it on.`;
 
 /** The note box's placeholder once the verdict's router has started (or queued it): said before the note is typed. */
-export const lateNotePlaceholderText = (router: string, next: WrittenFrom | null = null): string =>
+export const lateNotePlaceholderText = (next: WrittenFrom | null = null): string =>
   next
     ? `Too late to reach ${next.title} as it's written. A note added now goes to its owner to send on.`
-    : `Too late to reach ${router}'s run. A note added now goes to the next stage's owner to send on.`;
+    : `Too late to reach the next step. A note added now goes to the next stage's owner to send on.`;
 
 /**
  * Beside a verdict's note saved after the document written from this one was started (or, before it exists, after
  * the router started): "added after <title> was started" / "added after <router> started".
  */
-export const noteAddedAfterText = (late: { title: string | null; router: string | null }): string =>
-  late.title !== null ? `added after ${late.title} was started` : `added after ${late.router ?? "the router"} started`;
+export const noteAddedAfterText = (late: { title: string | null }): string =>
+  late.title !== null ? `added after ${late.title} was started` : "added after the next step started";
 
 /**
  * What each verdict does, said once under the verdict buttons and in review_document's description (#721 AV), one
@@ -477,10 +499,9 @@ export const noteAddedAfterText = (late: { title: string | null; router: string 
  * document has one: the router's task carries every verdict's note.
  */
 export const APPROVE_MEANING_TEXT = "Approve: you're fine with this version.";
-export const changesMeaningText = (router: string | null): string =>
-  `Request changes: your note goes to the author${router ? ` and to ${router}` : ""}.`;
-export const verdictMeaningText = (router: string | null): string =>
-  `${APPROVE_MEANING_TEXT} ${changesMeaningText(router)}`;
+export const changesMeaningText = (routed: boolean): string =>
+  `Request changes: your note goes to the author${routed ? " and to the team" : ""}.`;
+export const verdictMeaningText = (routed: boolean): string => `${APPROVE_MEANING_TEXT} ${changesMeaningText(routed)}`;
 /** What Reject does (review.ts rejectDocument): a set's document leaves its set, kept read-only until reopened. */
 export const REJECT_MEANING_TEXT =
   "Reject: takes this document out of its set; it stays as a read-only record until someone reopens it.";
@@ -488,14 +509,13 @@ export const REJECT_MEANING_TEXT =
  * On a routed document, what happens once every verdict is in, without promising a specific agent; a request for
  * changes always sends it back (#721 R8-5).
  */
-export const routerNextText = (router: string, o: { option?: boolean } = {}): string =>
+export const routerNextText = (o: { option?: boolean } = {}): string =>
   o.option
-    ? routerDecidesText(router)
-    : `When every reviewer has given a verdict, ${router} decides what comes next. A request for changes sends this back for a new version.`;
+    ? routerDecidesText()
+    : "When every reviewer has given a verdict, the next step is chosen. A request for changes sends this back for a new version.";
 
 /** What the router does once the verdicts are in, without promising what it will start. */
-export const routerDecidesText = (router: string): string =>
-  `When every reviewer has given a verdict, ${router} decides what comes next.`;
+export const routerDecidesText = (): string => "When every reviewer has given a verdict, the next step is chosen.";
 
 /**
  * The verdicts line (WaitingOn "verdicts"). To a reviewer who owes a verdict: "Sam approved · Lee requested changes ·
@@ -515,7 +535,7 @@ function verdictsText(w: Extract<WaitingOn, { on: "verdicts" }>): string {
   if (w.requestedBy.includes(YOU)) {
     const rest = w.requestedBy.filter((n) => n !== YOU);
     const by = namesText([YOU, ...rest]);
-    return `Changes requested by ${by}. Waiting for ${namesText(others)}.${w.router ? ` ${routerDecidesText(w.router)}` : ""}`;
+    return `Changes requested by ${by}. Waiting for ${namesText(others)}.${w.router ? ` ${routerDecidesText()}` : ""}`;
   }
   return `Waiting for ${namesText(others)} · ${changesRequestedByText(w.requestedBy)}`;
 }
@@ -628,9 +648,9 @@ export const REVIEWED_CHANGES = "A new version comes back to you for review. You
  * After the verdict that completes the reviewers, on a routed document: "Every reviewer has given a verdict. Lee
  * requested changes. feature-router decides what comes next." (`changes`: who requested changes, "You" first).
  */
-export const allVerdictsInText = (changes: readonly string[], router: string, settling = false): string =>
+export const allVerdictsInText = (changes: readonly string[], settling = false): string =>
   `Every reviewer has given a verdict.${changes.length ? ` ${namesText(changes)} requested changes.` : ""} ${
-    settling ? routerStartsSoonText(router) : `${router} decides what comes next.`
+    settling ? routerStartsSoonText() : NEXT_IS_CHOSEN_TEXT
   }`;
 
 /**
@@ -648,7 +668,7 @@ export function afterVerdictText(i: {
   lastMine: boolean;
 }): string {
   const { router } = i;
-  if (router && i.settling && i.lastMine) return lastReviewerText(router);
+  if (router && i.settling && i.lastMine) return lastReviewerText();
   if (router && i.mine === "changes_requested" && i.pending.length) {
     return waitingOnText({
       on: "verdicts",
@@ -659,12 +679,12 @@ export function afterVerdictText(i: {
     });
   }
   if (router && i.pending.length === 0) {
-    return allVerdictsInText(i.mine === "changes_requested" ? ["You", ...i.changes] : i.changes, router, i.settling);
+    return allVerdictsInText(i.mine === "changes_requested" ? ["You", ...i.changes] : i.changes, i.settling);
   }
   if (i.mine === "changes_requested") return REVIEWED_CHANGES;
   // Approved while others still owe a verdict: who, and on a routed document what happens once they have given it.
   const lead = reviewedApproved(i.pending, i.changes);
-  return router && i.pending.length ? `${lead} ${routerDecidesText(router)}` : lead;
+  return router && i.pending.length ? `${lead} ${routerDecidesText()}` : lead;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -789,17 +809,16 @@ export const changesInLabel = (by: readonly string[]): string =>
 export const verdictsInLabel = (given: number, total: number): string =>
   given >= total ? `${IN_REVIEW_LEAD}all verdicts in` : `${IN_REVIEW_LEAD}${given} of ${total} verdicts in`;
 /** The agent writing (or, after a send-back, revising) this document. */
-export const withAgentLabel = (agent: string, revising = false): string =>
-  `With ${agent}${revising ? " · revising" : ""}`;
+export const withAgentLabel = (revising = false): string => (revising ? "Being revised" : "Being written");
 /** A stage the loop closed and carried on: the stage it continues in, never "Done ·" first. */
 export const carriedLabel = (into: string | null | undefined): string =>
   into ? `${CARRIED_INTO_TEXT} ${into}` : CARRIED_FORWARD_TEXT;
 /** A finished brief handed to its router, before and after the first stage starts. */
-export const handedToLabel = (router: string): string => `Handed to ${router}`;
-export const startedStageLabel = (stage: string): string => `Handed off · ${stage} started`;
+export const handedToLabel = (): string => SENT_ON_LABEL;
+export const startedStageLabel = (): string => SENT_ON_LABEL;
 /** A brief whose newest finish redid a stage (critic round 12): being built again, then built again. */
 export const redoneStageLabel = (stage: string, building: boolean): string =>
-  building ? `Handed off · building ${stage} again` : `Handed off · ${stage} built again`;
+  building ? `${SENT_ON_LABEL} · building ${stage} again` : `${SENT_ON_LABEL} · ${stage} built again`;
 export const redoneStageText = (stage: string, version: number, building: boolean): string =>
   `${building ? "Building" : "Built"} ${stage} again from v${version}; the stages before it were kept.`;
 /** A brief whose project has ended (#721 R7-3): "Done", then this, in the past tense. */
@@ -857,27 +876,27 @@ export const nothingStartsText = (total: number): string =>
     ? "Nothing starts until the reviewer has given a verdict."
     : `Nothing starts until all ${countWord(total)} have given a verdict.`;
 /** "loop-critic is writing the Critique · started 2 min ago." (the next stage's agent, on the reviewed document) */
-export const nextAgentText = (a: { name: string; stage: string | null; startedAt: Date }, now?: Date): string =>
-  `${a.name} is writing ${a.stage ? `the ${a.stage}` : "the next stage"} · ${startedAgoText(a.startedAt, now)}.`;
+export const nextAgentText = (a: { stage: string | null; startedAt: Date }, now?: Date): string =>
+  `${a.stage ? `The ${a.stage}` : "The next stage"} is being written · ${startedAgoText(a.startedAt, now)}.`;
 /** "loop-explorer is working · started 1 min ago." */
-export const agentWorkingText = (a: { name: string; startedAt: Date }, now?: Date): string =>
-  `${a.name} is working · ${startedAgoText(a.startedAt, now)}.`;
+export const agentWorkingText = (a: { startedAt: Date }, now?: Date): string =>
+  `Being written · ${startedAgoText(a.startedAt, now)}.`;
 /** A carried stage's sentence. */
 export const carriedSentence = (into: string | null | undefined): string =>
   `Its points continue in ${into ? `the ${into}` : "a later stage"}. This document will not be revised.`;
 /** A draft reviewed through another document. */
 export const partOfSentence = (title: string): string => `Reviewed through ${title}.`;
 /** A finish handoff whose router run ended having started no agent (#721 proposal 1). */
-export const ranStartedNothingText = (router: string): string => `${router} ran and started no agent.`;
+export const ranStartedNothingText = (): string => "Nothing started: no agent was started from it.";
 /**
  * What a finished brief's hand-off did (#721 E-3, E5): the one wording on every surface, the page's state sentence and
  * badge tooltip, the Work row's badge (stateDetail), Your projects in progress and MCP. Never "Its author closed it.
  * It didn't go through review.", which reads as a failure. While its router decides: routerDecidingNowText.
  */
 export function handoffDetailText(h: NonNullable<StateFacts["handoff"]>): string {
-  if (h.nothing) return ranStartedNothingText(h.router);
-  if (h.agent) return `${h.router} started ${h.agent.name}.`;
-  if (h.started) return `${h.router} started the ${h.started}.`;
+  if (h.nothing) return ranStartedNothingText();
+  if (h.agent) return sentToTeamText();
+  if (h.started) return sentToTeamText(h.started);
   return routerDecidingNowText();
 }
 /**
@@ -898,7 +917,7 @@ export const doThisAfterText = (inputTitle: string): string => `Do this after ${
  * "Critique: With loop-critic · rewriting".
  */
 export const dependentHoldText = (title: string, owner: string, rewriting: string | null): string =>
-  `${title}: ${rewriting ? rewritingLabel(rewriting) : heldWaitingText(owner)}`;
+  `${title}: ${rewriting ? rewritingLabel() : heldWaitingText(owner)}`;
 /** A reviewer's own note on an earlier version, shown read-only above an empty note box (#721 recovery 2). */
 export const earlierNoteText = (version: number): string => `Your note on v${version}:`;
 
@@ -923,37 +942,34 @@ export const YOUR_FEATURES_HEADING = "Your projects in progress";
 /** Beside YOUR_FEATURES_HEADING, in quieter text: why the section asks nothing (#721 E8). */
 export const NOTHING_NEEDED_FROM_YOU_TEXT = "Nothing needed from you";
 /** A finish whose router started nothing: where to see what it did, and how to hand it again (#721 proposal 1). */
-export const seeWhatDidText = (router: string): string => `See what ${router} did`;
-export const handAgainText = (router: string): string => `Hand to ${router} again`;
+export const seeWhatDidText = (): string => "See what the team did";
+export const handAgainText = (): string => "Send on again";
 /**
  * Beside those two, for the owner (#721 R7 fix 7): what a hand-off that started nothing means and what to do, so the
  * retry is never an unexplained button. Names only.
  */
-export const startedNothingNextText = (router: string): string =>
-  `Nothing is being written from this brief. ${seeWhatDidText(router)} to learn why, then hand it again, or add what it needs to the brief first.`;
+export const startedNothingNextText = (): string =>
+  `Nothing is being written from this brief. ${seeWhatDidText()} to learn why, then send it on again, or add what it needs to the brief first.`;
 /** Hand to <router> again, done: the brief's new finish is with its router. */
-export const handedAgainText = (router: string): string => `Handed to ${router} again.`;
+export const handedAgainText = (): string => "Sent on again.";
 
 /**
  * Take it back (#721 recovery 3): a finished brief whose hand-off has not started an agent goes back to a draft.
  * Once an agent has started, the button gives way to the too-late line and "Stop the work…".
  */
 export const TAKE_BACK_TEXT = "Take it back";
-export const takeBackHintText = (router: string): string =>
-  `Taking it back makes it a draft again: ${router} does not start anything from this finish.`;
-export const tooLateToTakeBackText = (agent: string): string => `Too late to take back: ${agent} is already working.`;
+export const takeBackHintText = (): string => "Taking it back makes it a draft again: nothing starts from this finish.";
+export const tooLateToTakeBackText = (): string => "Too late to take back: the next stage is already being written.";
 /**
  * Take it back, no longer offered once the router's agent has written the first stage (#721 X3): the reason, so the
  * button never just disappears.
  */
-export const tooLateRouterStartedText = (router: string, agent: string): string =>
-  `Too late: ${router} already started ${agent}.`;
+export const tooLateRouterStartedText = (): string => "Too late: the next stage is already being written.";
 export const STOP_THE_WORK_TEXT = "Stop the work…";
 /** Take it back, refused by the server: the hand-off moved on (or its router's run is one they may not stop). */
 export const TAKE_BACK_REFUSED_TEXT =
   "Too late to take back: its router has started work, or its run is one you may not stop. See what it did below.";
-export const stopTheWorkConfirmText = (agent: string): string =>
-  `Stop ${agent} and the rest of what its router started from this brief? The brief stays finished.`;
+export const stopTheWorkConfirmText = (): string => "Stop the work started from this brief? The brief stays finished.";
 /** What "Stop the work…" did: counts only. */
 /**
  * What a stop of work did (#721 E9, R6-1), one wording for the web's Stop dialog and stop_work's `stoppedText`: what
@@ -993,7 +1009,7 @@ export const handoffStoppedText = (stopped: number, notStopped: number): string 
  * What usually follows in the router's declared loop (#721 change 7 item 7). Never a promise: the router may send it
  * back, which its decision line then says.
  */
-export const usuallyNextText = (stage: string): string => `Usually next in this loop: ${stage}.`;
+export const usuallyNextText = (stage: string): string => `Usually next: ${stage}.`;
 
 /**
  * Whether a next stage can still follow this document (#721 R15 SC7): the one fact every "next stage" phrase and
@@ -1093,7 +1109,7 @@ export function documentStateLine(f: StateFacts): StateLine {
   // hold is only computed for a document in review, or a routed send-back whose round is open (hold.ts).
   if (f.hold && (f.state === "in_review" || f.state === "changes_requested")) {
     const rw = f.hold.rewriting;
-    if (rw) return line(rewritingLabel(rw.name), rewritingText({ ...f.hold, rewriting: rw }, f.now), "draft");
+    if (rw) return line(rewritingLabel(), rewritingText({ ...f.hold, rewriting: rw }, f.now), "draft");
     return line(ON_HOLD_LABEL, holdSentence(f.hold), "attention");
   }
 
@@ -1110,22 +1126,14 @@ export function documentStateLine(f: StateFacts): StateLine {
     }
     const r = f.handoff.redone;
     if (r) return line(redoneStageLabel(r.stage, r.building), redoneStageText(r.stage, r.version, r.building));
-    if (f.handoff.started) return line(startedStageLabel(f.handoff.started), handoffDetailText(f.handoff));
+    if (f.handoff.started) return line(startedStageLabel(), handoffDetailText(f.handoff));
     // A hand-off that started nothing waits on its owner: amber, never Finished's green (#721 R15 SC3, 4.1).
-    return line(
-      handedToLabel(f.handoff.router),
-      handoffDetailText(f.handoff),
-      f.handoff.nothing ? "attention" : "approved",
-    );
+    return line(handedToLabel(), handoffDetailText(f.handoff), f.handoff.nothing ? "attention" : "approved");
   }
 
   // Someone works on this very document now.
   if (f.withAgent && (f.state === "draft" || f.state === "changes_requested")) {
-    return line(
-      withAgentLabel(f.withAgent.name, f.state === "changes_requested"),
-      agentWorkingText(f.withAgent, f.now),
-      "draft",
-    );
+    return line(withAgentLabel(f.state === "changes_requested"), agentWorkingText(f.withAgent, f.now), "draft");
   }
 
   if (f.state === "draft" && f.partOf) return line(stateBadge("draft", { partOf: f.partOf }), partOfSentence(f.partOf));
@@ -1145,9 +1153,9 @@ export function documentStateLine(f: StateFacts): StateLine {
     // which hid the request. Still in review (the lead), so counts and badges treat it as before.
     const full = r.changesBy?.length ? changesInLabel(r.changesBy) : label;
     if (f.nextAgent) return line(full, nextAgentText(f.nextAgent, f.now));
-    if (full !== label) return line(full, r.settling ? routerStartsSoonText(r.router) : routerDecidingNowText());
+    if (full !== label) return line(full, r.settling ? routerStartsSoonText() : routerDecidingNowText());
     // The router deciding: the same words as Work, Your features and list_work (#721 E5, routerDecidingNowText).
-    return line(label, r.settling ? routerStartsSoonText(r.router) : routerDecidingNowText());
+    return line(label, r.settling ? routerStartsSoonText() : routerDecidingNowText());
   }
 
   const label = stateBadge(f.state, {
@@ -1280,6 +1288,9 @@ export const LAST_STAGE_TEXT = "Last stage: the project is done. Nothing else wi
 /** A hand-off that started the team's work (#721 D8): "the team" is the agents this project's router starts. */
 export const SENT_TO_TEAM_TEXT = "Sent to the team.";
 
+/** The Routing details' heading: which router the document's review actions go to (#721 D8, details only). */
+export const routedToDetailText = (router: string): string => `Routed to ${router}`;
+
 /** The agents behind a decision, for the Routing details only (#721 D8): "feature-router started loop-critic.". */
 export function decisionDetailText(router: string, d: RouterDecision): string {
   switch (d.kind) {
@@ -1288,7 +1299,7 @@ export function decisionDetailText(router: string, d: RouterDecision): string {
     case "started":
       return `${router} started ${d.agent}.`;
     case "waiting":
-      return `${router} is waiting.`;
+      return d.who.length ? `${router} waited for ${namesText(d.who)}.` : `${router} is waiting.`;
     case "deciding":
       return `${router} is deciding.`;
     case "nothing":
@@ -1319,16 +1330,13 @@ export function workingStripText(
 ): string {
   if (mark.status === "failed") return "the last run failed";
   if (mark.stage?.kind === "deciding")
-    return mark.settling ? routerStartsSoonText(mark.agentName).replace(/\.$/u, "") : routerDecidingNowText();
+    return mark.settling ? routerStartsSoonText().replace(/\.$/u, "") : routerDecidingNowText();
   if (mark.stage?.kind === "next")
-    return nextAgentText(
-      { name: mark.stage.agentName, stage: null, startedAt: new Date(mark.stage.startedAt) },
-      new Date(now),
-    ).replace(/\.$/u, "");
-  if (mark.status === "starting") return `${mark.agentName} starting`;
+    return nextAgentText({ stage: null, startedAt: new Date(mark.stage.startedAt) }, new Date(now)).replace(/\.$/u, "");
+  if (mark.status === "starting") return "Starting";
   const elapsed = Math.floor((now - new Date(mark.startedAt).getTime()) / 60_000);
   const minutes = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
-  return `${mark.agentName} is working on this set · started ${minutes} min ago`;
+  return `Being written · started ${minutes} min ago`;
 }
 
 /**
@@ -1452,16 +1460,15 @@ export const verdictChangedAfterText = (late: {
       ? `changed after ${late.title} was started: it does not see the change`
       : `changed after ${late.router ?? "the router"} started: its run does not see the change`;
 /** A request for changes in time (#721 R8-5): what happens, in one true line. */
-export const sentBackText = (router: string, author: string): string =>
-  `Sent back: ${router} will ask ${author} for a new version.`;
+export const sentBackText = (author: string): string => `Sent back: ${author} is asked for a new version.`;
 /** After a verdict change put the next document on hold (#721 E7): stable, the same on every reload. */
 export const verdictChangeHeldText = (next: string, owner: string): string =>
   `Too late for the run already started. ${next} is on hold for ${owner}, who will see your change.`;
 /** Before a reviewer changes a verdict whose router already started (the same rule as the late-note warning). */
-export const verdictChangeLateText = (router: string, next: WrittenFrom | null = null, toChanges = false): string =>
+export const verdictChangeLateText = (next: WrittenFrom | null = null, toChanges = false): string =>
   next
     ? `Changing your verdict now is too late for ${next.title} as it's written: the change is recorded, and its owner is asked to send it on.${toChanges ? ` ${holdWarningText(next.title, next.owner)}` : ""}`
-    : `Changing your verdict now is too late for ${router}'s run: the change is recorded, and the next stage's owner is asked to send it on.`;
+    : `Changing your verdict now is too late for the next step: the change is recorded, and the next stage's owner is asked to send it on.`;
 /** Send on and Open, on Waiting for me's late-verdict ask. */
 export const SEND_ON_TEXT = "Send on";
 
@@ -1475,7 +1482,7 @@ export const LATE_NOTE_READ = "Read it →";
  */
 export const ON_HOLD_LABEL = "On hold · input changed";
 /** The label while its agent rewrites it (a send while on hold is the rewrite). */
-export const rewritingLabel = (agent: string): string => `${withAgentLabel(agent)} · rewriting`;
+export const rewritingLabel = (): string => "Being rewritten";
 
 /** What the state line knows of a hold: titles and names as the surface may show them (null: not shown). */
 export interface HoldFacts {
@@ -1529,11 +1536,11 @@ const stillInReviewText = (h: HoldFacts): string =>
     .map((i) => ` ${i.title} v${i.to} is still in review.`)
     .join("");
 /** After a rewrite that ended with no new version. */
-export const stoppedWithoutText = (agent: string): string => `${agent} stopped without a new version.`;
+export const stoppedWithoutText = (): string => "The rewrite stopped without a new version.";
 
 /** The hold's sentence at the top of the document, for every reader (and get_document's State line). */
 export function holdSentence(h: HoldFacts): string {
-  return `On hold: ${holdCauseText(h)}.${stillInReviewText(h)}${h.stoppedWithout ? ` ${stoppedWithoutText(h.stoppedWithout)}` : ""}`;
+  return `On hold: ${holdCauseText(h)}.${stillInReviewText(h)}${h.stoppedWithout ? ` ${stoppedWithoutText()}` : ""}`;
 }
 /** While its agent rewrites it. */
 export const rewritingText = (h: HoldFacts & { rewriting: { name: string; startedAt: Date } }, now?: Date): string => {
@@ -1551,7 +1558,7 @@ export const rewritingText = (h: HoldFacts & { rewriting: { name: string; starte
 export function heldAskText(name: string, h: HoldFacts): string {
   const names = holdInputNames(h);
   const what = names.length === 1 ? `${names[0] ?? capital(AN_INPUT)} changed` : `${names.length} inputs changed`;
-  return `${name} is on hold: ${what}. Rewrite it, or send it to review as is?${stillInReviewText(h)}${h.stoppedWithout ? ` ${stoppedWithoutText(h.stoppedWithout)}` : ""}`;
+  return `${name} is on hold: ${what}. Rewrite it, or send it to review as is?${stillInReviewText(h)}${h.stoppedWithout ? ` ${stoppedWithoutText()}` : ""}`;
 }
 /**
  * The owner's Force approve on a held document (#721 hold ruling: a deliberate override), in its confirm:
@@ -1569,7 +1576,7 @@ export function forceOnHoldText(h: HoldFacts): string {
 export const heldWaitingText = (owner: string): string =>
   `${ON_HOLD_LABEL} · ${owner === YOU ? "waiting for you" : `waiting for ${owner}`}`;
 /** The owner's two actions. */
-export const rewriteWithText = (agent: string): string => `Rewrite with ${agent}`;
+export const rewriteWithText = (): string => "Rewrite it";
 export const REVIEW_AS_IS_TEXT = "Review as is";
 export const REWRITE_CONFIRM_TEXT = "Rewrite";
 /**
@@ -1665,8 +1672,10 @@ export const helpLinkLabel = (topic: string): string => `Help: ${topic}`;
  * without a router, the owner) starts the next stage it changes in place; after that a change is still recorded but
  * comes late (verdictChangeLateText says so beside the buttons); a force approval is final.
  */
-export const verdictChangeUntilText = (who: string | null): string =>
-  `You can change this until ${who ?? "its owner"} starts the next stage.`;
+export const verdictChangeUntilText = (routed: boolean): string =>
+  routed
+    ? "You can change this until the next stage starts."
+    : "You can change this until its owner starts the next stage.";
 export const VERDICT_FINAL_TEXT = "It can no longer change: the document was force-approved.";
 /** Outside a loop (no router, no set) there is no next stage to wait for (#721 D2). */
 export const VERDICT_CHANGE_ANY_TIME_TEXT = "You can change this: give the other verdict on this version.";
@@ -1685,7 +1694,7 @@ export function verdictChangeText(i: {
   // The last stage has no next stage: its verdicts change only in the minute before its router starts (#721 R15 SC7).
   if (i.lastStage) return "You can change this for about a minute.";
   if (!i.router && i.inLoop === false) return VERDICT_CHANGE_ANY_TIME_TEXT;
-  return verdictChangeUntilText(i.router);
+  return verdictChangeUntilText(i.router !== null);
 }
 
 /** The viewer's own verdict change on the current version (#721 R6-5), as the server read it (review.ts myChange). */
@@ -1718,8 +1727,7 @@ export function verdictChangeAnswerText(i: {
   if (!change.late) {
     if (!i.router && i.inLoop === false) return null;
     // In time, a request for changes always sends it back (#721 R8-5): never carried into the next stage.
-    if (change.to === "changes_requested" && i.router && !i.option)
-      return sentBackText(i.router, i.author ?? "the author");
+    if (change.to === "changes_requested" && i.router && !i.option) return sentBackText(i.author ?? "the author");
     return `In time: nothing had started from v${v} yet, so the next stage won't start on your earlier verdict.`;
   }
   if (next && change.to === "changes_requested" && change.heldFor)
@@ -1760,14 +1768,14 @@ export function stageFromText(f: StageFromFacts, current: number): string {
   if (f.status === "held")
     return `${stage} was written from v${f.from}, not this v${current}: it does not wait for your review. It is on hold for ${owner}, who decides whether it is rewritten from v${current}; until then an approval here starts nothing new.`;
   if (f.status === "rewriting")
-    return `${agent} is rewriting ${stage} from this v${current} now: it does not wait for your review. If you request changes and a newer version follows, ${stage} goes on hold again for ${owner}.`;
+    return `${stage} is being rewritten from this v${current} now: it does not wait for your review. If you request changes and a newer version follows, ${stage} goes on hold again for ${owner}.`;
   return `${stage} was written from this v${current} without waiting for your review. If you request changes and a newer version follows, ${stage} goes on hold for ${owner}.`;
 }
 
 /** The owner actions' one-line explanations (#721 D3): who is asked, what starts or stops. */
-export const forceExplainText = (router: string | null): string =>
+export const forceExplainText = (routed: boolean): string =>
   `Approves the current version now, over the reviewers who have not approved; needs a note. No one else is asked.${
-    router ? ` ${router} then decides what comes next.` : ""
+    routed ? ` ${NEXT_IS_CHOSEN_TEXT}` : ""
   }`;
 export const EDIT_REVIEWERS_EXPLAIN_TEXT =
   "Changes who is asked. People you add are asked for a verdict on the current version; people you remove are not asked any more.";
@@ -1807,12 +1815,12 @@ export const earlierVerdictText = (
  * Under "Stop the work…" on a finished brief (#721 D3): what it stops, and that nothing starts again by itself.
  * (Parking work on a Work row only sets it aside; this stops runs.)
  */
-export const stopTheWorkExplainText = (router: string): string =>
-  `Stops the runs ${router} started from this brief that are still going and that you may stop, then ${router}'s own run. Nothing starts again by itself; the brief stays finished.`;
+export const stopTheWorkExplainText = (): string =>
+  "Stops the runs started from this brief that are still going and that you may stop. Nothing starts again by itself; the brief stays finished.";
 
 /**
  * The Mark done dialog when a next stage this set's router started is still being written (#721 I5): marking the set
  * done does not stop that writer.
  */
-export const nextStageStillWritingText = (agent: string): string =>
-  `${agent} is still writing the next stage. Marking this done does not stop it: it keeps writing there.`;
+export const nextStageStillWritingText = (): string =>
+  "The next stage is still being written. Marking this done does not stop it: it keeps being written there.";

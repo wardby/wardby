@@ -220,7 +220,7 @@ describe("ReviewPanel: reopening", () => {
       2,
     );
     const line =
-      "Starts v3, a copy of v2, back in review. Earlier verdicts no longer count: Ada is asked again. feature-router is told at once and decides what starts next. Newer plan is not changed; this document is just no longer marked as replaced by it.";
+      "Starts v3, a copy of v2, back in review. Earlier verdicts no longer count: Ada is asked again. The team is told at once, and the next step is chosen. Newer plan is not changed; this document is just no longer marked as replaced by it.";
     const owner = [...panel.querySelectorAll(".rv-explained")].find(
       (e) => e.querySelector("button")?.textContent?.trim() === "Reopen for review",
     );
@@ -1051,7 +1051,7 @@ describe("ReviewPanel: review states", () => {
         rewriting: "loop-critic",
       },
     });
-    expect(rw.querySelector(".rv-dependent-hold")?.textContent).toBe("Critique: With loop-critic · rewriting");
+    expect(rw.querySelector(".rv-dependent-hold")?.textContent).toBe("Critique: Being rewritten");
   });
 
   it("shows the badge with its label in the banner, and Mark finished on a draft the server lets finish", async () => {
@@ -1093,8 +1093,8 @@ describe("ReviewPanel: review states", () => {
         state: "finished",
         reviewers: [],
         stateLine: {
-          label: "Handed to feature-router",
-          sentence: "feature-router ran and started no agent.",
+          label: "Sent on",
+          sentence: "Nothing started: no agent was started from it.",
           super: "closed",
           outcome: "finished",
         },
@@ -1108,14 +1108,14 @@ describe("ReviewPanel: review states", () => {
       review,
     );
     const card = panel.querySelector(".rv-card")!;
-    expect(card.textContent).toContain("Handed to feature-router");
-    expect(card.querySelector("[role=status]")?.textContent).toBe("feature-router ran and started no agent.");
+    expect(card.textContent).toContain("Sent on");
+    expect(card.querySelector("[role=status]")?.textContent).toBe("Nothing started: no agent was started from it.");
     expect(card.textContent).not.toContain("Nothing waits on it");
-    expect(button(panel, "See what feature-router did")).toBeDefined();
+    expect(button(panel, "See what the team did")).toBeDefined();
     // Already handed to its router: no "Want it reviewed?" offer (#721 E2); Hand again (or Take it back) instead.
     expect(button(panel, "Submit for review")).toBeUndefined();
     expect(card.textContent).not.toContain("Want it reviewed?");
-    button(panel, "Hand to feature-router again")!.click();
+    button(panel, "Send on again")!.click();
     await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "hand_again" }));
   });
 
@@ -1124,7 +1124,7 @@ describe("ReviewPanel: review states", () => {
       state: "finished",
       reviewers: [],
       stateLine: {
-        label: "Handed to feature-router",
+        label: "Sent on",
         sentence: "Choosing what starts next…",
         super: "closed",
         outcome: "finished",
@@ -1137,8 +1137,8 @@ describe("ReviewPanel: review states", () => {
       can: { ...payload(2).can, review: false, submit: true, handAgain: false },
     });
     expect(panel.querySelector(".rv-card [role=status]")?.textContent).toBe("Choosing what starts next…");
-    expect(button(panel, "Hand to feature-router again")).toBeUndefined();
-    expect(button(panel, "See what feature-router did")).toBeUndefined();
+    expect(button(panel, "Send on again")).toBeUndefined();
+    expect(button(panel, "See what the team did")).toBeUndefined();
     expect(button(panel, "Submit for review")).toBeUndefined();
     expect(panel.textContent).not.toContain("Want it reviewed?");
   });
@@ -1171,7 +1171,7 @@ describe("ReviewPanel: review states", () => {
       state: "finished" as const,
       reviewers: [],
       stateLine: {
-        label: "Handed to feature-router",
+        label: "Sent on",
         sentence: "Choosing what starts next…",
         super: "closed" as const,
         outcome: "finished" as const,
@@ -1192,7 +1192,7 @@ describe("ReviewPanel: review states", () => {
     const late = mountPanel(
       {
         ...handing,
-        stateLine: { ...handing.stateLine, sentence: "loop-explorer is working · started 1 min ago." },
+        stateLine: { ...handing.stateLine, sentence: "Being written · started 1 min ago." },
         routing: {
           ...handing.routing,
           handoff: { ...handing.routing.handoff, routerRunId: "run-1", agent: { name: "loop-explorer" } },
@@ -1206,9 +1206,9 @@ describe("ReviewPanel: review states", () => {
     expect(button(late.panel, "Take it back")).toBeUndefined();
     expect(late.panel.textContent).toContain("Too late to take back: loop-explorer is already working.");
     // What it stops, under the button (#721 D3).
-    expect(late.panel.textContent).toContain(stopTheWorkExplainText(handing.routing.handoff.router));
+    expect(late.panel.textContent).toContain(stopTheWorkExplainText());
     button(late.panel, "Stop the work…")!.click();
-    expect(late.panel.textContent).toContain("Stop loop-explorer and the rest of what its router started");
+    expect(late.panel.textContent).toContain("Stop the work started from this brief?");
     button(late.panel, "Stop")!.click();
     await vi.waitFor(() => expect(stop).toHaveBeenCalledWith({ action: "stop_handoff" }));
   });
@@ -1218,7 +1218,7 @@ describe("ReviewPanel: review states", () => {
       state: "finished" as const,
       reviewers: [],
       stateLine: {
-        label: "Handed to feature-router",
+        label: "Sent on",
         sentence: "Choosing what starts next…",
         super: "closed" as const,
         outcome: "finished" as const,
@@ -1236,7 +1236,7 @@ describe("ReviewPanel: review states", () => {
       ref.p?.apply({
         ...payload(2),
         ...handing,
-        stateLine: { ...handing.stateLine, sentence: "loop-explorer is working · started 1 min ago." },
+        stateLine: { ...handing.stateLine, sentence: "Being written · started 1 min ago." },
         can: { ...handing.can, takeBack: false, stopHandoff: true },
         takeBackTooLate: "Too late to take back: loop-explorer is already working.",
       });
@@ -1257,7 +1257,7 @@ describe("ReviewPanel: review states", () => {
       state: "finished" as const,
       reviewers: [],
       stateLine: {
-        label: "Handed off · Directions started",
+        label: "Sent on",
         sentence: null,
         super: "closed" as const,
         outcome: "finished" as const,
@@ -1279,19 +1279,19 @@ describe("ReviewPanel: review states", () => {
     expect(button(panel, "Take it back")).toBeUndefined();
     expect(button(panel, "Stop the work…")).toBeUndefined();
     expect(panel.textContent).not.toContain("Too late");
-    // The strip and the badge say what happened ("Handed off · Directions started").
-    expect(panel.textContent).toContain("Handed off · Directions started");
+    // The strip and the badge say what happened ("Sent on").
+    expect(panel.textContent).toContain("Sent on");
   });
 
   it("too late to take back: Add to the brief says what an edit does and puts the cursor in the brief (#721 R6-8)", () => {
-    const line = addToBriefText({ router: "feature-router", agent: "loop-explorer", version: 1 });
+    const line = addToBriefText({ version: 1 });
     const editDocument = vi.fn();
     const finished = {
       ...payload(2),
       state: "finished" as const,
       reviewers: [],
       stateLine: {
-        label: "Handed off · Directions started",
+        label: "Sent on",
         sentence: null,
         super: "closed" as const,
         outcome: "finished" as const,
@@ -1327,7 +1327,7 @@ describe("ReviewPanel: review states", () => {
   });
 
   it("an edited brief says what finishing it again does, on the card and in the finish step (#721 R6-8)", () => {
-    const again = handAgainAfterEditText({ router: "feature-router", agent: "loop-explorer", version: 1 });
+    const again = handAgainAfterEditText({ version: 1 });
     const { panel } = mountPanel({
       ...payload(3),
       state: "draft" as const,
@@ -1337,7 +1337,7 @@ describe("ReviewPanel: review states", () => {
       handAgainAfterEdit: again,
     });
     expect(panel.textContent).toContain(again);
-    button(panel, "Finish and hand to feature-router")!.click();
+    button(panel, "Finish and send on")!.click();
     expect(panel.querySelector(".rv-form")?.textContent).toContain(again);
   });
 
@@ -1401,12 +1401,8 @@ describe("ReviewPanel: review states", () => {
     it("the draft card says what finishing does, with Finish and hand to <router> its one primary action", () => {
       const { panel } = mountPanel({ state: "draft", reviewers: [], routing: { router, jobs: [] }, can: draft });
       const card = panel.querySelector(".rv-card")!;
-      expect(card.textContent).toContain(
-        "Marking it finished hands it to Loop router, which decides what starts next.",
-      );
-      const finish = [...card.querySelectorAll("button")].find(
-        (b) => b.textContent?.trim() === "Finish and hand to Loop router",
-      )!;
+      expect(card.textContent).toContain("Marking it finished sends it on. Then the next step is chosen.");
+      const finish = [...card.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Finish and send on")!;
       expect(finish.className).toBe("primary");
       expect([...card.querySelectorAll("button.primary")].length).toBe(1);
       expect(
@@ -1414,20 +1410,18 @@ describe("ReviewPanel: review states", () => {
       ).toBe("tonal");
       // Not offered a second time under Manage.
       expect(
-        [...panel.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Finish and hand to Loop router"),
+        [...panel.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Finish and send on"),
       ).toHaveLength(1);
       expect(button(panel, "Mark finished")).toBeUndefined();
       finish.click();
       // What starts comes first (#721 FH), then that it skips review.
       expect(panel.querySelector(".rv-form p")?.textContent).toMatch(
-        /^This hands this document to Loop router, which decides what happens next \(for example starting an agent to work on it\)\. You'll see it under Your projects in progress\. A new version/,
+        /^This sends this document on: the next step is chosen for it \(for example an agent starts work on it\)\. You'll see it under Your projects in progress\. A new version/,
       );
       // The finish step's heading, name and confirm say where it goes too.
-      expect(panel.querySelector(".rv-form h3")?.textContent).toBe("Finish and hand to Loop router");
-      expect(panel.querySelector(".rv-form")?.getAttribute("aria-label")).toBe("Finish and hand to Loop router");
-      expect(panel.querySelector(".rv-form button.primary")?.textContent?.trim()).toBe(
-        "Finish and hand to Loop router",
-      );
+      expect(panel.querySelector(".rv-form h3")?.textContent).toBe("Finish and send on");
+      expect(panel.querySelector(".rv-form")?.getAttribute("aria-label")).toBe("Finish and send on");
+      expect(panel.querySelector(".rv-form button.primary")?.textContent?.trim()).toBe("Finish and send on");
     });
 
     it("the top bar shows Finish and hand to <router> as a visible button that opens the finish step", () => {
@@ -1438,13 +1432,13 @@ describe("ReviewPanel: review states", () => {
         { showReviewTab },
       );
       const top = banner.querySelector<HTMLButtonElement>("button.rb-finish")!;
-      expect(top.textContent?.trim()).toBe("Finish and hand to Loop router");
+      expect(top.textContent?.trim()).toBe("Finish and send on");
       expect(top.className).toContain("primary");
       // Beside the status pill, not inside it.
       expect(banner.querySelector(".rb-status")?.contains(top)).toBe(false);
       top.click();
       expect(showReviewTab).toHaveBeenCalled();
-      expect(panel.querySelector(".rv-form")?.getAttribute("aria-label")).toBe("Finish and hand to Loop router");
+      expect(panel.querySelector(".rv-form")?.getAttribute("aria-label")).toBe("Finish and send on");
     });
 
     it("no top-bar finish without a router, for an alternative of an open group, or once finished", () => {
@@ -1619,7 +1613,7 @@ describe("ReviewPanel: review states", () => {
       button(panel, "Mark finished")!.click();
       expect(panel.textContent).not.toContain("which decides what starts next");
       expect(panel.textContent).toContain(
-        "Loop router gets it with the rest of its group, once the other alternatives are finished.",
+        "It is sent on with the rest of its group, once the other alternatives are finished.",
       );
     });
 
@@ -1631,7 +1625,7 @@ describe("ReviewPanel: review states", () => {
         const card = panel.querySelector(".rv-card")!.textContent;
         expect(card).not.toContain("Handed to");
         expect(card).not.toContain("Choosing what starts next…");
-        expect(card).toContain("Loop router gets it with the rest of its group");
+        expect(card).toContain("It is sent on with the rest of its group");
         vi.advanceTimersByTime(10_000);
         expect(loadLatest).not.toHaveBeenCalled();
       } finally {
@@ -1677,8 +1671,8 @@ describe("ReviewPanel: review states", () => {
         const groupJob = { ...job("started", [{ agentName: "Critic", task: null }]), eventId: "ev-b" };
         const { panel } = mountPanel(finishedOver([groupJob], { finishJobEventId: "ev-b" }), vi.fn(), { loadLatest });
         const card = panel.querySelector(".rv-card")!.textContent;
-        expect(card).toContain("Handed to Loop router with the rest of its group.");
-        expect(card).toContain("Loop router started Critic.");
+        expect(card).toContain("Sent to the team with the rest of its group.");
+        expect(card).toContain("Started Critic.");
         expect(card).not.toContain("Choosing what starts next…");
         vi.advanceTimersByTime(10_000);
         expect(loadLatest).not.toHaveBeenCalled();
@@ -1753,10 +1747,10 @@ describe("ReviewPanel: review states", () => {
     it("after finishing, the card names the router and what it started", () => {
       const { panel } = mountPanel(finishedOver([job("started", [{ agentName: "Critic", task: "Critique it" }])]));
       const card = panel.querySelector(".rv-card")!.textContent;
-      expect(card).toContain("Handed to Loop router.");
-      expect(card).toContain("Loop router started Critic.");
+      expect(card).toContain("Sent to the team.");
+      expect(card).toContain("Started Critic.");
       const nothing = mountPanel(finishedOver([job("started")]));
-      expect(nothing.panel.querySelector(".rv-card")!.textContent).toContain("Loop router started nothing.");
+      expect(nothing.panel.querySelector(".rv-card")!.textContent).toContain("Nothing started.");
     });
 
     it("while the outcome has not arrived, the card says the router is deciding and asks again", () => {
@@ -1839,7 +1833,7 @@ describe("ReviewPanel: review states", () => {
       expect(details.open).toBe(false);
       expect(details.querySelector("summary")!.textContent).toBe("Task for Critic");
       expect(details.textContent).toContain("Critique the overview");
-      expect(log.textContent).toContain("Loop router started nothing.");
+      expect(log.textContent).toContain("Loop router started no agent.");
     });
   });
 
@@ -2045,8 +2039,8 @@ describe("ReviewPanel: review states", () => {
       can: { ...payload(2).can, review: false, force: true },
     });
     const line = panel.querySelector(".rv-owner .rv-explained .rv-explain")?.textContent;
-    expect(line).toBe(forceExplainText("feature-router"));
-    expect(line).toContain("feature-router then decides what comes next.");
+    expect(line).toBe(forceExplainText(true));
+    expect(line).toContain("Then the next step is chosen.");
   });
 
   it("after a verdict, says how long it can change: until the router starts, else its owner; nothing once started (#721 D2)", () => {
@@ -2061,9 +2055,9 @@ describe("ReviewPanel: review states", () => {
       }).panel;
     const line = (panel: HTMLElement) => panel.querySelector(".rv-change-until")?.textContent ?? null;
     expect(line(approved({ router: { id: "a1", name: "feature-router" }, jobs: [] }))).toBe(
-      verdictChangeUntilText("feature-router"),
+      verdictChangeUntilText(true),
     );
-    expect(line(approved({ router: null, jobs: [] }))).toBe(verdictChangeUntilText(null));
+    expect(line(approved({ router: null, jobs: [] }))).toBe(verdictChangeUntilText(false));
     expect(line(approved({ router: null, jobs: [] }))).toBe(
       "You can change this until its owner starts the next stage.",
     );
@@ -2369,7 +2363,7 @@ describe("ReviewPanel: a note added after the verdict", () => {
     expect(review).not.toHaveBeenCalled();
     const step = panel.querySelector<HTMLElement>(".rv-changes")!;
     expect(step.getAttribute("aria-label")).toBe("What needs to change?");
-    expect(step.textContent).toContain("(the author and the next agent will read it)");
+    expect(step.textContent).toContain("(the author and whoever writes the next version read it)");
     // Cancel goes back to the verdicts.
     buttonOf(panel, "Cancel")!.click();
     expect(panel.querySelector(".rv-changes")).toBeNull();
@@ -2500,10 +2494,10 @@ describe("ReviewPanel: a note added after the verdict", () => {
       const panel = mount(routed("approved"), review);
       expect(buttonOf(panel, /^Approve v2$/)).toBeFalsy();
       expect(panel.querySelector(".rv-last")!.textContent).toBe(
-        "You're the last reviewer. Your approval hands this to feature-router. Add anything it should know first. Requesting changes hands it to feature-router too: it sends this back for a new version.",
+        "You're the last reviewer. Your approval sends this on. Add anything the next step should know first. Requesting changes sends it on too: it comes back for a new version.",
       );
       type(box(panel), "Watch the totals line");
-      buttonOf(panel, "Approve and hand to feature-router")!.click();
+      buttonOf(panel, "Approve: the next stage starts")!.click();
       await vi.waitFor(() => expect(review).toHaveBeenCalledTimes(1));
       expect(review).toHaveBeenCalledWith({
         action: "verdict",
@@ -2516,7 +2510,7 @@ describe("ReviewPanel: a note added after the verdict", () => {
     it("an empty note is allowed", async () => {
       const review = vi.fn().mockResolvedValue({ review: view("approved") });
       const panel = mount(routed("changes_requested"), review);
-      buttonOf(panel, "Approve and hand to feature-router")!.click();
+      buttonOf(panel, "Approve: the next stage starts")!.click();
       await vi.waitFor(() =>
         expect(review).toHaveBeenCalledWith({ action: "verdict", verdict: "approve", versionNumber: 2 }),
       );
@@ -2578,7 +2572,7 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
 
   it("with a router: who it waits for, and that the router decides once every verdict is in", () => {
     expect(mount({ router: { id: "fr", name: "feature-router" }, jobs: [] })).toContain(
-      "Changes requested by you. Waiting for Sam Reviewer and Priya Reviewer. When every reviewer has given a verdict, feature-router decides what comes next.",
+      "Changes requested by you. Waiting for Sam Reviewer and Priya Reviewer. When every reviewer has given a verdict, the next step is chosen.",
     );
   });
 
@@ -2611,7 +2605,7 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
       2,
     );
     expect(panel.querySelector(".rv-card")!.textContent).toContain(
-      "Every reviewer has given a verdict. Lee Reviewer requested changes. feature-router decides what comes next.",
+      "Every reviewer has given a verdict. Lee Reviewer requested changes. Then the next step is chosen.",
     );
   });
 
@@ -2651,7 +2645,7 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
     it("the last reviewer is told the router starts in about a minute, with the note box to add to it", () => {
       const { panel } = mountLast({ settling: true, mine: true });
       expect(card(panel)).toContain(
-        "You're the last reviewer. feature-router starts in about a minute: add or change your note before then.",
+        "You're the last reviewer. The next step starts in about a minute: add or change your note before then.",
       );
       expect(panel.querySelector("textarea")).not.toBeNull();
       // Just given, before its job is recorded: the server says it is pending, and the panel the same.
@@ -2664,12 +2658,12 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
 
     it("another reviewer sees it starts soon; once started, the router decides what comes next", () => {
       expect(card(mountLast({ settling: true, mine: false }).panel)).toContain(
-        "Every reviewer has given a verdict. feature-router starts in about a minute.",
+        "Every reviewer has given a verdict. The next step starts in about a minute.",
       );
       // Started: the accepted card no longer says it is about to.
       const started = card(mountLast({ settling: false, mine: true, started: true }).panel);
       expect(started).not.toContain("starts in about a minute");
-      expect(started).toContain("feature-router decides what comes next.");
+      expect(started).toContain("Choosing what starts next…");
       // Once its run has decided, what it decided, never "decides" again (#721 R7-3).
       const decided = card(
         mountLast({ settling: false, mine: true, started: true }, [
@@ -2702,7 +2696,7 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
         job("awaiting_verdicts", ["Lee"]),
       ]);
       const log = panel.querySelector(".rv-events")!.textContent ?? "";
-      expect(log).toContain("feature-router starts in about a minute.");
+      expect(log).toContain("The next step starts in about a minute.");
       expect(log).toContain("feature-router waited for Lee.");
     });
 
@@ -2752,7 +2746,7 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
     it("a note saved while the run is queued says so; one whose router never started says only Saved", async () => {
       await saveNote(
         { settling: false, mine: true, queued: true },
-        "Saved, but too late: feature-router's next run already has this verdict as it was. The next stage's owner can send it on.",
+        "Saved, but too late: the next step already has this verdict as it was. The next stage's owner can send it on.",
       );
       const refused = await saveNote({ settling: false, mine: true }, "Note saved");
       expect(refused).not.toContain("too late");
@@ -2762,7 +2756,7 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
       const { panel, ui, review } = mountLast({ settling: false, mine: true, started: true });
       // Before typing, the box says the window has closed (no document written from it yet).
       expect(panel.querySelector<HTMLTextAreaElement>("textarea")!.placeholder).toBe(
-        "Too late to reach feature-router's run. A note added now goes to the next stage's owner to send on.",
+        "Too late to reach the next step. A note added now goes to the next stage's owner to send on.",
       );
       const base = payload(2);
       review.mockResolvedValue({
@@ -2792,7 +2786,7 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
       void ui;
       await vi.waitFor(() =>
         expect(panel.textContent).toContain(
-          "Saved, but too late for Critique: gifts: feature-router had already started. Dana Owner can still send it to loop-critic from Critique: gifts.",
+          "Saved, but too late for Critique: gifts: the next step had already started. Dana Owner can still send it on from Critique: gifts.",
         ),
       );
       // Beside the note under Reviewers; and the box names the document now.
@@ -2806,7 +2800,7 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
       const { panel } = mountLast({ settling: false, mine: true, started: true });
       // Ada approved; the router started: the box says a change now is late, before she makes it.
       expect(panel.querySelector(".rv-verdict-late")?.textContent).toBe(
-        "Changing your verdict now is too late for feature-router's run: the change is recorded, and the next stage's owner is asked to send it on.",
+        "Changing your verdict now is too late for the next step: the change is recorded, and the next stage's owner is asked to send it on.",
       );
       // The router never started: no such line.
       expect(mountLast({ settling: true, mine: true }).panel.querySelector(".rv-verdict-late")).toBeNull();
@@ -2828,7 +2822,7 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
     });
     const all = [...document.querySelectorAll(".rv-events")].map((e) => e.textContent).join(" ");
     expect(all).toContain("feature-router waited for Sam Reviewer and Priya Reviewer.");
-    expect(all).toContain("feature-router started nothing.");
+    expect(all).toContain("feature-router started no agent.");
   });
 });
 
@@ -2941,8 +2935,8 @@ describe("ReviewPanel: what a verdict does (#721 AV)", () => {
     });
     expect(lines(panel)).toEqual([
       "Approve: you're fine with this version.",
-      "Request changes: your note goes to the author and to feature-router.",
-      "When every reviewer has given a verdict, feature-router decides what comes next. A request for changes sends this back for a new version.",
+      "Request changes: your note goes to the author and to the team.",
+      "When every reviewer has given a verdict, the next step is chosen. A request for changes sends this back for a new version.",
     ]);
     const options = [...panel.querySelectorAll(".rv-section")].find(
       (s) => s.querySelector("h4")?.textContent === "Options" || s.querySelector("h4")?.textContent === "Plan",
@@ -3025,7 +3019,7 @@ describe("ReviewPanel: a draft whose set has moved on (#721 AA)", () => {
     );
     const card = panel.querySelector(".rv-card")!.textContent ?? "";
     expect(card).toContain("Part of Directions overview. Nothing is being worked on it now.");
-    expect(card).toContain("Finish and hand to feature-router");
+    expect(card).toContain("Finish and send on");
   });
 
   it("while a sibling's review round is open (partOfRound), offers no Finish and hand, Start review or Mark finished (#721 E2)", () => {

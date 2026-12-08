@@ -348,7 +348,7 @@ describe("waitingOnText: sent back while reviewers still owe a verdict", () => {
   });
   it("to the reviewer who requested changes: who it waits for, and the router's turn without naming its plan", () => {
     expect(waitingOnText(w({ who: ["Sam", "Priya"], requestedBy: [YOU], router: "feature-router" }))).toBe(
-      "Changes requested by you. Waiting for Sam and Priya. When every reviewer has given a verdict, feature-router decides what comes next.",
+      "Changes requested by you. Waiting for Sam and Priya. When every reviewer has given a verdict, the next step is chosen.",
     );
   });
   it("to anyone else: who it waits for and who sent it back", () => {
@@ -363,10 +363,10 @@ describe("list wording added in #721's fix round (E-3, E-5, E6)", () => {
     const h = { router: "feature-router", started: null };
     expect(handoffDetailText(h)).toBe("Choosing what starts next…");
     expect(handoffDetailText({ ...h, agent: { name: "loop-explorer", startedAt: new Date() } })).toBe(
-      "feature-router started loop-explorer.",
+      "Sent to the team.",
     );
-    expect(handoffDetailText({ ...h, started: "Directions" })).toBe("feature-router started the Directions.");
-    expect(handoffDetailText({ ...h, nothing: true })).toBe("feature-router ran and started no agent.");
+    expect(handoffDetailText({ ...h, started: "Directions" })).toBe("Sent to the team · Directions started.");
+    expect(handoffDetailText({ ...h, nothing: true })).toBe("Nothing started: no agent was started from it.");
   });
 
   it("a reopened document: who reopened it, and the version the viewer's approval is on", () => {
@@ -407,13 +407,13 @@ describe("#721 fix-round wording", () => {
 
   it("take-back, verdict-change, routing and Mark done lines", async () => {
     const s = await import("./state.js");
-    expect(s.tooLateRouterStartedText("router", "critic")).toBe("Too late: router already started critic.");
+    expect(s.tooLateRouterStartedText()).toBe("Too late: the next stage is already being written.");
     expect(s.verdictChangeHeldText("Critique", "Frank")).toBe(
       "Too late for the run already started. Critique is on hold for Frank, who will see your change.",
     );
     expect(s.ROUTING_SUPERSEDED).toBe("Not started: a later action on this document took its place.");
-    expect(s.nextStageStillWritingText("critic")).toBe(
-      "critic is still writing the next stage. Marking this done does not stop it: it keeps writing there.",
+    expect(s.nextStageStillWritingText()).toBe(
+      "The next stage is still being written. Marking this done does not stop it: it keeps being written there.",
     );
   });
 });
@@ -430,7 +430,7 @@ describe("a draft option's request for changes keeps the plain words (#721 R8-5)
   it("the loop may still carry an option, so its words never say it is sent back", async () => {
     const w = await import("./state.js");
     expect(w.lastChangesLineText("r", { option: true })).not.toContain("sends this back");
-    expect(w.routerNextText("r", { option: true })).toBe(w.routerDecidesText("r"));
+    expect(w.routerNextText({ option: true })).toBe(w.routerDecidesText());
     expect(
       w.verdictChangeAnswerText({
         change: { to: "changes_requested", late: false, heldFor: null },
@@ -441,7 +441,7 @@ describe("a draft option's request for changes keeps the plain words (#721 R8-5)
       }),
     ).toBe("In time: nothing had started from v1 yet, so the next stage won't start on your earlier verdict.");
     // The reviewed document (not an option) is always sent back.
-    expect(w.lastChangesLineText("r")).toContain("sends this back");
+    expect(w.lastChangesLineText("r")).toContain("comes back for a new version");
   });
 });
 
@@ -455,7 +455,7 @@ describe("a late change never promises a hold the next stage cannot get (#721 R8
       "Too late for the run already started: Proposal was started from v1 without your change. It was not written from this document, so it does not go on hold: tell Sam if it should change.",
     );
     expect(late("approved")).not.toContain("send it on");
-    expect(w.noteAfterStartText("r", next)).not.toContain("send it to");
+    expect(w.noteAfterStartText(next)).not.toContain("send it to");
     // Written from it: the hold is promised as before.
     expect(
       w.verdictChangeAnswerText({

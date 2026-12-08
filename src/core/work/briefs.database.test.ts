@@ -122,7 +122,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     await finishDocument(db, cipher, { documentId: id, viewer: asOwner });
     let view = await getReviewView(db, id, asOwner, cipher);
     expect(view.stateLine).toMatchObject({
-      label: `Handed to ${router}`,
+      label: "Sent on",
       sentence: "Choosing what starts next…",
     });
     let list = await waiting();
@@ -153,12 +153,13 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     });
     view = await getReviewView(db, id, asOwner, cipher);
     expect(view.stateLine).toMatchObject({
-      label: `Handed to ${router}`,
-      sentence: `${router} ran and started no agent.`,
+      label: "Sent on",
+      sentence: "Nothing started: no agent was started from it.",
     });
     expect(view.can.handAgain).toBe(true);
     // What that means and what to do, for the owner on the page and over MCP (#721 R7-7).
-    const next = `Nothing is being written from this brief. See what ${router} did to learn why, then hand it again, or add what it needs to the brief first.`;
+    const next =
+      "Nothing is being written from this brief. See what the team did to learn why, then send it on again, or add what it needs to the brief first.";
     expect(view.startedNothingNext).toBe(next);
     expect(reviewJson(view).startedNothingNext).toBe(next);
     expect(reviewPayload(view).reviewText).toContain(next);
@@ -177,7 +178,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
 
     // Hand again: a new finish, with its router again.
     view = await handToRouterAgain(db, cipher, { documentId: id, viewer: asOwner });
-    expect(view.stateLine.label).toBe(`Handed to ${router}`);
+    expect(view.stateLine.label).toBe("Sent on");
     expect(view.stateLine.sentence).toBe("Choosing what starts next…");
     expect(await db.documentReviewEvent.count({ where: { documentId: id, kind: "finished" } })).toBe(2);
     // Not again while it is with the router.
@@ -186,7 +187,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
       cause: "not_needed",
     });
 
-    // The router's run started the writer, which wrote the Directions stage: "Handed off · Directions started", and the feature
+    // The router's run started the writer, which wrote the Directions stage: "Sent on", and the feature
     // is the project, named after the brief, with the brief first on its strip.
     const finish2 = await db.documentReviewEvent.findFirstOrThrow({
       where: { documentId: id, kind: "finished" },
@@ -226,9 +227,9 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
       })
     ).id;
     view = await getReviewView(db, id, asOwner, cipher);
-    expect(view.stateLine.label).toBe("Handed off · Directions started");
+    expect(view.stateLine.label).toBe("Sent on");
     const marks = await listedStateMarks(db, [{ id, setId: null, state: "finished" }]);
-    expect(marks.labels.get(id)).toBe("Handed off · Directions started");
+    expect(marks.labels.get(id)).toBe("Sent on");
 
     const project = await getProject(db, owner, { work: setId }, cipher);
     expect(project?.name).toBe(`loyalty ${s}`);
@@ -367,7 +368,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     });
     const payload = reviewPayload(view);
     expect(payload.handoff).toMatchObject({ canTakeBack: false, canStopWork: true });
-    expect(payload.reviewText).toContain(tooLateToTakeBackText(writer));
+    expect(payload.reviewText).toContain(tooLateToTakeBackText());
     expect(reviewJson(view).routing?.handoff).toMatchObject({ agent: { name: writer } });
     const r = await stopHandoff(db, cipher, { documentId: e, viewer: asOwner, executor });
     expect(r.view.state).toBe("finished");
@@ -442,7 +443,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     // The agent works and has written nothing yet: the recovery 3 line, beside Stop the work….
     view = await getReviewView(db, x, asOwner, cipher);
     expect(view.can.takeBack).toBe(false);
-    expect(view.takeBackTooLate).toBe(tooLateToTakeBackText(writer));
+    expect(view.takeBackTooLate).toBe(tooLateToTakeBackText());
     // It wrote the first stage (a set with a stage label): no button and no Stop the work…, but the reason stays.
     const setX = (
       await db.documentSet.create({
@@ -465,11 +466,11 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
       runId: childX.id,
     });
     view = await getReviewView(db, x, asOwner, cipher);
-    expect(view.stateLine.label).toBe("Handed off · Directions started");
+    expect(view.stateLine.label).toBe("Sent on");
     expect(view.can.takeBack).toBe(false);
     expect(view.can.stopHandoff).toBe(false);
-    const line = tooLateRouterStartedText(router, writer);
-    expect(line).toBe(`Too late: ${router} already started ${writer}.`);
+    const line = tooLateRouterStartedText();
+    expect(line).toBe("Too late: the next stage is already being written.");
     expect(view.takeBackTooLate).toBe(line);
     // The same words on the web and in MCP's reviewText.
     expect(reviewJson(view).takeBackTooLate).toBe(line);
@@ -613,7 +614,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     const page = await documentPayload(web, doc, asOwner, false);
     expect(page.basedOn).toEqual({ id: b, title });
     const inputs = (page as { planSet?: { inputs?: { id: string; stateLabel?: string }[] } }).planSet?.inputs ?? [];
-    expect(inputs[0]).toMatchObject({ id: b, stateLabel: "Handed off · Directions started" });
+    expect(inputs[0]).toMatchObject({ id: b, stateLabel: "Sent on" });
     // Not on the brief itself.
     expect((await documentPayload(web, b, asOwner, false)).basedOn).toBeUndefined();
     // The brief links to the stage it started (#721 R7-5): "Next:" beside its title.
@@ -663,7 +664,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     expect((await tool("doc_get", { documentId: b })).basedOn).toBeNull();
     // Once the project it started has ended, the brief reads Done like every page of it (#721 R7-3): past tense, no
     // "Add to the brief", no too-late line, on the page and over MCP.
-    expect((await getReviewView(db, b, asOwner, cipher)).stateLine?.label).toBe("Handed off · Directions started");
+    expect((await getReviewView(db, b, asOwner, cipher)).stateLine?.label).toBe("Sent on");
     await finishDocument(db, cipher, { documentId: doc, viewer: asOwner });
     await setWorkState(db, cipher, { target: { setId }, state: "completed", viewer: asOwner });
     const ended = await getReviewView(db, b, asOwner, cipher);

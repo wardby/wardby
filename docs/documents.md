@@ -360,12 +360,12 @@ at a time with **Show all (n)**:
   router's `loopStages` (else its first), redacted against the router's secret
   values, and left out without them. A finished brief whose router's run ended
   having started no agent reads **<router> ran and started no agent** with
-  **See what <router> did** (the brief's Routing log) and **Hand to <router>
+  **See what the team did** (the brief's Routing log) and **Send on
   again**, which finishes it again so the router is told again (the person who
   owns it only; `finish_document` with `handAgain: true`, refused with
   `document_finish_refused` `not_needed` otherwise). Its card, and
   `get_document`'s `reviewText` for the owner, add "Nothing is being written
-  from this brief. See what <router> did to learn why, then hand it again, or
+  from this brief. See what the team did to learn why, then send it on again, or
   add what it needs to the brief first." Other people's drafts and
   a set's drafts are never listed.
 - **Your projects in progress** (heading), with **Nothing needed from you**
@@ -392,7 +392,7 @@ at a time with **Show all (n)**:
   is a draft again, with a **taken_back** event in its History
   (`finish_document` with `takeBack: true`; refused with
   `document_finish_refused` `too_late` once an agent was started). After that
-  the Review tab says "Too late to take back: <agent> is already working." and
+  the Review tab says "Too late to take back: the next stage is already being written." and
   offers **Stop the work…** (`finish_document` with `stopWork: true`), which
   stops the runs the router started that you may stop, then the router's run
   if you may stop it (which also stops anything it started that is still
@@ -461,7 +461,7 @@ at a time with **Show all (n)**:
   state (**_reviewer C_ requested changes · waiting for _reviewer B_**; reviewers still owed a
   verdict are named, share-link guests included) and, once every verdict is in
   on a document with a review router and until the router has acted on the
-  last one, **<router> decides what comes next.** While an agent is at work on
+  last one, **Then the next step is chosen.** While an agent is at work on
   its set, the row says so instead of the other reviewers' state, in the same
   words as **Your projects in progress**. A row leaves when the
   document gets an outcome; whatever the router starts next arrives in Waiting
@@ -1425,7 +1425,7 @@ Until the reviewer has given a verdict on the version, short quiet lines under
 the buttons say what each does, one line each: "Approve: you're fine with this
 version." and "Request changes: your note goes to the author." (on a routed
 document "…and to <router>."), and on a routed document "When every reviewer
-has given a verdict, <router> decides what comes next. A request for changes
+has given a verdict, the next step is chosen. A request for changes
 sends this back for a new version." To someone who may reject the
 document, "Reject: takes this document out of its set; it stays as a read-only
 record until someone reopens it." stands once, under **Options** beside
@@ -1522,7 +1522,7 @@ owns, outside a gate, a plan and a status page; the document closes as
 **Finished**, stays editable and returns to **Working** on a new version by its
 author or owner; on a document with a router, the draft card says "Marking it
 finished hands it to <router>, which decides what starts next." and leads with
-**Finish and hand to <router>** as its primary button beside the review button,
+**Finish and send on** as its primary button beside the review button,
 the top bar shows the same button beside the review status (it opens the finish
 step, whose heading and confirm have the same name; it says first "This hands
 this document to <router>, which decides what happens next (for example
@@ -1533,19 +1533,19 @@ router started,
 that it started nothing, or why it was not routed, as it arrives; if no outcome
 arrives within about a minute it says "No outcome yet; reload to check." A brief (a document outside any
 set and plan, with a router) reads its hand-off as its state instead, the same
-on every surface: **Handed to <router>** ("<router> is deciding what starts
+on every surface: **Sent on** ("<router> is deciding what starts
 next…", then "<router> started <agent>."), **Started <stage>** ("<router>
 started the <stage>.") once the first stage is written, or "<router> ran and started no agent." with
-**See what <router> did** and **Hand to <router> again**; its card has no
+**See what the team did** and **Send on again**; its card has no
 "Nothing waits on it" and no Submit once it is handed to its router, even after
 the router started nothing (to have it reviewed, **Take it back** to a draft
-first, while no agent has started; or **Hand to <router> again**), and
+first, while no agent has started; or **Send on again**), and
 `get_document` gives it as `handoff`. One
 alternative of a set whose group still has a Working or Waiting member is not
 handed to the router on its own: its draft card offers **Mark finished** under
 Owner actions, and the Review tab says the router gets it with the rest of its group,
 once the other alternatives are finished; when the last one is finished,
-each earlier alternative's card says "Handed to <router> with the rest of its group."
+each earlier alternative's card says "Sent to the team with the rest of its group."
 and what the router did with the group), **Mark
 replaced by…** (a newer document of the same set or by the same agent, picked or
 pasted as a link), the Input changed chip with **Dismiss flag** in its popover, a label picker (the labels the
@@ -1628,11 +1628,11 @@ same function. The naming table:
 | A draft an agent is writing                             | With _agent_                                                            | _agent_ is working · started _n_ min ago.                                                                      |
 | Stage closed and carried                                | Carried into Critique                                                   | Its points continue in the Critique. This document will not be revised.                                        |
 | A draft beside the document its set is reviewed through | Part of Directions overview                                             | Reviewed through Directions overview.                                                                          |
-| A finished brief handed to its router                   | Handed to _router_                                                      | Choosing what starts next…                                                                                     |
-| The brief's router started an agent                     | Handed to _router_                                                      | _router_ started loop-explorer.                                                                                |
+| A finished brief handed to its router                   | Sent on                                                                 | Choosing what starts next…                                                                                     |
+| The brief's router started an agent                     | Sent on                                                                 | _router_ started loop-explorer.                                                                                |
 | The brief once its first stage started                  | Started Directions                                                      | _router_ started the Directions.                                                                               |
 | The brief once the project it started has ended         | The project page's end: Done, Stopped, or Ended · _n_ done, _m_ stopped | It started the Directions. The project is done (or was stopped, or has ended): nothing more starts from it.    |
-| The brief's router ran and started no agent             | Handed to _router_                                                      | _router_ ran and started no agent.                                                                             |
+| The brief's router ran and started no agent             | Sent on                                                                 | _router_ ran and started no agent.                                                                             |
 | Work a person marked done                               | Finished                                                                |                                                                                                                |
 | Nothing happening, the router declares a later stage    | (the state's own label)                                                 | Usually next in this loop: Critique.                                                                           |
 
@@ -1666,13 +1666,13 @@ agent is working on now, or one reworked since the group was handed on, stays
 and `list_work` (`partOf`, in `titlesText`) say the same, and its Review tab
 says "Nothing is being worked on it now." (**Start review** stays for its
 owner). While that other document's review round is open, the draft's page
-offers no **Finish and hand to <router>** (finishing it would start the router
+offers no **Finish and send on** (finishing it would start the router
 in the middle of that review); **Mark finished** stays under **Owner
-actions**. In the routed-group case, **Finish and hand to <router>** stays only
+actions**. In the routed-group case, **Finish and send on** stays only
 when finishing the draft would hand it to the router (for example, the last
 open alternative of its group); otherwise it is not offered. Once the round is
 decided (every verdict is in and the router acted, even if it started nothing),
-the drafts read **Working** again and **Finish and hand to <router>** is back.
+the drafts read **Working** again and **Finish and send on** is back.
 
 | From                                                              | Action                                           | To                            | Who                                                                                          | Notes                                                                                                                                                                                                                                                                                                                                                            |
 | ----------------------------------------------------------------- | ------------------------------------------------ | ----------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2413,7 +2413,7 @@ owe a verdict, `reviewText` says what the Review tab says after a verdict:
 "Waiting for <names>. When every reviewer has given a verdict, <router>
 decides what comes next."; once the router has started, "<router> decides what
 comes next." Once it has started the
-card says "<router> decides what comes next." A note saved after that is still
+card says "Then the next step is chosen." A note saved after that is still
 recorded, but it does not reach that run: the note box says so before you type
 ("Too late to reach <document> as it's written. A note added now goes to its
 owner to send on.", or, before that document exists, "Too late to reach
@@ -2540,7 +2540,7 @@ be linked to a router like to any agent.
 entry point. The page's
 Review tab has a **Routing** section: the router (or "No router: review actions
 start nothing."), each action's outcome ("<router> started <agent>", or
-"<router> started nothing."; for a verdict made while other reviewers had
+"<router> started no agent."; for a verdict made while other reviewers had
 still to give theirs, or a submit, new version or reopen whose router run
 started nothing while the reviewers owed their verdicts, "<router> is waiting
 for <reviewers>." instead), the
@@ -2557,7 +2557,7 @@ refused (the router gets the refusal as its tool result). When a reviewer's
 verdict is the last one on a routed document, the Review tab's card says
 "Every reviewer has given a verdict." (and who requested changes) followed by
 "<router> starts in about a minute." (to the reviewer who gave it, "You're the
-last reviewer. …"), then "<router> decides what comes next." once it has
+last reviewer. …"), then "Then the next step is chosen." once it has
 started (see **Verdicts wait for every reviewer** above). The Routing log
 keeps every action: an action whose minute is up reads "Routing…" until its
 router run starts, and a waiting action replaced by a later one before its
@@ -2822,7 +2822,7 @@ it (the input's Routing log: "<document> is on hold; its owner decides.").
 
 Its owner is asked on Waiting for me (`list_work` `summary.held`), and anyone
 with write access sees the actions on its Review tab, each confirmed in place:
-**Rewrite with <agent>** (`send_threads_to_agent` with `rewrite: true`) sends
+**Rewrite it** (`send_threads_to_agent` with `rewrite: true`) sends
 its agent one fixed comment naming the changed inputs, versions and links, with
 the verdict changes as their late items, in one run on the send path (same
 checks, hourly limit and budget); it then reads **With <agent> · rewriting**, a

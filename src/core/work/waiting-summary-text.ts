@@ -17,6 +17,7 @@ import {
   ranStartedNothingText,
   routerDecidingNowText,
   routerStartsSoonText,
+  NEXT_IS_CHOSEN_TEXT,
   usuallyNextText,
   nextStageExpected,
   NOTHING_NEEDED_FROM_YOU_TEXT,
@@ -119,7 +120,7 @@ export function nextStageText(w: NextStageWork, now: Date): string {
  * that started nothing, "<router> ran and started no agent" (a meta line's part: no full stop).
  */
 export const briefAskText = (b: Pick<OwnBrief, "briefAsk" | "router" | "nextStageLabel">): string =>
-  b.briefAsk === "finish" ? finishToStartText(b.nextStageLabel) : ranStartedNothingText(b.router).replace(/\.$/u, "");
+  b.briefAsk === "finish" ? finishToStartText(b.nextStageLabel) : ranStartedNothingText().replace(/\.$/u, "");
 /** The brief row's name: "Your brief: gift messages on orders". */
 export const briefRowName = (name: string): string => `${YOUR_BRIEF_LEAD}${name}`;
 
@@ -397,11 +398,7 @@ export function othersStateText(r: Others): string {
  */
 export const othersNextText = (r: Others): string =>
   [
-    r.router && r.waitingFor.length === 0
-      ? r.routerStartsSoon
-        ? routerStartsSoonText(r.router)
-        : `${r.router} decides what comes next.`
-      : "",
+    r.router && r.waitingFor.length === 0 ? (r.routerStartsSoon ? routerStartsSoonText() : NEXT_IS_CHOSEN_TEXT) : "",
     // The same line as the review panel and review_document's result (#721 change 7 item 7).
     // Only while a next stage can follow (SC7): never on a row that was sent back (P2).
     r.usuallyNext &&

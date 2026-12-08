@@ -23,7 +23,7 @@ describe("stageFromText (#721 R6-3): asked about a new version while the next st
     expect(
       stageFromText({ title: "Critique", agent: "loop-critic", owner: "Dana Owner", from: 2, status: "rewriting" }, 2),
     ).toBe(
-      "loop-critic is rewriting Critique from this v2 now: it does not wait for your review. If you request changes and a newer version follows, Critique goes on hold again for Dana Owner.",
+      "Critique is being rewritten from this v2 now: it does not wait for your review. If you request changes and a newer version follows, Critique goes on hold again for Dana Owner.",
     );
     expect(stageFromText({ title: "Critique", agent: null, owner: "Dana Owner", from: 2, status: "written" }, 2)).toBe(
       "Critique was written from this v2 without waiting for your review. If you request changes and a newer version follows, Critique goes on hold for Dana Owner.",

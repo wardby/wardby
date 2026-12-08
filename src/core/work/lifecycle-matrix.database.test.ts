@@ -115,7 +115,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       // newest decision.
       const panel =
         view.routing?.lastVerdict?.settling && view.routing.router
-          ? routerStartsSoonText(view.routing.router.name)
+          ? routerStartsSoonText()
           : (view.routing?.jobs.find((j) => j.decision)?.decision ?? null);
       return {
         label: {
@@ -156,7 +156,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expected === null
           ? null
           : expected === "soon"
-            ? routerStartsSoonText(router)
+            ? routerStartsSoonText()
             : expected.kind === "deciding"
               ? routerDecidingNowText()
               : decisionText(router, expected);

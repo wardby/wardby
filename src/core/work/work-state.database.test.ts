@@ -278,9 +278,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     // The Mark done dialog names the next stage's writer still going (it is not stopped by Mark done).
     const writerName = (await db.agent.findUniqueOrThrow({ where: { id: writer } })).name;
     expect(await nextStageWriter(db, directions)).toBe(writerName);
-    expect(nextStageStillWritingText(writerName)).toBe(
-      `${writerName} is still writing the next stage. Marking this done does not stop it: it keeps writing there.`,
-    );
+    // The dialog's line names no agent (#721 D8): the writer's name is only in its details.
+    expect(nextStageStillWritingText()).not.toContain(writerName);
     await db.documentSet.update({ where: { id: directions }, data: { workState: "completed" } });
     expect(
       await call("doc_publish_version", { documentId: draft.id, markdown: "# c2\n", baseNumber: 1 }),
