@@ -15,6 +15,7 @@ import {
   setNameTooltip,
   shortLinkText,
 } from "../../core/work/stage-title.js";
+import { CURRENT_STAGE_TEXT } from "../../core/work/strip.js";
 import { relativeTime } from "./comments.js";
 import { timeEl } from "./time.js";
 import { append, clear, h, trapFocus } from "./dom.js";
@@ -706,6 +707,19 @@ export function settleStatuses(status: Map<string, RowStatus>, rows: readonly Wo
   }
 }
 
+/** The strip's Current stage, on its card (#721 R16 P12): an open project's, never a done, stopped or ended stage. */
+function isCurrentStage(row: WorkRowView, ctx: RowContext): boolean {
+  return (
+    row.kind === "set" &&
+    !!ctx.currentStage &&
+    ctx.currentStage === row.id &&
+    ctx.projectReopen !== true &&
+    row.workState !== "stopped" &&
+    row.workState !== "completed" &&
+    !row.state.done
+  );
+}
+
 export interface RowContext {
   api: WorkApi;
   nav: WorkNav;
@@ -737,6 +751,11 @@ export interface RowContext {
    * stage rows offer none.
    */
   projectReopen?: boolean;
+  /**
+   * The project page: the set the strip marks Current (#721 R16 P12). Its card shows the same "Current" pill after its
+   * state chip, unless the project has ended or the stage is done or stopped.
+   */
+  currentStage?: string | null;
 }
 
 /**
@@ -1529,6 +1548,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         },
         row.state.summary,
       ),
+      isCurrentStage(row, ctx) ? h("span", { class: "here-pill" }, CURRENT_STAGE_TEXT) : null,
       row.gate
         ? h(
             "span",

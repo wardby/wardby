@@ -32,7 +32,7 @@ A project is one issue's work (a Jira ticket or GitHub issue). Work with no issu
 
 1. On the Work page, open the **Projects** tab and click a project. Or search for an issue key, such as `PROJ-123` or `owner/repo#12`.
 2. Read the **Needs you** bar at the top, if there is one. Each line links to its set.
-3. Read the **progress strip**: one stage per set, with **Current** on the stage the work is at now.
+3. Read the **progress strip**: one stage per set, with **Current** on the stage the work is at now. That stage's card below says **Current** too, after its state, so the strip and the list match.
 4. Click a stage to scroll to its set and open it.
 5. Read the **Status** cards and the **Pinned** documents.
 6. To set the whole issue aside, use its **Park…** or **Stop…** button.
@@ -48,6 +48,8 @@ A project is one issue's work (a Jira ticket or GitHub issue). Work with no issu
 | `‖`          | Parked                       |
 | `■`          | Stopped                      |
 | **Current**  | The stage the work is at now |
+
+**Current** shows only while the project is open. A done or stopped stage is never Current; a parked or overdue one still is. Once the project has ended, no stage is Current.
 
 ## If it doesn't work
 

@@ -219,6 +219,8 @@ export class WorkProject {
       projectReopen: p.issue
         ? !!p.park?.canChange && (p.park.state === "stopped" || p.park.state === "completed")
         : p.canReopen === true,
+      // The strip's Current, on its stage's card too (#721 R16 P12): while the project is open only.
+      currentStage: p.strip.stages.find((s) => s.here)?.setId ?? null,
       ...(p.issue && p.park
         ? { pin: { workItemId: p.park.workItemId, pinned: new Set(p.pinned.map((x) => x.documentId)) } }
         : {}),
