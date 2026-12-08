@@ -6,6 +6,11 @@ audience: operator
 tags:
   [
     review router,
+    moved on,
+    router decided,
+    choosing what starts next,
+    last stage,
+    sent to the team,
     router,
     route work,
     request_work,
@@ -106,6 +111,10 @@ To restart one step yourself, start that agent with `trigger_agent` and a `task`
 A finished brief reads its hand-off as its state (**Handed to <router>**, then **Started <stage>**); when the router's run ends having started no agent, its owner gets **See what <router> did** and **Hand to <router> again** on the card and on Waiting for me (see the help article finish-and-replace-documents).
 
 The document's **Review** tab has a **Routing** section: the router (or "No router: review actions start nothing."), each action's outcome ("<router> started <agent>", or "<router> started nothing."; for a verdict made while other reviewers had still to give theirs, or a submit (or new version, or reopen) whose router run started nothing while the reviewers owed their verdicts, "<router> is waiting for _reviewer A_ and _reviewer B_." instead), the agents started (the 10 newest per action) with the first line of their task folded under **Task for <agent>**, secret values removed, and a plain sentence when a start was refused. The log keeps every action: entries are not dropped when later actions replace them (the newest 20 that were not replaced are shown, plus the replaced ones among them). An entry's decision line can still move on while the agents it started are working. An action whose minute is up reads "Routing…" until its router run starts, and a waiting action that a later one replaced before its minute was up (a newer verdict, a reject, a new version) stays in the log as "Not started: a later action on this document took its place." On the tab, the task text is shown only to the document's owner and people who can run that router; the person who started an action can still open its runs with `get_run`. A share-link guest, named or anonymous, sees no Routing section. When your verdict is the last one on a routed document, the Review tab's card says "You're the last reviewer. <router> starts in about a minute: add or change your note before then.", and once the router has started, "<router> decides what comes next." (see [Verdicts wait for every reviewer](#verdicts-wait-for-every-reviewer)).
+
+### The line that says what happened next
+
+Documents, Work rows and `get_document` say what the router's newest run decided in one line about the work and the people, not the agents: **Choosing what starts next…** while it runs, **Moved on: the Critique is being written.** (then **… is written.**), **Sent back: a new version is being written.**, **Nothing started after this.**, **Last stage: the project is done. Nothing else will ask you.**, or **Stopped by <person>.** when a person stopped the work. Which agent the router started is in the document's Routing details. For every form, see the help article work-rows-in-the-browser.
 
 ## A starting system prompt for a router
 

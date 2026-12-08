@@ -142,13 +142,13 @@ In this order, the last two shown only when they have rows, newest first, five a
 - Work with no brief is named after its set. A set name written as a slug (`card-on-file-checkout`) shows as words (**card on file checkout**); search finds it by either form, and the tooltip shows the name as stored. Agent tools such as `list_work` and `get_project` give the stored name.
 - The brief is its first stage (**Brief**, with its state, such as **Started Directions**).
 - A brief you just finished shows up under Your projects in progress at once, before any set exists, with the brief as its only stage.
-- Its line reads **<router> is deciding what starts next…** while its router's run is going, then **<router> started <agent>.** while the agent the router started writes. The brief's page and Work row say the same.
+- Its line reads **Choosing what starts next…** while its router's run is going, then **<router> started <agent>.** while the agent the router started writes. The brief's page and Work row say the same.
 
 ### While an agent is at work
 
 On a row under Your projects in progress, the row says so in place of who it is with:
 
-- **feature-router is deciding what starts next…** while its router decides: the same words as the document's own state line.
+- **Choosing what starts next…** while its router decides: the same words as the document's own state line.
 - The feature stays there, on Active and among the open projects, until that run ends, even when every stage so far is done. It is never filed under Finished while its router decides, including the minute after the last verdict, before the router's run starts.
 - **loop-critic is writing the next stage · started 3 min ago** once the router has started another agent, until that agent has written the next document. A subagent's work is named by the agent that started it.
 - **pm-writer is working · started 3 min ago** while the set's own writer revises it.

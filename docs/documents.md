@@ -60,9 +60,12 @@ label the page shows, from the same function; no title or loop label in it),
 with `state.carriedInto` giving the document, set and stage it continues in)
 on `get_document`, `review_document`, `list_documents` and `list_work`.
 `get_document`'s `reviewText` starts with `State: <label>. <sentence>` and a
-`Routing:` line saying what the router's newest run decided ("Moved on:
-loop-critic is writing the Critique (feature-router decided).", "Sent back:
-loop-explorer is revising it (feature-router decided)."), worked out from what
+`Routing:` line saying what the router's newest run decided ("Moved on: the
+Critique is being written." and, once its agent has finished, "... is written.";
+"Sent back: a new version is being written."; "Last stage: the project is done.
+Nothing else will ask you."; "Stopped by <person>." when a person stopped the
+work), naming the work and the people, never the agents (the Routing details
+name them), worked out from what
 the run's started agents wrote, never from the run's text; the Routing log on
 the page shows the same line. `usuallyNext.stageLabel` is the stage after this
 one in the router's `loopStages` ("Usually next in this loop: Critique." in the
@@ -439,7 +442,7 @@ at a time with **Show all (n)**:
   is all parked or stopped, is never here. While an agent is at work on one of
   its sets (a live run, as the working marker shows it), the row says who and
   since when in place of who it is with, in the review panel's own sentences:
-  "<router> is deciding what starts next…" (also in the minute after the last
+  "Choosing what starts next…" (also in the minute after the last
   verdict, before the router's run starts: the feature is never listed as
   finished in that gap), "<agent> is writing the next stage ·
   started 3 min ago" for an agent the router started (until that agent has
@@ -1513,7 +1516,7 @@ step, whose heading and confirm have the same name; it says first "This hands
 this document to <router>, which decides what happens next (for example
 starting an agent to work on it). You'll see it under Your projects in progress.";
 never that nothing waits on it), and the finished card says "Handed to
-<router>." with "<router> is deciding what starts next…" and then what the
+<router>." with "Choosing what starts next…" and then what the
 router started,
 that it started nothing, or why it was not routed, as it arrives; if no outcome
 arrives within about a minute it says "No outcome yet; reload to check." A brief (a document outside any
@@ -1606,14 +1609,14 @@ same function. The naming table:
 | ------------------------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | Routed, some verdicts owed                              | In review · 1 of 3 verdicts in          | _reviewer C_ asked for changes. Waiting for _reviewer B_. Nothing starts until all three have given a verdict. |
 | Routed, every verdict in, settle window                 | In review · all verdicts in             | _router_ starts in about a minute.                                                                             |
-| Routed, every verdict in, router deciding               | In review · all verdicts in             | _router_ is deciding what starts next…                                                                         |
-| Routed, every verdict in, one asked for changes         | In review · changes requested by _name_ | _router_ starts in about a minute. (then _router_ is deciding what starts next…)                               |
+| Routed, every verdict in, router deciding               | In review · all verdicts in             | Choosing what starts next…                                                                                     |
+| Routed, every verdict in, one asked for changes         | In review · changes requested by _name_ | _router_ starts in about a minute. (then Choosing what starts next…)                                           |
 | Routed, the router started the next stage's agent       | In review · all verdicts in             | loop-critic is writing the Critique · started 2 min ago.                                                       |
 | Sent back by the router, its agent revising             | With loop-explorer · revising           | loop-explorer is working · started 1 min ago.                                                                  |
 | A draft an agent is writing                             | With _agent_                            | _agent_ is working · started _n_ min ago.                                                                      |
 | Stage closed and carried                                | Carried into Critique                   | Its points continue in the Critique. This document will not be revised.                                        |
 | A draft beside the document its set is reviewed through | Part of Directions overview             | Reviewed through Directions overview.                                                                          |
-| A finished brief handed to its router                   | Handed to _router_                      | _router_ is deciding what starts next…                                                                         |
+| A finished brief handed to its router                   | Handed to _router_                      | Choosing what starts next…                                                                                     |
 | The brief's router started an agent                     | Handed to _router_                      | _router_ started loop-explorer.                                                                                |
 | The brief once its first stage started                  | Started Directions                      | _router_ started the Directions.                                                                               |
 | The brief once the project it started has ended         | Done                                    | It started the Directions. The project is done: nothing more starts from it.                                   |
