@@ -26,6 +26,8 @@ saying why and what to do. The same sentence shows on the brief's page, its Work
 
 The reason is read from the run's status and codes, never from the router's own text.
 
+Earlier releases said this as "<router> ran and started no agent", with **See what <router> did** and **Hand to <router> again**.
+
 **Hand again** (the brief's owner, `finish_document` with `handAgain: true`) finishes the brief again so its router is
 told again. **See what happened** opens the brief's Routing details, where the router's run is listed. See
 [Finish and replace documents](../finish-and-replace-documents.md) and

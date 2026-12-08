@@ -117,7 +117,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     await db.document.update({ where: { id: mine }, data: { reviewState: "archived" } });
   });
 
-  it("finished: handed to its router, then 'ran and started no agent' with Hand again, then the first stage", async () => {
+  it("finished: handed to its router, then Nothing started with Hand again, then the first stage", async () => {
     const id = await brief(owner, `Brief: loyalty ${s}`);
     // No router hook in tests: the finish writes no job, and a fresh finish reads as handed to its router.
     await finishDocument(db, cipher, { documentId: id, viewer: asOwner });
