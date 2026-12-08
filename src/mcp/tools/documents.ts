@@ -386,8 +386,6 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
   // (#721 R6-8): the page's lines (agent names are text).
   if (view.addToBrief) lines.push(view.addToBrief);
   if (view.handAgainAfterEdit) lines.push(view.handAgainAfterEdit);
-  // A hand-off that started nothing (#721 R7-7): the page's line; "See what <router> did" is get_run on routerRunId.
-  if (view.startedNothingNext) lines.push(view.startedNothingNext);
   // Review order (#721 E3) and a document written from this one on hold (#721 E6): the page's lines (titles are text).
   if (view.doAfter) lines.push(`${doThisAfterText(view.doAfter.title)} (documentId ${view.doAfter.documentId})`);
   // The next stage written from another version (#721 R6-3): the panel's line (titles and names are text).

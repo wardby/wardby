@@ -184,7 +184,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     await db.run.delete({ where: { id: twinRun.id } });
     await db.document.delete({ where: { id: twin } });
     // One sentence on the page and over MCP; no second paragraph beside it.
-    expect(view.startedNothingNext).toBeUndefined();
+    expect("startedNothingNext" in reviewJson(view)).toBe(false);
     expect(reviewPayload(view).reviewText).toContain(`State: Nothing started. ${chose}`);
     // Its reason, read from facts only: a refused start of another agent (a run step's tool and status, never its
     // text), then the run's own status.

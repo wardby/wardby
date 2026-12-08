@@ -865,8 +865,6 @@ export const carriedSentence = (into: string | null | undefined): string =>
   `Its points continue in ${into ? `the ${into}` : "a later stage"}. This document will not be revised.`;
 /** A draft reviewed through another document. */
 export const partOfSentence = (title: string): string => `Reviewed through ${title}.`;
-/** A finish handoff whose router run ended having started no agent (#721 proposal 1). */
-export const ranStartedNothingText = (router: string): string => `${router} ran and started no agent.`;
 /**
  * What a finished brief's hand-off did (#721 E-3, E5): the one wording on every surface, the page's state sentence and
  * badge tooltip, the Work row's badge (stateDetail), Your projects in progress and MCP. Never "Its author closed it.
@@ -920,15 +918,8 @@ export const YOUR_BRIEF_LEAD = "Your brief: ";
 export const YOUR_FEATURES_HEADING = "Your projects in progress";
 /** Beside YOUR_FEATURES_HEADING, in quieter text: why the section asks nothing (#721 E8). */
 export const NOTHING_NEEDED_FROM_YOU_TEXT = "Nothing needed from you";
-/** A finish whose router started nothing: where to see what it did, and how to hand it again (#721 proposal 1). */
-export const seeWhatDidText = (router: string): string => `See what ${router} did`;
+/** A finish whose router started nothing: how to hand it again (#721 proposal 1). */
 export const handAgainText = (router: string): string => `Hand to ${router} again`;
-/**
- * Beside those two, for the owner (#721 R7 fix 7): what a hand-off that started nothing means and what to do, so the
- * retry is never an unexplained button. Names only.
- */
-export const startedNothingNextText = (router: string): string =>
-  `Nothing is being written from this brief. ${seeWhatDidText(router)} to learn why, then hand it again, or add what it needs to the brief first.`;
 /** Hand to <router> again, done: the brief's new finish is with its router. */
 export const handedAgainText = (router: string): string => `Handed to ${router} again.`;
 

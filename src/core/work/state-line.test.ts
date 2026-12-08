@@ -394,3 +394,11 @@ describe("the state line carries its tone, from the facts, never from its words 
     expect(ended("stopped", "Halted").sentence).toContain("The project was stopped");
   });
 });
+
+describe("the started-nothing words before 4.1 are gone (#721 R16 M1)", () => {
+  it("state.ts no longer exports the router-led texts", async () => {
+    const state: Record<string, unknown> = await import("./state.js");
+    for (const name of ["ranStartedNothingText", "seeWhatDidText", "startedNothingNextText"])
+      expect(name in state).toBe(false);
+  });
+});

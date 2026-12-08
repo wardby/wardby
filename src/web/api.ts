@@ -660,7 +660,6 @@ export function reviewJson(view: ReviewView) {
     // Adding to a finished brief once too late to take back, and what finishing its edit does (#721 R6-8): the owner's.
     ...(view.addToBrief ? { addToBrief: view.addToBrief } : {}),
     ...(view.handAgainAfterEdit ? { handAgainAfterEdit: view.handAgainAfterEdit } : {}),
-    ...(view.startedNothingNext ? { startedNothingNext: view.startedNothingNext } : {}),
     finalApprover: view.finalApprover
       ? {
           name: view.finalApprover.name,
