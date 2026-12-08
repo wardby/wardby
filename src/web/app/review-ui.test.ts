@@ -1033,6 +1033,23 @@ describe("ReviewPanel: review states", () => {
     ]);
     expect(last.querySelector("textarea")).toBeNull();
     expect(last.textContent).toContain("You approved v1");
+    // As the server sends marked-done work now: no verdict is asked (D-R16-1), and the reviewer still sees their own.
+    const asked = mountPanel(
+      {
+        state: "approved",
+        currentVersion: 1,
+        workEnded: "completed",
+        stateLine: done,
+        reviewers: [me],
+        progress: { approved: 1, total: 1 },
+        events: [approvedEvent],
+        can: { ...base.can, review: false },
+      },
+      vi.fn(),
+      { lockBanner: document.createElement("div"), projectHref: () => "/d/work/s1" },
+    ).panel;
+    expect(asked.querySelector(".rv-mine")?.textContent).toBe("You approved v1");
+    expect(asked.querySelector("textarea")).toBeNull();
   });
 
   it("a stage a redo stopped links to its new copy once written (critic round 12)", () => {
@@ -1259,6 +1276,23 @@ describe("ReviewPanel: review states", () => {
       expect(panel.querySelector("[data-verdict]")).toBeNull();
       expect(panel.querySelector(".rv-card textarea")).toBeNull();
     }
+    // The Reviewers list counts no one as waiting: no verdict is coming (R15-frank-9).
+    const { panel } = mountPanel({
+      state: "in_review",
+      workEnded: "stopped",
+      stateLine,
+      reviewers: payload(2).reviewers.map((x) => ({
+        ...x,
+        verdict: "none" as const,
+        versionNumber: null,
+        ended: true,
+      })),
+      can: { ...payload(2).can, review: false },
+    });
+    const counts = panel.querySelector(".rv-counts")?.textContent ?? "";
+    expect(counts).toMatch(/no verdict/u);
+    expect(counts).not.toMatch(/waiting/u);
+    expect(panel.querySelector(".rv-reviewers")?.textContent).not.toMatch(/waiting|yet/u);
   });
 
   it("a brief whose project was stopped takes the ended tone on its card, as on its pill (#721 R15 review I7)", () => {

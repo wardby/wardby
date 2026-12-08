@@ -35,6 +35,7 @@ import {
 } from "./state.js";
 import { setWorkState } from "./work-state.js";
 import { principalNames } from "../documents/comments.js";
+import { NO_VERDICT_ENDED_TEXT, reviewerChip } from "../documents/reviewer-chip.js";
 
 /** The strip's state as a kind (working.ts mark), not its words: the settle minute, the router deciding, or a stage. */
 const stripKind = (m: { stage?: { kind: string } | null; settling?: true } | null | undefined): string | null =>
@@ -438,6 +439,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(view.can.review).toBe(false);
       expect(reviewJson(view).can.review).toBe(false);
       expect(view.can.choose).toBe(false);
+      // The Reviewers list never counts anyone as waiting on stopped work: no verdict is coming (R15-frank-9).
+      const json = reviewJson(view);
+      // The panel counts a reviewer as "no verdict", never "waiting", from these two facts (review-ui.test pins it).
+      expect(json.workEnded).toBe("stopped");
+      expect(json.reviewers.every((x) => x.ended === true)).toBe(true);
+      expect(json.reviewers.map((x) => reviewerChip(x))).toEqual([NO_VERDICT_ENDED_TEXT]);
+      expect(reviewPayload(view).reviewText).not.toMatch(/\d+ waiting|waiting for/u);
     });
 
     it("a stage on hold reads On hold on every surface, and the change that held it reads the same", async () => {

@@ -1803,8 +1803,9 @@ export class ReviewPanel {
     };
     // On an approved document a reviewer may still request changes: their review, below the card. A stage the loop
     // carried on takes a listed reviewer's late verdict change the same way (core review.ts isCarriedNow).
-    // Done work: Your review is one muted line, with no note box and no Request changes (#721 R16 1.2).
-    if (this.doneWork() && can.review) {
+    // Done work: Your review is one muted line, with no note box and no Request changes (#721 R16 1.2). Marked-done
+    // work asks no verdict (can.review off, D-R16-1), yet a reviewer still sees the one they gave.
+    if (this.doneWork()) {
       const me = r.reviewers.find((x) => x.me);
       if (me && me.verdict !== "none" && me.versionNumber !== null)
         section("Your review", [h("p", { class: "rv-mine muted" }, earlierVerdictText(me.verdict, me.versionNumber))]);
