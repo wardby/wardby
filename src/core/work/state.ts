@@ -871,6 +871,17 @@ export function stoppedByText(name: string | null | undefined, reason: string | 
   return `${head}: ${/[.!?]$/.test(why) ? why : `${why}.`}`;
 }
 /**
+ * Who marked the work done, and why, in the same shape (#721 D-R16-4): "Marked done by Dana Owner: shipped.". Null
+ * with neither. The reason is the person's text, as for stoppedByText.
+ */
+export function markedDoneByText(name: string | null | undefined, reason: string | null | undefined): string | null {
+  const why = reason?.trim() || null;
+  if (!name && !why) return null;
+  const head = name ? `Marked done by ${name}` : "Marked done";
+  if (!why) return `${head}.`;
+  return `${head}: ${/[.!?]$/.test(why) ? why : `${why}.`}`;
+}
+/**
  * The same, for a document whose review was still open when its work ended (#721 R6-4): its reviewers read on the
  * document that their review is no longer needed.
  */

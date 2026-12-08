@@ -73,6 +73,7 @@ import {
   takeBackHintText,
   EDIT_REVIEWERS_EXPLAIN_TEXT,
   earlierVerdictText,
+  LAST_STAGE_TEXT,
   forceExplainText,
   MARK_REPLACED_EXPLAIN_TEXT,
   reopenedByText,
@@ -440,6 +441,22 @@ export class ReviewPanel {
     this.renderPanel();
   }
 
+  /** The lock banner's Reopen project (ended work with a project page): then the page's one reopen (#721 R15 1.4). */
+  private bannerProjectHref(): string | null {
+    const r = this.review;
+    return r.workEnded && !r.workRebuilt ? (this.host.projectHref?.() ?? null) : null;
+  }
+
+  /**
+   * Done work (#721 R16 1.2): approved and marked done, or the last stage approved once its change window has shut.
+   * Nothing more changes it from this panel: the card is its one sentence and Your review one line.
+   */
+  private doneWork(): boolean {
+    const r = this.review;
+    if (r.state !== "approved" || r.acceptedByAgent || changeWindowOpen(r)) return false;
+    return r.workEnded === "completed" || (r.routing?.lastStage === true && !r.workEnded);
+  }
+
   /**
    * Why a locked page can't be edited, at the top of the page, and the way out when the viewer has one: Reopen
    * for review opens the Review tab's confirm step (never a reopen in one click); Unarchive is the same action as
@@ -465,10 +482,16 @@ export class ReviewPanel {
     });
     clear(el);
     el.hidden = b === null;
+    // Stopped or done work, or a line whose tone has ended (cardToneOf, never its label), reads as over: the muted
+    // tone, not the accent tint (#721 D-R16-8).
+    el.classList.toggle(
+      "tone-out",
+      Boolean(r.workEnded) || (r.stateLine?.tone ? cardToneOf(r.stateLine.tone) === "out" : false),
+    );
     if (!b) return;
     el.append(b.text);
     // Ended work: Reopen project, on the project page (#721 R15 1.4, D7), the one reopen of an ended project.
-    const project = r.workEnded && !r.workRebuilt ? (this.host.projectHref?.() ?? null) : null;
+    const project = this.bannerProjectHref();
     if (project) el.append(" ", h("a", { class: "rv-reopen-project", attrs: { href: project } }, REOPEN_PROJECT_TEXT));
     // A stage a redo stopped: its new copy, once written (critic round 12).
     if (r.workRebuilt && r.rebuiltInto)
@@ -1344,6 +1367,13 @@ export class ReviewPanel {
             text(can.reopen ? "A person can reopen it." : askToReopen(badgeText(r))),
           );
         }
+        // Done work says it once (#721 R16 1.2): the pill's label and its one sentence.
+        if (this.doneWork())
+          return card(
+            "done",
+            r.stateLine?.label ?? "Done",
+            text(r.workEnded ? (r.stateLine?.sentence ?? `Accepted v${r.currentVersion}.`) : LAST_STAGE_TEXT),
+          );
         const by = r.events.find((e) => e.kind === "approved" || e.kind === "force_approved");
         const when = by ? relativeTime(by.createdAt) : "";
         // "12m" reads as "12m ago"; "just now" as is; an older date as "on 2026-11-20". Kept current (#721 R16 P9).
@@ -1773,7 +1803,12 @@ export class ReviewPanel {
     };
     // On an approved document a reviewer may still request changes: their review, below the card. A stage the loop
     // carried on takes a listed reviewer's late verdict change the same way (core review.ts isCarriedNow).
-    if ((r.state === "approved" || r.state === "replaced") && can.review)
+    // Done work: Your review is one muted line, with no note box and no Request changes (#721 R16 1.2).
+    if (this.doneWork() && can.review) {
+      const me = r.reviewers.find((x) => x.me);
+      if (me && me.verdict !== "none" && me.versionNumber !== null)
+        section("Your review", [h("p", { class: "rv-mine muted" }, earlierVerdictText(me.verdict, me.versionNumber))]);
+    } else if ((r.state === "approved" || r.state === "replaced") && can.review)
       section("Your review", [this.verdictBox(false)]);
     const plan: HTMLElement[] = [];
     // In review, Choose is the card's primary action; once approved it is one of the plan actions.
@@ -1829,7 +1864,8 @@ export class ReviewPanel {
       weighty.push(h("div", { class: "rv-explained" }, h("div", { class: "rv-explained-row" }, ...row), line));
     };
     // Reopen for review starts a new version and asks reviewers again: a weightier action, with its line.
-    if (can.reopen)
+    // Not beside the lock banner's Reopen project: one reopen per page (#721 R16 1.2).
+    if (can.reopen && !this.bannerProjectHref())
       explained(
         this.button("Reopen for review", () => this.open("reopen"), "neutral", "reopen"),
         this.reopenMeaning(),

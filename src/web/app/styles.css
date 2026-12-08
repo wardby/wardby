@@ -312,6 +312,10 @@ button.account-button[aria-expanded="true"] {
   border-bottom: 1px solid var(--border);
   font-size: 0.88rem;
 }
+/* Ended work's lock banner (review-ui.ts renderLockBanner): muted, as the ended state is everywhere (#721 D-R16-8). */
+.banner.tone-out {
+  background: color-mix(in srgb, var(--muted) 10%, var(--surface));
+}
 .toolbar {
   display: flex;
   gap: 0.25rem;
@@ -1986,7 +1990,10 @@ select:not(.gjs-field select):disabled {
 .pill.danger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--bad) 16%, transparent);
 }
-.rv-panel .rv-actions button:not(.rv-explain-toggle) {
+/* The owner's weightier actions (each over its own folded line) are the everyday row's size: one size in one group
+   (#721 D-R16-11). */
+.rv-panel .rv-actions button:not(.rv-explain-toggle),
+.rv-panel .rv-owner .rv-explained-row > button:not(.rv-explain-toggle) {
   height: 28px;
   padding: 0 11px;
   font-size: 12.5px;
@@ -2627,15 +2634,30 @@ button.ic-chip .icon {
    before it gives way first. */
 .crumbs .crumb.crumb-stage {
   flex: 0 1 auto;
-  min-width: min(9rem, 100%);
+  /* Its longest word: a percentage here is unknown while the trail measures itself, so the trail came out narrower
+     than its crumbs and cut them to dots with room to spare (#721 D-R16-6). */
+  min-width: min-content;
   max-width: none;
   overflow: visible;
   text-overflow: clip;
   white-space: normal;
-  overflow-wrap: anywhere;
+  /* Between words only, never mid-word ("Critiq / ue", #721 D-R16-5). */
+  overflow-wrap: normal;
 }
 .crumbs .crumb.crumb-mid:not(.crumb-stage) {
   flex-shrink: 12;
+}
+/* On a phone the stage crumb is one line: the title gives way first, and if the stage name still cannot fit it is cut
+   with an ellipsis (its whole name is the tooltip), never broken mid-word (#721 D-R16-5). */
+@media (max-width: 639px) {
+  .crumbs .crumb.crumb-stage {
+    flex: none;
+    min-width: 2.5rem;
+    max-width: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 /* "v<n> is new: show what changed" (D4). */
 .topbar .new-version {

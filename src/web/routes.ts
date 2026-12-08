@@ -100,7 +100,16 @@ import { DEFAULT_ASSETS_ROOT, readPageAssets, serveStatic, STATIC_PREFIX } from 
 import { matchWorkRoute } from "./work-routes.js";
 import { recordVisit } from "../core/work/visits.js";
 import { notifyThreadChange } from "../core/documents/dependents.js";
-import { HELP_INDEX, HELP_PAGE, sendHelpIndex, sendHelpPage } from "./help-page.js";
+import {
+  HELP_ANY,
+  HELP_ERRORS,
+  HELP_INDEX,
+  HELP_PAGE,
+  sendHelpErrors,
+  sendHelpIndex,
+  sendHelpNotFound,
+  sendHelpPage,
+} from "./help-page.js";
 
 const routesLog = logger.child({ module: "web" });
 
@@ -214,9 +223,18 @@ export async function handleWebRequest(
     );
     return true;
   }
+  if (method === "GET" && HELP_ERRORS.test(path)) {
+    await guardPage(res, () => sendHelpErrors(res, deps.assetsRoot), undefined, undefined, deps.assetsRoot);
+    return true;
+  }
   if (method === "GET" && (m = HELP_PAGE.exec(path))) {
     const id = m[1];
     await guardPage(res, () => sendHelpPage(res, id, deps.assetsRoot), undefined, undefined, deps.assetsRoot);
+    return true;
+  }
+  if (method === "GET" && (m = HELP_ANY.exec(path))) {
+    const rest = m[1];
+    await guardPage(res, () => sendHelpNotFound(res, rest, deps.assetsRoot), undefined, undefined, deps.assetsRoot);
     return true;
   }
   if (method === "GET" && path === "/web/login") {
@@ -235,9 +253,18 @@ export async function handleWebRequest(
     await guardJson(res, () => whoami(req, res, deps));
     return true;
   }
+  // A browser asking for a page that does not exist gets the app's error page (#721 D-R16-9); the JSON API and other
+  // clients keep the JSON answer.
+  if (method === "GET" && !path.startsWith("/d/api/") && acceptsHtml(req)) {
+    await sendErrorPage(res, 404, "not_found", {}, deps.assetsRoot);
+    return true;
+  }
   sendWebJson(res, 404, { error: "not_found" });
   return true;
 }
+
+/** The request asks for an HTML page (a browser's navigation), not JSON. */
+const acceptsHtml = (req: IncomingMessage): boolean => /\btext\/html\b/i.test(req.headers.accept ?? "");
 
 async function guardJson(res: ServerResponse, run: () => Promise<void>): Promise<void> {
   try {

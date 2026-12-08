@@ -946,6 +946,95 @@ describe("ReviewPanel: review states", () => {
     expect(onLock).toHaveBeenCalledWith(false, "in_review");
   });
 
+  it("the lock banner on stopped or done work takes the muted tone, never the accent tint (#721 D-R16-8)", () => {
+    const tone = (over: Partial<ReviewPayload>) => {
+      const lockBanner = document.createElement("div");
+      mountPanel(over, vi.fn(), { lockBanner });
+      return lockBanner.classList.contains("tone-out");
+    };
+    expect(tone({ state: "in_review", workEnded: "stopped" })).toBe(true);
+    expect(tone({ state: "in_review", workEnded: "completed" })).toBe(true);
+    // A brief whose project ended has no workEnded: its line's tone says it (cardToneOf), never its label.
+    const ended = { label: "Anything", tone: "ended", sentence: null, super: "closed", outcome: null } as const;
+    expect(tone({ state: "approved", stateLine: ended })).toBe(true);
+    // A plain locked approval keeps the banner's own tint.
+    expect(tone({ state: "approved" })).toBe(false);
+  });
+
+  it("done work: the owner's card is one sentence, Your review one line, no Request changes, one reopen (#721 R16 1.2)", () => {
+    const me = {
+      id: "r1",
+      kind: "member" as const,
+      name: "Dana Owner",
+      verdict: "approved" as const,
+      versionNumber: 1,
+      note: "Looks good; ship the small version.",
+      current: true,
+      me: true,
+    };
+    const approvedEvent = {
+      id: "e1",
+      kind: "approved",
+      actorName: "Dana Owner",
+      versionNumber: 1,
+      createdAt: new Date().toISOString(),
+      note: null,
+    } as unknown as ReviewPayload["events"][number];
+    const done = {
+      label: "Done",
+      tone: "approved",
+      sentence: "Wrapped up by Dana Owner. No one is asked any more.",
+      super: "closed",
+      outcome: "accepted",
+    } as unknown as ReviewPayload["stateLine"];
+    const base = payload(1);
+    const lockBanner = document.createElement("div");
+    const { panel } = mountPanel(
+      {
+        state: "approved",
+        currentVersion: 1,
+        workEnded: "completed",
+        stateLine: done,
+        reviewers: [me],
+        progress: { approved: 1, total: 1 },
+        events: [approvedEvent],
+        can: { ...base.can, review: true, reopen: true, archive: true },
+      },
+      vi.fn(),
+      { lockBanner, projectHref: () => "/d/work/s1" },
+    );
+    const card = panel.querySelector(".rv-card")!;
+    // The card's heading is the pill's label, and it says one thing.
+    expect(card.querySelector("h3")?.textContent).toBe("Done");
+    expect([...card.querySelectorAll("p")].map((x) => x.textContent)).toEqual([
+      "Wrapped up by Dana Owner. No one is asked any more.",
+    ]);
+    // Your review: one muted line, no note box, no Save note, no Request changes.
+    expect(panel.textContent).toContain("You approved v1");
+    expect(panel.querySelector("textarea")).toBeNull();
+    const labels = [...panel.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    expect(labels.some((l) => l?.startsWith("Request changes"))).toBe(false);
+    expect(labels).not.toContain("Save note");
+    // One reopen: the banner's Reopen project, not Reopen for review too.
+    expect(labels).not.toContain("Reopen for review");
+    expect(lockBanner.querySelector("a")?.textContent).toBe("Reopen project");
+    // The last stage approved, its change window shut: the same one sentence, and Your review one line.
+    const last = mountPanel({
+      state: "approved",
+      currentVersion: 1,
+      reviewers: [me],
+      progress: { approved: 1, total: 1 },
+      events: [approvedEvent],
+      routing: { router: null, jobs: [], lastStage: true },
+      can: { ...base.can, review: true },
+    }).panel;
+    expect([...last.querySelectorAll(".rv-card p")].map((x) => x.textContent)).toEqual([
+      "Last stage: the project is done. Nothing else will ask you.",
+    ]);
+    expect(last.querySelector("textarea")).toBeNull();
+    expect(last.textContent).toContain("You approved v1");
+  });
+
   it("a stage a redo stopped links to its new copy once written (critic round 12)", () => {
     const lockBanner = document.createElement("div");
     const { banner } = mountPanel(
