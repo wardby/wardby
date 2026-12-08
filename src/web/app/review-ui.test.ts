@@ -3204,7 +3204,7 @@ describe("ReviewPanel: every explanation folds behind its own ⓘ (#721 R16 3.7)
     expect(panel.querySelector('button[data-explain="owner"]')).toBeNull();
   });
 
-  it("an ⓘ opens only its own line, in place; it stays open across a redraw, and a new page starts folded", () => {
+  it("an ⓘ opens only its own line, in place; it stays open across a redraw and the next page (this browser)", () => {
     foldAllExplanations();
     const { panel, p, base } = mountPanel(owner);
     const force = [...panel.querySelectorAll<HTMLButtonElement>("button.rv-explain-toggle")].find(
@@ -3215,8 +3215,28 @@ describe("ReviewPanel: every explanation folds behind its own ⓘ (#721 R16 3.7)
     expect(shown(panel)).toEqual([forceExplainText("feature-router")]);
     p.apply({ ...base });
     expect(shown(panel)).toEqual([forceExplainText("feature-router")]);
+    expect(shown(mountPanel(owner).panel)).toEqual([forceExplainText("feature-router")]);
+    expect(localStorage.getItem("wardby.explain.force approve:v2")).toBe("open");
     foldAllExplanations();
+    // Round 14's v1 choice (a group folded) is not read: still every line folded.
+    localStorage.setItem("wardby.explain.owner:v1", "folded");
     expect(shown(mountPanel(owner).panel)).toEqual([]);
+    localStorage.clear();
+  });
+
+  it("storage that fails still folds every line, and an ⓘ still opens its line in this view", () => {
+    const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    const { panel } = mountPanel(owner);
+    expect(shown(panel)).toEqual([]);
+    panel.querySelector<HTMLButtonElement>("button.rv-explain-toggle")!.click();
+    expect(shown(panel)).toEqual([REJECT_MEANING_TEXT]);
+    get.mockRestore();
+    set.mockRestore();
   });
 
   it("the verdict row keeps one ⓘ, after its buttons, which folds every verdict line, the router's too", () => {
