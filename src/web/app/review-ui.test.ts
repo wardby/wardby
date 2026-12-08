@@ -1561,7 +1561,7 @@ describe("ReviewPanel: review states", () => {
     it("a brief whose project still runs: finishing names the stage running now and offers Keep going first", async () => {
       const review = finished();
       const { panel } = runningBrief(review);
-      button(panel, "Finish and hand to Loop router")!.click();
+      button(panel, "Finish v2…")!.click();
       expect(panel.textContent).toContain("The project is at Critique, written from v1 of this brief.");
       expect(panel.textContent).toContain(
         "Keep going: Critique continues as is from v1; stages after it use v2. Reviews already given still count.",
@@ -1571,27 +1571,32 @@ describe("ReviewPanel: review states", () => {
       button(panel, "Keep going")!.click();
       await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "finish", then: "keep" }));
     });
-    it("v2 of a brief whose project still runs has v1's Finish: on the card and the top bar, never Mark finished (#721 R16 4.2)", () => {
+    it("v2 of a brief whose project still runs: one Finish on the card and the top bar, whose words match the step (#721 R16 4.2, I4)", () => {
       const { panel, banner } = runningBrief(finished());
-      const lead = button(panel, "Finish and hand to Loop router")!;
+      const lead = button(panel, "Finish v2…")!;
       expect(lead.className).toBe("primary");
-      expect(panel.textContent).toContain("Not in review yet");
+      const card = panel.querySelector(".rv-card")!.textContent ?? "";
+      expect(card).toContain("Not in review yet");
+      // Keep going (the default) hands nothing on: the card never promises a hand-off.
+      expect(card).not.toContain("hands it to");
+      expect(card).toContain("Finishing v2 asks you first: keep going, redo from a stage, or start over from v2.");
       expect(button(panel, "Mark finished")).toBeUndefined();
-      expect(banner.querySelector("button.rb-finish")?.textContent?.trim()).toBe("Finish and hand to Loop router");
+      expect(button(panel, "Finish and hand to Loop router")).toBeUndefined();
+      expect(banner.querySelector("button.rb-finish")?.textContent?.trim()).toBe("Finish v2…");
       // It opens the step that asks about the running project; during it, no other Finish shows (P7).
       lead.click();
       expect(button(panel, "Keep going")).toBeDefined();
       expect(banner.querySelector(".rb-finish")).toBeNull();
       expect(
         [...document.querySelectorAll("button")].filter((b) =>
-          /^(Finish and hand|Mark finished)/u.test(b.textContent?.trim() ?? ""),
+          /^(Finish|Mark finished)/u.test(b.textContent?.trim() ?? ""),
         ),
       ).toHaveLength(0);
     });
     it("redo from the stage running now: keeps the stages before it, and sends then: redo with that stage", async () => {
       const review = finished();
       const { panel } = runningBrief(review);
-      button(panel, "Finish and hand to Loop router")!.click();
+      button(panel, "Finish v2…")!.click();
       const pick = panel.querySelector<HTMLSelectElement>("select.rv-redo-stage")!;
       expect([...pick.options].map((o) => o.textContent)).toEqual(["Directions", "Critique"]);
       expect(pick.value).toBe("set-crit");
@@ -1607,7 +1612,7 @@ describe("ReviewPanel: review states", () => {
       const { panel } = runningBrief(finished(), {
         stages: [...stages, { setId: "set-plan", label: "Plan", briefVersion: null }],
       });
-      button(panel, "Finish and hand to Loop router")!.click();
+      button(panel, "Finish v2…")!.click();
       expect(panel.textContent).toContain("The project is at Plan, written from an earlier version of this brief.");
       const pick = panel.querySelector<HTMLSelectElement>("select.rv-redo-stage")!;
       pick.value = "set-crit";
@@ -1624,7 +1629,7 @@ describe("ReviewPanel: review states", () => {
     it("start over is never the default: styled as dangerous, it says reviews already given no longer count", async () => {
       const review = finished();
       const { panel } = runningBrief(review);
-      button(panel, "Finish and hand to Loop router")!.click();
+      button(panel, "Finish v2…")!.click();
       expect(panel.textContent).toContain(
         "Start over with v2: stops everything, including approved stages, and runs the whole loop again. Reviews already given no longer count.",
       );
@@ -1634,7 +1639,7 @@ describe("ReviewPanel: review states", () => {
     });
     it("with one stage so far there is nothing to keep: no redo, only keep going or start over", () => {
       const { panel } = runningBrief(finished(), { stages: [stages[0]] });
-      button(panel, "Finish and hand to Loop router")!.click();
+      button(panel, "Finish v2…")!.click();
       expect(panel.querySelector("select.rv-redo-stage")).toBeNull();
       expect(button(panel, "Keep going")).toBeTruthy();
       expect(button(panel, "Start over with v2")).toBeTruthy();
@@ -1642,7 +1647,7 @@ describe("ReviewPanel: review states", () => {
     it("Cancel finishes nothing", () => {
       const review = finished();
       const { panel } = runningBrief(review);
-      button(panel, "Finish and hand to Loop router")!.click();
+      button(panel, "Finish v2…")!.click();
       button(panel, "Cancel")!.click();
       expect(review).not.toHaveBeenCalled();
       expect(panel.querySelector("select.rv-redo-stage")).toBeNull();

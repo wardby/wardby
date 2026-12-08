@@ -91,6 +91,8 @@ import {
   KEPT_RUNNING_TEXT,
   redoneHistoryText,
   finishThenHistoryText,
+  finishAsksFirstLabel,
+  finishAsksFirstText,
   redoneText,
   REDO_BUTTON_TEXT,
   REDO_FROM_TEXT,
@@ -566,8 +568,18 @@ export class ReviewPanel {
         },
       },
       icon("finish"),
-      finishAndHandText(router.name),
+      this.finishLabel(router.name),
     );
+  }
+
+  /**
+   * The draft's finish action (#721 R16 I4): "Finish and hand to <router>" where finishing routes now; "Finish v<n>…"
+   * where its step asks about a running project first, since Keep going hands nothing on.
+   */
+  private finishLabel(router: string): string {
+    return this.review.routing?.finishProject
+      ? finishAsksFirstLabel(this.review.currentVersion)
+      : finishAndHandText(router);
   }
 
   private renderBanner(): void {
@@ -1307,10 +1319,14 @@ export class ReviewPanel {
             "draft",
             "Not in review yet",
             partOf,
-            text(finishHandoffText(router.name)),
+            // One account of what finishing does (#721 R16 I4): with a project still running, the step asks first and
+            // Keep going hands nothing on, so no hand-off is promised.
+            r.routing?.finishProject
+              ? text(r.handAgainAfterEdit ?? finishAsksFirstText(r.currentVersion))
+              : text(finishHandoffText(router.name)),
             // Edited after a hand-off that started an agent (#721 R6-8): what finishing it again does.
-            r.handAgainAfterEdit ? text(r.handAgainAfterEdit) : null,
-            this.button(finishAndHandText(router.name), () => this.open("finish"), "primary", "finish"),
+            !r.routing?.finishProject && r.handAgainAfterEdit ? text(r.handAgainAfterEdit) : null,
+            this.button(this.finishLabel(router.name), () => this.open("finish"), "primary", "finish"),
             can.submit ? this.button(PICKER.start, () => void this.openSubmit(), "tonal", "send") : null,
           );
         }

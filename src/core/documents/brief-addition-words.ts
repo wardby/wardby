@@ -112,6 +112,15 @@ export function finishThenHistoryText(then: "keep" | "redo" | "start_over"): str
       : "and started over from it";
 }
 
+/**
+ * The finish action of a brief draft whose project still runs (#721 R16 I4): its step asks first, and Keep going (the
+ * default) hands nothing on, so the action says neither "hand to" nor what starts.
+ */
+export const finishAsksFirstLabel = (version: number): string => `Finish v${version}…`;
+/** What finishing that draft does, on its card when no fuller line says it (briefHeldDraftText ends the same way). */
+export const finishAsksFirstText = (version: number): string =>
+  `Finishing v${version} asks you first: keep going, redo from a stage, or start over from v${version}.`;
+
 /** A finish its owner kept the running project for: what its card says in place of a hand-off. */
 export const KEPT_RUNNING_TEXT = "Kept the earlier work running: nothing new started from this version.";
 
