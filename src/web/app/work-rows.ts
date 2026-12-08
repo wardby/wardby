@@ -1558,7 +1558,8 @@ export function renderProjectRow(p: ProjectRowView, nav: WorkNav, api?: WorkApi)
           data: { focusKey: `project:${p.id}` },
           onClick: navClick(nav, p.href),
         },
-        p.name,
+        // As on its project page: an issue's title as written, a set's name as words (D1, round 15).
+        p.issue ? p.name : readableSetName(p.name),
       ),
       p.issue
         ? h(

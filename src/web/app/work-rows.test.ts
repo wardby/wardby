@@ -1248,6 +1248,21 @@ describe("a Done projects row offers Reopen where its project page does (critic 
     expect(has(renderProjectRow(project(), nav, {} as WorkApi))).toBe(false);
     expect(has(renderProjectRow(project({ canReopen: true }), nav))).toBe(false);
   });
+
+  it("a project's name reads as words, as on its project page; an issue's title is kept as written", () => {
+    const name = (li: HTMLLIElement) => li.querySelector(".p-name")?.textContent;
+    expect(name(renderProjectRow(project({ name: "round15-loyalty-points-directions" }), nav))).toBe(
+      "round15 loyalty points directions",
+    );
+    expect(
+      name(
+        renderProjectRow(
+          project({ name: "Lead-to-cash", issue: { key: "PROJ-1", provider: "jira" } as ProjectRowView["issue"] }),
+          nav,
+        ),
+      ),
+    ).toBe("Lead-to-cash");
+  });
 });
 
 describe("rowDisplayName (#721 step C)", () => {
