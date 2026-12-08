@@ -931,6 +931,8 @@ describe("ReviewPanel: review states", () => {
       expect(lockBanner.hidden).toBe(false);
       expect(lockBanner.textContent).toBe(`This work was ${word}, so it can't be edited. Reopen project`);
       expect(lockBanner.querySelector("a")?.getAttribute("href")).toBe("/d/work/s1");
+      // Its reviewers who never answered are not "waiting" under "No one is asked any more" (#721 R15 1.5).
+      expect(document.querySelector(".rv-counts")?.textContent).not.toContain("waiting");
       // Never "Reopen it from Projects" without a link: no project to link, no promise.
       const bare = document.createElement("div");
       mountPanel({ state: "in_review", workEnded: ended }, vi.fn(), { lockBanner: bare });

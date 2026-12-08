@@ -121,6 +121,10 @@ describe("review model", () => {
     expect(counts).toBe("2 approved · 1 changes requested · 2 waiting");
     expect(verdictCountsText([rv({ verdict: "approved", current: true })])).toBe("1 approved");
     expect(verdictCountsText([rv({}), rv({})])).toBe("2 waiting");
+    // Stopped or done work asks no one (#721 R15 1.5): its unanswered reviewers are not "waiting".
+    expect(verdictCountsText([rv({ verdict: "approved", current: true }), rv({})], true)).toBe(
+      "1 approved · 1 no verdict",
+    );
   });
 
   it("words the banner: state, version, progress; forced; draft and archived", () => {

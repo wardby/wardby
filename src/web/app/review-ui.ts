@@ -786,7 +786,7 @@ export class ReviewPanel {
         : null;
     return [
       h("h3", { class: "rv-heading" }, "Reviewers"),
-      h("p", { class: "rv-counts muted" }, verdictCountsText(r.reviewers)),
+      h("p", { class: "rv-counts muted" }, verdictCountsText(r.reviewers, !!r.workEnded)),
       list,
       ...(toggle ? [toggle] : []),
       ...(r.finalApprover ? [h("div", { class: "rv-final" }, `Final approver: ${r.finalApprover.name}`)] : []),

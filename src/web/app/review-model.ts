@@ -1,5 +1,6 @@
 /** Review wording for the page (spec "Page"): pure, so it is unit-tested without a DOM. */
 import { IN_REVIEW_LEAD, namesText, REVIEW_AS_IS_EVENT_TEXT, REWRITE_EVENT_TEXT } from "../../core/work/state.js";
+import { NO_VERDICT_ENDED_TEXT } from "../../core/documents/reviewer-chip.js";
 import { optionFamily, optionGroup } from "../../core/documents/option-family.js";
 import { WORK_STATE_LABELS } from "../../core/documents/review-state.js";
 import type { SetKind } from "../../core/documents/choose-candidates.js";
@@ -176,14 +177,18 @@ export function pillParts(r: ReviewPayload): string[] {
 export const pillText = (r: ReviewPayload): string => pillParts(r).join(" · ");
 
 /** Every verdict on the current version, under the Reviewers heading (critic round 14): not only the approvals. */
-export function verdictCountsText(reviewers: readonly { verdict: string; current: boolean }[]): string {
+/**
+ * The Reviewers count line. On stopped or done work (`ended`) no one is asked any more (#721 R15 1.5): a reviewer who
+ * never answered counts as "no verdict", never "waiting".
+ */
+export function verdictCountsText(reviewers: readonly { verdict: string; current: boolean }[], ended = false): string {
   const approved = reviewers.filter((x) => x.current && x.verdict === "approved").length;
   const changes = reviewers.filter((x) => x.current && x.verdict === "changes_requested").length;
   const waiting = reviewers.length - approved - changes;
   return [
     approved ? `${approved} approved` : null,
     changes ? `${changes} changes requested` : null,
-    waiting ? `${waiting} waiting` : null,
+    waiting ? `${waiting} ${ended ? NO_VERDICT_ENDED_TEXT.toLowerCase() : "waiting"}` : null,
   ]
     .filter(Boolean)
     .join(" · ");
