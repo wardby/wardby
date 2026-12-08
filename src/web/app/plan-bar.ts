@@ -28,11 +28,10 @@ import {
   documentsApprovedText,
   isReviewState,
   stateBadgeDetail,
-  stateTextTone,
   WORK_STATE_LABELS,
 } from "../../core/documents/review-state.js";
 import { optionGroup } from "../../core/documents/option-family.js";
-import { setState } from "../../core/work/state.js";
+import { setState, stateTone } from "../../core/work/state.js";
 
 /**
  * A set's outcome once it has one, as its Work row reads it (core setState's summary): "Done", "Done · chose b", "Done ·
@@ -295,13 +294,9 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
       })(),
       d.pagePath ? h("span", { class: "plan-more", aria: { hidden: "true" } }, "›") : null,
     );
-    // The colour follows the words shown, so "Stopped" is never green (Impeccable b2).
-    const body = h(
-      "div",
-      { class: `plan-row tone-${stateTextTone(stateText)}${d.current ? " current" : ""}` },
-      link,
-      state,
-    );
+    // The colour is the state line's own (#721 R15 SC3), never read from the words: "Stopped" is never green.
+    const tone = d.removed ? "ended" : (d.stateTone ?? stateTone(d.reviewState));
+    const body = h("div", { class: `plan-row tone-${tone}${d.current ? " current" : ""}` }, link, state);
     return h("li", {}, d.removed ? h("s", {}, body) : body);
   };
   // The plan as an outline: plan.md, the alternatives (when the plan offers some), the other documents, and

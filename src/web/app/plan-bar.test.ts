@@ -47,9 +47,10 @@ describe("renderPlanBar", () => {
     expect(host.querySelector("button.plan-phone-toggle")?.getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("a row's colour follows its words, and a set a person stopped says Stopped, never an approval count (Impeccable b2, b3)", () => {
+  it("a row's colour is the state line's tone from the server, and a set a person stopped says Stopped, never an approval count (Impeccable b2, b3)", () => {
     const host = document.createElement("nav");
-    const stopped = { ...doc("a.md", "approved"), stateLabel: "Stopped" };
+    // The server sends the state line's label and tone together (documentStateLine): the row never reads the words.
+    const stopped = { ...doc("a.md", "approved"), stateLabel: "Stopped", stateTone: "ended" as const };
     renderPlanBar(host, {
       kind: "options",
       name: "directions",

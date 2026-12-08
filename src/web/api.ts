@@ -20,7 +20,7 @@ import { draftPartOf, partOfTitle } from "../core/documents/draft-part-of.js";
 import { handoffFacts, listedStateMarks } from "../core/documents/state-facts.js";
 import { briefHandoffs } from "../core/documents/brief-handoff.js";
 import { withProjectEnd } from "../core/documents/brief-project-end.js";
-import { documentStateLine } from "../core/work/state.js";
+import { documentStateLine, type StateTone } from "../core/work/state.js";
 import { planSetIsReport } from "../core/plans/report.js";
 import type { ServerResponse } from "node:http";
 import { atLeast } from "../core/grants.js";
@@ -318,6 +318,7 @@ async function endedBriefLabels(
   rows: readonly { id: string; setId: string | null; reviewState: string; planSetId: string | null }[],
   viewer: Viewer,
   labels: Map<string, string>,
+  tones: Map<string, StateTone>,
 ): Promise<void> {
   const finished = rows.filter((d) => d.reviewState === "finished" && d.setId === null && d.planSetId === null);
   if (!finished.length) return;
@@ -326,8 +327,11 @@ async function endedBriefLabels(
     finished.map((d) => ({ id: d.id, reviewState: "finished", setId: null, planSetId: null })),
   );
   for (const [id, handoff] of handoffs)
-    if ((await withProjectEnd(deps.db, handoff, viewer, deps.cipher)).projectDone)
-      labels.set(id, documentStateLine({ state: "finished", handoff: handoffFacts(handoff) }).label);
+    if ((await withProjectEnd(deps.db, handoff, viewer, deps.cipher)).projectDone) {
+      const line = documentStateLine({ state: "finished", handoff: handoffFacts(handoff) });
+      labels.set(id, line.label);
+      tones.set(id, line.tone);
+    }
 }
 
 /**
@@ -348,7 +352,7 @@ async function withBriefInput(
   });
   if (!row) return planSet;
   const marks = await listedStateMarks(deps.db, [{ id: brief.id, setId: row.setId, state: row.reviewState }]);
-  await endedBriefLabels(deps, [{ id: brief.id, ...row }], viewer, marks.labels);
+  await endedBriefLabels(deps, [{ id: brief.id, ...row }], viewer, marks.labels, marks.tones);
   return {
     ...planSet,
     inputs: [
@@ -361,6 +365,7 @@ async function withBriefInput(
         ...(marks.changesWaiting.has(brief.id) ? { changesWaiting: true as const } : {}),
         ...(marks.carried.has(brief.id) ? { carried: true as const } : {}),
         ...(marks.labels.has(brief.id) ? { stateLabel: marks.labels.get(brief.id)! } : {}),
+        ...(marks.tones.has(brief.id) ? { stateTone: marks.tones.get(brief.id)! } : {}),
       },
       ...inputs,
     ],
@@ -525,7 +530,7 @@ async function barInputs(
     deps.db,
     rows.map((d) => ({ id: d.id, setId: d.setId, state: d.reviewState })),
   );
-  await endedBriefLabels(deps, rows, viewer, marks.labels);
+  await endedBriefLabels(deps, rows, viewer, marks.labels, marks.tones);
   return {
     inputs: inputs.map((d) => ({
       ...d,
@@ -533,6 +538,7 @@ async function barInputs(
       ...(marks.changesWaiting.has(d.id) ? { changesWaiting: true as const } : {}),
       ...(marks.carried.has(d.id) ? { carried: true as const } : {}),
       ...(marks.labels.has(d.id) ? { stateLabel: marks.labels.get(d.id)! } : {}),
+      ...(marks.tones.has(d.id) ? { stateTone: marks.tones.get(d.id)! } : {}),
     })),
   };
 }
@@ -561,6 +567,7 @@ async function markChangesWaiting(
     ...(marks.changesWaiting.has(d.id) ? { changesWaiting: true as const } : {}),
     ...(marks.carried.has(d.id) ? { carried: true as const } : {}),
     ...(marks.labels.has(d.id) ? { stateLabel: marks.labels.get(d.id)! } : {}),
+    ...(marks.tones.has(d.id) ? { stateTone: marks.tones.get(d.id)! } : {}),
   }));
 }
 

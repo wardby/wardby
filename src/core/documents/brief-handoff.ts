@@ -51,6 +51,8 @@ export interface BriefHandoff {
   projectDone?: true;
   /** How it ended, in the project page's words (strip.ts stripEndText), when projectDone (#721 R15 1.3). */
   projectEnd?: string;
+  /** How it ended, as a kind (stripEndText `kind`): the sentence and colour read this, never the words. */
+  projectEndKind?: "done" | "stopped" | "ended";
   /** Who stopped it and why, as the project page says it (state.ts stoppedByText), when projectDone (#721 R15 1.8). */
   projectStop?: string;
   /**

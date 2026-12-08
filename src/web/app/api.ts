@@ -246,7 +246,14 @@ export interface ReviewPayload {
    * The one state line (#721 proposal 2, core work/state.ts documentStateLine): the label the pill, the banner and
    * every list show, and the review panel's one sentence. Older servers leave it out.
    */
-  stateLine?: { label: string; sentence: string | null; super: string; outcome: string | null };
+  stateLine?: {
+    label: string;
+    sentence: string | null;
+    super: string;
+    outcome: string | null;
+    /** Its colour (#721 R15 SC3): the pill, the banner's dot and the card read this. Older servers leave it out. */
+    tone?: "approved" | "review" | "changes" | "draft" | "ended" | "attention";
+  };
   /** Reject on an approved loop document: until when it is offered (#721 R8-3). Older servers leave it out. */
   rejectWindow?: string;
   /** Its work was stopped or marked done (#721 critic check G5): nothing is edited until it is reopened. */

@@ -62,6 +62,8 @@ export interface PlanSetPayload {
     carried?: true;
     /** The one state line's label (#721 proposal 2, core work/state.ts documentStateLine): shown as it is. */
     stateLabel?: string;
+    /** Its colour (StateLine.tone, #721 R15 SC3): the row reads this, never a match on the label. */
+    stateTone?: "approved" | "review" | "changes" | "draft" | "ended" | "attention";
   }>;
   /**
    * What the set's work was based on (set-inputs.ts): documents outside the set that its documents link to by page
@@ -81,6 +83,8 @@ export interface PlanSetPayload {
     carried?: true;
     /** The one state line's label (#721 proposal 2, core work/state.ts documentStateLine): shown as it is. */
     stateLabel?: string;
+    /** Its colour (StateLine.tone, #721 R15 SC3): the row reads this, never a match on the label. */
+    stateTone?: "approved" | "review" | "changes" | "draft" | "ended" | "attention";
   }>;
 }
 

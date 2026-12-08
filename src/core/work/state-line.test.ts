@@ -275,7 +275,15 @@ describe("a brief whose project ended reads the project's own end (#721 R15 1.3)
   const brief = (projectEnd: string) =>
     documentStateLine({
       state: "finished",
-      handoff: { router: "feature-router", started: "Directions", stageStarted: true, projectDone: true, projectEnd },
+      handoff: {
+        router: "feature-router",
+        started: "Directions",
+        stageStarted: true,
+        projectDone: true,
+        projectEnd,
+        // The kind as stripEndText gives it with these words.
+        projectEndKind: projectEnd === "Done" ? "done" : projectEnd === "Stopped" ? "stopped" : "ended",
+      },
     });
 
   it("says the same end as the project page: Done, Stopped, or Ended with its count", () => {
@@ -302,6 +310,7 @@ describe("a brief whose project ended reads the project's own end (#721 R15 1.3)
         stageStarted: true,
         projectDone: true,
         projectEnd: "Stopped",
+        projectEndKind: "stopped",
         projectStop: "Stopped by Frank Owner: not needed now.",
       },
     });
@@ -343,5 +352,44 @@ describe("the loop's last stage promises no window to the next stage (#721 R15 1
     const { verdictChangeText } = await import("./state.js");
     expect(verdictChangeText({ router, started: false, forced: false, inLoop: true })).toContain("next stage");
     expect(verdictChangeText({ router, started: false, forced: false, inLoop: true, lastStage: true })).toBeNull();
+  });
+});
+
+describe("the state line carries its tone, from the facts, never from its words (#721 R15 SC3)", () => {
+  const tone = (f: Parameters<typeof documentStateLine>[0]) => documentStateLine(f).tone;
+  it("each state has its colour", () => {
+    expect(tone({ state: "draft" })).toBe("draft");
+    expect(tone({ state: "in_review" })).toBe("review");
+    expect(tone({ state: "changes_requested" })).toBe("changes");
+    expect(tone({ state: "approved" })).toBe("approved");
+    expect(tone({ state: "rejected" })).toBe("ended");
+    expect(tone({ state: "archived" })).toBe("ended");
+    expect(tone({ state: "replaced", carried: true, carriedInto: "Critique" })).toBe("approved");
+    expect(tone({ state: "in_review", workState: "stopped" })).toBe("ended");
+    expect(tone({ state: "in_review", workState: "parked" })).toBe("ended");
+    expect(tone({ state: "in_review", workState: "completed" })).toBe("approved");
+    expect(tone({ state: "in_review", review: { router: "r", given: 1, total: 1, changesBy: ["Frankie"] } })).toBe(
+      "changes",
+    );
+  });
+  it("a hand-off that started nothing is amber; an ended project by how it ended, as a kind", () => {
+    const handoff = { router: "feature-router", started: null, stageStarted: false, nothing: true };
+    expect(tone({ state: "finished", handoff })).toBe("attention");
+    const ended = (projectEndKind: "done" | "stopped" | "ended", projectEnd: string) =>
+      documentStateLine({
+        state: "finished",
+        handoff: {
+          router: "r",
+          started: "Directions",
+          stageStarted: true,
+          projectDone: true,
+          projectEnd,
+          projectEndKind,
+        },
+      });
+    expect(ended("done", "Done").tone).toBe("approved");
+    expect(ended("ended", "Ended · 1 done, 1 stopped").tone).toBe("ended");
+    // The sentence follows the kind, not the words: a renamed end keeps its meaning.
+    expect(ended("stopped", "Halted").sentence).toContain("The project was stopped");
   });
 });

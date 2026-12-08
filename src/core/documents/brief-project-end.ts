@@ -25,7 +25,9 @@ export async function withProjectEnd(
   if (!project || projectOpen(project)) return handoff;
   handoff.projectDone = true;
   // The project page's own end words, so the brief says the same end (#721 R15 1.3).
-  handoff.projectEnd = stripEndText(project.strip.stages).text;
+  const end = stripEndText(project.strip.stages);
+  handoff.projectEnd = end.text;
+  handoff.projectEndKind = end.kind;
   // Who stopped it and why, as under the project page's strip (#721 R15 1.8): its newest stop. The reason was
   // redacted on read (park-reason.ts); without a cipher it is left out.
   const stop = project.sets

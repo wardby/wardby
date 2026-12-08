@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  stateTextTone,
   docStateWords,
   offersFinish,
   offersSubmit,
@@ -168,28 +167,5 @@ describe("actions that don't apply are not offered (#721 E2)", () => {
     expect(offersFinish({ state: "draft", can })).toBe(true);
     expect(offersFinish({ state: "draft", can, partOfRound: true })).toBe(false);
     expect(offersFinish({ state: "in_review", can })).toBe(false);
-  });
-});
-
-describe("stateTextTone: a state's colour follows the words shown (Impeccable b2)", () => {
-  it("ended work is muted, done is approved, a send-back is changes, waiting on people is review", () => {
-    expect(stateTextTone("Stopped")).toBe("ended");
-    expect(stateTextTone("Stopped · Carried into Critique")).toBe("ended");
-    expect(stateTextTone("Parked")).toBe("ended");
-    expect(stateTextTone("Removed")).toBe("ended");
-    expect(stateTextTone("Archived")).toBe("ended");
-    expect(stateTextTone("Not chosen")).toBe("ended");
-    expect(stateTextTone("Done · Declined")).toBe("ended");
-    expect(stateTextTone("Done · nothing accepted")).toBe("ended");
-    expect(stateTextTone("Done · Accepted")).toBe("approved");
-    expect(stateTextTone("Done")).toBe("approved");
-    expect(stateTextTone("Finished by author · QA: Pass")).toBe("approved");
-    expect(stateTextTone("Carried forward")).toBe("approved");
-    expect(stateTextTone("Working · changes requested")).toBe("changes");
-    expect(stateTextTone("Waiting · changes requested")).toBe("changes");
-    expect(stateTextTone("In review · 1 of 3 verdicts in")).toBe("review");
-    expect(stateTextTone("Waiting")).toBe("review");
-    expect(stateTextTone("Working")).toBe("draft");
-    expect(stateTextTone("With loop-critic")).toBe("draft");
   });
 });

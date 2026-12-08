@@ -148,7 +148,7 @@ export function buildStrip(input: { stages: StripInputStage[]; children: StripCh
  */
 export function stripEndText(
   all: (Pick<StripStage, "mark" | "sub"> & { label?: string | null; setId?: string | null })[],
-): { text: string; ended: boolean } {
+): { text: string; ended: boolean; kind: "done" | "stopped" | "ended" } {
   // Stages only: the brief leads the strip but is not a stage of the work, so it is never counted as done (R15-known-3).
   const stages = all.filter((s) => !(s.label === BRIEF_STAGE_LABEL && (s.setId ?? null) === null));
   // A stage built again reads "Built again" on its chip: counted under those words, never as "stopped" (#721 step C).
@@ -156,14 +156,14 @@ export function stripEndText(
   const done = stages.filter((s) => s.mark === "done").length;
   const again = stages.filter((s) => s.mark === "stopped" && rebuilt(s)).length;
   const stopped = stages.filter((s) => s.mark === "stopped" && !rebuilt(s)).length;
-  if (stopped === 0 && again === 0) return { text: "Done", ended: false };
-  if (done === 0 && again === 0) return { text: "Stopped", ended: true };
+  if (stopped === 0 && again === 0) return { text: "Done", ended: false, kind: "done" };
+  if (done === 0 && again === 0) return { text: "Stopped", ended: true, kind: "stopped" };
   const parts = [
     `${done} done`,
     ...(stopped || !again ? [`${stopped} stopped`] : []),
     ...(again ? [`${again} built again`] : []),
   ];
-  return { text: `Ended · ${parts.join(", ")}`, ended: true };
+  return { text: `Ended · ${parts.join(", ")}`, ended: true, kind: "ended" };
 }
 
 /**

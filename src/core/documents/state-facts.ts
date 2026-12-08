@@ -24,7 +24,14 @@ import { isEndedWork, isReviewState, reviewerCounts } from "./review-state.js";
 import { documentRouter } from "../review-routing/lineage.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { workingOnSets, type WorkingMark } from "../work/working.js";
-import { documentStateLine, nextLoopStage, stateBlock, type StateBlock, type StateFacts } from "../work/state.js";
+import {
+  documentStateLine,
+  nextLoopStage,
+  stateBlock,
+  type StateBlock,
+  type StateFacts,
+  type StateTone,
+} from "../work/state.js";
 
 export type ListedFacts = Omit<StateFacts, "state" | "label" | "partOf" | "acceptedByAgent" | "declinedBy">;
 
@@ -118,6 +125,7 @@ export const handoffFacts = (h: BriefHandoff): NonNullable<StateFacts["handoff"]
   stageStarted: h.started !== null,
   ...(h.projectDone ? { projectDone: true } : {}),
   ...(h.projectDone && h.projectEnd ? { projectEnd: h.projectEnd } : {}),
+  ...(h.projectDone && h.projectEndKind ? { projectEndKind: h.projectEndKind } : {}),
   ...(h.projectDone && h.projectStop ? { projectStop: h.projectStop } : {}),
   ...(h.redone ? { redone: h.redone } : {}),
 });
@@ -184,6 +192,8 @@ export async function listedStateLabels(
   db: PrismaClient,
   docs: readonly (Doc & Pick<StateFacts, "label" | "partOf" | "acceptedByAgent" | "declinedBy">)[],
   opts: Parameters<typeof listedStateFacts>[2] = {},
+  /** Filled with each label's colour (StateLine.tone), for a list that colours its labels. */
+  tones?: Map<string, StateTone>,
 ): Promise<Map<string, string>> {
   const facts = await listedStateFacts(
     db,
@@ -200,22 +210,21 @@ export async function listedStateLabels(
   const out = new Map<string, string>();
   for (const d of docs) {
     if (!isReviewState(d.state)) continue;
-    out.set(
-      d.id,
-      documentStateLine({
-        ...facts.get(d.id),
-        state: d.state,
-        label: d.label ?? null,
-        partOf:
-          d.partOf !== undefined
-            ? d.partOf
-            : partOf.has(d.id)
-              ? partOfTitle(partOf.get(d.id)!, (x) => listed.has(x))
-              : null,
-        acceptedByAgent: d.acceptedByAgent ?? null,
-        declinedBy: d.declinedBy ?? null,
-      }).label,
-    );
+    const line = documentStateLine({
+      ...facts.get(d.id),
+      state: d.state,
+      label: d.label ?? null,
+      partOf:
+        d.partOf !== undefined
+          ? d.partOf
+          : partOf.has(d.id)
+            ? partOfTitle(partOf.get(d.id)!, (x) => listed.has(x))
+            : null,
+      acceptedByAgent: d.acceptedByAgent ?? null,
+      declinedBy: d.declinedBy ?? null,
+    });
+    out.set(d.id, line.label);
+    tones?.set(d.id, line.tone);
   }
   return out;
 }
@@ -228,16 +237,22 @@ export async function listedStateLabels(
 export async function listedStateMarks(
   db: PrismaClient,
   docs: readonly (Doc & Pick<StateFacts, "label" | "partOf" | "acceptedByAgent" | "declinedBy">)[],
-): Promise<{ changesWaiting: Set<string>; carried: Set<string>; labels: Map<string, string> }> {
+): Promise<{
+  changesWaiting: Set<string>;
+  carried: Set<string>;
+  labels: Map<string, string>;
+  tones: Map<string, StateTone>;
+}> {
   const changesWaiting = await changesWaitingDocs(db, docs);
+  const tones = new Map<string, StateTone>();
   const [carried, labels] = await Promise.all([
     carriedInto(
       db,
       docs.filter((d) => d.state === "replaced").map((d) => d.id),
     ),
-    listedStateLabels(db, docs, { changesWaiting }),
+    listedStateLabels(db, docs, { changesWaiting }, tones),
   ]);
-  return { changesWaiting, carried: new Set(carried.keys()), labels };
+  return { changesWaiting, carried: new Set(carried.keys()), labels, tones };
 }
 
 /**

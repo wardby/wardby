@@ -81,6 +81,7 @@ import {
   doThisAfterText,
   dependentHoldText,
   routerDecidingNowText,
+  stateTone,
 } from "../../core/work/state.js";
 import {
   ADD_TO_BRIEF_TEXT,
@@ -111,7 +112,9 @@ function badgeChip(r: ReviewPayload): HTMLSpanElement {
   const handed = r.state === "finished" && r.routing?.handoff ? (r.stateLine?.sentence ?? null) : undefined;
   const detail = handed !== undefined ? handed : stateBadgeDetail(r.state, r.acceptedByAgent);
   const text = badgeText(r);
-  const chip = detailBadge(`chip review-chip state-${r.state}`, text, detail);
+  // Its colour is the state line's (#721 R15 SC3): a hand-off that started nothing is amber, never Finished's green.
+  const tone = r.stateLine?.tone ?? stateTone(r.state);
+  const chip = detailBadge(`chip review-chip state-${r.state} tone-${tone}`, text, detail);
   if (!detail) chip.title = text;
   return chip;
 }
@@ -549,7 +552,7 @@ export class ReviewPanel {
     const { banner } = this.host;
     clear(banner);
     // Ended work's class (critic round 13): its dot reads as stopped or done, never as the review state it ended in.
-    banner.className = `review-banner state-${r.state}${r.workEnded ? ` work-${r.workEnded}` : ""}`;
+    banner.className = `review-banner state-${r.state} tone-${r.stateLine?.tone ?? stateTone(r.state)}${r.workEnded ? ` work-${r.workEnded}` : ""}`;
     // The state's length (the pill's first part), for its floor in a narrow top bar (styles.css): never cut.
     const parts = pillParts(r);
     banner.style.setProperty("--status-ch", String(parts[0]?.length ?? 0));
