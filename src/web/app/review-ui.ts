@@ -141,6 +141,8 @@ import {
   showAllReviewersText,
   redoAskedText,
   ASK_TO_UNLOCK_BELOW,
+  APPROVED_CHANGE_WINDOW_TEXT,
+  changeWindowOpen,
   reviewerMayUnlock,
   askToReopen,
   REJECT_EXPLAIN,
@@ -431,6 +433,7 @@ export class ReviewPanel {
       declinedBy: r.declinedBy ?? null,
       acceptedByAgent: r.acceptedByAgent ?? null,
       reviewerMayUnlock: reviewerMayUnlock(r),
+      changeWindowOpen: changeWindowOpen(r),
       replacedBy: r.state === "replaced" ? (r.replacedBy ?? null) : null,
       ...(r.workEnded ? { workEnded: r.workEnded } : {}),
       ...(r.workRebuilt ? { rebuilt: true } : {}),
@@ -1328,7 +1331,16 @@ export class ReviewPanel {
         else if (r.routing?.router && (lastVerdict?.started || lastVerdict?.queued) && !r.forced)
           lines.push(text(decided ?? `${r.routing.router.name} decides what comes next.`));
         lines.push(
-          text(can.reopen ? "Nothing to do here." : reviewerMayUnlock(r) ? ASK_TO_UNLOCK_BELOW : ASK_TO_REOPEN),
+          text(
+            // While the change window is open (#721 R15 2.2): changeable, never "locked" beside "You can change this".
+            changeWindowOpen(r)
+              ? APPROVED_CHANGE_WINDOW_TEXT
+              : can.reopen
+                ? "Nothing to do here."
+                : reviewerMayUnlock(r)
+                  ? ASK_TO_UNLOCK_BELOW
+                  : ASK_TO_REOPEN,
+          ),
         );
         return card("done", "Accepted", ...lines);
       }
