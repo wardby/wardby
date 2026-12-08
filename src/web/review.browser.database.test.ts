@@ -736,7 +736,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         expect(await o.locator(".plan-rail").isVisible()).toBe(true);
         expect((await o.locator(".main > .stage").boundingBox())!.width).toBeGreaterThanOrEqual(560);
         // A phone: the set is one line; a tap opens the list in the page, which never scrolls sideways (#721 c5).
-        await o.setViewportSize({ width: 390, height: 800 });
+        await o.setViewportSize({ width: 390, height: 600 });
         const phoneToggle = o.locator(".plan-phone-toggle");
         expect(await phoneToggle.isVisible()).toBe(true);
         expect(await o.locator(".plan-rail .plan-chips").first().isVisible()).toBe(false);
@@ -746,6 +746,17 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           .locator("html")
           .evaluate((root) => [root.scrollWidth, root.ownerDocument.defaultView!.innerWidth]);
         expect(scroll).toBeLessThanOrEqual(inner);
+        // Open, the list grows to its content in the page: no box inside it scrolls (#721 D2, step C).
+        const boxed = await o
+          .locator(".plan-rail")
+          .evaluate((rail) =>
+            [rail, ...rail.querySelectorAll("*")].some(
+              (el) =>
+                el.scrollHeight > el.clientHeight + 1 &&
+                ["auto", "scroll"].includes(el.ownerDocument.defaultView!.getComputedStyle(el).overflowY),
+            ),
+          );
+        expect(boxed).toBe(false);
         await phoneToggle.click();
         // A cut title and crumbs keep their whole text on hover.
         const titleEl = o.locator(".topbar .crumbs .title");
@@ -1082,7 +1093,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const a = await open(d.cookie, d.documentId);
       await a.getByRole("tab", { name: "Review" }).click();
       const verdicts = a.locator(".rv-panel .rv-verdict");
-      // The verdict row's ⓘ is a 26px icon, and folding it never adds a row (#721 4f).
+      // The verdict card's ⓘ is 26px tall, and folding it never moves it (#721 4f, step C).
       const toggle = a.getByRole("button", { name: "Explanations for the verdict buttons" });
       await toggle.waitFor();
       const tBox = (await toggle.boundingBox())!;
@@ -1091,6 +1102,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const folded = a.getByRole("button", { name: "Explanations for the verdict buttons" });
       await expect.poll(() => folded.getAttribute("aria-expanded")).toBe("false");
       expect(Math.abs((await folded.boundingBox())!.y - tBox.y)).toBeLessThanOrEqual(1);
+      // Folded, it still says what it is in words, like the owner's ⓘ: never a bare icon (#721 step C).
+      expect((await folded.innerText()).trim()).toBe("Explanations");
       await folded.click();
       // A reason typed in the labelled note box is sent at once with Request changes (#721 RQ).
       await verdicts.getByLabel("Your note (optional): sent with your verdict").fill("Say why");

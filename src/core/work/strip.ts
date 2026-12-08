@@ -146,12 +146,20 @@ export function buildStrip(input: { stages: StripInputStage[]; children: StripCh
  * How a finished strip ended (#721 4f): "Done" only when every stage is done; "Stopped" when every stage was stopped;
  * otherwise "Ended · 1 done, 2 stopped". `ended` is true unless every stage is done (shown muted, never green).
  */
-export function stripEndText(stages: Pick<StripStage, "mark">[]): { text: string; ended: boolean } {
+export function stripEndText(stages: Pick<StripStage, "mark" | "sub">[]): { text: string; ended: boolean } {
+  // A stage built again reads "Built again" on its chip: counted under those words, never as "stopped" (#721 step C).
+  const rebuilt = (s: Pick<StripStage, "sub">) => s.sub === REBUILT_STAGE_TEXT || s.sub === REBUILDING_STAGE_TEXT;
   const done = stages.filter((s) => s.mark === "done").length;
-  const stopped = stages.filter((s) => s.mark === "stopped").length;
-  if (stopped === 0) return { text: "Done", ended: false };
-  if (done === 0) return { text: "Stopped", ended: true };
-  return { text: `Ended · ${done} done, ${stopped} stopped`, ended: true };
+  const again = stages.filter((s) => s.mark === "stopped" && rebuilt(s)).length;
+  const stopped = stages.filter((s) => s.mark === "stopped" && !rebuilt(s)).length;
+  if (stopped === 0 && again === 0) return { text: "Done", ended: false };
+  if (done === 0 && again === 0) return { text: "Stopped", ended: true };
+  const parts = [
+    `${done} done`,
+    ...(stopped || !again ? [`${stopped} stopped`] : []),
+    ...(again ? [`${again} built again`] : []),
+  ];
+  return { text: `Ended · ${parts.join(", ")}`, ended: true };
 }
 
 /** A stage a redo stopped, on the strip (critic round 13): being built again, then built again once its copy is written. */

@@ -277,7 +277,7 @@ export function attachDialog(api: WorkApi, row: WorkRowView, done: () => void): 
   openDialog({
     title: "Attach to issue",
     body: [
-      h("p", { class: "dlg-what" }, row.title),
+      h("p", { class: "dlg-what" }, rowDisplayName(row)),
       h("label", { attrs: { for: inputId } }, "Issue key"),
       input,
       h("p", { class: "muted dlg-hint", attrs: { id: hintId } }, "A Jira key such as PROJ-123, or owner/repo#12."),
@@ -304,7 +304,7 @@ export function detachDialog(api: WorkApi, row: WorkRowView, done: () => void): 
         "p",
         {},
         "Detach ",
-        h("b", {}, row.title),
+        h("b", {}, rowDisplayName(row)),
         " from ",
         h("b", {}, issue.key),
         "? Wardby won't attach it to that issue again by itself.",
@@ -361,7 +361,8 @@ export function workStateDialog(
       h("p", { class: "muted dlg-hint", attrs: { id: `${inputId}-hint` } }, `At most ${MAX_REASON} characters.`),
     ],
     submitLabel: word,
-    danger: true,
+    // Stop is the one to think twice about; Park is undone by Unpark, so it is not red (#721 step C).
+    danger: state === "stopped",
     onSubmit: async () => {
       if (!reasonOk(reason.value))
         throw new WorkInputError(workErrorMessage(new ApiError("work_reason_required", 400)));
@@ -581,14 +582,20 @@ export function openWorkButton(
  * Mark done (#721 recovery 4), on a set row ("Mark done") and an issue's page ("Mark project done"): opens its dialog,
  * whose reason is optional. Offered only where the server lets it apply (canComplete).
  */
-export function markDoneButton(scope: MarkDoneScope, focusKey: string, onClick: () => void): HTMLButtonElement {
+export function markDoneButton(
+  scope: MarkDoneScope,
+  focusKey: string,
+  onClick: () => void,
+  /** At the project page's head: a whole pill there; quiet on rows and cards, beside live work (#721 step C). */
+  pageHead = false,
+): HTMLButtonElement {
   const { label, help } = MARK_DONE_TEXT[scope];
   return h(
     "button",
     {
       type: "button",
-      // A project's wrap-up is a whole pill at its page's head (#721 4f); a set row keeps the quiet labelled icon.
-      class: scope === "set" ? "w-icon-btn w-labeled-btn w-mark-done" : "pill neutral w-mark-done",
+      // A project's wrap-up is a whole pill at its page's head (#721 4f); rows and cards keep the quiet labelled icon.
+      class: pageHead ? "pill neutral w-mark-done" : "w-icon-btn w-labeled-btn w-mark-done",
       title: help,
       aria: { label, description: help },
       data: { focusKey },
@@ -781,6 +788,15 @@ function indexTitle(t: { stage: string; setName: string | null }, fullName: stri
   ];
 }
 
+/**
+ * A row's name as people read it, for dialogs (#721 step C): the Work index's name, the feature with its stage for work
+ * started from a brief, else the set name with its slug as words.
+ */
+export function rowDisplayName(row: Pick<WorkRowView, "title" | "stage" | "feature">): string {
+  if (row.feature) return row.stage ? `${row.feature} · ${row.stage}` : row.feature;
+  return readableSetName(row.title);
+}
+
 /** One set (or a document outside a set): title, issue, state, working, agent, waiting on, last change. */
 export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   const docsId = `docs-${row.id}`;
@@ -810,8 +826,12 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       .split(/[\s\-_.:/]+/)
       .filter(Boolean)
       .join(" ");
-  const secondaryName =
-    titled.setName && !sameWords(shownName(titled.setName), titled.title) ? shownName(titled.setName) : null;
+  // On the issue view, the set name beside its stage, less the page's shared prefix, drops a trailing repeat of the
+  // stage; on a project named after its brief there is none, as the page already names the feature (#721 step C).
+  const shownFull = titled.setName && !(ctx.stageTitles && row.feature) ? shownName(titled.setName) : null;
+  const staged2 = shownFull && row.stage ? indexStageTitle({ title: shownFull, stage: row.stage }) : null;
+  const besideStage = staged2 ? staged2.setName : shownFull;
+  const secondaryName = besideStage && !sameWords(besideStage, titled.title) ? besideStage : null;
   const key = (control: string) => ({ focusKey: `row:${row.id}:${control}` });
   const open = ctx.expanded.has(row.id);
   const confirming = ctx.confirming ?? new Set<string>();
@@ -1364,7 +1384,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
           actions,
           ...parkStopButtons(
             (control) => key(control).focusKey,
-            (state) => workStateDialog(ctx.api, { setId: row.id }, state, row.title, () => ctx.nav.refresh()),
+            (state) => workStateDialog(ctx.api, { setId: row.id }, state, rowDisplayName(row), () => ctx.nav.refresh()),
           ),
         );
       // Nothing in it waits on anyone: it can be marked done (#721 recovery 4), as Finished.
@@ -1372,7 +1392,14 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         append(
           actions,
           markDoneButton("set", key("mark-done").focusKey, () =>
-            markDoneDialog(ctx.api, { setId: row.id }, row.title, "set", () => ctx.nav.refresh(), row.nextStageWriter),
+            markDoneDialog(
+              ctx.api,
+              { setId: row.id },
+              rowDisplayName(row),
+              "set",
+              () => ctx.nav.refresh(),
+              row.nextStageWriter,
+            ),
           ),
         );
     }

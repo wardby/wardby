@@ -149,7 +149,20 @@ describe("stage titles on the work index", () => {
       stageTitles: true,
     });
     expect(el.querySelector(".w-title")?.getAttribute("title")).toBe("Set: card-on-file-checkout-build");
-    expect(el.querySelector(".w-set-name")?.textContent).toBe("card on file checkout build");
+    // Beside the stage, the set name without the stage repeated at its end (#721 step C).
+    expect(el.querySelector(".w-set-name")?.textContent).toBe("card on file checkout");
+  });
+  it("on a project named after its brief, a row shows its stage alone: the page already names the feature", () => {
+    const el = renderRow(
+      row({
+        title: "round13-weekend-delivery-slots-directions",
+        stage: "Directions",
+        feature: "weekend delivery slots",
+      }),
+      { ...ctx(), stageTitles: true },
+    );
+    expect(el.querySelector(".w-title")?.textContent).toBe("Directions");
+    expect(el.querySelector(".w-set-name")).toBeNull();
   });
 });
 
@@ -1234,5 +1247,40 @@ describe("a Done projects row offers Reopen where its project page does (critic 
     const has = (li: HTMLLIElement) => [...li.querySelectorAll("button")].some((b) => b.textContent === label);
     expect(has(renderProjectRow(project(), nav, {} as WorkApi))).toBe(false);
     expect(has(renderProjectRow(project({ canReopen: true }), nav))).toBe(false);
+  });
+});
+
+describe("rowDisplayName (#721 step C)", () => {
+  it("names a row as the Work index does: the feature and stage, else the set name in words", async () => {
+    const { rowDisplayName } = await import("./work-rows.js");
+    expect(rowDisplayName(row({ title: "r-critique", stage: "Critique", feature: "saved card reminders" }))).toBe(
+      "saved card reminders · Critique",
+    );
+    expect(rowDisplayName(row({ title: "card-on-file-checkout", stage: null }))).toBe("card on file checkout");
+  });
+});
+
+describe("markDoneButton weight (#721 step C)", () => {
+  it("is a whole pill only at the project page's head; on rows and cards it stays quiet", async () => {
+    const { markDoneButton } = await import("./work-rows.js");
+    expect(markDoneButton("chain", "k", () => undefined).className).not.toContain("pill");
+    expect(markDoneButton("chain", "k", () => undefined, true).className).toContain("pill neutral");
+  });
+});
+
+describe("Park and Stop dialogs (#721 step C)", () => {
+  it("Park confirms in the primary style (Unpark undoes it); Stop in red", async () => {
+    const { workStateDialog } = await import("./work-rows.js");
+    // jsdom has no modal dialogs: open it as a plain one.
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+    document.body.replaceChildren();
+    workStateDialog({} as never, { setId: "s" }, "parked", "gift wrap · Directions", () => undefined);
+    expect(document.querySelector("button[type=submit]")?.className).toBe("pill primary");
+    document.body.replaceChildren();
+    workStateDialog({} as never, { setId: "s" }, "stopped", "gift wrap · Directions", () => undefined);
+    expect(document.querySelector("button[type=submit]")?.className).toBe("pill danger");
+    document.body.replaceChildren();
   });
 });

@@ -323,8 +323,11 @@ export class WorkProject {
         actions: h(
           "div",
           { class: "w-actions p-head-actions" },
-          markDoneButton("chain", "chain-mark-done", () =>
-            markDoneDialog(this.api, { work: p.id }, p.name, "chain", () => this.nav.refresh()),
+          markDoneButton(
+            "chain",
+            "chain-mark-done",
+            () => markDoneDialog(this.api, { work: p.id }, readableSetName(p.name), "chain", () => this.nav.refresh()),
+            true,
           ),
         ),
       };
@@ -362,10 +365,14 @@ export class WorkProject {
       // Nothing in the project waits on anyone: Mark project done (#721 recovery 4) comes first; Stop stays.
       if (park.canComplete)
         actions.push(
-          markDoneButton("issue", "issue-mark-done", () =>
-            markDoneDialog(this.api, { workItemId: park.workItemId }, p.issue?.key ?? p.name, "issue", () =>
-              this.nav.refresh(),
-            ),
+          markDoneButton(
+            "issue",
+            "issue-mark-done",
+            () =>
+              markDoneDialog(this.api, { workItemId: park.workItemId }, p.issue?.key ?? p.name, "issue", () =>
+                this.nav.refresh(),
+              ),
+            true,
           ),
         );
       actions.push(

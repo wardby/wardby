@@ -1137,7 +1137,8 @@ img.ProseMirror-separator {
      state (--status-ch, the first part's length, set by review-ui; at most 13rem): "Stopped" and "In review" always
      show whole (critic rounds 13 and 14). The full text is on hover. A narrow screen wraps the top bar (900px). */
   flex-shrink: 4;
-  min-width: min(calc(var(--status-ch, 0) * 0.95ch + 2.4rem), 13rem);
+  /* The state's characters plus the pill's dot, padding, border and ›, so the state never ends in "…" (#721 step C). */
+  min-width: min(calc(var(--status-ch, 0) * 1ch + 3.4rem), 14rem);
   padding: 0;
   border: 0;
   background: transparent;
@@ -1339,9 +1340,12 @@ img.ProseMirror-separator {
   .plan-rail.phone-shut > :not(.plan-phone-toggle) {
     display: none;
   }
-  /* Open, the list is part of the page's flow: no scroll box inside a scroll box. */
-  .main > .plan-rail:not([hidden]) {
+  /* Open, the list is part of the page's flow: no scroll box inside a scroll box (#721 D2). As specific as the
+     mid-size rule that caps the rail at 38vh, so it wins here. */
+  .main > .plan-rail:not([hidden]),
+  .main:has(> .plan-rail:not([hidden])) > .plan-rail {
     max-height: none;
+    overflow-y: visible;
   }
   .plan-rail .plan-count {
     display: none;
@@ -1804,9 +1808,12 @@ button.link.rv-explain-toggle.folded {
 button.link.rv-explain-toggle:hover {
   background: color-mix(in srgb, var(--accent) 16%, var(--surface));
 }
-/* In the verdict row the folded ⓘ stays an icon (its name is its label and tooltip): folding never adds a row. */
-.rv-actions button.link.rv-explain-toggle.folded span {
-  display: none;
+/* The verdict card's ⓘ has a line of its own, at its right end: folded, it keeps its word, like the owner's, and never
+   moves (#721 step C). */
+.rv-explain-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.35rem;
 }
 .rv-actions button.link.rv-explain-toggle {
   height: 26px;
@@ -2567,6 +2574,10 @@ button.ic-chip .icon {
   color: var(--muted);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* "Next: …" gives way before the status pill: the pill is the page's state (#721 step C). */
+.topbar .next-stage {
+  flex-shrink: 6;
 }
 /* "v<n> is new: show what changed" (D4). */
 .topbar .new-version {

@@ -6,7 +6,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-const css = ["styles.css", "work.css"].map((f) => readFileSync(new URL(`./app/${f}`, import.meta.url), "utf8")).join("\n");
+const css = ["styles.css", "work.css"]
+  .map((f) => readFileSync(new URL(`./app/${f}`, import.meta.url), "utf8"))
+  .join("\n");
 
 const ROW = `<div class="work-panel"><ul class="w-rows"><li class="w-row"><div class="w-line">
   <span class="w-title">Directions</span>
@@ -49,6 +51,58 @@ describe.skipIf(!existsSync(chromium.executablePath()))("work row layout (browse
     const li = await page.locator(".recent li").first().boundingBox();
     const chip = await page.locator(".recent-item").first().boundingBox();
     expect(Math.abs(li!.width - chip!.width)).toBeLessThan(1);
+    await page.close();
+  }, 60_000);
+
+  it("dialog buttons are the 34px dialog size (DESIGN)", async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.setContent(
+      `<!doctype html><style>${css}</style><dialog open class="dlg"><div class="dlg-actions">` +
+        `<button class="pill neutral">Cancel</button><button class="pill primary">Park</button></div></dialog>`,
+    );
+    for (const b of await page.locator(".dlg-actions button").all())
+      expect(Math.round((await b.boundingBox())!.height)).toBe(34);
+    await page.close();
+  }, 60_000);
+
+  it("the No longer needed fold looks like the other folds: sentence case, same size (#721 step C)", async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.setContent(
+      `<!doctype html><style>${css}</style><main class="main"><div class="work-panel">` +
+        `<div class="fold"><button class="fold-toggle" id="a">Done projects <span class="count">3</span></button></div>` +
+        `<section class="w-closed"><button class="fold-toggle" id="b">No longer needed <span class="count">2</span></button>` +
+        `<span class="w-quiet-note muted">Reviews whose work was stopped.</span></section></div></main>`,
+    );
+    const style = (sel: string) =>
+      page.locator(sel).evaluate((el) => {
+        const cs = el.ownerDocument.defaultView!.getComputedStyle(el);
+        return { size: cs.fontSize, transform: cs.textTransform };
+      });
+    expect(await style("#b")).toEqual(await style("#a"));
+    expect(
+      await page.locator(".w-quiet-note").evaluate((el) => el.ownerDocument.defaultView!.getComputedStyle(el).fontSize),
+    ).toBe("11.48px");
+    await page.close();
+  }, 60_000);
+
+  it("shrunk to its floor, the top bar's status still shows its whole state (#721 step C)", async () => {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+    await page.setContent(
+      `<!doctype html><style>${css}</style><header class="topbar">` +
+        `<nav class="crumbs"><a class="crumb" href="#">Work</a><span class="title">Brief: saved card reminders</span></nav>` +
+        `<a class="next-stage based-on" href="#">Next: Critique: saved card reminders critique</a>` +
+        `<div class="review-banner state-finished" style="--status-ch:10; flex: 0 0 0px"><button class="rb-status"><span class="rb-text">` +
+        `<span class="rb-part">Handed off</span><span class="rb-part"> · Critique built again</span></span>` +
+        `<span class="rb-more">›</span></button></div>` +
+        `<div class="group page-actions"><button>Wide view</button><button>Share</button><button>Comment</button>` +
+        `<button>Help</button></div><span class="save">Saved</span><div class="account"><button>D</button></div></header>`,
+    );
+    // The state (the first part) is never cut short with an ellipsis.
+    const cut = await page
+      .locator(".rb-part")
+      .first()
+      .evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(cut).toBeLessThanOrEqual(0);
     await page.close();
   }, 60_000);
 

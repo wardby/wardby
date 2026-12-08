@@ -638,6 +638,11 @@ a.c-link:hover .c-title {
   gap: 0.5rem;
   margin-top: 0.4rem;
 }
+/* Dialog buttons at DESIGN's dialog size, not the 26px row size (#721 step C). */
+.dlg-actions .pill {
+  height: 34px;
+  padding: 0 14px;
+}
 
 /* Row actions: per document (Approve vN, Open to review) and the Archive confirm. */
 .w-doc-actions {
@@ -1186,18 +1191,12 @@ button.w-more-docs {
   margin: 0;
 }
 .w-quiet-note {
-  font-size: 0.78rem;
+  font-size: 0.82rem;
 }
-/* No longer needed (#721 4d): a fold styled as the other quiet headings; its rows are quieter still. */
+/* No longer needed (#721 4d): the same fold as Done projects and Stopped (#721 step C), a 44px target; its rows are
+   quieter still. */
 .w-closed .fold-toggle {
-  font-size: 0.78rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   min-height: 2.75rem;
-}
-.w-closed .fold-toggle .count {
-  text-transform: none;
-  font-weight: 400;
 }
 .w-closed-row .p-name {
   font-weight: 400;

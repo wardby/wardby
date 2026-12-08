@@ -1167,8 +1167,10 @@ export class ReviewPanel {
         h("span", { class: "rv-help-line", attrs: { id: `rv-help-verdict-${i}` } }, line),
       );
       const foldable = lines.filter((_, i) => i === 0 || (i === 1 && !router));
+      // The ⓘ on a line of its own above the lines it folds: its word always fits, and folding moves nothing (#721
+      // step C).
       const toggle = this.explainToggle("verdict", foldable);
-      if (toggle) row.append(toggle);
+      if (toggle) box.append(h("div", { class: "rv-explain-row" }, toggle));
       box.append(h("p", { class: "rv-verdict-help muted" }, ...lines));
     }
     return box;

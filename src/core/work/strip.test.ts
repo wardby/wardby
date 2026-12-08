@@ -314,3 +314,30 @@ describe("workingOnRebuilt", () => {
     ).toEqual([router, own]);
   });
 });
+
+describe("stripEndText counts with the stages' own words (#721 step C)", () => {
+  it("a stage built again is counted as built again, not as stopped", async () => {
+    const { stripEndText } = await import("./strip.js");
+    expect(
+      stripEndText([
+        { mark: "done", sub: "Done" },
+        { mark: "stopped", sub: "Stopped" },
+        { mark: "stopped", sub: REBUILT_STAGE_TEXT },
+        { mark: "stopped", sub: "Stopped" },
+      ]).text,
+    ).toBe("Ended · 1 done, 2 stopped, 1 built again");
+    // No "0 stopped" when the only stopped stage was built again.
+    expect(
+      stripEndText([
+        { mark: "done", sub: "Done" },
+        { mark: "stopped", sub: REBUILT_STAGE_TEXT },
+      ]).text,
+    ).toBe("Ended · 1 done, 1 built again");
+    expect(
+      stripEndText([
+        { mark: "done", sub: "Done" },
+        { mark: "stopped", sub: "Stopped" },
+      ]).text,
+    ).toBe("Ended · 1 done, 1 stopped");
+  });
+});
