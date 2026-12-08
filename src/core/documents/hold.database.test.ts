@@ -375,7 +375,7 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
 
     const rewriting = await getReviewView(db, d, as(owner), cipher);
     expect(rewriting.stateLine?.label).toBe(rewritingLabel());
-    expect(rewriting.stateLine?.sentence).toContain(`${agentName} is rewriting this from`);
+    expect(rewriting.stateLine?.sentence).toContain("Being rewritten from");
     expect(JSON.stringify(reviewPayload(rewriting))).not.toContain(SECRET);
     expect((await waiting(owner)).summary?.held?.some((a) => a.documentId === d)).toBe(false);
 

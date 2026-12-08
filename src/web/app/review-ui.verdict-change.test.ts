@@ -159,7 +159,7 @@ describe("ReviewPanel: the next stage written from another version (#721 R6-3)",
       stageFrom: { title: null, agent: "frank-critic", owner: null, from: 1, status: "writing" },
     });
     expect(panel.querySelector(".rv-stage-from")?.textContent).toBe(
-      "frank-critic is writing the next stage from v1, not this v2: it does not wait for your review. Once it's in review it goes on hold for its owner, who decides whether it is rewritten from v2.",
+      "The next stage is being written from v1, not this v2: it does not wait for your review. Once it's in review it goes on hold for its owner, who decides whether it is rewritten from v2.",
     );
   });
 });

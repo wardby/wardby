@@ -149,7 +149,7 @@ The line is about the work and the people. Which agent the router started is in 
 - A document [on hold](hold-and-rerun.md) waits on its owner, not its reviewers (they are not asked): **On hold · input changed · waiting for _owner_** (**· waiting for you** when it is yours).
 - It reads the same on the Projects tab and a feature's row.
 - A feature with a document of yours on hold is in your list, never under **Your projects in progress**.
-- While its agent rewrites it, the row waits on that agent, **With loop-critic · rewriting**, as the document's badge says. The feature is back under **Your projects in progress** until the run ends.
+- While its agent rewrites it, the row waits on that agent, **Being rewritten**, as the document's badge says. The feature is back under **Your projects in progress** until the run ends.
 
 ### Review order
 

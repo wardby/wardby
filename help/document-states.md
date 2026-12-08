@@ -85,16 +85,16 @@ stateDiagram-v2
 
 Each stored state and the badge people see:
 
-| State (`reviewState`) | Badge                                                                                                                  |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `draft`               | Working (Part of _the document in review_ when its set has moved on)                                                   |
-| `in_review`           | Waiting (In review · _n_ of _m_ verdicts in on a routed document)                                                      |
-| `changes_requested`   | Working · changes requested (In review · _n_ of _m_ verdicts in while a routed round is open; With _agent_ · revising) |
-| `approved`            | Done · Accepted (Done · Accepted by agent _name_ when an agent closed a gate)                                          |
-| `rejected`            | Done · Declined (Not chosen when another option was chosen)                                                            |
-| `finished`            | Finished by author                                                                                                     |
-| `replaced`            | Done · Replaced by _the newer document_ (Carried into _it_ after a stage close; Carried forward in lists)              |
-| `archived`            | Archived                                                                                                               |
+| State (`reviewState`) | Badge                                                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `draft`               | Working (Part of _the document in review_ when its set has moved on)                                         |
+| `in_review`           | Waiting (In review · _n_ of _m_ verdicts in on a routed document)                                            |
+| `changes_requested`   | Working · changes requested (In review · _n_ of _m_ verdicts in while a routed round is open; Being revised) |
+| `approved`            | Done · Accepted (Done · Accepted by agent _name_ when an agent closed a gate)                                |
+| `rejected`            | Done · Declined (Not chosen when another option was chosen)                                                  |
+| `finished`            | Finished by author                                                                                           |
+| `replaced`            | Done · Replaced by _the newer document_ (Carried into _it_ after a stage close; Carried forward in lists)    |
+| `archived`            | Archived                                                                                                     |
 
 A loop label is shown after the badge ("Finished by author · QA: Fail"), except on stopped or done work: a draft of a stopped stage reads **Stopped**, never "Stopped · carried into critique".
 
@@ -116,9 +116,9 @@ same function. The naming table:
 | Routed, every verdict in, settle window                         | In review · all verdicts in                                             | _router_ starts in about a minute.                                                                             |
 | Routed, every verdict in, router deciding                       | In review · all verdicts in                                             | Choosing what starts next…                                                                                     |
 | Routed, every verdict in, one asked for changes                 | In review · changes requested by _name_                                 | _router_ starts in about a minute. (then Choosing what starts next…)                                           |
-| Routed, the router started the next stage's agent               | In review · all verdicts in                                             | loop-critic is writing the Critique · started 2 min ago.                                                       |
-| Sent back by the router, its agent revising                     | With loop-explorer · revising                                           | loop-explorer is working · started 1 min ago.                                                                  |
-| A draft an agent is writing                                     | With _agent_                                                            | _agent_ is working · started _n_ min ago.                                                                      |
+| Routed, the router started the next stage's agent               | In review · all verdicts in                                             | The Critique is being written · started 2 min ago.                                                             |
+| Sent back by the router, its agent revising                     | Being revised                                                           | Being written · started 1 min ago.                                                                             |
+| A draft an agent is writing                                     | Being written                                                           | Being written · started _n_ min ago.                                                                           |
 | Stage closed and carried                                        | Carried into Critique                                                   | Its points continue in the Critique. This document will not be revised.                                        |
 | A draft beside the document its set is reviewed through         | Part of Directions overview                                             | Reviewed through Directions overview.                                                                          |
 | A finished brief handed to its router                           | Sent on                                                                 | Choosing what starts next…                                                                                     |
@@ -127,13 +127,13 @@ same function. The naming table:
 | The brief once the project it started has ended                 | The project page's end: Done, Stopped, or Ended · _n_ done, _m_ stopped | It started the Directions. The project is done (or was stopped, or has ended): nothing more starts from it.    |
 | The brief's router ran and started no agent                     | Sent on                                                                 | _router_ ran and started no agent.                                                                             |
 | In review, an input changed after it was written                | On hold · input changed                                                 | On hold: Directions overview changed after this was written (v2 → v3).                                         |
-| On hold, its agent rewriting it                                 | With loop-critic · rewriting                                            | loop-critic is rewriting this from Directions overview v3 · started 2 min ago.                                 |
+| On hold, its agent rewriting it                                 | Being rewritten                                                         | Being rewritten from Directions overview v3 · started 2 min ago.                                               |
 | Work a person marked done (Mark project done, a finished stage) | Done                                                                    | Wrapped up by _name_. No one is asked any more.                                                                |
 | Work a person stopped                                           | Stopped                                                                 | Stopped by _name_: _reason_. No one is asked any more.                                                         |
 | Either, while the document's review was still open              | Finished, or Stopped                                                    | No one is asked any more: open reviews are no longer needed.                                                   |
 | Nothing happening, the router declares a later stage            | (the state's own label)                                                 | Usually next in this loop: Critique.                                                                           |
 
-"With _agent_" is only ever on the document that agent is writing or
+"Being written" is only ever on the document an agent is writing or
 revising: the reviewed document keeps "In review · all verdicts in" while the
 next stage's agent writes the next document. "Working" means an agent's run or
 the author's own work is in progress; "changes requested" is a state only when

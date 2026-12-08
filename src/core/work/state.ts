@@ -1557,7 +1557,7 @@ export const rewritingText = (h: HoldFacts & { rewriting: { name: string; starte
     : names.length === 1 && names[0]
       ? names[0]
       : "its changed inputs";
-  return `${h.rewriting.name} is rewriting this from ${from} · ${startedAgoText(h.rewriting.startedAt, now)}.`;
+  return `Being rewritten from ${from} · ${startedAgoText(h.rewriting.startedAt, now)}.`;
 };
 
 /** Waiting for me's ask to the owner: "<name> is on hold: <input> changed. Rewrite it, or send it to review as is?" */
@@ -1768,9 +1768,8 @@ export interface StageFromFacts {
 export function stageFromText(f: StageFromFacts, current: number): string {
   const stage = f.title ?? "the next stage";
   const owner = f.owner ?? "its owner";
-  const agent = f.agent ?? "Its agent";
   if (f.status === "writing")
-    return `${agent} is writing ${stage} from v${f.from}, not this v${current}: it does not wait for your review. Once it's in review it goes on hold for ${owner}, who decides whether it is rewritten from v${current}.`;
+    return `${capital(stage)} is being written from v${f.from}, not this v${current}: it does not wait for your review. Once it's in review it goes on hold for ${owner}, who decides whether it is rewritten from v${current}.`;
   if (f.status === "held")
     return `${stage} was written from v${f.from}, not this v${current}: it does not wait for your review. It is on hold for ${owner}, who decides whether it is rewritten from v${current}; until then an approval here starts nothing new.`;
   if (f.status === "rewriting")

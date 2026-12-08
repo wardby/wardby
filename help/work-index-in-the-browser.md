@@ -150,8 +150,8 @@ On a row under Your projects in progress, the row says so in place of who it is 
 
 - **Choosing what starts next…** while its router decides: the same words as the document's own state line.
 - The feature stays there, on Active and among the open projects, until that run ends, even when every stage so far is done. It is never filed under Finished while its router decides, including the minute after the last verdict, before the router's run starts.
-- **loop-critic is writing the next stage · started 3 min ago** once the router has started another agent, until that agent has written the next document. A subagent's work is named by the agent that started it.
-- **pm-writer is working · started 3 min ago** while the set's own writer revises it.
+- **The next stage is being written · started 3 min ago** once the router has started another agent, until that agent has written the next document. A subagent's work is named by the agent that started it.
+- **Being written · started 3 min ago** while the set's own writer revises it.
 - Only the agent's name and when it started are said, never what it will produce.
 - A stage whose agent stopped and left drafts it never sent for review, with no agent at work on it now, reads **Written but not sent for review: send it or finish it.** for its owner.
 - For anyone else it reads **Written but not sent for review · waiting for <owner>**, never **With <agent>**, and its card drops **Nothing for you to do**.

@@ -4,12 +4,12 @@ import { stageFromText } from "./state.js";
 describe("stageFromText (#721 R6-3): asked about a new version while the next stage is written from another", () => {
   it("being written from an earlier version: which version, it does not wait, and what follows", () => {
     expect(stageFromText({ title: null, agent: "frank-critic", owner: null, from: 1, status: "writing" }, 2)).toBe(
-      "frank-critic is writing the next stage from v1, not this v2: it does not wait for your review. Once it's in review it goes on hold for its owner, who decides whether it is rewritten from v2.",
+      "The next stage is being written from v1, not this v2: it does not wait for your review. Once it's in review it goes on hold for its owner, who decides whether it is rewritten from v2.",
     );
     expect(
       stageFromText({ title: "Critique", agent: "frank-critic", owner: "Frank Owner", from: 1, status: "writing" }, 2),
     ).toBe(
-      "frank-critic is writing Critique from v1, not this v2: it does not wait for your review. Once it's in review it goes on hold for Frank Owner, who decides whether it is rewritten from v2.",
+      "Critique is being written from v1, not this v2: it does not wait for your review. Once it's in review it goes on hold for Frank Owner, who decides whether it is rewritten from v2.",
     );
   });
 

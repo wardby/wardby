@@ -445,9 +445,9 @@ at a time with **Show all (n)**:
   since when in place of who it is with, in the review panel's own sentences:
   "Choosing what starts next…" (also in the minute after the last
   verdict, before the router's run starts: the feature is never listed as
-  finished in that gap), "<agent> is writing the next stage ·
+  finished in that gap), "The next stage is being written ·
   started 3 min ago" for an agent the router started (until that agent has
-  written the next document), or "<writer> is working · started 3 min ago" for
+  written the next document), or "Being written · started 3 min ago" for
   the set's own writer. Which one is read from
   the runs themselves: a run of the set's review job is the router deciding, a
   run it started is the next stage, and work an agent hands to its own
@@ -1585,16 +1585,16 @@ stateDiagram-v2
 
 Each stored state and the badge people see:
 
-| State (`reviewState`) | Badge                                                                                                                  |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `draft`               | Working (Part of _the document in review_ when its set has moved on)                                                   |
-| `in_review`           | Waiting (In review · _n_ of _m_ verdicts in on a routed document)                                                      |
-| `changes_requested`   | Working · changes requested (In review · _n_ of _m_ verdicts in while a routed round is open; With _agent_ · revising) |
-| `approved`            | Done · Accepted (Done · Accepted by agent _name_ when an agent closed a gate)                                          |
-| `rejected`            | Done · Declined (Not chosen when another option was chosen)                                                            |
-| `finished`            | Finished by author                                                                                                     |
-| `replaced`            | Done · Replaced by _the newer document_ (Carried into _it_ after a stage close; Carried forward in lists)              |
-| `archived`            | Archived                                                                                                               |
+| State (`reviewState`) | Badge                                                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `draft`               | Working (Part of _the document in review_ when its set has moved on)                                         |
+| `in_review`           | Waiting (In review · _n_ of _m_ verdicts in on a routed document)                                            |
+| `changes_requested`   | Working · changes requested (In review · _n_ of _m_ verdicts in while a routed round is open; Being revised) |
+| `approved`            | Done · Accepted (Done · Accepted by agent _name_ when an agent closed a gate)                                |
+| `rejected`            | Done · Declined (Not chosen when another option was chosen)                                                  |
+| `finished`            | Finished by author                                                                                           |
+| `replaced`            | Done · Replaced by _the newer document_ (Carried into _it_ after a stage close; Carried forward in lists)    |
+| `archived`            | Archived                                                                                                     |
 
 A loop label is shown after the badge ("Finished by author · QA: Fail").
 
@@ -1612,9 +1612,9 @@ same function. The naming table:
 | Routed, every verdict in, settle window                 | In review · all verdicts in                                             | _router_ starts in about a minute.                                                                             |
 | Routed, every verdict in, router deciding               | In review · all verdicts in                                             | Choosing what starts next…                                                                                     |
 | Routed, every verdict in, one asked for changes         | In review · changes requested by _name_                                 | _router_ starts in about a minute. (then Choosing what starts next…)                                           |
-| Routed, the router started the next stage's agent       | In review · all verdicts in                                             | loop-critic is writing the Critique · started 2 min ago.                                                       |
-| Sent back by the router, its agent revising             | With loop-explorer · revising                                           | loop-explorer is working · started 1 min ago.                                                                  |
-| A draft an agent is writing                             | With _agent_                                                            | _agent_ is working · started _n_ min ago.                                                                      |
+| Routed, the router started the next stage's agent       | In review · all verdicts in                                             | The Critique is being written · started 2 min ago.                                                             |
+| Sent back by the router, its agent revising             | Being revised                                                           | Being written · started 1 min ago.                                                                             |
+| A draft an agent is writing                             | Being written                                                           | Being written · started _n_ min ago.                                                                           |
 | Stage closed and carried                                | Carried into Critique                                                   | Its points continue in the Critique. This document will not be revised.                                        |
 | A draft beside the document its set is reviewed through | Part of Directions overview                                             | Reviewed through Directions overview.                                                                          |
 | A finished brief handed to its router                   | Sent on                                                                 | Choosing what starts next…                                                                                     |
@@ -1625,7 +1625,7 @@ same function. The naming table:
 | Work a person marked done                               | Finished                                                                |                                                                                                                |
 | Nothing happening, the router declares a later stage    | (the state's own label)                                                 | Usually next in this loop: Critique.                                                                           |
 
-"With _agent_" is only ever on the document that agent is writing or
+"Being written" is only ever on the document an agent is writing or
 revising: the reviewed document keeps "In review · all verdicts in" while the
 next stage's agent writes the next document. On the work index, a stage whose
 agent stopped with drafts it never sent for review, and no agent at work on it
@@ -2830,7 +2830,7 @@ verdict buttons (and in `get_document`'s and `review_document`'s `reviewText`,
 with `stageFrom`: `fromVersion` and `status`, one of `writing`, `held`,
 `rewriting` or `written`): which version the stage uses, that it does not wait
 for this review, and what a verdict on the new version changes, for example
-"loop-critic is writing the next stage from v1, not this v2: it does not wait
+"The next stage is being written from v1, not this v2: it does not wait
 for your review. Once it's in review it goes on hold for its owner, who decides
 whether it is rewritten from v2." or "Critique was written from v1, not this
 v2: it does not wait for your review. It is on hold for _owner_, who decides

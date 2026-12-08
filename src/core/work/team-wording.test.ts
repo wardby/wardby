@@ -1,0 +1,109 @@
+/**
+ * #721 R15 3.6 (D8): every step phrase speaks of the work, never the agents. Each one is rendered with fake agent and
+ * router names; none may show them. Agent names belong only in the *DetailText functions (the Routing details).
+ */
+import { describe, expect, it } from "vitest";
+import * as s from "./state.js";
+import { addToBriefText, handAgainAfterEditText } from "../documents/brief-addition-words.js";
+
+const AGENT = "fake-agent-q7";
+const ROUTER = "fake-router-q7";
+const now = new Date("2026-12-08T12:00:00Z");
+const ago = new Date(now.getTime() - 3 * 60_000);
+const next = { title: "Critique", owner: "Dana", agent: AGENT };
+const hold = { inputs: [{ id: "i", title: "Overview", from: 1, to: 2, inReview: false }], verdicts: [] };
+
+const rendered: Record<string, string> = {
+  routerStartsSoonText: s.routerStartsSoonText(),
+  lastReviewerText: s.lastReviewerText(),
+  finishHandsToText: s.finishHandsToText(),
+  routerNextText: s.routerNextText(),
+  routerNextOption: s.routerNextText({ option: true }),
+  routerDecidesText: s.routerDecidesText(),
+  allVerdictsInText: s.allVerdictsInText(["Lee"], true),
+  noteAfterStartText: s.noteAfterStartText(next),
+  noteQueuedText: s.noteQueuedText(next),
+  lateNotePlaceholderText: s.lateNotePlaceholderText(null),
+  changesMeaningText: s.changesMeaningText(true),
+  withAgentLabel: s.withAgentLabel(true),
+  handedToLabel: s.handedToLabel(),
+  startedStageLabel: s.startedStageLabel(),
+  nextAgentText: s.nextAgentText({ stage: "Critique", startedAt: ago }, now),
+  agentWorkingText: s.agentWorkingText({ startedAt: ago }, now),
+  ranStartedNothingText: s.ranStartedNothingText(),
+  seeWhatDidText: s.seeWhatDidText(),
+  handAgainText: s.handAgainText(),
+  startedNothingNextText: s.startedNothingNextText(),
+  handedAgainText: s.handedAgainText(),
+  takeBackHintText: s.takeBackHintText(),
+  tooLateToTakeBackText: s.tooLateToTakeBackText(),
+  tooLateRouterStartedText: s.tooLateRouterStartedText(),
+  stopTheWorkConfirmText: s.stopTheWorkConfirmText(),
+  stopTheWorkExplainText: s.stopTheWorkExplainText(),
+  nextStageStillWritingText: s.nextStageStillWritingText(),
+  sentBackText: s.sentBackText("Dana"),
+  verdictChangeLateText: s.verdictChangeLateText(next, true),
+  forceExplainText: s.forceExplainText(true),
+  rewritingLabel: s.rewritingLabel(),
+  stoppedWithoutText: s.stoppedWithoutText(),
+  rewriteWithText: s.rewriteWithText(),
+  rewritingText: s.rewritingText({ ...hold, rewriting: { name: AGENT, startedAt: ago } }, now),
+  stageFromWriting: s.stageFromText({ title: "Critique", agent: AGENT, owner: "Dana", from: 1, status: "writing" }, 2),
+  stageFromRewriting: s.stageFromText(
+    { title: "Critique", agent: AGENT, owner: "Dana", from: 2, status: "rewriting" },
+    2,
+  ),
+  finishAndHandText: s.finishAndHandText(),
+  handedToText: s.handedToText(),
+  handedWithGroupText: s.handedWithGroupText(),
+  verdictChangeUntilText: s.verdictChangeUntilText(true),
+  addToBriefText: addToBriefText({ version: 1 }),
+  handAgainAfterEditText: handAgainAfterEditText({ version: 1 }),
+  stripDeciding: s.workingStripText(
+    {
+      agentName: ROUTER,
+      startedAt: ago,
+      status: "working",
+      stage: { kind: "deciding", agentName: ROUTER, startedAt: ago },
+    },
+    now.getTime(),
+  ),
+  stripSettling: s.workingStripText(
+    {
+      agentName: ROUTER,
+      startedAt: ago,
+      status: "working",
+      stage: { kind: "deciding", agentName: ROUTER, startedAt: ago },
+      settling: true,
+    },
+    now.getTime(),
+  ),
+  stripNext: s.workingStripText(
+    { agentName: AGENT, startedAt: ago, status: "working", stage: { kind: "next", agentName: AGENT, startedAt: ago } },
+    now.getTime(),
+  ),
+  stripStarting: s.workingStripText({ agentName: AGENT, startedAt: ago, status: "starting" }, now.getTime()),
+  stripWorking: s.workingStripText({ agentName: AGENT, startedAt: ago, status: "working" }, now.getTime()),
+};
+for (const d of [
+  { kind: "moved_on", agent: AGENT, stage: "Critique" },
+  { kind: "sent_back", agent: AGENT },
+  { kind: "started", agent: AGENT },
+  { kind: "waiting", who: ["Lee"] },
+  { kind: "deciding" },
+  { kind: "nothing" },
+] as const)
+  rendered[`decisionText:${d.kind}`] = s.decisionText(ROUTER, d);
+
+describe("the step phrases name the work, never the agents (#721 R15 3.6, D8)", () => {
+  it.each(Object.entries(rendered))("%s", (_name, text) => {
+    expect(text).not.toContain(AGENT);
+    expect(text).not.toContain(ROUTER);
+    expect(text.length).toBeGreaterThan(0);
+  });
+
+  it("the Routing details are where the names go", () => {
+    expect(s.decisionDetailText(ROUTER, { kind: "started", agent: AGENT })).toBe(`${ROUTER} started ${AGENT}.`);
+    expect(s.routedToDetailText(ROUTER)).toContain(ROUTER);
+  });
+});
