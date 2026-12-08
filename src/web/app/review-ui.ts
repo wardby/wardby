@@ -11,7 +11,7 @@ import { ApiError, errorMessage, type Api, type ReviewAction, type ReviewPayload
 import { relativeTime } from "./comments.js";
 import { append, clear, h } from "./dom.js";
 import { detailBadge } from "./detail-badge.js";
-import { timeEl } from "./time.js";
+import { liveTimeEl } from "./time.js";
 import type { PlanSetPayload } from "../../core/plans/page-payload.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { reviewInFlux } from "./settle-watch.js";
@@ -696,7 +696,7 @@ export class ReviewPanel {
             h(
               "li",
               {},
-              timeEl(e.createdAt, relativeTime(e.createdAt), { class: "rv-when" }),
+              liveTimeEl(e.createdAt, relativeTime, { class: "rv-when" }),
               e.carried
                 ? ` ${e.actorName} ${carriedEventText(e.versionNumber, r.replacedBy?.carried ? r.replacedBy.title : null)}`
                 : e.text
@@ -851,7 +851,7 @@ export class ReviewPanel {
           h(
             "li",
             {},
-            timeEl(j.at, relativeTime(j.at), { class: "rv-when" }),
+            liveTimeEl(j.at, relativeTime, { class: "rv-when" }),
             // A redo's ask, on the brief it was redone from (critic round 13): why this router ran.
             j.briefChanged
               ? h(
@@ -1307,15 +1307,24 @@ export class ReviewPanel {
         }
         const by = r.events.find((e) => e.kind === "approved" || e.kind === "force_approved");
         const when = by ? relativeTime(by.createdAt) : "";
-        // "12m" reads as "12m ago"; "just now" as is; an older date as "on 2026-11-20".
+        // "12m" reads as "12m ago"; "just now" as is; an older date as "on 2026-11-20". Kept current (#721 R16 P9).
+        const agoOf = (iso: string, now: number) => {
+          const w = relativeTime(iso, now);
+          return /^\d+[mhd]$/.test(w) ? `${w} ago` : w;
+        };
         const relative = /^\d+[mhd]$/.test(when);
-        const ago = relative ? `${when} ago` : when;
         const on = relative || when === "just now" ? "" : "on ";
         const lines = [
           r.forced
             ? text(bannerText(r))
             : by
-              ? h("p", {}, `Accepted v${r.currentVersion} by ${by.actorName}, ${on}`, timeEl(by.createdAt, ago), ".")
+              ? h(
+                  "p",
+                  {},
+                  `Accepted v${r.currentVersion} by ${by.actorName}, ${on}`,
+                  liveTimeEl(by.createdAt, agoOf),
+                  ".",
+                )
               : text(`Accepted v${r.currentVersion}.`),
         ];
         // The last approval on a routed document: its router starts after the settle window (core settle.ts).

@@ -31,3 +31,47 @@ export function timeEl(iso: string, text: string, opts: { class?: string; titleP
     text,
   );
 }
+
+/** How a relative time is worded at `now` (comments.ts relativeTime, version-rows.ts ago, a caller's own). */
+export type RelativeWords = (iso: string, now: number) => string;
+
+/** How often shown relative times are worded again while the page is open (#721 R16 P9). */
+export const LIVE_TIME_TICK_MS = 30_000;
+
+const live = new Map<HTMLElement, { iso: string; words: RelativeWords }>();
+let ticker: ReturnType<typeof setInterval> | null = null;
+
+/**
+ * A relative time that stays current while the page is open (#721 R16 P9: "just now" never sits there for minutes):
+ * `timeEl` with `words(iso, now)` as its text, worded again every LIVE_TIME_TICK_MS while it is on the page. One timer
+ * serves every such time; one taken off the page (a redraw replaced it) is let go at the next tick, and the timer stops
+ * when none is left. `now` is the first wording's time (a view's own clock); later ones use the real time.
+ */
+export function liveTimeEl(
+  iso: string,
+  words: RelativeWords,
+  opts: { class?: string; titlePrefix?: string; now?: number } = {},
+): HTMLElement {
+  const { now, ...rest } = opts;
+  const el = timeEl(iso, words(iso, now ?? Date.now()), rest);
+  if (Number.isNaN(Date.parse(iso))) return el;
+  live.set(el, { iso, words });
+  ticker ??= setInterval(() => refreshLiveTimes(), LIVE_TIME_TICK_MS);
+  return el;
+}
+
+/** Words every shown live time again at `now`; drops the ones no longer on the page. */
+export function refreshLiveTimes(now: number = Date.now()): void {
+  for (const [el, { iso, words }] of live) {
+    if (!el.isConnected) {
+      live.delete(el);
+      continue;
+    }
+    const text = words(iso, now);
+    if (el.textContent !== text) el.textContent = text;
+  }
+  if (live.size === 0 && ticker !== null) {
+    clearInterval(ticker);
+    ticker = null;
+  }
+}

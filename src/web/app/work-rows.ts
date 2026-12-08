@@ -17,7 +17,7 @@ import {
 } from "../../core/work/stage-title.js";
 import { CURRENT_STAGE_TEXT } from "../../core/work/strip.js";
 import { relativeTime } from "./comments.js";
-import { timeEl } from "./time.js";
+import { liveTimeEl, timeEl } from "./time.js";
 import { append, clear, h, trapFocus } from "./dom.js";
 import { detailBadge } from "./detail-badge.js";
 import { icon } from "./icons.js";
@@ -655,7 +655,7 @@ export function markDoneDialog(
 function metaLine(parts: (string | null)[], updatedAt: string, now: number): (string | HTMLElement)[] {
   const out: (string | HTMLElement)[] = [];
   for (const part of parts) if (part) out.push(part, " · ");
-  out.push(timeEl(updatedAt, relativeTime(updatedAt, now)));
+  out.push(liveTimeEl(updatedAt, relativeTime, { now }));
   return out;
 }
 

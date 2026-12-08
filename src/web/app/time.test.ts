@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { localDateTime, timeEl } from "./time.js";
 
 const ISO = "2026-11-20T14:03:00.000Z";
@@ -39,5 +39,44 @@ describe("relative times as <time>", () => {
     host.replaceChildren(timeEl(later, "1d"));
     const el = host.querySelector("time")!;
     expect([el.textContent, el.getAttribute("datetime"), el.title]).toEqual(["1d", later, localDateTime(later)]);
+  });
+});
+
+describe("relative times that stay current (#721 R16 P9)", () => {
+  it("re-words a shown relative time on each tick while the page is open; a removed one is let go", async () => {
+    const { liveTimeEl, refreshLiveTimes } = await import("./time.js");
+    const start = Date.parse(ISO);
+    const words = (iso: string, now: number) => `${Math.round((now - Date.parse(iso)) / 60_000)} min`;
+    const shown = liveTimeEl(ISO, words, { class: "t", now: start });
+    const gone = liveTimeEl(ISO, words, { now: start });
+    document.body.append(shown, gone);
+    expect(shown.textContent).toBe("0 min");
+    expect(shown.className).toBe("t");
+    gone.remove();
+    refreshLiveTimes(start + 3 * 60_000);
+    expect(shown.textContent).toBe("3 min");
+    expect(shown.getAttribute("datetime")).toBe(ISO);
+    // Taken off the page: no longer re-worded, even when put back.
+    expect(gone.textContent).toBe("0 min");
+    document.body.append(gone);
+    refreshLiveTimes(start + 5 * 60_000);
+    expect(gone.textContent).toBe("0 min");
+    expect(shown.textContent).toBe("5 min");
+    shown.remove();
+    // None left on the page: the timer stops.
+    refreshLiveTimes();
+  });
+
+  it("ticks by itself every 30 s", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse(ISO));
+    const { liveTimeEl } = await import("./time.js");
+    const el = liveTimeEl(ISO, (iso, now) => (now - Date.parse(iso) < 45_000 ? "just now" : "2m"));
+    document.body.append(el);
+    expect(el.textContent).toBe("just now");
+    vi.advanceTimersByTime(120_000);
+    expect(el.textContent).toBe("2m");
+    el.remove();
+    vi.useRealTimers();
   });
 });
