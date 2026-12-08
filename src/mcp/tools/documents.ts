@@ -30,7 +30,7 @@ import type { Viewer } from "../../core/documents/access.js";
 import { textResult } from "./text-result.js";
 import { canExecute, requireDocumentAccess } from "../../core/documents/access.js";
 import { createDocument, getDocument, linkDocument, publishVersion } from "../../core/documents/service.js";
-import { quoteMatcher, sentAgainText } from "../../core/documents/input-thread-words.js";
+import { quoteMatcher, resolvedThreadText, sentAgainText } from "../../core/documents/input-thread-words.js";
 import { type VersionContent } from "../../core/documents/content.js";
 import { loadContent } from "../../core/documents/files.js";
 import {
@@ -1033,7 +1033,9 @@ function threadsPayload(threads: ThreadView[], lead: string[] = []) {
       const sentOn = (t.broughtInto ?? []).map(
         (b) => `- ${broughtIntoText(b, JSON.stringify(b.title))}${b.sendText ? ` ${b.sendText}` : ""}`,
       );
-      return [head, ...lines, ...sentOn].join("\n");
+      // A resolved thread's who and where (#721 R16 4.4), as the page says it (a person's name: text, wrapped).
+      const resolvedLine = t.resolution ? [`- ${resolvedThreadText(t.resolution)}.`] : [];
+      return [head, ...lines, ...sentOn, ...resolvedLine].join("\n");
     })
     .join("\n\n");
   const text = [...lead, ...(listed ? [listed] : [])].join("\n\n");

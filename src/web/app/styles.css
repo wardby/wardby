@@ -987,6 +987,11 @@ img.ProseMirror-separator {
   gap: 0.4rem;
   flex-wrap: wrap;
 }
+/* A resolved thread's who and where (#721 R16 4.4): the row's quiet footer. */
+.tp-row .tp-resolved {
+  font-size: 0.82rem;
+  margin-top: 0.15rem;
+}
 .tp-empty {
   color: var(--muted);
   padding: 1rem 0.9rem;

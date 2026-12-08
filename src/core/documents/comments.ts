@@ -79,6 +79,11 @@ export interface ThreadView {
   /** Live comments, and a placeholder for each deleted one that has a live comment after it. */
   comments: ThreadCommentView[];
   /**
+   * A resolved thread's who and where (#721 R16 4.4): `by` the person who resolved it (null when its agent resolved it
+   * while answering), `usedIn` the version its agent wrote from it (null when none). Absent while it is open.
+   */
+  resolution?: { by: string | null; usedIn: number | null };
+  /**
    * Where this thread was sent on from (input-threads.ts): the threads brought in from it on documents built on this
    * one, each only when the viewer can read that document (never for a guest). Absent when none is shown.
    */
@@ -391,6 +396,8 @@ export async function listThreads(
       status: true,
       anchor: true,
       sentAt: true,
+      sentRunId: true,
+      resolvedById: true,
       broughtInto: { select: { documentId: true, number: true, sentRunId: true } },
       comments: {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -441,6 +448,16 @@ export async function listThreads(
       } else if (c.authorId) principalIds.push(c.authorId);
     }
   }
+  // Who resolved each resolved thread, and the version its agent wrote from it (#721 R16 4.4): names and numbers only.
+  for (const t of threads) if (t.status === "resolved" && t.resolvedById) principalIds.push(t.resolvedById);
+  const usedRuns = [...new Set(threads.flatMap((t) => (t.status === "resolved" && t.sentRunId ? [t.sentRunId] : [])))];
+  const usedIn = new Map<string, number>();
+  if (usedRuns.length)
+    for (const v of await db.documentVersion.findMany({
+      where: { documentId: input.documentId, runId: { in: usedRuns } },
+      select: { runId: true, number: true },
+    }))
+      if (v.runId && v.number > (usedIn.get(v.runId) ?? 0)) usedIn.set(v.runId, v.number);
   const [names, guests] = await Promise.all([
     principalNames(db, principalIds),
     guestIds.size
@@ -488,6 +505,14 @@ export async function listThreads(
         status: t.status,
         anchor,
         sentAt: t.sentAt,
+        ...(t.status === "resolved"
+          ? {
+              resolution: {
+                by: t.resolvedById ? (names.get(t.resolvedById) ?? FORMER_MEMBER) : null,
+                usedIn: t.sentRunId ? (usedIn.get(t.sentRunId) ?? null) : null,
+              },
+            }
+          : {}),
         ...broughtIntoOf(t.broughtInto, sentOn, sendStatus),
         startedByMe: wroteAsSelf(t.comments[0], viewer),
         comments: t.comments.slice(0, lastLive + 1).map((c): ThreadCommentView => {

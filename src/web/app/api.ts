@@ -69,6 +69,8 @@ export interface ThreadView {
   comments: ThreadCommentView[];
   /** Where it was sent on as a comment on an input: documents the viewer can read only (server side). */
   broughtInto?: { documentId: string; title: string; number: number; agentName: string | null; sendText?: string }[];
+  /** A resolved thread's who and where (#721 R16 4.4); absent while open or from an older server. */
+  resolution?: { by: string | null; usedIn: number | null };
 }
 
 /** A thread's live comments (no placeholders). */

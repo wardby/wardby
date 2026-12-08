@@ -171,3 +171,20 @@ export const sentAgainText = (n: number): string =>
   `${n} of the input comments sent ${n === 1 ? "was" : "were"} already quoted in this document; ${
     n === 1 ? "it was" : "they were"
   } sent again.`;
+
+/**
+ * A resolved thread's line (#721 R16 4.4): who resolved it and where it was used, never "Sent to agent 0". A person:
+ * "Resolved by Frank Owner · used in v2"; its agent while answering: "Used in v2: resolved when v2 was written" (the
+ * agent's name stays in the thread itself); neither known (an older thread): "Resolved".
+ */
+export function resolvedThreadText(r: { by: string | null; usedIn: number | null }): string {
+  if (r.by) return `Resolved by ${r.by}${r.usedIn !== null ? ` · used in v${r.usedIn}` : ""}`;
+  if (r.usedIn !== null) return `Used in v${r.usedIn}: resolved when v${r.usedIn} was written`;
+  return "Resolved";
+}
+
+/**
+ * The Comments tab with nothing open but resolved threads (#721 R16 4.5): one line in place of the empty list, with
+ * a Show link to them. "Nothing open · 1 resolved".
+ */
+export const nothingOpenText = (resolved: number): string => `Nothing open · ${resolved} resolved`;

@@ -57,6 +57,8 @@ import {
   inputThreadsCapText,
   NO_OWN_COMMENTS,
   originalLine,
+  nothingOpenText,
+  resolvedThreadText,
 } from "../../core/documents/input-thread-words.js";
 import {
   LATE_NOTE_READ,
@@ -679,7 +681,12 @@ export class CommentsUI {
           h(
             "div",
             { class: "actions" },
-            h("span", { class: "kbd grow" }, "This thread is resolved."),
+            // Who resolved it and where it was used (#721 R16 4.4); its agent's name stays in the thread above.
+            h(
+              "span",
+              { class: "kbd grow" },
+              t.resolution ? `${resolvedThreadText(t.resolution)}.` : "This thread is resolved.",
+            ),
             this.canResolve(t)
               ? h("button", { type: "button", onClick: () => void this.menuAction("reopen") }, "Reopen")
               : null,
@@ -1353,6 +1360,8 @@ export class CommentsUI {
       );
     const filters = h("div", { class: "tp-filters", role: "tablist", aria: { label: "Filter comments" } });
     for (const [k, label] of FILTERS) {
+      // A filter with nothing in it is left out, Open and All aside (#721 R16 4.4): never "Sent to agent 0".
+      if (c[k] === 0 && k !== "open" && k !== "all" && this.filter !== k) continue;
       filters.append(
         h(
           "button",
@@ -1426,7 +1435,29 @@ export class CommentsUI {
     if (this.panelError) panel.append(h("div", { class: "err tp-err", role: "alert" }, this.panelError));
 
     const rows = h("div", { class: "tp-list" });
-    if (list.length === 0) {
+    if (list.length === 0 && this.filter === "open" && this.byAuthor === null && c.resolved > 0 && !fromInputs) {
+      // Nothing open but some resolved (#721 R16 4.5): one line, with a way to them, in place of the empty list.
+      rows.append(
+        h(
+          "div",
+          { class: "tp-empty", role: "status" },
+          nothingOpenText(c.resolved),
+          " ",
+          h(
+            "button",
+            {
+              type: "button",
+              class: "link tp-show-resolved",
+              onClick: () => {
+                this.filter = "resolved";
+                this.renderPanel();
+              },
+            },
+            "Show",
+          ),
+        ),
+      );
+    } else if (list.length === 0) {
       rows.append(
         h(
           "div",
@@ -1501,6 +1532,10 @@ export class CommentsUI {
             ? h("span", { class: "chip out" }, "outdated")
             : null,
         ),
+        // Resolved: who and where it was used (#721 R16 4.4), as the thread's footer line.
+        t.status === "resolved" && t.resolution
+          ? h("div", { class: "tp-resolved muted" }, resolvedThreadText(t.resolution))
+          : null,
       );
       const box = row.querySelector<HTMLInputElement>("input[type=checkbox]");
       if (box) box.checked = this.checked.has(t.id);

@@ -880,4 +880,26 @@ describe("opensOnReview (#721 R6-6): a reviewer with a live verdict lands on Rev
       ),
     ).toBe(false);
   });
+  it("after a send-back or a failure, whoever may act on it opens on Review (#721 R16 4.5)", () => {
+    const owner = { submit: true, review: false, force: false, reopen: false, archive: true, unarchive: false };
+    const noOne = { ...owner, submit: false, archive: false };
+    // Sent back to its author.
+    expect(opensOnReview(r({ state: "changes_requested", reviewers: [], can: owner }))).toBe(true);
+    // A run that failed on it.
+    const failed = { inputChanged: [], runFailed: { runId: "x", agentId: "a", status: "failed" } };
+    expect(opensOnReview(r({ state: "draft", reviewers: [], can: owner, flags: failed }))).toBe(true);
+    // A brief whose hand-off started nothing.
+    const nothing = {
+      router: { id: "a", name: "frank-router" },
+      jobs: [],
+      lastVerdict: null,
+      handoff: { router: "frank-router", nothing: true },
+    } as unknown as ReviewPayload["routing"];
+    expect(opensOnReview(r({ state: "finished", reviewers: [], can: owner, routing: nothing }))).toBe(true);
+    // Someone who can do nothing about a send-back or a failed run keeps Comments.
+    expect(opensOnReview(r({ state: "changes_requested", reviewers: [], can: noOne }))).toBe(false);
+    expect(opensOnReview(r({ state: "draft", reviewers: [], can: noOne, flags: failed }))).toBe(false);
+    // Nothing went wrong: Comments, as before.
+    expect(opensOnReview(r({ state: "draft", reviewers: [], can: owner }))).toBe(false);
+  });
 });

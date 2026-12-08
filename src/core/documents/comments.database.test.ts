@@ -15,6 +15,7 @@ import {
   MAX_MENTIONS_CHECKED,
   mentionCandidates,
   mentionedGuestNames,
+  principalNames,
   reply,
   setThreadStatus,
 } from "./comments.js";
@@ -175,6 +176,32 @@ describe.skipIf(!process.env.DATABASE_URL)("comment service (database)", () => {
     await expect(setThreadStatus(db, { threadId: "nope", viewer: asOwner(), status: "open" })).rejects.toThrow(
       "comment_not_found",
     );
+  });
+
+  it("a resolved thread says who resolved it and the version its agent wrote from it (#721 R16 4.4)", async () => {
+    const byPerson = await createThread(db, cipher, { documentId: docId, viewer: asMember(), anchor, body: "p" });
+    await setThreadStatus(db, { threadId: byPerson.threadId, viewer: asOwner(), status: "resolved" });
+    // Its agent resolved this one while answering, having written a version from it.
+    const used = await createThread(db, cipher, { documentId: docId, viewer: asMember(), anchor, body: "u" });
+    const run = await db.run.create({ data: { agentId: agent, status: "succeeded" } });
+    const latest = await db.documentVersion.findFirstOrThrow({
+      where: { documentId: docId },
+      orderBy: { number: "desc" },
+    });
+    await db.documentVersion.update({ where: { id: latest.id }, data: { runId: run.id } });
+    await db.commentThread.update({
+      where: { id: used.threadId },
+      data: { status: "resolved", resolvedById: null, sentRunId: run.id, sentAt: new Date() },
+    });
+    const views = await listThreads(db, { documentId: docId, viewer: asMember(), filter: "resolved" });
+    const ownerName = (await principalNames(db, [owner.id])).get(owner.id);
+    expect(views.find((t) => t.id === byPerson.threadId)?.resolution).toEqual({ by: ownerName, usedIn: null });
+    expect(views.find((t) => t.id === used.threadId)?.resolution).toEqual({ by: null, usedIn: latest.number });
+    const open = await listThreads(db, { documentId: docId, viewer: asMember(), filter: "open" });
+    expect(open.every((t) => t.resolution === undefined)).toBe(true);
+    await db.documentVersion.update({ where: { id: latest.id }, data: { runId: latest.runId } });
+    await db.commentThread.deleteMany({ where: { id: { in: [byPerson.threadId, used.threadId] } } });
+    await db.run.delete({ where: { id: run.id } });
   });
 
   it("an outdated thread still takes replies; a resolved one does not", async () => {

@@ -54,7 +54,7 @@ import {
   setPlanBarChooser,
   setPlanBarTab,
 } from "./plan-bar.js";
-import { ReviewPanel } from "./review-ui.js";
+import { ReviewPanel, ROUTING_HEADING_ID } from "./review-ui.js";
 import { unresolvedLinksText } from "../../core/plans/page-payload.js";
 import { hasUnkeepableSyntax, isLosslessRoundTrip, LOSSY_NOTICE } from "./roundtrip.js";
 import { TextSurface } from "./text-surface.js";
@@ -395,8 +395,10 @@ async function mount(
     style: "comments",
     settings: "comments",
   });
-  // An address that names a tab wins; otherwise a reviewer who owes a verdict on this version starts on Review.
-  const firstTray = askedTray ?? (opensOnReview(payload.review) ? "review" : "comments");
+  // An address that names a tab wins; otherwise a reviewer who owes a verdict on this version starts on Review, and so
+  // does a link to its Routing log (#rv-routing, from Work's "See what … did": #721 R16 4.5).
+  const askedRouting = location.hash === `#${ROUTING_HEADING_ID}`;
+  const firstTray = askedTray ?? (askedRouting || opensOnReview(payload.review) ? "review" : "comments");
   if (firstTray !== "comments") showTray(firstTray);
   // The step the work index's Choose… asked for (opened once the Review panel exists).
   const askedStep = requestedStep();
@@ -756,6 +758,9 @@ async function mount(
   if (askedStep === "choose") openChoiceStep(planBar, boot.documentId, () => review.startChoose());
   // Arriving from the work index's Approve vN… as the last reviewer on a routed document: "You're the last reviewer".
   if (askedStep === "approve") review.startApprove();
+  // Arriving at the Routing log (#721 R16 4.5): the Review tab is open; bring the log into view.
+  if (askedRouting && firstTray === "review")
+    document.getElementById(ROUTING_HEADING_ID)?.scrollIntoView({ block: "start" });
 
   let serverHears = true;
   const showLive = (state: "connecting" | "live" | "offline" | "stopped") => {

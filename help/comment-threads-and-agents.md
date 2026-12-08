@@ -6,6 +6,9 @@ audience: operator
 tags:
   [
     documents,
+    resolved by,
+    sent to agent,
+    nothing open,
     designs,
     pins,
     comments,
@@ -53,7 +56,7 @@ When the run ends:
 1. Wardby reads the file at the run's head ref and publishes it as the next version, if the document is still at the version that was sent. If someone published meanwhile, see [When the document changed while the agent worked](#when-the-document-changed-while-the-agent-worked).
 2. The agent replies on each thread, and resolves the ones it addressed. Where it could not do what a thread asked, its task tells it to say so in the reply, never that it is done. A failed run posts one fixed reply; the threads stay open.
 
-Open pages show the new version, the agent's replies and the resolved threads as they land, without a refresh (see [live updates](documents.md#live-updates)). A thread's **Resolve** button says what it does (also as a line under the reply box): "Resolving closes this thread for everyone who can read the document. It moves to Resolved, and can be reopened." A comment's **⋯** button is named for screen readers by its thread ("More actions for comment #3"). A sent thread reads **✦ working** in the comments panel ("Agent is working on it…" in the thread) until the agent replies, then **✦ replied** ("Agent replied" in the thread's header).
+Open pages show the new version, the agent's replies and the resolved threads as they land, without a refresh (see [live updates](documents.md#live-updates)). A thread's **Resolve** button says what it does (also as a line under the reply box): "Resolving closes this thread for everyone who can read the document. It moves to Resolved, and can be reopened." A comment's **⋯** button is named for screen readers by its thread ("More actions for comment #3"). A sent thread reads **✦ working** in the comments panel ("Agent is working on it…" in the thread) until the agent replies, then **✦ replied** ("Agent replied" in the thread's header). A resolved thread says who resolved it and where it was used: "Resolved by _name_ · used in v2" when a person resolved it, "Used in v2: resolved when v2 was written" when its agent resolved it while answering (the agent's own reply stays in the thread), and `list_comment_threads` gives the same line in `threadsText`. The panel's filters leave out any with nothing in it (Open and All always show), and with nothing open but some resolved threads it shows one line, "Nothing open · 2 resolved", with **Show**.
 
 ## When the document changed while the agent worked
 

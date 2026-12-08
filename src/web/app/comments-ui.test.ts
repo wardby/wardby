@@ -499,3 +499,29 @@ describe("quotesComment (#721 E13)", () => {
     expect(quotesComment(doc, "card")).toBe(false);
   });
 });
+
+describe("CommentsUI: resolved threads say who and where, empty filters hide (#721 R16 4.4, 4.5)", () => {
+  const resolved = (id: string, resolution: ThreadView["resolution"]): ThreadView => ({
+    ...thread(id, "resolved"),
+    resolution,
+  });
+  it("with nothing open: one line counting the resolved ones, and Show opens them", () => {
+    setup([resolved("1", { by: "Frank Owner", usedIn: 2 }), resolved("2", { by: null, usedIn: 2 })]);
+    const text = () => document.body.textContent ?? "";
+    expect(text()).toContain("Nothing open · 2 resolved");
+    [...document.querySelectorAll("button")].find((b) => b.textContent === "Show")!.click();
+    expect(text()).toContain("Resolved by Frank Owner · used in v2");
+    expect(text()).toContain("Used in v2: resolved when v2 was written");
+  });
+  it("no filter chip with nothing in it, Open and All aside: never 'Sent to agent 0'", () => {
+    setup([thread("1"), resolved("2", { by: "Frank Owner", usedIn: null })]);
+    const chips = [...document.querySelectorAll(".tp-filters button")].map((b) => b.textContent);
+    expect(chips).toEqual(["Open 1", "All 2", "Resolved 1", "Mine 2"]);
+    setup([thread("1")]);
+    expect([...document.querySelectorAll(".tp-filters button")].map((b) => b.textContent)).toEqual([
+      "Open 1",
+      "All 1",
+      "Mine 1",
+    ]);
+  });
+});

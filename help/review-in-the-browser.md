@@ -128,7 +128,8 @@ This is the reviewer's side, in the browser. What the review states mean, and th
 
 - The page opens on the Review tab for a reviewer whose verdict is live. That is one who still owes a verdict on the current version, or gave one they can still change.
 - "Can still change" means on a document in review or sent back, or on an approved one their **Request changes** unlocks while its router's minute runs.
-- Everyone else lands on Comments. A link that names a tab (`?tab=history`) wins.
+- It also opens on Review after something went wrong or came back, for whoever may act on it: a hand-off that started nothing, a run that failed on it, or a document sent back to its author. A link to its Routing log (`#rv-routing`, from **See what … did** on Work) opens Review there too.
+- Everyone else lands on Comments. A link that names a tab (`?tab=history`) wins. With nothing open on Comments but some resolved threads, it says "Nothing open · 1 resolved" with **Show**.
 
 ### The Review tab
 

@@ -184,7 +184,7 @@ const ROUTING_REFUSAL: Record<string, string> = {
 };
 
 /** The Routing log's heading, which "See what <router> did" brings into view. */
-const ROUTING_HEADING_ID = "rv-routing";
+export const ROUTING_HEADING_ID = "rv-routing";
 
 /** A routed action's outcome, in the Routing log and the finished card alike. */
 export const routingStartedText = (router: string, agent: string): string => `${router} started ${agent}`;
