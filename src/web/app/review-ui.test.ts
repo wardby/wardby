@@ -1451,6 +1451,17 @@ describe("ReviewPanel: review states", () => {
       top.click();
       expect(showReviewTab).toHaveBeenCalled();
       expect(panel.querySelector(".rv-form")?.getAttribute("aria-label")).toBe("Finish and hand to Loop router");
+      // During the confirm, one Finish button: the step's own; the top bar's comes back on Cancel (#721 R16 P7).
+      expect(banner.querySelector(".rb-finish")).toBeNull();
+      const finishes = () =>
+        [...document.querySelectorAll("button")].filter(
+          (b) => b.textContent?.trim() === "Finish and hand to Loop router",
+        );
+      expect(finishes()).toHaveLength(1);
+      [...panel.querySelectorAll<HTMLButtonElement>(".rv-form button")]
+        .find((b) => b.textContent === "Cancel")!
+        .click();
+      expect(banner.querySelector(".rb-finish")).not.toBeNull();
     });
 
     it("no top-bar finish without a router, for an alternative of an open group, or once finished", () => {

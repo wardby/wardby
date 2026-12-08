@@ -530,7 +530,8 @@ export class ReviewPanel {
   /** The top bar's "Finish and hand to <router>" button, exactly when that action leads the draft card. */
   private topBarFinish(): HTMLElement | null {
     const router = this.finishLeadsCard();
-    if (!router) return null;
+    // During its confirm the step's own button is the one Finish (#721 R16 P7): never two identical buttons at once.
+    if (!router || this.form === "finish") return null;
     return h(
       "button",
       {
