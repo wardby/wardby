@@ -297,6 +297,25 @@ export interface ReviewHost {
 type Form =
   "none" | "submit" | "force" | "reject" | "choose" | "reopen" | "archive" | "finish" | "replace" | "stop_handoff";
 
+const TOO_LATE_KEY = (finishId: string) => `wardby.tooLate.dismissed:${finishId}`;
+
+/** Whether the too-late line of the hand-off with this finish event was dismissed in this browser (#721 R16 P8). */
+function tooLateDismissed(finishId: string): boolean {
+  try {
+    return localStorage.getItem(TOO_LATE_KEY(finishId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function keepTooLateDismissed(finishId: string): void {
+  try {
+    localStorage.setItem(TOO_LATE_KEY(finishId), "1");
+  } catch {
+    /* not kept: dismissed on this page only */
+  }
+}
+
 export class ReviewPanel {
   private review: ReviewPayload;
   private read: number;
@@ -355,7 +374,7 @@ export class ReviewPanel {
   /** Take it back was pressed on this page: its "too late" reason is then an answer (#721 R7-6). */
   private takeBackTried = false;
   /** The too-late line was shown on this page (it then stays), or was dismissed (#721 R16 P8). */
-  private tooLate: "unseen" | "shown" | "dismissed" = "unseen";
+  private tooLateDismissed: string | null = null;
 
   constructor(
     private readonly host: ReviewHost,
@@ -1373,10 +1392,9 @@ export class ReviewPanel {
             can.takeBack ? this.button(TAKE_BACK_TEXT, () => void this.takeBack(), "neutral", "undo") : null,
             // Once an agent started: why it can't be taken back (core takeBackTooLate, #721 X3), then Stop the work…
             // (core can.stopHandoff) while that agent still writes.
-            // Said only where it answers something (#721 R7-6): after a Take it back was tried, or beside Stop the work…
-            // while that agent still writes. Never on a brief the owner opens later, unasked.
-            // Once shown it stays on the page until dismissed (#721 R16 P8), even when Stop the work… goes.
-            this.tooLateLine(r.takeBackTooLate ?? null, this.takeBackTried || can.stopHandoff),
+            // Shown whenever the server says it (#721 R16 P8: a durable fact, never a flash), until the owner dismisses
+            // it for this hand-off; the dismissal is kept in this browser, so a reload does not bring it back.
+            this.tooLateLine(r.takeBackTooLate ?? null, r.events.find((e) => e.kind === "finished")?.id ?? null),
             // Add to the brief (#721 R6-8): the brief's own new version is the way; the button puts the cursor in it.
             can.addToBrief && r.addToBrief ? text(r.addToBrief) : null,
             can.addToBrief && r.addToBrief && this.host.editDocument
@@ -2178,13 +2196,12 @@ export class ReviewPanel {
   }
 
   /**
-   * Why Take it back is gone (core takeBackTooLate), where it answers something (`asked`: after a Take it back was
-   * tried, or beside Stop the work…). Once shown it stays until the person dismisses it (#721 R16 P8), never a flash
-   * of a few seconds while the work moves on; the words are always the server's current ones.
+   * Why Take it back is gone (core takeBackTooLate: the owner's finished brief, its hand-off started an agent, its
+   * project not ended), with Dismiss (#721 R16 P8). A dismissal is for that hand-off (its finish event) and is kept in
+   * this browser, so it survives a reload; a new finish shows the line again.
    */
-  private tooLateLine(line: string | null, asked: boolean): HTMLElement | null {
-    if (!line || this.tooLate === "dismissed" || (!asked && this.tooLate !== "shown")) return null;
-    this.tooLate = "shown";
+  private tooLateLine(line: string | null, finishId: string | null): HTMLElement | null {
+    if (!line || (finishId !== null && (this.tooLateDismissed === finishId || tooLateDismissed(finishId)))) return null;
     return h(
       "p",
       { class: "rv-too-late" },
@@ -2196,7 +2213,10 @@ export class ReviewPanel {
           type: "button",
           class: "link",
           onClick: () => {
-            this.tooLate = "dismissed";
+            if (finishId !== null) {
+              this.tooLateDismissed = finishId;
+              keepTooLateDismissed(finishId);
+            }
             this.render();
           },
         },

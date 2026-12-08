@@ -402,7 +402,8 @@ at a time with **Show all (n)**:
   stage, the Review tab (and `reviewText`) says "Too late: <router> already
   started <agent>."; **Stop the work…** stays for as long as the router's run or
   a run it started is still going, and after that the work is stopped from its
-  project. A too-late line stays on the page until you dismiss it.
+  project. The too-late line shows whenever Take it back is gone, until you
+  dismiss it; the dismissal is kept in that browser for that finish.
   Once it is too late to take back, the owner is also offered **Add to the
   brief**; the button puts the cursor in the brief. The edit is the brief's own
   new version (a draft again). While the project the brief started is still

@@ -1253,7 +1253,8 @@ describe("ReviewPanel: review states", () => {
     expect(mounted.panel.textContent).not.toContain("its run is one you may not stop");
   });
 
-  it("once the first stage is written, the owner is not greeted with Too late unasked (#721 R7-6)", () => {
+  it("once the first stage is written, the owner reads why Take it back went, with Dismiss (#721 R7-6, R16 P8)", () => {
+    localStorage.clear();
     const { panel } = mountPanel({
       ...payload(2),
       state: "finished" as const,
@@ -1280,12 +1281,15 @@ describe("ReviewPanel: review states", () => {
     });
     expect(button(panel, "Take it back")).toBeUndefined();
     expect(button(panel, "Stop the work…")).toBeUndefined();
-    expect(panel.textContent).not.toContain("Too late");
+    // A durable fact (the server says it whenever Take it back is gone), not a line that flashes and vanishes.
+    expect(panel.textContent).toContain("Too late: feature-router already started loop-explorer.");
+    expect(button(panel, "Dismiss")).toBeDefined();
     // The strip and the badge say what happened ("Handed off · Directions started").
     expect(panel.textContent).toContain("Handed off · Directions started");
   });
 
-  it("Too late stays on the page once shown, until dismissed, when Stop the work… goes (#721 R16 P8)", () => {
+  it("Too late stays while the server says it, Stop the work… or not; Dismiss holds across a reload (#721 R16 P8)", () => {
+    localStorage.clear();
     const handoff = {
       router: "feature-router",
       routerRunId: "run-1",
@@ -1293,22 +1297,24 @@ describe("ReviewPanel: review states", () => {
       nothing: false,
       agent: { name: "loop-explorer" } as { name: string } | null,
     };
+    const finished = { id: "fin-1", kind: "finished", createdAt: "2026-11-29T11:00:00Z" };
     const working = {
       ...payload(2),
       state: "finished" as const,
       reviewers: [],
+      events: [{ ...payload(2).events[0], ...finished }, ...payload(2).events],
       routing: { router: { id: "rt", name: "feature-router" }, jobs: [], handoff },
       can: { ...payload(2).can, review: false, takeBack: false, stopHandoff: true },
       takeBackTooLate: "Too late to take back: loop-explorer is already working.",
-    };
+    } as ReviewPayload;
     const { panel, p } = mountPanel(working);
     expect(panel.textContent).toContain("Too late to take back: loop-explorer is already working.");
     expect(button(panel, "Stop the work…")).toBeDefined();
-    // The work ended: nothing to stop any more, but the reason the take-back went stays, with the server's words.
+    // The work ended: nothing to stop any more, but the reason the take-back went stays, in the server's words.
     p.apply({
       ...working,
       routing: {
-        ...working.routing,
+        ...working.routing!,
         handoff: { ...handoff, agent: null, started: { setId: "s", stage: "Directions" } },
       },
       can: { ...working.can, stopHandoff: false },
@@ -1316,11 +1322,14 @@ describe("ReviewPanel: review states", () => {
     });
     expect(button(panel, "Stop the work…")).toBeUndefined();
     expect(panel.textContent).toContain("Too late: feature-router already started loop-explorer.");
-    // Dismiss puts it away for this visit.
+    // Dismiss puts it away for this hand-off, and a reload (a new panel) keeps it away.
     button(panel, "Dismiss")!.click();
     expect(panel.textContent).not.toContain("Too late");
-    p.apply({ ...working, can: { ...working.can, stopHandoff: false } });
-    expect(panel.textContent).not.toContain("Too late");
+    expect(mountPanel(working).panel.textContent).not.toContain("Too late");
+    // A new finish is a new hand-off: its line shows again.
+    const again = { ...working, events: [{ ...working.events[0], id: "fin-2" }, ...working.events.slice(1)] };
+    expect(mountPanel(again).panel.textContent).toContain("Too late to take back");
+    localStorage.clear();
   });
 
   it("too late to take back: Add to the brief says what an edit does and puts the cursor in the brief (#721 R6-8)", () => {
