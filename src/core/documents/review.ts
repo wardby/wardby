@@ -443,6 +443,14 @@ export interface ReviewRoutingView {
    */
   finishRoutes: boolean;
   /**
+   * Whether Finish and hand to <router> is the draft's finish (#721 R16 4.2): finishing reaches the router now
+   * (finishRoutes), or after its owner's choice in the finish step (a brief whose project still runs, finishProject).
+   * False without a router, and for an alternative whose group is still open (its Mark finished waits on the group).
+   * finishRoutes says only whether it routes now; this says which Finish the page offers, so v2 of a brief has the
+   * same Finish as v1.
+   */
+  finishOffered: boolean;
+  /**
    * A draft brief whose project still runs (#721 critic check G4, next-stage.ts briefLiveProject): its first stage's
    * label. Finishing asks its owner first: stop it and start over, or keep it running (finishRoutes is then false).
    */
@@ -1857,6 +1865,7 @@ async function routingView(
     return {
       router: null,
       finishRoutes: false,
+      finishOffered: false,
       finishJobEventId: null,
       now: new Date(),
       jobs: [],
@@ -2076,10 +2085,9 @@ async function routingView(
       : [];
   const redoneFinishes = keptFinishes.length ? await redoneFinishesOf(db, documentId, keptFinishes) : [];
   const keptOnly = keptFinishes.filter((id) => !redoneFinishes.some((r) => r.eventId === id));
-  const finishRoutes =
-    router !== null &&
-    finishProject === null &&
-    !(group && (await groupStillOpen(db, { ...group, exceptId: documentId })));
+  const groupOpen = !!group && (await groupStillOpen(db, { ...group, exceptId: documentId }));
+  const finishOffered = router !== null && !groupOpen;
+  const finishRoutes = finishOffered && finishProject === null;
   const finishJobEventId =
     group && doc.reviewState === "finished"
       ? await groupFinishJobEventId(db, {
@@ -2185,6 +2193,7 @@ async function routingView(
     ...(loopStages.length > 0 && ownStage !== null && declaredNext === null ? { lastStage: true as const } : {}),
     handoff,
     finishRoutes,
+    finishOffered,
     ...(finishProject !== null ? { finishProject } : {}),
     ...(finishStages?.length ? { finishStages } : {}),
     ...(keptOnly.length ? { keptFinishes: keptOnly } : {}),

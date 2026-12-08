@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ReviewPayload, ReviewerPayload } from "./api.js";
 import {
+  reviewMovedOnSave,
   REBUILT_BANNER_TEXT,
   bannerTail,
   bannerText,
@@ -943,5 +944,13 @@ describe("opensOnReview (#721 R6-6): a reviewer with a live verdict lands on Rev
     expect(opensOnReview(r({ state: "draft", reviewers: [], can: noOne, flags: failed }))).toBe(false);
     // Nothing went wrong: Comments, as before.
     expect(opensOnReview(r({ state: "draft", reviewers: [], can: owner }))).toBe(false);
+  });
+});
+
+describe("reviewMovedOnSave (#721 R16 4.2)", () => {
+  it("re-reads the review when the save moved its state, never for an older server", () => {
+    expect(reviewMovedOnSave({ reviewState: "draft" }, { state: "finished" })).toBe(true);
+    expect(reviewMovedOnSave({ reviewState: "draft" }, { state: "draft" })).toBe(false);
+    expect(reviewMovedOnSave({}, { state: "finished" })).toBe(false);
   });
 });

@@ -1585,8 +1585,10 @@ export class ReviewPanel {
     const router = r.routing?.router ?? null;
     // While a sibling's review round is open (partOfRound) finishing would start the router mid-review: no hand-off
     // here, nor Mark finished (#721 E2: core offersFinish). A draft of a routed group keeps it when finishing routes (finishRoutes).
-    if (this.lastChoice || r.state !== "draft" || !router || r.routing?.finishRoutes === false || r.partOfRound)
-      return null;
+    // Which Finish leads is finishOffered (#721 R16 4.2): a brief whose project still runs keeps the same Finish, whose
+    // step asks about the project; finishRoutes (does it route now) answers it only on an older server.
+    const offered = r.routing?.finishOffered ?? r.routing?.finishRoutes !== false;
+    if (this.lastChoice || r.state !== "draft" || !router || !offered || r.partOfRound) return null;
     return stateControls(r).finish ? router : null;
   }
 

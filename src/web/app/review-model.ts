@@ -757,3 +757,12 @@ export function viewerRoleText(
   if (access.comment && review && isRequestedReviewer(review)) return REVIEWER_ROLE_TEXT;
   return access.comment ? "Comment only" : "Read only";
 }
+
+/**
+ * Whether a save moved the document's review state away from the one the page shows (#721 R16 4.2): a finished brief
+ * edited is a draft again on the server, so the page re-reads its review (its pill, card and Finish) at once instead of
+ * reading "Finished" until a reload. An older server that leaves the state out: no.
+ */
+export function reviewMovedOnSave(saved: { reviewState?: string }, shown: Pick<ReviewPayload, "state">): boolean {
+  return saved.reviewState !== undefined && saved.reviewState !== shown.state;
+}

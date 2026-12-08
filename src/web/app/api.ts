@@ -348,6 +348,8 @@ export interface ReviewPayload {
     router: { id: string; name: string } | null;
     /** False when marking it finished now would not reach the router (an alternative whose group is still open). */
     finishRoutes?: boolean;
+    /** Finish and hand to <router> is the draft's finish, also when it asks about a running project first (#721 R16 4.2). Older servers leave it out. */
+    finishOffered?: boolean;
     /** A draft brief whose project still runs (#721 critic check G4): its first stage; finishing asks first. */
     finishProject?: string;
     /** With finishProject: its stages so far, first to current, each with the brief version it was written from. */
@@ -571,7 +573,8 @@ export class Api {
     return this.request("POST", this.doc("/live-ticket"), {});
   }
 
-  saveContent(markdown: string, baseNumber: number): Promise<{ version: { number: number } }> {
+  /** reviewState: the document's review state after the save (#721 R16 4.2); older servers leave it out. */
+  saveContent(markdown: string, baseNumber: number): Promise<{ version: { number: number }; reviewState?: string }> {
     return this.request("PUT", this.doc("/content"), { markdown, baseNumber });
   }
 

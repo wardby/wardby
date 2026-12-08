@@ -506,6 +506,19 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect(await bad.json()).toEqual({ error: "invalid_request" });
     });
 
+    it("a save answers the review state after it: an owner's edit of a finished document is a draft again (#721 R16 4.2)", async () => {
+      const own = (await createDocument(db, cipher, { ownerId: owner.id, title: "F", markdown: "one" })).id;
+      await db.document.update({ where: { id: own }, data: { reviewState: "finished" } });
+      const { jar, csrf } = await session(owner.id);
+      const saved = await call(`/d/api/${own}/content`, {
+        method: "PUT",
+        jar,
+        csrf,
+        body: { markdown: "two", baseNumber: 1 },
+      });
+      expect(await saved.json()).toMatchObject({ version: { number: 2 }, reviewState: "draft" });
+    });
+
     it("lists versions without content, reads one, and restores one as a new version", async () => {
       const own = (await createDocument(db, cipher, { ownerId: owner.id, title: "V", markdown: "version one" })).id;
       await db.resourceGrant.create({

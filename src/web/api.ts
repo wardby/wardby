@@ -704,6 +704,7 @@ export function reviewJson(view: ReviewView) {
           // Every field the page reads (review-ui.ts): whether a finish reaches the router, which job carried a
           // group's finish, the server's clock, who each verdict waited for, and the last verdict's settle window.
           finishRoutes: view.routing.finishRoutes,
+          finishOffered: view.routing.finishOffered,
           // A brief's finish while its project runs (#721 R8-4, critic check G4): stage labels and event ids only.
           ...(view.routing.finishProject ? { finishProject: view.routing.finishProject } : {}),
           ...(view.routing.finishStages ? { finishStages: view.routing.finishStages } : {}),
@@ -996,7 +997,15 @@ export async function putContent(
     createdById: viewer.principalId,
     expectedNumber,
   });
-  sendWebJson(res, 200, { version: { number: v.number }, reanchored: v.reanchored, warnings: v.warnings });
+  // The review state after it (#721 R16 4.2): a save can move it (a finished brief edited is a draft again), and the
+  // page re-reads its review when it no longer matches what it shows. A state name only.
+  const after = await deps.db.document.findUnique({ where: { id: documentId }, select: { reviewState: true } });
+  sendWebJson(res, 200, {
+    version: { number: v.number },
+    reanchored: v.reanchored,
+    warnings: v.warnings,
+    ...(after ? { reviewState: after.reviewState } : {}),
+  });
 }
 
 const MAX_FIDELITY_SAMPLES = 6;

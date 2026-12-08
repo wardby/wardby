@@ -41,7 +41,7 @@ import {
   statusConnected,
   versionAction,
 } from "./live.js";
-import { isReopenCopy, lockWord, opensOnReview, viewerRoleText } from "./review-model.js";
+import { isReopenCopy, lockWord, opensOnReview, reviewMovedOnSave, viewerRoleText } from "./review-model.js";
 import { inputLinkTargets, mergeLinkTargets, planLinkTargets } from "./extensions.js";
 import {
   planBarHost,
@@ -563,6 +563,9 @@ async function mount(
       version.textContent = `v${baseNumber}`;
       showSave(dirty ? "Unsaved changes" : "Saved");
       review.markRead(baseNumber);
+      // The save moved the review state (#721 R16 4.2: a finished brief edited is a draft again): the review is read
+      // again now, also while more edits are unsaved (a refetch would wait for them).
+      if (reviewMovedOnSave(r, reviewNow())) void reloadReview();
       // The server re-anchored the threads against the new version.
       await comments.reload().catch(() => undefined);
       void edits.refresh();
@@ -706,6 +709,18 @@ async function mount(
     if (refusedLocked) {
       refusedLocked = false;
       if (!conflict && !saving) showSave(restingSaveText());
+    }
+  });
+
+  /** The review alone, read again after a save that moved its state: never the text, so unsaved edits are kept. */
+  const reloadReview = coalesce(async () => {
+    try {
+      const next = await api.load();
+      review.apply(next.review);
+      renderPlan(next);
+      nextStageEl.set(next.nextStage);
+    } catch {
+      /* the next event or reconnect reads it again */
     }
   });
 
