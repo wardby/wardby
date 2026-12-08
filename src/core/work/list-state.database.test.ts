@@ -13,7 +13,7 @@ import { getReviewView } from "../documents/review.js";
 import { listWork, type WorkList } from "./rows.js";
 import { listProjects } from "./projects.js";
 import { completionBlockers } from "./work-state.js";
-import { routerDecidingNowText } from "./state.js";
+import { routerDecidingNowText, routerStartsSoonText } from "./state.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("list state between stages (database)", { timeout: 120_000 }, () => {
   const db = createPrismaClient();
@@ -95,8 +95,9 @@ describe.skipIf(!process.env.DATABASE_URL)("list state between stages (database)
     const active = await list("active");
     const row = active.rows.find((r) => r.id === setId);
     expect(row).toBeDefined();
-    // Its router decides what starts next: said on the row, and no Mark done in the gap.
-    expect(row!.decision).toBe(routerDecidingNowText());
+    // The settle minute reads as on every other surface (one source): the next step starts
+    // in about a minute. No Mark done in the gap.
+    expect(row!.decision).toBe(routerStartsSoonText(router));
     expect(row!.canComplete).toBe(false);
     expect((await list("approved")).rows.some((r) => r.id === setId)).toBe(false);
     // Your projects in progress: the feature is moving, its router deciding.
