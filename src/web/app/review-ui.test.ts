@@ -1006,9 +1006,11 @@ describe("ReviewPanel: review states", () => {
     const card = panel.querySelector(".rv-card")!;
     // The card's heading is the pill's label, and it says one thing.
     expect(card.querySelector("h3")?.textContent).toBe("Done");
-    expect([...card.querySelectorAll("p")].map((x) => x.textContent)).toEqual([
-      "Wrapped up by Dana Owner. No one is asked any more.",
-    ]);
+    // It still says who approved it and when (step C, D-R16-10).
+    const lines = [...card.querySelectorAll("p")].map((x) => x.textContent);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe("Wrapped up by Dana Owner. No one is asked any more.");
+    expect(lines[1]).toMatch(/^Accepted v1 by Dana Owner, .+\.$/);
     // Your review: one muted line, no note box, no Save note, no Request changes.
     expect(panel.textContent).toContain("You approved v1");
     expect(panel.querySelector("textarea")).toBeNull();
@@ -1028,11 +1030,22 @@ describe("ReviewPanel: review states", () => {
       routing: { router: null, jobs: [], lastStage: true },
       can: { ...base.can, review: true },
     }).panel;
-    expect([...last.querySelectorAll(".rv-card p")].map((x) => x.textContent)).toEqual([
-      "Last stage: the project is done. Nothing else will ask you.",
-    ]);
+    const lastLines = [...last.querySelectorAll(".rv-card p")].map((x) => x.textContent);
+    expect(lastLines[0]).toBe("Last stage: the project is done. Nothing else will ask you.");
+    expect(lastLines[1]).toMatch(/^Accepted v1 by Dana Owner, .+\.$/);
     expect(last.querySelector("textarea")).toBeNull();
     expect(last.textContent).toContain("You approved v1");
+    // The owner of a last stage (no Reopen project in the banner) keeps Reopen for review: the one reopen there.
+    const owner = mountPanel({
+      state: "approved",
+      currentVersion: 1,
+      reviewers: [me],
+      progress: { approved: 1, total: 1 },
+      events: [approvedEvent],
+      routing: { router: null, jobs: [], lastStage: true },
+      can: { ...base.can, review: true, reopen: true },
+    }).panel;
+    expect([...owner.querySelectorAll("button")].map((b) => b.textContent?.trim())).toContain("Reopen for review");
   });
 
   it("a stage a redo stopped links to its new copy once written (critic round 12)", () => {
