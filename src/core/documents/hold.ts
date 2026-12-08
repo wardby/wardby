@@ -35,6 +35,7 @@ import { liveAgentWhere } from "../live-agent.js";
 import { isBriefShape } from "./brief-handoff.js";
 import { TERMINAL_RUN_STATUSES } from "../host-status.js";
 import type { HoldFacts } from "../work/state.js";
+import { routerHeldText } from "../work/state.js";
 
 /** A changed input of a held document. */
 export interface HoldInput {
@@ -450,6 +451,44 @@ export const heldDocumentOf = (job: {
   outcome: string | null;
   queuedDocumentIds?: readonly string[];
 }): string | null => (job.outcome === DOCUMENT_ON_HOLD_OUTCOME ? (job.queuedDocumentIds?.[0] ?? null) : null);
+
+/** A held routing line's subject when the viewer cannot read the held document (or none is known). */
+export const HELD_UNNAMED_SUBJECT = "A document written from this";
+
+/**
+ * The one held routing line (#721 R15 review I1), for the document's Routing log and the Work row alike: each skipped
+ * job's held document (the one it stored when skipped, else the one held now), titled when `viewer` can read it.
+ * `scope`: the document or set the jobs are for, to find the document held now for an older job that stored none.
+ */
+export async function heldRoutingTexts(
+  db: PrismaClient,
+  viewer: Viewer,
+  jobs: readonly { id: string; outcome: string | null; queuedDocumentIds?: readonly string[] }[],
+  scope: { documentId?: string | null; setId?: string | null },
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const held = jobs.filter((j) => j.outcome === DOCUMENT_ON_HOLD_OUTCOME);
+  if (held.length === 0) return out;
+  const heldNow = held.some((j) => !heldDocumentOf(j))
+    ? await routerHeldBy(db, {
+        documentId: scope.documentId ?? null,
+        setId: scope.setId ?? null,
+        eventKind: "approved",
+      })
+    : null;
+  const titles = new Map<string, string>();
+  for (const id of new Set(held.map((j) => heldDocumentOf(j) ?? heldNow?.id ?? null))) {
+    if (!id || (await documentAccess(db, id, viewer)) === "none") continue;
+    const t =
+      id === heldNow?.id
+        ? heldNow.title
+        : (await db.document.findUnique({ where: { id }, select: { title: true } }))?.title;
+    if (t) titles.set(id, t);
+  }
+  for (const j of held)
+    out.set(j.id, routerHeldText(titles.get(heldDocumentOf(j) ?? heldNow?.id ?? "") ?? HELD_UNNAMED_SUBJECT));
+  return out;
+}
 
 /** The review events whose router start would move on from an input (a copy of a held document could follow). */
 const MOVES_ON = new Set(["approved", "force_approved", "agent_accepted"]);

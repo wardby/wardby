@@ -9,7 +9,8 @@
 import type { PrismaClient } from "#prisma";
 import { liveAgentWhere } from "../live-agent.js";
 import { principalNames } from "../documents/comments.js";
-import { DOCUMENT_ON_HOLD_OUTCOME, documentHolds } from "../documents/hold.js";
+import type { Viewer } from "../documents/access.js";
+import { DOCUMENT_ON_HOLD_OUTCOME, HELD_UNNAMED_SUBJECT, documentHolds, heldRoutingTexts } from "../documents/hold.js";
 import {
   decisionText,
   decisionEnd,
@@ -37,6 +38,8 @@ export async function setDecisions(
   sets: readonly DecisionSet[],
   /** Filled with the sets whose router has already acted for good (moved on, or started nothing after it). */
   decided?: Set<string>,
+  /** Who reads the rows: a held line names the held document only to someone who may read it (hold.ts). */
+  viewer?: Viewer,
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (sets.length === 0) return out;
@@ -72,9 +75,11 @@ export async function setDecisions(
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: {
+      id: true,
       setId: true,
       documentId: true,
       outcome: true,
+      queuedDocumentIds: true,
       routerRunId: true,
       routerAgentId: true,
       combinedIntoId: true,
@@ -155,7 +160,11 @@ export async function setDecisions(
     if (!j || out.has(x.id)) continue;
     const router = routerName.get(j.routerAgentId) ?? "The router";
     if (j.outcome === DOCUMENT_ON_HOLD_OUTCOME) {
-      out.set(x.id, routerHeldText("A document written from this"));
+      // The Routing log's own line (hold.ts heldRoutingTexts): titled when the viewer may read the held document.
+      const line = viewer
+        ? (await heldRoutingTexts(db, viewer, [j], { documentId: j.documentId, setId: j.setId })).get(j.id)
+        : undefined;
+      out.set(x.id, line ?? routerHeldText(HELD_UNNAMED_SUBJECT));
       continue;
     }
     const run = runOf(j);
@@ -189,8 +198,9 @@ export async function setDecisions(
       if (end) decision.end = end;
     }
     if (decision.kind === "moved_on" || decision.kind === "nothing") decided?.add(x.id);
-    // A run that started nothing while reviewers are asked was waiting for them: the row's own line says who.
-    if (decision.kind === "nothing" && x.inReview) continue;
+    // A run that started nothing while reviewers are asked was waiting for them: the row's own line says who. Never
+    // for ended work: its end ("Stopped by …", "Marked done by …") is the line, as in the Routing log.
+    if (decision.kind === "nothing" && !decision.end && x.inReview) continue;
     out.set(x.id, decisionText(router, decision));
   }
   return out;

@@ -37,7 +37,7 @@ import {
 } from "../work/state.js";
 import type { Viewer } from "./access.js";
 import { createThread, principalNames } from "./comments.js";
-import { documentHold, routerHeldBy } from "./hold.js";
+import { documentHold, heldRoutingTexts, routerHeldBy } from "./hold.js";
 import { clearInputChange } from "./input-changed.js";
 import { lateNoteNotices, listInputThreads, sendWithInputThreads } from "./input-threads.js";
 import { chooseOption, forceApprove, getReviewView, reviewDocument, submitForReview } from "./review.js";
@@ -624,6 +624,15 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
     const view = await getReviewView(db, x, as(owner), cipher);
     const decisions = (view.routing?.jobs ?? []).map((j) => j.decision);
     expect(decisions).toContain(`Critique J ${s.slice(0, 4)} is on hold; its owner decides.`);
+    // One helper says it for the Routing log and the Work row alike (#721 R15 review I1), titled when readable.
+    const stored = await db.reviewJob.findUniqueOrThrow({ where: { id: job.id } });
+    expect(await heldRoutingTexts(db, as(owner), [stored], { documentId: x })).toEqual(
+      new Map([[job.id, `Critique J ${s.slice(0, 4)} is on hold; its owner decides.`]]),
+    );
+    const stranger = { kind: "principal" as const, principalId: `nobody-${s}` };
+    expect(await heldRoutingTexts(db, stranger, [stored], { documentId: x })).toEqual(
+      new Map([[job.id, "A document written from this is on hold; its owner decides."]]),
+    );
   });
 
   it("two rewrite asks at the same moment start one run (C-3); an ordinary send while on hold is the rewrite", async () => {

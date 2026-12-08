@@ -163,13 +163,19 @@ describe.skipIf(!process.env.DATABASE_URL)("list state between stages (database)
       const before = (await list("active")).rows.find((r) => r.id === setId);
       expect(before?.decision).toBe(routerDecidingNowText());
 
-      await db.documentSet.update({ where: { id: setId }, data: { workState: ended, workStateReason: null } });
+      await db.documentSet.update({
+        where: { id: setId },
+        data: { workState: ended, workStateReason: null, workStateById: owner },
+      });
       const done = await list("approved");
       const after = [...done.rows, ...(done.stopped ?? [])].find((r) => r.id === setId)!;
       expect(after.decision ?? "").not.toContain("is deciding");
-      // The document's Routing log says the same.
+      // The document's Routing log says the same, and the Work row keeps its end line (#721 R15 review I1).
       const view = await getReviewView(db, docId, { kind: "principal", principalId: owner }, cipher);
       expect(JSON.stringify(view.routing?.jobs ?? [])).not.toContain("is deciding");
+      const logged = (view.routing?.jobs ?? []).map((j) => j.decision).find((d) => d);
+      expect(logged).toMatch(ended === "stopped" ? /^Stopped by / : /^Marked done by /);
+      expect(after.decision).toBe(logged);
     }
   });
 });

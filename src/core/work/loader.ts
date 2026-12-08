@@ -537,6 +537,7 @@ export async function loadWork(
       };
     }),
     decided,
+    accessViewer(viewer),
   );
 
   const [sets, links, working, reviewers, events, spotChecks] = await Promise.all([

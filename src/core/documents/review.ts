@@ -28,9 +28,8 @@ import {
   DOCUMENT_ON_HOLD_OUTCOME,
   HOLD_OWNER_UNNAMED,
   documentHold,
-  heldDocumentOf,
+  heldRoutingTexts,
   holdFacts,
-  routerHeldBy,
 } from "./hold.js";
 import { runFailed, type FailedRun } from "../work/run-failed.js";
 import { markSpotChecksDisagreedIn } from "./spot-checks.js";
@@ -62,7 +61,6 @@ import {
   type StateBlock,
   noteAfterStartText,
   noteQueuedText,
-  routerHeldText,
   reviewAsIsEventText,
   rewriteEventText,
   tooLateRouterStartedText,
@@ -1891,6 +1889,7 @@ async function routingView(
   // in the log (#721 E8): the log only grows, so an entry that read "starts in about a minute" never vanishes. Only
   // the other jobs count toward MAX_ROUTING_JOBS (#721 I3): verdict flips never push an older start out of the log.
   const jobSelect = {
+    id: true,
     createdAt: true,
     reviewEventId: true,
     outcome: true,
@@ -2120,21 +2119,9 @@ async function routingView(
   const declaredNext = loopStages.length ? nextLoopStage(loopStages, ownStage) : null;
   const routerSecrets = declaredNext && router ? await secrets(router.id) : null;
   const usuallyNext = declaredNext && routerSecrets ? redactExactSecretValues(declaredNext, [...routerSecrets]) : null;
-  // A start skipped because a document written from this one is on hold (hold.ts): the document the job stored when
-  // it was skipped (so the line still names it once the hold clears), else the one held now; named when readable.
-  const heldTitles = new Map<string, string>();
-  const heldJobs = jobs.filter((j) => j.outcome === DOCUMENT_ON_HOLD_OUTCOME);
-  const heldNow = heldJobs.some((j) => !heldDocumentOf(j))
-    ? await routerHeldBy(db, { documentId, setId: null, eventKind: "approved" })
-    : null;
-  for (const id of new Set(heldJobs.map((j) => heldDocumentOf(j) ?? heldNow?.id ?? null))) {
-    if (!id || (await documentAccess(db, id, viewer)) === "none") continue;
-    const t =
-      id === heldNow?.id
-        ? heldNow.title
-        : (await db.document.findUnique({ where: { id }, select: { title: true } }))?.title;
-    if (t) heldTitles.set(id, t);
-  }
+  // A start skipped because a document written from this one is on hold: one line for the Routing log and the Work row
+  // (hold.ts heldRoutingTexts), naming the held document when readable.
+  const heldLines = await heldRoutingTexts(db, viewer, jobs, { documentId });
   // Who stopped or marked done this stage's work, named on its decision line ("Stopped by Frank Owner.", #721 R15 1.1).
   const endedBy =
     (set?.workState === "stopped" || set?.workState === "completed") && set.workStateById
@@ -2142,8 +2129,7 @@ async function routingView(
       : null;
   const decide = (j: (typeof jobs)[number], waitingFor: string[]): string | null => {
     const name = routers.get(j.routerAgentId)?.name ?? "The router";
-    if (j.outcome === DOCUMENT_ON_HOLD_OUTCOME)
-      return routerHeldText(heldTitles.get(heldDocumentOf(j) ?? heldNow?.id ?? "") ?? "A document written from this");
+    if (j.outcome === DOCUMENT_ON_HOLD_OUTCOME) return heldLines.get(j.id) ?? null;
     if (j.outcome !== "started" && j.outcome !== "combined") return null;
     const kids = j.routerRunId ? (childrenOf.get(j.routerRunId) ?? []) : [];
     const k = kids[0];
