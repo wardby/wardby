@@ -32,6 +32,7 @@ import {
   reopenMeaningText,
   finishHandsToText,
   usuallyNextText,
+  nextStageExpected,
   LAST_REVIEWER_TITLE,
   lastApproveLineText,
   lastChangesLineText,
@@ -1942,7 +1943,13 @@ export class ReviewPanel {
         // A finish that reaches the router says what starts (#721 FH); never "nothing waits on it", which its router
         // makes untrue (#721 E-3).
         handsTo
-          ? `${finishHandsToText()}${routing?.usuallyNext ? ` ${usuallyNextText(routing.usuallyNext)}` : ""} ${finishedRepublishText(this.review.set?.report === true)}`
+          ? `${finishHandsToText()}${
+              // One fact for "a next stage is possible" (#721 R15 SC7, P2): never on ended work or the last stage.
+              routing?.usuallyNext &&
+              nextStageExpected({ lastStage: routing.lastStage === true, workState: this.review.workEnded ?? null })
+                ? ` ${usuallyNextText(routing.usuallyNext)}`
+                : ""
+            } ${finishedRepublishText(this.review.set?.report === true)}`
           : `This closes the document as finished without a review: nothing waits on it${
               this.review.routing?.router ? `. ${groupWaitText()}` : ", and the loop is told"
             }. ${finishedRepublishText(this.review.set?.report === true)}`,

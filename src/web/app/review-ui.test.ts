@@ -1460,6 +1460,23 @@ describe("ReviewPanel: review states", () => {
       expect(panel.querySelector(".rv-form button.primary")?.textContent?.trim()).toBe("Finish and send on");
     });
 
+    it("the finish step says what usually comes next only when a next stage is possible (#721 R15 P2, SC7)", () => {
+      const step = (routing: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
+        const { panel } = mountPanel({
+          state: "draft",
+          reviewers: [],
+          routing: { router, jobs: [], ...routing },
+          can: draft,
+          ...extra,
+        });
+        [...panel.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Finish and send on")!.click();
+        return panel.querySelector(".rv-form p")?.textContent ?? "";
+      };
+      expect(step({ usuallyNext: "Critique" })).toContain("Usually next: Critique.");
+      expect(step({ usuallyNext: "Critique", lastStage: true })).not.toContain("Usually next");
+      expect(step({ usuallyNext: "Critique" }, { workEnded: "stopped" })).not.toContain("Usually next");
+    });
+
     it("the top bar shows Finish and hand to <router> as a visible button that opens the finish step", () => {
       const showReviewTab = vi.fn();
       const { banner, panel } = mountPanel(
