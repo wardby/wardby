@@ -323,6 +323,10 @@ export class ReviewPanel {
   private lastChoice: string | null = null;
   private raced: { verdict: "approve" | "request_changes" } | null = null;
   private form: Form = "none";
+  /** The step drawn last (#721 4f): a step newly shown takes focus; one just closed gives it back to its opener. */
+  private shownForm: Form = "none";
+  /** The words of the button that opened the open step, to focus it again when the step closes. */
+  private stepOpener: string | null = null;
   /** Show all N reviewers was chosen: the list stays open across live redraws until Show fewer. */
   private reviewersOpen = false;
   /** Reviewers (by id) whose long note was opened with more. */
@@ -627,6 +631,7 @@ export class ReviewPanel {
     // cancelled: no verdict buttons, other actions, reviewers or history beside it.
     if (this.form !== "none") {
       panel.classList.add("rv-focused");
+      const before = panel.childElementCount;
       if (this.form === "submit") panel.append(this.submitForm());
       if (this.form === "force") panel.append(this.forceForm());
       if (this.form === "reject") panel.append(this.rejectForm());
@@ -636,9 +641,39 @@ export class ReviewPanel {
       if (this.form === "finish") panel.append(this.finishForm());
       if (this.form === "replace") panel.append(this.replaceForm());
       if (this.form === "stop_handoff") panel.append(this.stopHandoffForm());
+      const step = panel.children[before] as HTMLElement | undefined;
+      if (step) {
+        // Escape cancels a step, as its Cancel does (#721 4f).
+        step.addEventListener("keydown", (e) => {
+          if (e.key !== "Escape") return;
+          e.preventDefault();
+          this.form = "none";
+          this.render();
+        });
+        // A step just opened takes focus: its first field, else its heading (#721 4f). A redraw (a poll) keeps the
+        // reader's place.
+        if (this.shownForm !== this.form) {
+          const target =
+            step.querySelector<HTMLElement>("textarea, input, select") ?? step.querySelector<HTMLElement>("h3, h4");
+          if (target && !target.matches("textarea, input, select")) target.tabIndex = -1;
+          target?.focus();
+        }
+      }
+      this.shownForm = this.form;
       return;
     }
     panel.classList.remove("rv-focused");
+    // A step just closed: focus goes back to the button that opened it, found by its words (#721 4f).
+    const closedFrom = this.shownForm !== "none" ? this.stepOpener : null;
+    this.shownForm = "none";
+    if (closedFrom)
+      queueMicrotask(() => {
+        const again = [...panel.querySelectorAll<HTMLButtonElement>("button")].find(
+          (b) => b.textContent?.trim() === closedFrom,
+        );
+        again?.focus();
+        this.stepOpener = null;
+      });
     // Reviewers right under the next step (Review tab feedback): who is still to answer is seen without scrolling.
     panel.append(this.nextStep(), ...this.flagNotes(), ...this.reviewersSection(), ...this.sections());
     if (keep?.isConnected) keep.focus({ preventScroll: true });
@@ -1170,6 +1205,8 @@ export class ReviewPanel {
       const ticked = this.chooseOptions().filter((c) => c.ticked);
       this.chooseState = { ticks: new Set(ticked.map((c) => c.id)), note: "" };
     }
+    const opener = this.host.panel.ownerDocument.activeElement;
+    this.stepOpener = opener instanceof HTMLElement ? (opener.textContent?.trim() ?? null) : null;
     this.form = form;
     this.render();
   }

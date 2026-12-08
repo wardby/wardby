@@ -1036,6 +1036,17 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       });
       const o = await open(d.ownerCookie, d.documentId);
       await o.getByRole("tab", { name: "Review" }).click();
+      // A step takes focus on open, Escape cancels it, and focus goes back to the button that opened it (#721 4f).
+      await o.getByRole("button", { name: "Force approve" }).click();
+      const focusedLabel = () =>
+        o.locator("body").evaluate((b) => {
+          const a = b.ownerDocument.activeElement;
+          return a?.getAttribute("aria-label") ?? a?.textContent ?? "";
+        });
+      await expect.poll(focusedLabel).toBe("Force approve note");
+      await o.keyboard.press("Escape");
+      await expect.poll(() => o.locator(".rv-form").count()).toBe(0);
+      await expect.poll(focusedLabel).toBe("Force approve");
       await o.getByRole("button", { name: "Force approve" }).click();
       expect(await o.locator(".rv-pending li").allTextContents()).toEqual([
         "Ada Member has requested changes on v1",
@@ -1067,6 +1078,16 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const a = await open(d.cookie, d.documentId);
       await a.getByRole("tab", { name: "Review" }).click();
       const verdicts = a.locator(".rv-panel .rv-verdict");
+      // The verdict row's ⓘ is a 26px icon, and folding it never adds a row (#721 4f).
+      const toggle = a.getByRole("button", { name: "Explanations for the verdict buttons" });
+      await toggle.waitFor();
+      const tBox = (await toggle.boundingBox())!;
+      expect(Math.round(tBox.height)).toBeLessThanOrEqual(26);
+      await toggle.click();
+      const folded = a.getByRole("button", { name: "Explanations for the verdict buttons" });
+      await expect.poll(() => folded.getAttribute("aria-expanded")).toBe("false");
+      expect(Math.abs((await folded.boundingBox())!.y - tBox.y)).toBeLessThanOrEqual(1);
+      await folded.click();
       // A reason typed in the labelled note box is sent at once with Request changes (#721 RQ).
       await verdicts.getByLabel("Your note (optional): sent with your verdict").fill("Say why");
       await verdicts.getByRole("button", { name: "Request changes on v1" }).click();

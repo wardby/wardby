@@ -10,6 +10,8 @@
  */
 import { markdownToPlainText } from "../../core/documents/plain-text.js";
 import { issueViewTitle } from "../../core/work/stage-title.js";
+import { stripEndText } from "../../core/work/strip.js";
+import { REOPEN_PROJECT_TEXT } from "../../core/work/work-state-wording.js";
 import { relativeTime } from "./comments.js";
 import { append, clear, h } from "./dom.js";
 import { timeEl } from "./time.js";
@@ -251,7 +253,13 @@ export class WorkProject {
         { class: "p-strip" },
         renderStrip(p.strip.stages, now, (href, e) => this.stageClick(href, e)),
         p.waitingOn ? h("p", { class: "muted p-waiting" }, sentenceCase(p.waitingOn)) : null,
-        p.strip.done ? h("p", { class: "p-done" }, "Done") : null,
+        p.strip.done
+          ? (() => {
+              // Done only when every stage is (#721 4f); a stopped project says so, muted.
+              const end = stripEndText(p.strip.stages);
+              return h("p", { class: end.ended ? "p-ended muted" : "p-done" }, end.text);
+            })()
+          : null,
       ),
       h("h2", {}, "Work"),
       // Not when the shared words are the page's own title: the heading already says them.
@@ -329,6 +337,8 @@ export class WorkProject {
             "completed",
             "chain-reopen",
             () => void this.workAction(() => this.api.workState({ work: p.id }, "open")),
+            false,
+            REOPEN_PROJECT_TEXT,
           ),
         ),
       };
@@ -342,6 +352,8 @@ export class WorkProject {
           park.state,
           "issue-reopen",
           () => void this.workAction(() => this.api.workState({ workItemId: park.workItemId }, "open")),
+          false,
+          REOPEN_PROJECT_TEXT,
         ),
       );
     else if (park.canChange) {

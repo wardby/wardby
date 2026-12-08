@@ -1055,6 +1055,8 @@ describe("review states on a row", () => {
     const link = rebuilt.host.querySelector<HTMLAnchorElement>('[data-focus-key="row:s1:rebuilt-into"]')!;
     expect(link.getAttribute("href")).toBe("/d/n1");
     expect(link.textContent).toBe("Open the new Critique");
+    // A long title is cut on a narrow row; the whole text is the tooltip (#721 4f).
+    expect(link.getAttribute("title")).toBe("Open the new Critique");
   });
 
   it("pin_toggle: an outline Pin, or a filled pressed Unpin, from the page's pins; each posts its change", async () => {

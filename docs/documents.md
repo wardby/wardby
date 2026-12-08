@@ -1458,7 +1458,11 @@ what the router will start.
   for Force approve and Reopen, and any line about the document's router or its
   situation, never fold. Each of those
   (choose, reject, force approve, reviewers, reopen, archive) is a confirm step
-  that has the Review tab to itself until it is confirmed or cancelled.
+  that has the Review tab to itself until it is confirmed or cancelled. A step
+  opens with its first field (or its heading) focused, Escape cancels it, and
+  focus goes back to the button that opened it. The Work index's dialogs (Stop,
+  Park, Mark done, Attach) open on their first field, never on the confirm
+  button.
 - **Reopen**: a writer reopens an approved or rejected document. Reopen for
   review creates a new version (a copy of the current one) and puts it in
   review, and a rejected document goes back into its plan; the earlier version

@@ -1240,3 +1240,15 @@ button.w-more-docs {
 .w-show-all {
   margin-top: 0.4rem;
 }
+
+/* A long "Open the new …" is cut on a narrow row, never pushing the row past the screen (#721 4f); the whole text is
+   its tooltip. */
+.w-actions a.w-rebuilt {
+  max-width: 100%;
+  min-width: 0;
+}
+.w-rebuilt .w-pill-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

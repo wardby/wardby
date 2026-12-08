@@ -1801,6 +1801,14 @@ button.link.rv-explain-toggle.folded {
 button.link.rv-explain-toggle:hover {
   background: color-mix(in srgb, var(--accent) 16%, var(--surface));
 }
+/* In the verdict row the folded ⓘ stays an icon (its name is its label and tooltip): folding never adds a row. */
+.rv-actions button.link.rv-explain-toggle.folded span {
+  display: none;
+}
+.rv-actions button.link.rv-explain-toggle {
+  height: 26px;
+  padding: 0 0.2rem;
+}
 button.link.rv-explain-toggle svg {
   width: 16px;
   height: 16px;
@@ -1963,15 +1971,17 @@ select:not(.gjs-field select):disabled {
   background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 .rv-panel button.danger,
-.review-banner button.danger {
+.review-banner button.danger,
+.pill.danger {
   background: color-mix(in srgb, var(--bad) 10%, transparent);
   color: var(--bad);
 }
 .rv-panel button.danger:hover:not(:disabled),
-.review-banner button.danger:hover:not(:disabled) {
+.review-banner button.danger:hover:not(:disabled),
+.pill.danger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--bad) 16%, transparent);
 }
-.rv-panel .rv-actions button {
+.rv-panel .rv-actions button:not(.rv-explain-toggle) {
   height: 28px;
   padding: 0 11px;
   font-size: 12.5px;

@@ -158,11 +158,42 @@ describe("the project page's Status and Pinned sections", () => {
     const workState = vi.fn().mockResolvedValue({ ok: true });
     const el = await draw(project({ issue: null, park: null, canReopen: true }), { workState });
     const reopen = el.querySelector<HTMLButtonElement>('[data-focus-key="chain-reopen"]')!;
-    expect(reopen.textContent).toBe("Reopen");
+    // Its scope in its words: the whole project, not one stage (#721 4f).
+    expect(reopen.textContent).toBe("Reopen project");
     reopen.click();
     expect(workState).toHaveBeenCalledWith({ work: "w1" }, "open");
     const open = await draw(project({ issue: null, park: null }));
     expect(open.querySelector('[data-focus-key="chain-reopen"]')).toBeNull();
+  });
+
+  it("Mark project done is a whole pill at the head, not a faint text button (#721 4f)", async () => {
+    const el = await draw(project({ issue: null, park: null, canComplete: true }));
+    const btn = el.querySelector<HTMLButtonElement>('[data-focus-key="chain-mark-done"]')!;
+    expect(btn.className).toBe("pill neutral w-mark-done");
+    expect(btn.textContent).toBe("Mark project done");
+  });
+
+  it("an ended project says how it ended: Done only when every stage is done (#721 4f)", async () => {
+    const stage = (label: string, mark: "done" | "stopped") => ({
+      label,
+      mark,
+      sub: "",
+      here: false,
+      href: null,
+      setId: label,
+      working: null,
+    });
+    const line = async (marks: ("done" | "stopped")[]) =>
+      (
+        await draw(
+          project({
+            strip: { stages: marks.map((m, i) => stage(`S${i}`, m)), children: [], done: true, here: null },
+          }),
+        )
+      ).querySelector(".p-strip .p-ended, .p-strip .p-done")?.textContent;
+    expect(await line(["done", "done"])).toBe("Done");
+    expect(await line(["stopped", "stopped"])).toBe("Stopped");
+    expect(await line(["done", "stopped", "stopped"])).toBe("Ended · 1 done, 2 stopped");
   });
 
   it("shows the issue's Park, Stop and Unpark only to someone who may use them (#721)", async () => {

@@ -203,8 +203,9 @@ function openDialog(opts: {
   const openerKey = opener?.dataset.focusKey;
   const titleId = `dlg-${Math.random().toString(36).slice(2, 10)}`;
   const alert = h("p", { class: "dlg-error", role: "alert" });
-  const submit = h("button", { type: "submit", class: opts.danger ? "danger" : "primary" }, opts.submitLabel);
-  const cancel = h("button", { type: "button" }, "Cancel");
+  // Pills, as the Review panel's steps (#721 4f): Cancel neutral, a danger action in the tonal red.
+  const submit = h("button", { type: "submit", class: opts.danger ? "pill danger" : "pill primary" }, opts.submitLabel);
+  const cancel = h("button", { type: "button", class: "pill neutral" }, "Cancel");
   const form = h(
     "form",
     { class: "dlg-form" },
@@ -238,7 +239,7 @@ function openDialog(opts: {
       (result) => {
         if (typeof result !== "string") return close();
         // The outcome, then Close: the form's work is done.
-        const done = h("button", { type: "button", class: "primary", onClick: close }, "Close");
+        const done = h("button", { type: "button", class: "pill primary", onClick: close }, "Close");
         form.replaceWith(
           h(
             "div",
@@ -257,7 +258,8 @@ function openDialog(opts: {
   });
   document.body.append(dialog);
   dialog.showModal();
-  (dialog.querySelector<HTMLElement>("input") ?? submit).focus();
+  // Its first field, else Cancel: never the confirm button, so Enter never confirms it by accident (#721 4f).
+  (dialog.querySelector<HTMLElement>("input, textarea, select") ?? cancel).focus();
   return dialog;
 }
 
@@ -555,8 +557,11 @@ export function openWorkButton(
   onClick: () => void,
   /** In a list (a row): a quiet pill, so a list of ended work never fills with primaries (critic round 14). */
   inList = false,
+  /** Its own words, where the scope needs saying ("Reopen project", #721 4f). */
+  labelText?: string,
 ): HTMLButtonElement {
-  const { label, help } = WORK_STATE_OPEN_TEXT[state];
+  const { label: stateLabel, help } = WORK_STATE_OPEN_TEXT[state];
+  const label = state === "parked" ? stateLabel : (labelText ?? stateLabel);
   return h(
     "button",
     {
@@ -581,7 +586,8 @@ export function markDoneButton(scope: MarkDoneScope, focusKey: string, onClick: 
     "button",
     {
       type: "button",
-      class: "w-icon-btn w-labeled-btn w-mark-done",
+      // A project's wrap-up is a whole pill at its page's head (#721 4f); a set row keeps the quiet labelled icon.
+      class: scope === "set" ? "w-icon-btn w-labeled-btn w-mark-done" : "pill neutral w-mark-done",
       title: help,
       aria: { label, description: help },
       data: { focusKey },
@@ -1322,8 +1328,12 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         actions,
         h(
           "a",
-          { class: "pill neutral", attrs: { href: row.rebuiltInto.pagePath }, data: key("rebuilt-into") },
-          openRebuiltText(row.rebuiltInto.title),
+          {
+            class: "pill neutral w-rebuilt",
+            attrs: { href: row.rebuiltInto.pagePath, title: openRebuiltText(row.rebuiltInto.title) },
+            data: key("rebuilt-into"),
+          },
+          h("span", { class: "w-pill-text" }, openRebuiltText(row.rebuiltInto.title)),
         ),
       );
     else if (row.kind === "set" && !ctx.quiet && row.canHold) {

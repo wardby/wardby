@@ -1559,6 +1559,12 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await expect.poll(() => rowTitles(p)).toEqual(["Stopped set"]);
     await p.locator(".w-row").getByRole("button", { name: "Stop…" }).click();
     const dialog = p.locator("dialog.work-dialog");
+    // It opens on its reason box, never on Stop: Enter never confirms it by accident (#721 4f).
+    await expect
+      .poll(() => dialog.locator("textarea").evaluate((el) => el === el.ownerDocument.activeElement))
+      .toBe(true);
+    // Cancel is a neutral pill; Stop is the danger action (#721 4f).
+    expect(await dialog.getByRole("button", { name: "Cancel" }).getAttribute("class")).toBe("pill neutral");
     await dialog.locator("textarea").fill("No longer needed");
     await dialog.getByRole("button", { name: "Stop", exact: true }).click();
     // The dialog says what happened to the runs, then closes on Close.

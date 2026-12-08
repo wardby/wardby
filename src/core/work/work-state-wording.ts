@@ -55,6 +55,9 @@ export const WORK_STATE_OPEN_TEXT: Record<WorkStateControl | "completed", { labe
   completed: { label: "Reopen", help: null },
 };
 
+/** The project page's Reopen for a whole project (an issue's, or work with no issue): says its scope (#721 4f). */
+export const REOPEN_PROJECT_TEXT = "Reopen project";
+
 /**
  * Mark done (#721 recovery 4): ends work that is finished, as Done (not Stopped; #721 R7-7). A set's Mark done is
  * offered only while nothing in it waits on a person or a writer and no agent works on it (work-state.ts

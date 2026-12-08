@@ -142,6 +142,18 @@ export function buildStrip(input: { stages: StripInputStage[]; children: StripCh
   };
 }
 
+/**
+ * How a finished strip ended (#721 4f): "Done" only when every stage is done; "Stopped" when every stage was stopped;
+ * otherwise "Ended · 1 done, 2 stopped". `ended` is true unless every stage is done (shown muted, never green).
+ */
+export function stripEndText(stages: Pick<StripStage, "mark">[]): { text: string; ended: boolean } {
+  const done = stages.filter((s) => s.mark === "done").length;
+  const stopped = stages.filter((s) => s.mark === "stopped").length;
+  if (stopped === 0) return { text: "Done", ended: false };
+  if (done === 0) return { text: "Stopped", ended: true };
+  return { text: `Ended · ${done} done, ${stopped} stopped`, ended: true };
+}
+
 /** A stage a redo stopped, on the strip (critic round 13): being built again, then built again once its copy is written. */
 export const REBUILDING_STAGE_TEXT = "Being built again";
 export const REBUILT_STAGE_TEXT = "Built again";
