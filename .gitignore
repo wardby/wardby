@@ -56,3 +56,6 @@ src/generated/
 
 # Local Claude Code worktrees: never tracked (a tracked one breaks checkout in CI)
 .claude/worktrees/
+
+# Local cache of the impeccable design plugin
+.impeccable/

@@ -2,6 +2,7 @@ import { getSchema, resolveExtensions } from "@tiptap/core";
 import { MarkdownManager } from "@tiptap/markdown";
 import { describe, expect, it } from "vitest";
 import { documentExtensions } from "./extensions.js";
+import { liveDocToMarkdown, seedLiveDoc } from "../../core/documents/live/markdown.js";
 import { isLosslessRoundTrip } from "./roundtrip.js";
 
 // What the page does: parse the source into the editor's schema, then getMarkdown().
@@ -54,6 +55,21 @@ describe("isLosslessRoundTrip", () => {
 
   it("refuses named entities the editor would rewrite", () => {
     expect(lossless("&copy; 2026 and&nbsp;more")).toBe(false);
+  });
+
+  it("keeps the editor's own empty paragraph (a line that is only &nbsp;)", () => {
+    expect(lossless("## Review flow\n\n&nbsp;\n\nText after")).toBe(true);
+    expect(lossless("Before\n\n&nbsp;\n\n&nbsp;\n\n```ts\nconst a = 1;\n```\n")).toBe(true);
+    // What the editor itself writes for two empty paragraphs typed after a heading.
+    const typed = saved("## Review flow\n\nText after").replace("\n\nText", "\n\n&nbsp;\n\n&nbsp;\n\nText");
+    expect(lossless(typed)).toBe(true);
+    // Inside a line it is still an entity the editor would rewrite.
+    expect(lossless("a &nbsp; b")).toBe(false);
+  });
+
+  it("lets a document with empty paragraphs go live (the live server's own check)", () => {
+    const md = "## Review flow\n\n&nbsp;\n\n&nbsp;\n\nText after\n";
+    expect(isLosslessRoundTrip(md, liveDocToMarkdown(seedLiveDoc(md)))).toBe(true);
   });
 
   it("refuses documents whose text changes when written back", () => {
