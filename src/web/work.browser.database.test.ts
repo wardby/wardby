@@ -1450,7 +1450,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await dialog.locator("textarea").inputValue()).toHaveLength(500);
     await dialog.locator("textarea").fill("Waiting on <b>legal</b>");
     await dialog.getByRole("button", { name: "Park", exact: true }).click();
-    await expect.poll(() => p.locator(".p-work .w-flag-parked").textContent()).toBe("Parked — Waiting on <b>legal</b>");
+    await expect.poll(() => p.locator(".p-work .w-flag-parked").textContent()).toBe("Parked: Waiting on <b>legal</b>");
     // The reason is text: no markup came of it.
     expect(await p.locator(".p-work .w-reason b").count()).toBe(0);
     const row = await server.db.documentSet.findUnique({ where: { id: s }, select: { workState: true } });
@@ -1458,7 +1458,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     // The set's row says it is parked with the issue, and gives the issue's reason.
     await expect
       .poll(() => p.locator(".w-row .w-flag-parked").textContent())
-      .toBe(`Parked with ${projectKey}-95 — Waiting on <b>legal</b>`);
+      .toBe(`Parked with ${projectKey}-95: Waiting on <b>legal</b>`);
     // Its state badge and its strip stage read Parked, never Working or not started; it waits on no one.
     expect(await p.locator(".w-row .w-state").textContent()).toBe("Parked");
     expect(await p.locator(".strip .stage-sub").first().textContent()).toBe("Parked");
@@ -1581,7 +1581,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       .poll(() => p.locator(".work-panel .panel-content .month-group .w-row .w-title").allTextContents())
       .toEqual(["Stopped set"]);
     expect(await p.locator(".stopped-group").isHidden()).toBe(true);
-    expect(await p.locator(".w-row .w-flag-stopped").count()).toBe(1);
+    // The chip says Stopped once; one line says who (#721 D-R16-4), no flag repeats it.
+    expect(await p.locator(".w-row .w-flag-stopped").count()).toBe(0);
+    expect(await p.locator(".w-row .w-ended-stopped").textContent()).toMatch(/^Stopped by /);
     // Stopped work keeps Reopen, a quiet (tonal) pill in a list of ended work.
     const reopen = p.locator(".w-row").getByRole("button", { name: "Reopen" });
     expect(await reopen.getAttribute("class")).toBe("pill");

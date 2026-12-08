@@ -145,7 +145,7 @@ describe("the project page's Status and Pinned sections", () => {
       project({ park: { workItemId: "w1", state: "parked", reason: "Waiting on legal", canChange: true } }),
       { workState },
     );
-    expect(el.querySelector(".w-flag-parked")?.textContent).toBe("Parked — Waiting on legal");
+    expect(el.querySelector(".w-flag-parked")?.textContent).toBe("Parked: Waiting on legal");
     const unpark = el.querySelector<HTMLButtonElement>('[data-focus-key="issue-reopen"]')!;
     expect(unpark.textContent).toBe("Unpark");
     expect(unpark.className).toBe("pill neutral");
@@ -223,7 +223,9 @@ describe("the project page's Status and Pinned sections", () => {
       }),
     );
     expect(el.querySelector(".p-strip .p-stopped")?.textContent).toBe("Stopped by Frank Owner: not needed now.");
-    expect(el.querySelector(".w-flag-stopped")?.textContent).toBe("Stopped");
+    // The row's chip says Stopped; who and why are said once, under the strip (#721 D-R16-4).
+    expect(el.querySelector(".w-flag-stopped")).toBeNull();
+    expect(el.querySelector(".rows .w-decision")).toBeNull();
     // One reopen: the title row's Reopen project, none on the stage row.
     expect(el.querySelector('[data-focus-key="chain-reopen"]')?.textContent).toBe("Reopen project");
     expect([...el.querySelectorAll(".rows button")].map((b) => b.textContent)).not.toContain("Reopen");
@@ -236,7 +238,7 @@ describe("the project page's Status and Pinned sections", () => {
       project({ park: { workItemId: "w1", state: "parked", reason: "Waiting on legal", canChange: false } }),
     );
     // The mark and its reason stay for every reader; the button does not.
-    expect(parked.querySelector(".w-flag-parked")?.textContent).toBe("Parked — Waiting on legal");
+    expect(parked.querySelector(".w-flag-parked")?.textContent).toBe("Parked: Waiting on legal");
     expect(parked.querySelector('[data-focus-key="issue-reopen"]')).toBeNull();
     const writer = await draw(project({}));
     expect(writer.querySelector('[data-focus-key="issue-park"]')).not.toBeNull();

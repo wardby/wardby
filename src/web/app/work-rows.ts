@@ -52,6 +52,8 @@ import {
   finishedWorkResultText,
   nextStageStillWritingText,
   stateToneClass,
+  stoppedByText,
+  markedDoneByText,
 } from "../../core/work/state.js";
 import {
   hasReviewWork,
@@ -1231,9 +1233,20 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   // The task carries the age on Waiting for me.
   const age = task ? null : rowAgeText(row);
   const parked = workStateText(row);
-  /** The marks under the head: Parked or Stopped with its reason, Input changed, Run failed, spot checks. */
+  // Ended work (stopped or marked done) says its end once (#721 D-R16-4): the chip names it, and one line says who and
+  // why, in the decision line's place ("Marked done by Dana Owner: shipped."); no flag repeats the chip. An ended
+  // project's page says the stop reason once, under its strip (#721 R15 1.8): not again on each row. Stopped through
+  // its issue keeps the flag, which names the issue.
+  const endedHere = (row.workState === "stopped" || row.workState === "completed") && !row.parkedWith;
+  const endLine =
+    !endedHere || ctx.projectReopen
+      ? null
+      : row.workState === "stopped"
+        ? stoppedByText(row.workStateBy, row.workStateReason)
+        : markedDoneByText(row.workStateBy, row.workStateReason);
+  /** The marks under the head: Parked with its reason, Input changed, Run failed, spot checks. */
   const marks = h("div", { class: "w-marks" });
-  if (parked)
+  if (parked && !endedHere)
     append(
       marks,
       h(
@@ -1241,9 +1254,8 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         { class: `w-flag w-flag-${row.workState}`, data: { workState: row.workState ?? "" } },
         icon(row.workState === "stopped" ? "stop" : row.workState === "completed" ? "finish" : "park"),
         h("b", {}, parked.head),
-        // An ended project's page says the stop reason once, under its strip (#721 R15 1.8): not again on each row.
         parked.reason && !(ctx.projectReopen && row.workState !== "parked")
-          ? h("span", { class: "w-reason" }, ` — ${parked.reason}`)
+          ? h("span", { class: "w-reason" }, `: ${parked.reason}`)
           : null,
       ),
     );
@@ -1610,7 +1622,20 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       status,
     ),
     // What its router decided last, in the document Routing log's words (core router-decisions.ts, #721 change 7).
-    row.decision ? h("div", { class: "w-decision muted", data: key("decision") }, row.decision) : null,
+    endedHere
+      ? endLine
+        ? h(
+            "div",
+            {
+              class: `w-decision w-ended w-ended-${row.workState} muted`,
+              data: { ...key("decision"), workState: row.workState ?? "" },
+            },
+            endLine,
+          )
+        : null
+      : row.decision
+        ? h("div", { class: "w-decision muted", data: key("decision") }, row.decision)
+        : null,
     marks,
     docs,
   );
