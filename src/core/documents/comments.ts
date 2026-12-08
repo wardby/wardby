@@ -450,7 +450,12 @@ export async function listThreads(
   }
   // Who resolved each resolved thread, and the version its agent wrote from it (#721 R16 4.4): names and numbers only.
   for (const t of threads) if (t.status === "resolved" && t.resolvedById) principalIds.push(t.resolvedById);
-  const usedRuns = [...new Set(threads.flatMap((t) => (t.status === "resolved" && t.sentRunId ? [t.sentRunId] : [])))];
+  // The run that used it: the send's, else the run of its newest agent reply (an agent resolving it with its own tool).
+  const usedRunOf = (t: (typeof threads)[number]): string | null =>
+    t.sentRunId ?? [...t.comments].reverse().find((c) => c.runId !== null)?.runId ?? null;
+  const usedRuns = [
+    ...new Set(threads.flatMap((t) => (t.status === "resolved" && usedRunOf(t) ? [usedRunOf(t) as string] : []))),
+  ];
   const usedIn = new Map<string, number>();
   if (usedRuns.length)
     for (const v of await db.documentVersion.findMany({
@@ -509,7 +514,7 @@ export async function listThreads(
           ? {
               resolution: {
                 by: t.resolvedById ? (names.get(t.resolvedById) ?? FORMER_MEMBER) : null,
-                usedIn: t.sentRunId ? (usedIn.get(t.sentRunId) ?? null) : null,
+                usedIn: usedRunOf(t) ? (usedIn.get(usedRunOf(t) as string) ?? null) : null,
               },
             }
           : {}),
