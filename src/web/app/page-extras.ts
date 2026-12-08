@@ -41,8 +41,9 @@ function linkedDocHost(
 
 /**
  * "v<current> is new: show what changed" (D4): shown when the version the viewer last saw (`seen`) is older than the
- * current one; "show what changed" opens the History tab's compare of the two (`show`). Hidden once used, or when
- * there is nothing newer.
+ * current one. "show what changed" is a real link to the compare (#721 R16 P5: `?tab=history&compare=<seen>-<current>`,
+ * which requestedCompare opens on arrival), so it can be opened in a new tab or shared; a plain click opens the History
+ * tab's compare in place (`show`). Hidden once used, or when there is nothing newer.
  */
 export function newVersionNote(
   seen: number | undefined,
@@ -55,11 +56,14 @@ export function newVersionNote(
   el.append(
     newVersionLead(current),
     h(
-      "button",
+      "a",
       {
-        type: "button",
         class: "link",
-        onClick: () => {
+        attrs: { href: compareHref(seen, current) },
+        onClick: (e: MouseEvent) => {
+          // A click meant for another tab or window is the browser's.
+          if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
           el.hidden = true;
           show(seen, current);
         },
@@ -68,6 +72,31 @@ export function newVersionNote(
     ),
   );
   return el;
+}
+
+/** This page's address opened on History's compare of `from` and `to` (the page's other parameters kept). */
+function compareHref(from: number, to: number): string {
+  const url = new URL(location.href);
+  url.searchParams.set("tab", "history");
+  url.searchParams.set("compare", `${from}-${to}`);
+  return `${url.pathname}${url.search}`;
+}
+
+/**
+ * The compare an address asks for (`?compare=<from>-<to>`, from "show what changed"), dropped from the address bar as
+ * `?tab=` is. Anything but two version numbers, older first, is ignored.
+ */
+export function requestedCompare(): { from: number; to: number } | undefined {
+  const url = new URL(location.href);
+  const asked = url.searchParams.get("compare");
+  if (asked === null) return undefined;
+  url.searchParams.delete("compare");
+  history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  const m = /^(\d+)-(\d+)$/.exec(asked);
+  if (!m) return undefined;
+  const from = Number(m[1]);
+  const to = Number(m[2]);
+  return from >= 1 && to > from ? { from, to } : undefined;
 }
 
 /**

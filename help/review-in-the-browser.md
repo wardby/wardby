@@ -121,7 +121,7 @@ This is the reviewer's side, in the browser. What the review states mean, and th
 
 - The page follows new versions live. A version published while it is open is shown in place, and the verdicts move to it.
 - When your last verdict was on an older version vM, the Review tab offers **Show changes since vM**. It opens History on the current version, with what changed since vM. On a design, the boards changed since vM are marked "changed". **Done** returns to the page.
-- **vN is new: show what changed** shows under the banner when someone else (an agent included) published a version since your last visit. **show what changed** opens History with the changes from the version you last saw. Versions you published yourself do not count.
+- **vN is new: show what changed** shows under the banner when someone else (an agent included) published a version since your last visit. **show what changed** opens History with the changes from the version you last saw. It is a link: open it in a new tab or share it, and the page opens on that same compare (`?tab=history&compare=1-3`). Versions you published yourself do not count.
 - After a reopen, reviewers give their verdict again on the new version.
 
 ### Where the page opens

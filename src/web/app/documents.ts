@@ -59,7 +59,7 @@ import { unresolvedLinksText } from "../../core/plans/page-payload.js";
 import { hasUnkeepableSyntax, isLosslessRoundTrip, LOSSY_NOTICE } from "./roundtrip.js";
 import { TextSurface } from "./text-surface.js";
 import { helpLink } from "./help-link.js";
-import { basedOnHost, inputsNotOpenedHost, newVersionNote, nextStageHost } from "./page-extras.js";
+import { basedOnHost, inputsNotOpenedHost, newVersionNote, nextStageHost, requestedCompare } from "./page-extras.js";
 
 const SAVE_DELAY_MS = 1500;
 
@@ -517,8 +517,14 @@ async function mount(
       void edits.viewChanges(from, to);
     }),
   );
+  // Arriving from "show what changed" (#721 R16 P5): that compare, in History.
+  const askedCompare = requestedCompare();
+  if (askedCompare) {
+    showTray("history");
+    void edits.viewChanges(askedCompare.from, askedCompare.to);
+  }
   // History asked for on arrival (or picked while the editor was on its way): load it now.
-  if (!editsPanel.hidden) openHistory();
+  else if (!editsPanel.hidden) openHistory();
   comments.apply(payload);
   void comments.loadMentions();
   // The agent-run poll is a fallback for when live updates are not connected.

@@ -42,7 +42,7 @@ import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
 import { projectHrefOf, renderCrumbs, workingBarHost } from "./crumbs.js";
 import { helpLink } from "./help-link.js";
-import { basedOnHost, inputsNotOpenedHost, newVersionNote, nextStageHost } from "./page-extras.js";
+import { basedOnHost, inputsNotOpenedHost, newVersionNote, nextStageHost, requestedCompare } from "./page-extras.js";
 import { measureFidelity } from "./fidelity.js";
 import { DesignSurface } from "./design-surface.js";
 import { DesignHistory } from "./design-history.js";
@@ -1023,6 +1023,13 @@ async function mount(
       void designHistory.view(to, from);
     }),
   );
+  // Arriving from "show what changed" (#721 R16 P5): that compare, in History.
+  const askedCompare = requestedCompare();
+  if (askedCompare) {
+    showTab("history");
+    void designHistory.open();
+    void designHistory.view(askedCompare.to, askedCompare.from);
+  }
   /**
    * The canvas, its comment pins and others' outlines take input only when the canvas shows the board the list marks:
    * not under the preview, during a fidelity pass, or under an older version (#692).

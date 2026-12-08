@@ -1128,7 +1128,9 @@ on an approved document their Request changes would unlock, while its review
 router's minute runs). Their page opens on Review. On an approved document, the
 lock banner of a reviewer whose Request changes unlocks it carries a **Request
 changes** button that opens the Review tab's Request changes step. A link
-that names a tab (`?tab=history`) opens that tab. The History tab lists every version, newest first, with who made it, how and
+that names a tab (`?tab=history`) opens that tab; one that also names a compare
+(`?tab=history&compare=1-3`, the link **vN is new: show what changed** gives)
+opens History on the changes from v1 to v3. The History tab lists every version, newest first, with who made it, how and
 when:
 
 - Saves from the browser editor by the same person, each within 5 minutes of
