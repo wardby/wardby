@@ -337,3 +337,11 @@ describe("ended work never carries the loop's label (#721 R15 1.9)", () => {
     );
   });
 });
+
+describe("the loop's last stage promises no window to the next stage (#721 R15 1.2)", () => {
+  it("says no 'until the next stage starts' under a verdict on the last stage", async () => {
+    const { verdictChangeText } = await import("./state.js");
+    expect(verdictChangeText({ router, started: false, forced: false, inLoop: true })).toContain("next stage");
+    expect(verdictChangeText({ router, started: false, forced: false, inLoop: true, lastStage: true })).toBeNull();
+  });
+});

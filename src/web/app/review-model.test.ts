@@ -602,6 +602,8 @@ describe("lockBannerText", () => {
     expect(reviewerMayUnlock({ ...base, can: { ...base.can, review: false } })).toBe(false);
     expect(reviewerMayUnlock({ ...base, forced: {} } as typeof base)).toBe(false);
     expect(reviewerMayUnlock({ ...base, state: "in_review" })).toBe(false);
+    // The loop's last stage: nothing comes after it to unlock for (#721 R15 1.2).
+    expect(reviewerMayUnlock({ ...base, routing: { lastStage: true } } as unknown as typeof base)).toBe(false);
   });
 
   it("the Your review card says where a given verdict stands", () => {

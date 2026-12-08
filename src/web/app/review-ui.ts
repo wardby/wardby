@@ -932,6 +932,7 @@ export class ReviewPanel {
         started: this.lateNow() || (isLockedState(r.state) && r.routing?.lastVerdict?.settling !== true),
         forced: r.forced !== null,
         inLoop: !!r.set,
+        lastStage: r.routing?.lastStage === true,
       });
       if (until) box.append(h("p", { class: "rv-change-until muted" }, until));
     }

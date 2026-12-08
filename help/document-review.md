@@ -129,7 +129,7 @@ A document of a set, a [plan](plan-documents.md) or a set made by a native agent
 The owner, the final approver or a named member reviewer chooses **Reject** in the Review tab (or calls `reject_document`) and gives a note, such as "Option B was chosen". The document becomes Rejected:
 
 - It is read-only, like an approved document. Comments stay open.
-- On an approved document of a routed set, Reject is offered only until the next stage starts. Once the next stage started, it is built on this document: reopen it instead.
+- On an approved document of a routed set, Reject is offered only until the next stage starts. Once the next stage started, it is built on this document: reopen it instead. On the loop's last stage there is no next stage: the approval is final, so the page offers no unlock and no "until the next stage starts" text.
 - It leaves the set: it no longer counts toward the set's approval, and a plan's builder never gets it. The rail still lists it, struck through, as "Rejected", under **Out of the plan** (**Out of the set** for a native agent's set).
 - Rejecting the last document the set was waiting for approves the set, the same as an approval does (for a plan with `onApproved: "build"`, ticket 1 starts).
 - A later planner run does not change a plan's rejected document or bring it back.

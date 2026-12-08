@@ -349,6 +349,8 @@ export interface ReviewPayload {
     keptFinishes?: string[];
     /** What usually follows in its router's loop (#721 change 7 item 7); null or absent without one. */
     usuallyNext?: string | null;
+    /** The loop's last stage (#721 R15 1.2). */
+    lastStage?: true;
     /** A finished alternative's event whose job carried its finish (its own, or the group's completing finish). */
     finishJobEventId?: string | null;
     /** The server's clock when the view was read. */

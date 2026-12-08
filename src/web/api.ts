@@ -676,6 +676,8 @@ export function reviewJson(view: ReviewView) {
           ...(view.routing.redoneFinishes ? { redoneFinishes: view.routing.redoneFinishes } : {}),
           // What usually follows in its router's loop (redacted against the router's secret values; null without).
           usuallyNext: view.routing.usuallyNext,
+          // The loop's last stage (#721 R15 1.2): no unlock, no "until the next stage starts".
+          ...(view.routing.lastStage ? { lastStage: true as const } : {}),
           finishJobEventId: view.routing.finishJobEventId,
           now: view.routing.now.toISOString(),
           lastVerdict: view.routing.lastVerdict,

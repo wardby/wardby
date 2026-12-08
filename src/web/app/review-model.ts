@@ -453,7 +453,13 @@ export const ASK_TO_REOPEN = askToReopen(stateText("approved", null));
 const UNLOCK_TAIL = "or ask someone who can edit it to reopen it.";
 export const ASK_TO_UNLOCK_BELOW = `${stateText("approved", null)} and locked. Request changes below to unlock it, ${UNLOCK_TAIL}`;
 export const reviewerMayUnlock = (r: ReviewPayload): boolean =>
-  r.state === "approved" && r.can.review && !r.can.reopen && r.forced === null && !r.acceptedByAgent;
+  r.state === "approved" &&
+  r.can.review &&
+  !r.can.reopen &&
+  r.forced === null &&
+  !r.acceptedByAgent &&
+  // The loop's last stage: nothing comes after it, so there is nothing to unlock it for (#721 R15 1.2).
+  r.routing?.lastStage !== true;
 
 // The Review tab's card once the viewer has given a verdict on the current version: the after-verdict wording lives in core (work/state.ts afterVerdictText), shared with review_document.
 export { REVIEWED_CHANGES, reviewedApproved } from "../../core/work/state.js";

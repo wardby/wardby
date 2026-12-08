@@ -1538,9 +1538,11 @@ export function verdictChangeText(i: {
   forced: boolean;
   /** In a set (a loop's stage): false for a document on its own, which has no next stage. */
   inLoop?: boolean;
+  /** The loop's last stage (#721 R15 1.2): no next stage to change it until. */
+  lastStage?: boolean;
 }): string | null {
   if (i.forced) return VERDICT_FINAL_TEXT;
-  if (i.started) return null;
+  if (i.started || i.lastStage) return null;
   if (!i.router && i.inLoop === false) return VERDICT_CHANGE_ANY_TIME_TEXT;
   return verdictChangeUntilText(i.router);
 }
