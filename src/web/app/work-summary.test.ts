@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { StageView, WaitingSummaryView } from "./work-api.js";
 import {
   renderBriefRows,
+  renderHeldRows,
   renderLateVerdictRows,
   renderSummaryLine,
   renderSummarySections,
@@ -324,5 +325,39 @@ describe("Waiting for me's summary", () => {
     nothing.querySelector<HTMLButtonElement>("button.w-hand-again")!.click();
     expect(handAgain).toHaveBeenCalledWith("b-nothing");
     expect(renderBriefRows(summary(), nav, handAgain)).toBeNull();
+  });
+});
+
+describe("documents on hold keep their project's Mark project done (#721 R16 4.6)", () => {
+  const held = (over: Partial<NonNullable<WaitingSummaryView["held"]>[number]> = {}) => ({
+    documentId: "h1",
+    name: "Critique",
+    stage: true as const,
+    pagePath: "/d/h1",
+    hold: { inputs: [{ title: "Directions", from: 1, to: 2, inReview: false }], verdicts: [] },
+    agent: "loop-critic",
+    canRewrite: true,
+    version: 1,
+    updatedAt: new Date(NOW).toISOString(),
+    ...over,
+  });
+  const actions = { rewrite: async () => undefined, reviewAsIs: async () => undefined, message: () => "" };
+  it("draws the wrap-up beside the hold item when it carries one, and only then", () => {
+    const button = () => {
+      const b = document.createElement("button");
+      b.textContent = "Mark project done…";
+      return b;
+    };
+    const offered = renderHeldRows(
+      summary({
+        held: [held({ canComplete: true, complete: { work: "p1" }, projectId: "p1", projectName: "gift wrap" })],
+      }),
+      nav,
+      actions,
+      button,
+    )!;
+    expect(offered.querySelector(".w-actions")?.textContent).toBe("Mark project done…");
+    const plain = renderHeldRows(summary({ held: [held()] }), nav, actions, button)!;
+    expect(plain.querySelector(".w-actions")).toBeNull();
   });
 });

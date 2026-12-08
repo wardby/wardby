@@ -195,6 +195,15 @@ export interface HeldAsk {
   canRewrite: boolean;
   /** Its current version (Review as is asks about it). */
   version: number;
+  /**
+   * Its project's Mark project done (#721 R16 4.6), as the feature card offers it: while a stage is on hold the card
+   * gives way to this item, so the wrap-up comes with it. `projectId` and `projectName` name the project; `complete` is
+   * the target complete_work takes (MovingFeature.complete). Left out when it does not apply.
+   */
+  canComplete?: true;
+  complete?: { work: string } | { issue: string };
+  projectId?: string;
+  projectName?: string;
   updatedAt: Date;
 }
 

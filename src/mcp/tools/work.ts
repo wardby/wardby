@@ -106,6 +106,8 @@ const SAFE_KEYS = new Set([
   // Mark project done's target on a feature card (#721 R6-1): a project id, or an issue ref (provider:key).
   "work",
   "issue",
+  // A held item's project (#721 R16 4.6): the id Mark project done ends; its name is text, lifted.
+  "projectId",
 ]);
 
 /** The id a row is known by in titlesText: its id, setId, workItemId or provider:key; else its place under the parent. */

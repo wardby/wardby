@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import type { Viewer } from "../documents/access.js";
 import { getReviewView, submitForReview } from "../documents/review.js";
-import { createDocument } from "../documents/service.js";
+import { createDocument, publishVersion } from "../documents/service.js";
 import { linkWork } from "./issue-links.js";
 import { getProject, listProjects } from "./projects.js";
 import { listWork, type WorkList } from "./rows.js";
@@ -330,6 +330,43 @@ describe.skipIf(!process.env.DATABASE_URL)("Mark project done wraps up (database
     expect((await listProjects(db, viewer, { done: true })).rows.find((p) => p.id === first)?.canReopen).toBe(true);
     // Nothing left open: no longer offered.
     expect((await getProject(db, owner, { work: first }, cipher, person()))?.canComplete).toBeUndefined();
+  });
+
+  it("a stage on hold keeps Mark project done on Work: the hold item carries it, here and in list_work (#721 R16 4.6)", async () => {
+    const input = await doc(await newSet("held-input"), "Held input");
+    const set = await newSet("held-feature");
+    const critique = (
+      await createDocument(db, cipher, {
+        ownerId: owner,
+        title: "Critique",
+        markdown: `# Critique\n\nFrom [the input](/d/${input}).`,
+        agentId: writer,
+        setId: set,
+      })
+    ).id;
+    await submitForReview(db, cipher, { documentId: critique, viewer: person(), reviewers: [riley] });
+    await publishVersion(db, cipher, {
+      documentId: input,
+      markdown: "# Held input v2",
+      via: "editor",
+      createdById: owner,
+    });
+    const summary = ((await listWork(db, owner, { tab: "waiting", cipher })) as WorkList).summary!;
+    // The feature card gives way to the hold item, which keeps the project's wrap-up.
+    expect(summary.moving.some((m) => m.id === set)).toBe(false);
+    const held = summary.held!.find((a) => a.documentId === critique);
+    // The project is its chain's (its input's set comes first): the target complete_work takes for it.
+    const project = held?.projectId as string;
+    expect(held).toMatchObject({ canComplete: true, complete: { work: project } });
+    const listed = await mcpCall(owner, "list_work", {});
+    const mcpHeld = (
+      listed.summary as { held: { documentId: string; complete?: unknown; canComplete?: boolean }[] }
+    ).held.find((a) => a.documentId === critique);
+    expect(mcpHeld).toMatchObject({ canComplete: true, complete: { work: project } });
+    // One step later: marked done from it, the hold item and its offer are gone.
+    await mcpCall(owner, "complete_work", { work: project });
+    const after = ((await listWork(db, owner, { tab: "waiting", cipher })) as WorkList).summary!;
+    expect((after.held ?? []).some((a) => a.documentId === critique)).toBe(false);
   });
 
   it("closed while reviews were open: every waiting reviewer is told, the stopped stage stays reachable and findable (#721 R6-4)", async () => {

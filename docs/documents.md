@@ -788,7 +788,9 @@ it parked.
 started from a brief with no issue) wraps up a whole project as **Done**,
 whatever is still open in it: it is offered on the project view (beside
 **Stop…**), on an issue-less project's Projects tab row and on the project's
-card under Your projects in progress, to anyone with Stop's write access, while
+card under Your projects in progress (or, while a stage of yours is on hold, on
+that item in Waiting for me: `summary.held` carries `canComplete` and
+`complete`), to anyone with Stop's write access, while
 any stage of it has not ended (an ended project is not offered it again). The runs still going for the project are
 stopped as Stop stops them (`runsStopped`, `runsNotStopped`), reviews still
 open are closed, and each reviewer who still owed a verdict is told on Waiting

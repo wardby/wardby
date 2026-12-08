@@ -176,7 +176,13 @@ export interface HeldActions {
  * Rewrite it, or send it to review as is?", with Rewrite with <agent> (when a send is possible now; otherwise the line
  * says so) and Review as is, each confirmed in place before anything happens; its title opens the document.
  */
-export function renderHeldRows(s: WaitingSummaryView, nav: WorkNav, actions: HeldActions | null): HTMLElement | null {
+export function renderHeldRows(
+  s: WaitingSummaryView,
+  nav: WorkNav,
+  actions: HeldActions | null,
+  /** Its project's Mark project done (#721 R16 4.6), as on the feature card it stands in for; null leaves it out. */
+  markProjectDone: ((a: NonNullable<WaitingSummaryView["held"]>[number]) => HTMLElement) | null = null,
+): HTMLElement | null {
   const asks = s.held ?? [];
   if (asks.length === 0) return null;
   return h(
@@ -260,6 +266,9 @@ export function renderHeldRows(s: WaitingSummaryView, nav: WorkNav, actions: Hel
         ),
         meta,
       );
+      // The project's wrap-up stays on Work while a stage is on hold (#721 R16 4.6), as on its feature card.
+      if (a.canComplete && a.complete && markProjectDone)
+        row.append(h("div", { class: "w-actions" }, markProjectDone(a)));
       return row;
     }),
   );

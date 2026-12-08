@@ -962,6 +962,36 @@ export async function movingFeatures(
 }
 
 /**
+ * Mark project done on a document on hold (#721 R16 4.6): its feature's card gives way to the hold item on Waiting for
+ * me (movingFeatures leaves a project with a held document of the viewer's out), so the item carries the wrap-up, the
+ * same as the card would (wrapUpOf). By held document id; only those with a wrap-up to offer.
+ */
+export async function heldWrapUps(
+  db: PrismaClient,
+  rows: LoadedRow[],
+  principalId: string,
+  held: readonly { documentId: string }[],
+): Promise<
+  Map<string, { projectId: string; projectName: string; canComplete: true; complete: MovingFeature["complete"] }>
+> {
+  const out = new Map<
+    string,
+    { projectId: string; projectName: string; canComplete: true; complete: MovingFeature["complete"] }
+  >();
+  if (held.length === 0) return out;
+  const wanted = new Set(held.map((a) => a.documentId));
+  for (const p of await allProjects(db, rows)) {
+    const ids = p.sets.flatMap((r) => r.documents.filter((d) => wanted.has(d.id)).map((d) => d.id));
+    if (ids.length === 0) continue;
+    const wrap = await wrapUpOf(db, p, principalId);
+    if (!wrap.canComplete || !wrap.complete) continue;
+    for (const id of ids)
+      out.set(id, { projectId: p.id, projectName: p.name, canComplete: true, complete: wrap.complete });
+  }
+  return out;
+}
+
+/**
  * Mark project done on a feature card (#721 R6-1): the owner's, as on the project page (chainCompletable for work with
  * no issue; for an issue, write on everything linked to it and the issue not parked, stopped or done), with the
  * target complete_work takes. Empty when it does not apply.

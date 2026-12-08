@@ -173,6 +173,11 @@ export interface WaitingSummaryView {
     stage?: true;
     budgetGroup?: string | null;
     version: number;
+    /** Its project's Mark project done (#721 R16 4.6): the feature card gives way to this item while it is on hold. */
+    canComplete?: true;
+    complete?: { work: string } | { issue: string };
+    projectId?: string;
+    projectName?: string;
     updatedAt: string;
   }[];
   lateVerdicts?: {

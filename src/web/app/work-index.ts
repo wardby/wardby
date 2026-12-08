@@ -945,11 +945,24 @@ export class WorkIndex {
         : null;
       // Documents on hold (#721 hold and rerun): their owner decides, confirmed in place.
       const held = summary
-        ? renderHeldRows(summary, this.nav, {
-            rewrite: (documentId) => this.api.rewrite(documentId),
-            reviewAsIs: (documentId) => this.api.clearInputChange(documentId),
-            message: errorMessage,
-          })
+        ? renderHeldRows(
+            summary,
+            this.nav,
+            {
+              rewrite: (documentId) => this.api.rewrite(documentId),
+              reviewAsIs: (documentId) => this.api.clearInputChange(documentId),
+              message: errorMessage,
+            },
+            // Mark project done stays on Work while a stage is on hold (#721 R16 4.6): the feature card's dialog.
+            (a) => {
+              const target =
+                a.complete && "work" in a.complete ? { work: a.complete.work } : { workItemId: a.projectId ?? "" };
+              const scope = "work" in target ? "chain" : "issue";
+              return markDoneButton(scope, `held:${a.documentId}:mark-done`, () =>
+                markDoneDialog(this.api, target, a.projectName ?? a.name, scope, () => this.nav.refresh()),
+              );
+            },
+          )
         : null;
       if (rows.length)
         append(this.content, renderRows(rows, this.rowContext({ archive: tab === "active", mine: tab === "waiting" })));

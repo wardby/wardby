@@ -17,7 +17,7 @@ import {
   workViewer,
 } from "./loader.js";
 import type { WorkingMark } from "./working.js";
-import { movingFeatures, stopEndingSets } from "./projects.js";
+import { heldWrapUps, movingFeatures, stopEndingSets } from "./projects.js";
 import { ownBriefs } from "./briefs.js";
 import { lateVerdictAsks } from "./late-verdicts.js";
 import { heldAsks } from "./held.js";
@@ -335,8 +335,9 @@ async function waitingSummary(
     // Late verdict changes on inputs of documents the viewer owns, or of inputs they own (#721 recovery 2). A change
     // to request changes that put its document on hold is that hold's cause: one notice, not two.
     lateVerdicts: asks.lateVerdicts,
-    // The viewer's documents on hold (#721 hold and rerun): its owner decides.
-    held: asks.held,
+    // The viewer's documents on hold (#721 hold and rerun): its owner decides. Each carries its project's Mark project
+    // done (#721 R16 4.6): the feature card gives way to it while it is on hold.
+    held: await withWrapUps(db, shown, principalId, asks.held),
     // A finished brief still with its router is a feature already, before its first stage's set exists.
     moving: [...briefs.moving, ...(await movingFeatures(db, shown, principalId))].sort(
       (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id),
@@ -347,6 +348,20 @@ async function waitingSummary(
       .flatMap((l) => l.closedForMe)
       .sort((a, b) => b.closedAt.getTime() - a.closedAt.getTime() || a.documentId.localeCompare(b.documentId)),
   };
+}
+
+/** The held asks, each with its project's wrap-up when the viewer may mark that project done (projects.ts). */
+async function withWrapUps(
+  db: PrismaClient,
+  shown: LoadedRow[],
+  principalId: string,
+  held: HeldAsk[],
+): Promise<HeldAsk[]> {
+  const wraps = await heldWrapUps(db, shown, principalId, held);
+  return held.map((a) => {
+    const w = wraps.get(a.documentId);
+    return w && w.complete ? { ...a, ...w, complete: w.complete } : a;
+  });
 }
 
 /**
