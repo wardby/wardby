@@ -15,8 +15,6 @@ export type NothingReason =
   | { kind: "stopped" }
   /** It tried to start the next stage's agent and the start was refused. */
   | { kind: "start_refused" }
-  /** The owner already has a project of the same name (another brief of theirs, with work started from it). */
-  | { kind: "name_taken"; name: string }
   /** The hand-off was refused before a run started: the run refused (a budget or a limit), or the router gone. */
   | { kind: "refused" }
   /** The agent it was handed to is no longer a router. */
@@ -48,8 +46,6 @@ export function nothingStartedText(r: NothingReason | null | undefined): string 
       return "Nothing started: the run that chooses the next stage was refused, often for its budget or a limit. Check the router's budget, then hand it again.";
     case "not_a_router":
       return "Nothing started: the agent it was handed to no longer routes work. Turn routing back on for it, or choose another router, then hand it again.";
-    case "name_taken":
-      return `Nothing started: a project named "${r.name}" already exists. Reopen it, or rename this brief and hand it again.`;
     default:
       return "Nothing started: it chose not to start anything. See the run in Routing details, add what it needs to the brief, then hand it again.";
   }

@@ -157,6 +157,32 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     const chose = nothingStartedText({ kind: "chose_nothing" });
     expect(view.stateLine).toMatchObject({ label: "Nothing started", sentence: chose, tone: "attention" });
     expect(view.can.handAgain).toBe(true);
+    // #721 R16 I3: no guessed reason. Another brief of the owner's with the same name and started work is never
+    // read as a clash (nothing refuses on a name), and no reader is told such a brief exists.
+    const title = (await db.document.findUniqueOrThrow({ where: { id }, select: { title: true } })).title;
+    const twin = (await createDocument(db, cipher, { ownerId: owner, title, markdown: "# twin" })).id;
+    await db.document.update({ where: { id: twin }, data: { routerAgentId: router } });
+    const twinFinish = await db.documentReviewEvent.create({
+      data: { documentId: twin, kind: "finished", fromState: "draft", toState: "finished", versionNumber: 1 },
+    });
+    const twinRun = await db.run.create({ data: { agentId: router, status: "succeeded" } });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: twinFinish.id,
+        documentId: twin,
+        routerAgentId: router,
+        routerRunId: twinRun.id,
+        outcome: "started",
+      },
+    });
+    const twinChild = await db.run.create({ data: { agentId: router, status: "running", parentRunId: twinRun.id } });
+    view = await getReviewView(db, id, asOwner, cipher);
+    expect(view.stateLine.sentence).toBe(chose);
+    expect(view.stateLine.sentence).not.toContain("already exists");
+    await db.run.delete({ where: { id: twinChild.id } });
+    await db.reviewJob.deleteMany({ where: { documentId: twin } });
+    await db.run.delete({ where: { id: twinRun.id } });
+    await db.document.delete({ where: { id: twin } });
     // One sentence on the page and over MCP; no second paragraph beside it.
     expect(view.startedNothingNext).toBeUndefined();
     expect(reviewPayload(view).reviewText).toContain(`State: Nothing started. ${chose}`);

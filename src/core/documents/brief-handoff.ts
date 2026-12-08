@@ -14,7 +14,6 @@ import type { PrismaClient } from "#prisma";
 import { liveAgentWhere } from "../live-agent.js";
 import { briefLiveProject } from "./next-stage.js";
 import type { NothingReason } from "../work/started-nothing-words.js";
-import { briefFeatureName } from "../work/state.js";
 
 /** How long a finish with no job yet still reads as "handed to its router" (the hook writes the job after commit). */
 
@@ -276,39 +275,8 @@ export async function nothingReasonOf(
     select: { id: true },
   });
   if (refused) return { kind: "start_refused" };
-  const brief = await db.document.findUnique({ where: { id: input.briefId }, select: { title: true, ownerId: true } });
-  if (brief?.ownerId) {
-    const name = briefFeatureName(brief.title).trim().toLowerCase();
-    const others = (
-      await db.document.findMany({
-        where: {
-          ownerId: brief.ownerId,
-          id: { not: input.briefId },
-          setId: null,
-          planSetId: null,
-          routerAgentId: { not: null },
-          reviewState: { not: "archived" },
-        },
-        select: { id: true, title: true },
-      })
-    ).filter((o) => briefFeatureName(o.title).trim().toLowerCase() === name);
-    if (others.length) {
-      const jobs = await db.reviewJob.findMany({
-        where: { documentId: { in: others.map((o) => o.id) }, routerRunId: { not: null } },
-        select: { documentId: true, routerRunId: true },
-      });
-      const started = jobs.length
-        ? await db.run.findFirst({
-            where: { parentRunId: { in: jobs.map((j) => j.routerRunId as string) } },
-            select: { parentRunId: true },
-          })
-        : null;
-      const twin = started
-        ? others.find((o) => jobs.some((j) => j.documentId === o.id && j.routerRunId === started.parentRunId))
-        : null;
-      if (twin) return { kind: "name_taken", name: briefFeatureName(twin.title) };
-    }
-  }
+  // No reason is guessed (#721 R16 I3): nothing refuses a hand-off on a name, so another brief of the same name says
+  // nothing about this one, and naming it would tell this brief's readers that it exists.
   return { kind: "chose_nothing" };
 }
 

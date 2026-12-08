@@ -367,8 +367,8 @@ describe("list wording added in #721's fix round (E-3, E-5, E6)", () => {
     );
     expect(handoffDetailText({ ...h, started: "Directions" })).toBe("feature-router started the Directions.");
     expect(handoffDetailText({ ...h, nothing: true })).toMatch(/^Nothing started: it chose not to start anything\./);
-    expect(handoffDetailText({ ...h, nothing: true, nothingReason: { kind: "name_taken", name: "gift wrap" } })).toBe(
-      'Nothing started: a project named "gift wrap" already exists. Reopen it, or rename this brief and hand it again.',
+    expect(handoffDetailText({ ...h, nothing: true, nothingReason: { kind: "start_refused" } })).toBe(
+      "Nothing started: starting the next stage was refused. See the run in Routing details, then hand it again.",
     );
   });
 
