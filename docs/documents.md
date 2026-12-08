@@ -3062,8 +3062,12 @@ more sections, an **On this page** list; wide tables scroll in their own box.
 Documents and review, Work and projects, and so on) from each article's `group`
 frontmatter field, with the error codes last in a closed fold with their count, and
 has a search box: `/web/help/?q=<words>` lists what `search_help` finds for the
-same words. An unknown article id answers 404 with that search box and a link
-to all help.
+same words. `GET /web/help/errors/` lists every error code's article, open. An
+unknown article id, or any other address under `/web/help/`, answers 404 with
+that search box and a link to all help. Any other address under `/d/` or
+`/web/` that is not a page answers 404: a browser (a request accepting
+`text/html`) gets the error page with code `not_found`, other clients and the
+`/d/api/` JSON API get `{"error":"not_found"}`.
 
 Review notes are redacted against the linked agent's secret values before they are stored, and returned to MCP as untrusted text. Review events carry ids, states, version numbers and notes only.
 

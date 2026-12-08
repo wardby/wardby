@@ -720,6 +720,35 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect((await call(`/d/api/${docId}/nope`, { jar })).status).toBe(404);
       expect((await call(`/web/nope`)).status).toBe(404);
     });
+
+    it("a browser asking for an unknown page gets the app's error page, an API client still JSON (#721 D-R16-9)", async () => {
+      const { jar } = await session(member.id);
+      const html = { accept: "text/html,application/xhtml+xml" };
+      for (const path of ["/web/nope", "/d/nope/deeper"]) {
+        const res = await call(path, { jar, headers: html });
+        expect(res.status, path).toBe(404);
+        expect(res.headers.get("content-type"), path).toContain("text/html");
+        expect(await res.text(), path).toContain("<small>Error code: <code>not_found</code></small>");
+      }
+      // The JSON API never answers with a page.
+      const api = await call(`/d/api/${docId}/nope`, { jar, headers: html });
+      expect(await api.json()).toEqual({ error: "not_found" });
+      expect(await (await call(`/web/nope`)).json()).toEqual({ error: "not_found" });
+    });
+
+    it("/web/help/errors/ lists the error articles; any other unknown help address is the help 404 page (#721 D-R16-9)", async () => {
+      for (const path of ["/web/help/errors/", "/web/help/errors"]) {
+        const res = await call(path);
+        expect(res.status, path).toBe(200);
+        const body = await res.text();
+        expect(body, path).toContain("<h1>Error codes</h1>");
+        expect(body, path).toContain('href="/web/help/errors/document-not-found"');
+      }
+      const lost = await call("/web/help/errors/nope/deeper");
+      expect(lost.status).toBe(404);
+      expect(lost.headers.get("content-type")).toContain("text/html");
+      expect(await lost.text()).toContain("<h1>Help article not found</h1>");
+    });
   });
 
   describe("share links and guests", () => {
