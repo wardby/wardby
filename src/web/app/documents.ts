@@ -24,7 +24,7 @@ import {
 } from "./api.js";
 import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
-import { projectHrefOf, renderCrumbs, workingBarHost } from "./crumbs.js";
+import { projectHrefOf, renderCrumbs, statusRow, workingBarHost } from "./crumbs.js";
 import { pdfExportButton } from "./exports-menu.js";
 import { shareButton } from "./share-ui.js";
 import { pageWidthToggle } from "./page-width.js";
@@ -278,8 +278,6 @@ async function mount(
         "header",
         { class: "topbar" },
         renderCrumbs(payload.crumbs ?? [], title, version),
-        basedOn.el,
-        nextStageEl.el,
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
         newVersionSlot,
@@ -298,7 +296,8 @@ async function mount(
         liveNote,
         account,
       ),
-      workingBar.el,
+      // One status row under the top bar (#721 R16 3.5): the working bar, then Next and Based on, which wrap there.
+      statusRow(workingBar.el, nextStageEl.el, basedOn.el),
       lockBanner,
       closedNote,
       lateNotice,

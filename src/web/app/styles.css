@@ -2568,21 +2568,46 @@ button.ic-chip .icon {
 }
 
 /* ---- #721 fix round: the document page and review panel ---- */
-/* "Based on: <brief>" beside the title (E2): quiet, cut short with the whole title on hover. */
-.topbar .based-on {
-  flex: 0 2 auto;
-  min-width: 4rem;
-  white-space: nowrap;
-  max-width: 16rem;
-  overflow: hidden;
-  font-size: 0.8rem;
-  color: var(--muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* The one status row under the top bar (designer step A, #721 R16 3.5): the working bar, then "Next: <stage>" and
+   "Based on: <brief>", which wrap here instead of being cut in the top bar. It takes no room while all are empty. */
+.status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 1rem;
+  background: var(--surface);
+  font-size: 0.82rem;
 }
-/* "Next: …" gives way before the status pill: the pill is the page's state (#721 step C). */
-.topbar .next-stage {
-  flex-shrink: 6;
+.status-row:has(> .working-bar-host > .working-bar, > :not(.working-bar-host):not([hidden])) {
+  padding: 0.3rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+}
+.status-row > .working-bar-host:not(:has(> .working-bar)) {
+  display: none;
+}
+.status-row .working-bar {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.status-row .based-on {
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+/* The stage's crumb shows the full stage name (#721 R16 3.5): never cut; on a narrow bar it wraps. The project crumb
+   before it gives way first. */
+.crumbs .crumb.crumb-stage {
+  flex: 0 1 auto;
+  min-width: min(9rem, 100%);
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.crumbs .crumb.crumb-mid:not(.crumb-stage) {
+  flex-shrink: 12;
 }
 /* "v<n> is new: show what changed" (D4). */
 .topbar .new-version {

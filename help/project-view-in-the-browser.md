@@ -113,6 +113,8 @@ A project is one issue's work (a Jira ticket or GitHub issue). Work with no issu
 - The crumbs always name the document's own stage, even when you open it from a later stage's Inputs (an overview reached back from its Critique reads "… / Directions", not "… / Critique"). A document in no stage, such as a brief, takes the trail of the stage you opened it from.
 - When the crumbs start with the same words, those words are cut from the left of the later crumbs ("…design" under "Expense hub first visit"). So the part that differs shows, and the trail looks the same on every document of the project.
 - A cut crumb keeps that part even when the bar is narrow (never just "…"). **Work** is never shortened, and each crumb's tooltip is its whole name.
+- The stage's crumb always shows the full stage name: on a narrow bar the project crumb before it gives way first, and the stage name wraps rather than being cut.
+- Under the top bar, one status row holds who is working now, **Next:** and **Based on:**. They wrap there in full instead of being cut beside the title.
 
 ## Related
 

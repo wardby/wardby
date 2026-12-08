@@ -249,11 +249,12 @@ A link to another document or design (`/d/<id>`) opens with a plain click
 while editing too, unless text is selected.
 
 **Based on.** When a set's work started from a brief (the first stage handed to
-a review router), each document of the set shows **Based on: <brief>** beside
-its title and lists the brief first under **Inputs**, for a viewer who can read
+a review router), each document of the set shows **Based on: <brief>** in the
+status row under its top bar and lists the brief first under **Inputs**, for a viewer who can read
 the brief. `get_document` returns it as `basedOn.documentId`, with a
 "Based on:" line in `reviewText`. A document whose points went on to a later
-stage you can read shows **Next: <title>** beside it too, a link to the stage
+stage you can read shows **Next: <title>** in that row too (in full: a long
+stage name wraps, never cut), a link to the stage
 right after it, still there after it is reopened. On a routed document, Next is
 what its router actually started: the stage the router's run (or an agent it
 started) created, read from the routing record and never from links in the text.
