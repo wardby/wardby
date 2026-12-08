@@ -312,6 +312,10 @@ button.account-button[aria-expanded="true"] {
   border-bottom: 1px solid var(--border);
   font-size: 0.88rem;
 }
+/* Ended work's lock banner (review-ui.ts renderLockBanner): muted, as the ended state is everywhere (#721 D-R16-8). */
+.banner.tone-out {
+  background: color-mix(in srgb, var(--muted) 10%, var(--surface));
+}
 .toolbar {
   display: flex;
   gap: 0.25rem;

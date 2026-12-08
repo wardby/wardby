@@ -946,6 +946,21 @@ describe("ReviewPanel: review states", () => {
     expect(onLock).toHaveBeenCalledWith(false, "in_review");
   });
 
+  it("the lock banner on stopped or done work takes the muted tone, never the accent tint (#721 D-R16-8)", () => {
+    const tone = (over: Partial<ReviewPayload>) => {
+      const lockBanner = document.createElement("div");
+      mountPanel(over, vi.fn(), { lockBanner });
+      return lockBanner.classList.contains("tone-out");
+    };
+    expect(tone({ state: "in_review", workEnded: "stopped" })).toBe(true);
+    expect(tone({ state: "in_review", workEnded: "completed" })).toBe(true);
+    // A brief whose project ended has no workEnded: its line's tone says it (cardToneOf), never its label.
+    const ended = { label: "Anything", tone: "ended", sentence: null, super: "closed", outcome: null } as const;
+    expect(tone({ state: "approved", stateLine: ended as unknown as ReviewPayload["stateLine"] })).toBe(true);
+    // A plain locked approval keeps the banner's own tint.
+    expect(tone({ state: "approved" })).toBe(false);
+  });
+
   it("a stage a redo stopped links to its new copy once written (critic round 12)", () => {
     const lockBanner = document.createElement("div");
     const { banner } = mountPanel(

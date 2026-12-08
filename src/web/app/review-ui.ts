@@ -464,6 +464,12 @@ export class ReviewPanel {
     });
     clear(el);
     el.hidden = b === null;
+    // Stopped or done work, or a line whose tone has ended (cardToneOf, never its label), reads as over: the muted
+    // tone, not the accent tint (#721 D-R16-8).
+    el.classList.toggle(
+      "tone-out",
+      Boolean(r.workEnded) || (r.stateLine ? cardToneOf(r.stateLine.tone) === "out" : false),
+    );
     if (!b) return;
     el.append(b.text);
     // Ended work: Reopen project, on the project page (#721 R15 1.4, D7), the one reopen of an ended project.
