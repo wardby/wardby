@@ -2744,6 +2744,8 @@ export async function getReviewView(
     : null;
   const endedWork = isEndedWork(setWork?.workState) ? setWork.workState : null;
   const workRebuilt = endedWork === "stopped" && setWork?.workStateReason === REDO_REASON;
+  // Ended work asks no verdict of anyone (#721 R16 D-R16-1): the reviewer reads the same ended fact as the pill.
+  const reviewOpen = canReview && endedWork === null;
   // Who stopped it and why, on every page of the project (#721 R15 1.8, D7): a member's view only. The reason is
   // redacted again on read against the set's agents now (park-reason.ts); without a cipher there is none.
   const workEndedBy =
@@ -2910,7 +2912,7 @@ export async function getReviewView(
     routing,
     writtenFrom: written ? { title: written.title, owner: written.owner, agent: written.agent } : null,
     doAfter:
-      canReview && !reviewerViews.some((r) => r.me && r.current && r.verdict !== "none")
+      reviewOpen && !reviewerViews.some((r) => r.me && r.current && r.verdict !== "none")
         ? await doAfterOf(db, documentId, viewer)
         : null,
     dependentHold: visitor ? null : await dependentHoldOf(db, documentId, viewer),
@@ -2927,7 +2929,7 @@ export async function getReviewView(
         !workBlocked &&
         (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) &&
         SUBMITTABLE.has(state),
-      review: canReview,
+      review: reviewOpen,
       force:
         !workBlocked &&
         FORCEABLE.has(state) &&
@@ -2936,7 +2938,7 @@ export async function getReviewView(
           (principalId !== null && principalId === doc.finalApproverId && atLeast("document", access, "comment"))),
       reopen: principalId !== null && REOPENABLE.has(state) && atLeast("document", access, "write"),
       reject: rejectOffered,
-      choose: rejectOffered && (state === "approved" || canReview),
+      choose: rejectOffered && (state === "approved" || reviewOpen),
       archive: owner && state !== "archived",
       unarchive: owner && state === "archived",
       finish: canFinish,

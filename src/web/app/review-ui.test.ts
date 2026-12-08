@@ -1151,6 +1151,27 @@ describe("ReviewPanel: review states", () => {
     expect(panel.textContent).not.toContain("Want it reviewed?");
   });
 
+  it("a reviewer on stopped work gets the Stopped card: no Your next step, no verdict buttons (#721 R16 D-R16-1)", () => {
+    const sentence = "Stopped by Dana Owner: not needed now. No one is asked any more: open reviews are closed.";
+    const stateLine = { label: "Stopped", sentence, super: "open" as const, outcome: null, tone: "ended" as const };
+    // As the server sends it now (can.review false), and from an older server that still offers the verdict.
+    for (const review of [false, true]) {
+      const { panel } = mountPanel({
+        state: "in_review",
+        workEnded: "stopped",
+        stateLine,
+        can: { ...payload(2).can, review },
+      });
+      const card = panel.querySelector(".rv-card")!;
+      expect(card.className).toContain("tone-out");
+      expect(card.querySelector("h3")?.textContent).toBe("Stopped");
+      expect(card.textContent).toContain(sentence);
+      expect(card.textContent).not.toContain("Your next step");
+      expect(panel.querySelector("[data-verdict]")).toBeNull();
+      expect(panel.querySelector(".rv-card textarea")).toBeNull();
+    }
+  });
+
   it("a brief whose project was stopped takes the ended tone on its card, as on its pill (#721 R15 review I7)", () => {
     const routing = {
       router: { id: "rt", name: "feature-router" },

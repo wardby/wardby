@@ -408,6 +408,38 @@ describe.skipIf(!process.env.DATABASE_URL)(
       sameRouting(at.routing, { kind: "sent_back", agent: writer }, ["revising"]);
     });
 
+    it("reviewer view of stopped work: Stopped everywhere, and no verdict asked or offered (#721 R16 D-R16-1)", async () => {
+      const set = (
+        await db.documentSet.create({
+          data: { agentId: writer, ownerId: owner, name: `lm-rs-${s}`, routerAgentId: router, stage: "Critique" },
+        })
+      ).id;
+      const doc = (
+        await createDocument(db, cipher, {
+          ownerId: owner,
+          title: "Stopped critique",
+          markdown: "# C",
+          agentId: writer,
+          setId: set,
+        })
+      ).id;
+      await submitForReview(db, cipher, { documentId: doc, viewer: asOwner, reviewers: [reviewer] });
+      await setWorkState(
+        db,
+        cipher,
+        { target: { setId: set }, state: "stopped", reason: "not needed now", viewer: asOwner },
+        { runStopper },
+      );
+      agree((await surfaces(doc, set, set)).label, "Stopped");
+      // The reviewer reads the same ended fact as the pill: no "Give your review", no Approve.
+      const view = await getReviewView(db, doc, asReviewer, cipher);
+      expect(view.stateLine.label).toBe("Stopped");
+      expect(view.workState).toBe("stopped");
+      expect(view.can.review).toBe(false);
+      expect(reviewJson(view).can.review).toBe(false);
+      expect(view.can.choose).toBe(false);
+    });
+
     it("a stage on hold reads On hold on every surface, and the change that held it reads the same", async () => {
       const dirs = (
         await db.documentSet.create({

@@ -1492,7 +1492,11 @@ export class ReviewPanel {
             : null,
         );
       default: {
-        if (can.review) {
+        // Ended work (#721 R16 D-R16-1): everyone, reviewer or owner, reads the pill's own ended state and sentence; no
+        // verdict is asked or offered, even by an older server that still sent can.review.
+        if (r.workEnded && r.stateLine?.sentence)
+          return card("wait", r.stateLine.label, h("p", {}, ...liveSentence(r.stateLine.sentence)));
+        if (can.review && !r.workEnded) {
           // Already gave a verdict on this version: say where it stands, not "give your review" again.
           const mine = myCurrentVerdict(r);
           if (mine !== "none" && !choosable) {
