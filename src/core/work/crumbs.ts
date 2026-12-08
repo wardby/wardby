@@ -94,8 +94,10 @@ export async function crumbsFor(
   if (viewer.kind !== "principal" || (await documentAccess(db, documentId, viewer)) === "none") return [title];
   const trail: Crumb[] = [{ label: "Work", href: "/d/" }];
 
-  // The set whose trail this is: the rail's set when the viewer reads it, else the document's own.
-  let set = contextSetId && contextSetId !== doc.setId ? await readableSet(db, contextSetId, viewer) : null;
+  // The set whose trail this is: the document's own, as its rail is (#721 R16 P10: an overview reached back from a
+  // later stage names its own stage, not the one the reader came from); for a document in no set (a brief, a plain
+  // input), the rail's set when the viewer reads it.
+  let set = contextSetId && !doc.setId ? await readableSet(db, contextSetId, viewer) : null;
   const fromContext = set !== null;
   if (!set && doc.setId) set = await readableSet(db, doc.setId, viewer);
   const ownIssue = doc.workIssueLinks[0] ? toIssue(doc.workIssueLinks[0].workItem) : null;
