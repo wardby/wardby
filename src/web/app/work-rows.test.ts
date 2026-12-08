@@ -646,6 +646,27 @@ describe("row actions: the ⋯ menu", () => {
     expect(host.querySelector(".w-actions")!.lastElementChild?.classList.contains("w-overflow")).toBe(true);
   });
 
+  it("Park… and Stop… are last before the ⋯ on every row, Mark done before them; no ⋯ keeps its place (#721 R16 P1)", () => {
+    const order = (host: HTMLElement) =>
+      [...host.querySelector(".w-actions")!.children].map((c) =>
+        c.classList.contains("w-overflow-none")
+          ? "(⋯ place)"
+          : c.classList.contains("w-overflow")
+            ? "⋯"
+            : (c.querySelector(".w-btn-label")?.textContent ?? c.textContent?.trim()),
+      );
+    const done = mount(row({ documents: [idle("a")], canComplete: true }));
+    expect(order(done.host)).toEqual(["Mark done", "Park…", "Stop…", "⋯"]);
+    done.host.remove();
+    // An issue row with no work item: nothing for the menu, so a still place where it would be.
+    const bare = mount(
+      row({ documents: [idle("a")], issue: { provider: "jira", key: "K-1", title: null, url: null } }),
+    );
+    expect(order(bare.host)).toEqual(["Park…", "Stop…", "(⋯ place)"]);
+    expect(bare.host.querySelector(".w-overflow-none")?.getAttribute("aria-hidden")).toBe("true");
+    bare.host.remove();
+  });
+
   it("offers Attach to issue… when the row has no issue", () => {
     const { host } = mount(row({ issue: null }));
     expect(texts(host, '[role="menuitem"]')).toEqual(["Attach to issue…"]);

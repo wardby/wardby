@@ -1357,6 +1357,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   /** The row's own buttons (or, while its Archive confirm is open, the confirm in their place). */
   const drawActions = () => {
     clear(actions);
+    let parkStop = false;
     if (archivable && confirming.has(row.id)) {
       drawConfirm();
       return;
@@ -1414,7 +1415,25 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
               true,
             ),
           );
-      } else if (!row.state.done && !row.state.archived)
+      }
+      // Nothing in it waits on anyone: it can be marked done (#721 recovery 4), as Finished. Before Park… and Stop…,
+      // which are always last before the "⋯", so they sit in the same place on every row (#721 R16 P1).
+      if (!row.workState && row.canComplete && !row.state.archived)
+        append(
+          actions,
+          markDoneButton("set", key("mark-done").focusKey, () =>
+            markDoneDialog(
+              ctx.api,
+              { setId: row.id },
+              rowDisplayName(row),
+              "set",
+              () => ctx.nav.refresh(),
+              row.nextStageWriter,
+            ),
+          ),
+        );
+      if (!row.workState && !row.state.done && !row.state.archived) {
+        parkStop = true;
         append(
           actions,
           ...parkStopButtons(
@@ -1430,21 +1449,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
               ),
           ),
         );
-      // Nothing in it waits on anyone: it can be marked done (#721 recovery 4), as Finished.
-      if (!row.workState && row.canComplete && !row.state.archived)
-        append(
-          actions,
-          markDoneButton("set", key("mark-done").focusKey, () =>
-            markDoneDialog(
-              ctx.api,
-              { setId: row.id },
-              rowDisplayName(row),
-              "set",
-              () => ctx.nav.refresh(),
-              row.nextStageWriter,
-            ),
-          ),
-        );
+      }
     }
     // The rare and destructive actions, in the "⋯" menu at the far right: Attach to issue… or Detach, then Archive.
     const more: OverflowItem[] = [];
@@ -1473,6 +1478,8 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       });
     const menu = overflowMenu({ label: "More actions", focusKey: key("more").focusKey, items: more });
     if (menu) append(actions, menu);
+    // Nothing in the "⋯": its place is kept, so Park… and Stop… line up with the other rows' (#721 R16 P1).
+    else if (parkStop) append(actions, h("span", { class: "w-overflow w-overflow-none", aria: { hidden: "true" } }));
   };
 
   /** "Archive 2 documents? …" with Archive and Cancel, in the row; Escape is Cancel. Never a browser dialog. */

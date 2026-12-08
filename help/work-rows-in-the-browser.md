@@ -86,7 +86,7 @@ A row offers only what the document's own page would offer you, with the same pe
 - When yours would be the last verdict owed on a routed document, **Approve v`n`** reads **Approve v`n`…**. It opens the document's "You're the last reviewer" step instead, so your note reaches the router with the approval.
 - The **⋯** menu is at the far right of each row. Arrow keys, **Home** and **End** move through it, and **Escape** closes it and returns to the button.
 - A live update of the row leaves an open menu open, with focus where it was. A click outside, Tab or choosing an item also closes it.
-- **Park…**, **Stop…**, **Unpark** and **Reopen** stay on the row.
+- **Park…**, **Stop…**, **Unpark** and **Reopen** stay on the row. **Park…** and **Stop…** sit at the row's right end, just before the **⋯**, in the same place on every row; **Choose…** and **Mark done** come before them.
 
 ### Links and badges inside a row
 

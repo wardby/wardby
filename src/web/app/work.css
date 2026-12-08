@@ -934,6 +934,17 @@ button.w-labeled-btn .icon {
   flex: 1 1 auto;
   /* Without this the actions grow to a long pill's full width and push the row past a phone screen (#721 step B). */
   min-width: 0;
+  /* Park… and Stop… keep one place on every row (#721 R16 P1): the actions sit at the row's right end, Park… and
+     Stop… last before the "⋯" (work-rows.ts), so a longer meta line or another button never moves them. */
+  justify-content: flex-end;
+}
+.w-line > .w-actions > .w-overflow {
+  margin-left: 0;
+}
+/* A row with nothing in its "⋯" keeps the menu's place, so its Park… and Stop… line up with the other rows'. */
+.w-overflow-none {
+  width: 26px;
+  height: 26px;
 }
 button.w-more {
   display: inline-flex;

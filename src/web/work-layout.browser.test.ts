@@ -30,7 +30,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))("work row layout (browse
 
   it("at 390 a long rebuilt pill is cut in the row and the page does not scroll sideways", async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
-    await page.setContent(`<!doctype html><style>${css}</style><main class="main">${ROW}</main>`);
+    await page.setContent(
+      `<!doctype html><style>${css}</style><div class="work-page"><main class="work-main">${ROW}</main></div>`,
+    );
     const sideways = await page
       .locator("html")
       .evaluate((root) => root.scrollWidth - root.ownerDocument.defaultView!.innerWidth);
@@ -108,10 +110,50 @@ describe.skipIf(!existsSync(chromium.executablePath()))("work row layout (browse
 
   it("Park… reads no smaller than its note", async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    await page.setContent(`<!doctype html><style>${css}</style><main class="main">${ROW}</main>`);
+    await page.setContent(
+      `<!doctype html><style>${css}</style><div class="work-page"><main class="work-main">${ROW}</main></div>`,
+    );
     const size = (sel: string) =>
       page.locator(sel).evaluate((el) => parseFloat(el.ownerDocument.defaultView!.getComputedStyle(el).fontSize));
     expect(await size(".w-park")).toBeGreaterThanOrEqual(await size(".w-control-note"));
     await page.close();
+  }, 60_000);
+  it("Park… and Stop… sit in the same place on every Active row, whatever else the row has (#721 R16 P1)", async () => {
+    const control = (c: "park" | "stop", label: string, note: string) =>
+      `<span class="w-work-control w-work-control-${c}"><button class="w-icon-btn w-labeled-btn w-${c}">` +
+      `<span class="w-btn-label">${label}</span></button><span class="w-control-note muted">${note}</span></span>`;
+    const parkStop =
+      control("park", "Park…", "Pauses it; Unpark resumes it.") +
+      control("stop", "Stop…", "Ends it here; Reopen brings it back.");
+    const more = `<span class="w-overflow"><button class="icon-only w-icon-btn w-more">⋯</button></span>`;
+    const row = (meta: string, before: string, after = more) =>
+      `<li class="w-row"><div class="w-line"><span class="w-meta muted">${meta}</span>` +
+      `<div class="w-actions">${before}${parkStop}${after}</div></div></li>`;
+    for (const width of [1280, 900]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      await page.setContent(
+        `<!doctype html><style>${css}</style><div class="work-page"><main class="work-main"><div class="work-panel"><ul class="w-rows">` +
+          row("Waiting on Priya Reviewer · 2m", "") +
+          row(
+            "With frank-writer · changes requested by Priya Reviewer and Frankie Reviewer · 3 h",
+            `<button class="pill w-mark-done">Mark done</button>`,
+          ) +
+          row("1 in review · 1d", `<a class="pill primary" href="#">Choose…</a>`) +
+          // A row with no "⋯" keeps its place too.
+          row(
+            "Waiting on Priya Reviewer · 2m",
+            "",
+            `<span class="w-overflow w-overflow-none" aria-hidden="true"></span>`,
+          ) +
+          `</ul></div></main></div>`,
+      );
+      for (const sel of [".w-park", ".w-stop"]) {
+        const xs = await page
+          .locator(sel)
+          .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().x)));
+        expect(new Set(xs).size, `${sel} at ${width}: ${xs.join(", ")}`).toBe(1);
+      }
+      await page.close();
+    }
   }, 60_000);
 });
