@@ -179,6 +179,7 @@ import {
   lockBannerText,
   matchesQuery,
   lastApproveRouter,
+  approveStartsNextStage,
   myCurrentVerdict,
   myVerdictVersion,
   newerNote,
@@ -1149,7 +1150,7 @@ export class ReviewPanel {
     if (choose) row.append(this.button("Choose this option", () => this.open("choose"), "primary", "choose"));
     if (c.approve) {
       const approve = this.button(
-        lastRouter ? approveAndHandText(lastRouter) : c.approve,
+        lastRouter ? approveAndHandText(approveStartsNextStage(r)) : c.approve,
         () => void this.verdict("approve"),
         choose ? "neutral" : "primary",
         "approve",
@@ -1200,7 +1201,7 @@ export class ReviewPanel {
         h(
           "p",
           { class: "rv-last muted" },
-          `${LAST_REVIEWER_TITLE}. ${lastApproveLineText(lastRouter)} ${lastChangesLineText(lastRouter, { option: r.set?.option === true })}`,
+          `${LAST_REVIEWER_TITLE}. ${lastApproveLineText()} ${lastChangesLineText({ option: r.set?.option === true })}`,
         ),
       );
     if (alone) box.append(h("p", { class: "rv-set-note muted" }, alone));

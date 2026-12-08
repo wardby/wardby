@@ -953,7 +953,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
             class: `w-approve pill ${openReview ? "neutral" : "primary"}`,
             attrs: {
               href: withParam(d.pagePath, "step", "approve"),
-              title: lastApproveLineText(d.approveHandsTo),
+              title: lastApproveLineText(),
             },
             data: key(`approve-${d.id}`),
           },

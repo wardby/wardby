@@ -2674,10 +2674,25 @@ describe("ReviewPanel: a note added after the verdict", () => {
     it("an empty note is allowed", async () => {
       const review = vi.fn().mockResolvedValue({ review: view("approved") });
       const panel = mount(routed("changes_requested"), review);
-      buttonOf(panel, "Approve: the next stage starts")!.click();
+      buttonOf(panel, "Approve: the next step is chosen")!.click();
       await vi.waitFor(() =>
         expect(review).toHaveBeenCalledWith({ action: "verdict", verdict: "approve", versionNumber: 2 }),
       );
+    });
+
+    it("never 'the next stage starts' when none can: the last stage, or another reviewer asked for changes (#721 R16 review-2 I4')", () => {
+      const last = mount(
+        { ...routed("approved"), routing: { ...routed("approved").routing!, lastStage: true } },
+        vi.fn(),
+      );
+      expect(buttonOf(last, "Approve: the next stage starts")).toBeFalsy();
+      expect(buttonOf(last, "Approve: the next step is chosen")).toBeTruthy();
+      const sentBack = mount(routed("changes_requested"), vi.fn());
+      expect(buttonOf(sentBack, "Approve: the next stage starts")).toBeFalsy();
+      expect(sentBack.querySelector(".rv-last")!.textContent).not.toContain("next stage");
+      // Stopped work: no next stage either.
+      const stopped = mount({ ...routed("approved"), workEnded: "stopped" }, vi.fn());
+      expect(buttonOf(stopped, "Approve: the next stage starts")).toBeFalsy();
     });
 
     it("not the last (another reviewer still owes one), or no router: Approve records at once", async () => {

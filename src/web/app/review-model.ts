@@ -5,6 +5,7 @@ import {
   REWRITE_EVENT_TEXT,
   changeWindowText,
   type StateTone,
+  nextStageExpected,
 } from "../../core/work/state.js";
 import { NO_VERDICT_ENDED_TEXT } from "../../core/documents/reviewer-chip.js";
 import { optionFamily, optionGroup } from "../../core/documents/option-family.js";
@@ -640,6 +641,17 @@ export function lastApproveRouter(r: ReviewPayload): string | null {
   if (mine.length === 0 || mine.some(counts)) return null;
   return r.reviewers.every((x) => x.me || counts(x)) ? router : null;
 }
+
+/**
+ * Whether the viewer's approval as the last verdict starts the next stage (#721 R16 review-2 I4'): the one next-stage
+ * fact (core nextStageExpected), never on the last stage, after another reviewer asked for changes, or on ended work.
+ */
+export const approveStartsNextStage = (r: ReviewPayload): boolean =>
+  nextStageExpected({
+    lastStage: r.routing?.lastStage === true,
+    changesRequested: r.reviewers.some((x) => !x.me && x.current && x.verdict === "changes_requested"),
+    workState: r.workEnded ?? null,
+  });
 
 /** The version the viewer last gave a verdict on, or null when they have given none. */
 export const myVerdictVersion = (r: ReviewPayload): number | null =>

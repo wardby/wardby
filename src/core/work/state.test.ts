@@ -439,7 +439,7 @@ describe("a request for changes is never carried forward (#721 R8-5)", () => {
 describe("a draft option's request for changes keeps the plain words (#721 R8-5)", () => {
   it("the loop may still carry an option, so its words never say it is sent back", async () => {
     const w = await import("./state.js");
-    expect(w.lastChangesLineText("r", { option: true })).not.toContain("sends this back");
+    expect(w.lastChangesLineText({ option: true })).not.toContain("sends this back");
     expect(w.routerNextText({ option: true })).toBe(w.routerDecidesText());
     expect(
       w.verdictChangeAnswerText({
@@ -451,7 +451,7 @@ describe("a draft option's request for changes keeps the plain words (#721 R8-5)
       }),
     ).toBe("In time: nothing had started from v1 yet, so the next stage won't start on your earlier verdict.");
     // The reviewed document (not an option) is always sent back.
-    expect(w.lastChangesLineText("r")).toContain("comes back for a new version");
+    expect(w.lastChangesLineText()).toContain("comes back for a new version");
   });
 });
 

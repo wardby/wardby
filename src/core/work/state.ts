@@ -430,14 +430,19 @@ export function reopenLinesOf(view: ReopenView): string[] {
  * <router>", one click, the note box going with the verdict, so the note reaches the router before it starts.
  */
 export const LAST_REVIEWER_TITLE = "You're the last reviewer";
-export const lastApproveLineText = (_router: string): string =>
+export const lastApproveLineText = (): string =>
   "Your approval sends this on. Add anything the next step should know first.";
-export const approveAndHandText = (_router: string): string => "Approve: the next stage starts";
+/**
+ * Its label, from the one next-stage fact (nextStageExpected, #721 R16 review-2 I4'): "the next stage starts" only when
+ * one can; on the last stage, after another reviewer asked for changes, or on ended work, the next step is chosen.
+ */
+export const approveAndHandText = (nextStage: boolean): string =>
+  nextStage ? "Approve: the next stage starts" : "Approve: the next step is chosen";
 /**
  * Beside it, before the last reviewer sends anything (#721 R7-2): a request for changes is handed on too, and always
  * sends the document back for a new version (#721 R8-5): it is never carried into the next stage.
  */
-export const lastChangesLineText = (_router: string, o: { option?: boolean } = {}): string =>
+export const lastChangesLineText = (o: { option?: boolean } = {}): string =>
   o.option
     ? // A draft option may still be carried with its group (close-stage.ts): no send-back is promised.
       "Requesting changes sends it on too: the next step for this option is chosen then."
