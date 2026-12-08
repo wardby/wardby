@@ -60,6 +60,8 @@ Press `C`, click an element and write the comment. The thread is a pin on that e
 
 ## Overview, Play and History
 
+**Overview** and **Play** are at the right end of the canvas toolbar, beside the device buttons.
+
 - **Overview** shows every board as a tile; pick one to open it.
 - **Play** is a click-through prototype: `#board:<id>` links move between boards.
 - **History** lists versions; open one to see it read-only, and **Restore this version** (with `write`) publishes it as a new version.

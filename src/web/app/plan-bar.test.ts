@@ -23,6 +23,30 @@ const doc = (path: string, reviewState: string, removed = false): PlanSetPayload
 });
 
 describe("renderPlanBar", () => {
+  it("on a phone the set is one line, its count and where you are; a tap opens the whole list (#721 c5)", () => {
+    const host = document.createElement("nav");
+    const plan = {
+      kind: "options" as const,
+      name: "saved card reminders · Directions",
+      number: 0,
+      approved: 1,
+      counted: 4,
+      documents: [{ ...doc("a.md", "approved"), path: "Direction A", current: true }, doc("b.md", "in_review")],
+    };
+    renderPlanBar(host, plan);
+    const toggle = host.querySelector<HTMLButtonElement>("button.plan-phone-toggle")!;
+    expect(toggle.textContent).toBe(
+      "saved card reminders · Directions · 1 of 4 documents approved ▸ You are on: Direction A",
+    );
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(host.classList.contains("phone-shut")).toBe(true);
+    toggle.click();
+    expect(host.classList.contains("phone-shut")).toBe(false);
+    // It stays open when the rail is drawn again.
+    renderPlanBar(host, plan);
+    expect(host.querySelector("button.plan-phone-toggle")?.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("a row's colour follows its words, and a set a person stopped says Stopped, never an approval count (Impeccable b2, b3)", () => {
     const host = document.createElement("nav");
     const stopped = { ...doc("a.md", "approved"), stateLabel: "Stopped" };
@@ -36,6 +60,8 @@ describe("renderPlanBar", () => {
       documents: [stopped, doc("b.md", "in_review")],
     });
     expect(host.querySelector(".plan-count")?.textContent).toBe("directions · Stopped");
+    // A long name is cut to two lines: its whole text is the tooltip (#721 c3).
+    expect(host.querySelector(".plan-count")?.getAttribute("title")).toBe("directions · Stopped");
     const rows = [...host.querySelectorAll(".plan-row")];
     expect(rows[0].querySelector(".plan-state")?.textContent).toBe("Stopped");
     expect(rows[0].classList.contains("tone-ended")).toBe(true);

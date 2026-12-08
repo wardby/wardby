@@ -23,9 +23,8 @@ directory.
   ⌘⌥M) to start a comment thread (the top bar's button keeps the selection;
   with no words selected, for example after a double-click in the empty part
   of a line, it says "Select the text you want to comment on, then click
-  Comment." On a locked document or design (approved, declined, replaced or
-  archived), whose comments are sent to no one, the top bar's **Comment** is a
-  plain button, not the page's main action); threads anchor to the quoted text and
+  Comment." The top bar's **Comment** is a plain button: the page's one main
+  action is the next step in the Review panel); threads anchor to the quoted text and
   follow it across versions. If the text is deleted, the thread is marked
   outdated; it still takes replies.
 - Replies, resolve and reopen, edit and delete your own comments (see
@@ -2030,7 +2029,8 @@ documents, and the Comments tab is the same list.
 
 ### Overview and Play
 
-**Overview** shows every board at once as a scaled tile; picking a tile opens
+**Overview** and **Play** sit at the right end of the canvas toolbar, beside
+the device buttons. **Overview** shows every board at once as a scaled tile; picking a tile opens
 that board in the editor. **Play** shows the design as a prototype, one board at
 a time at Desktop, Tablet or Phone width: `#board:<id>` links move between
 boards, Back steps back and Exit closes it. Both render boards in sandboxed

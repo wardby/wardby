@@ -218,7 +218,7 @@ async function mount(
     "button",
     {
       type: "button",
-      class: "primary",
+      // A chrome button, never filled: the Review panel's next step is the page's one primary (#721 D3).
       hidden: !atLeast(viewer.access, "comment"),
       title: "Comment on the selected text (⌘⌥M)",
     },
@@ -622,8 +622,6 @@ async function mount(
   const applyLock = (on: boolean, state: ReviewState) => {
     locked = on;
     lockState = state;
-    // A locked document sends its comments to no one: Comment is no longer the page's main action (#721).
-    commentBtn.classList.toggle("primary", !on);
     editor.setEditable(canEditText(), false);
     toolbar.hidden = !canEditNow();
     // A conflict keeps its own message (with Reload).

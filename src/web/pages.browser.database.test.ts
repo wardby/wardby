@@ -994,6 +994,21 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       return { page, context, seen, documentId };
     }
 
+    it("Overview and Play sit at the canvas toolbar's right end; the page never scrolls sideways at 1000 to 1440 (#721 a4)", async () => {
+      const { page, context } = await open(server);
+      expect(await page.locator(".design-toolbar [data-action=overview]").count()).toBe(1);
+      expect(await page.locator(".design-toolbar [data-action=play]").count()).toBe(1);
+      expect(await page.locator(".topbar [data-action=overview], .topbar [data-action=play]").count()).toBe(0);
+      for (const width of [1000, 1280, 1440]) {
+        await page.setViewportSize({ width, height: 800 });
+        const [scroll, inner] = await page
+          .locator("html")
+          .evaluate((root) => [root.scrollWidth, root.ownerDocument.defaultView!.innerWidth]);
+        expect(scroll, `${width}px`).toBeLessThanOrEqual(inner);
+      }
+      await context.close();
+    });
+
     it("shows every board in Overview as an inert sandboxed tile, and a tile opens that board", async () => {
       const { page, context, seen } = await open(server);
       await page.locator("[data-action=overview]").click();

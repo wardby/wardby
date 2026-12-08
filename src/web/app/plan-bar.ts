@@ -244,6 +244,9 @@ export function planKindOf(host: HTMLElement): SetKind {
   return kindOf(shown.get(host));
 }
 
+/** Rails a person opened on a phone (#721 c5): kept open across redraws. */
+const phoneOpen = new WeakSet<HTMLElement>();
+
 /** Renders the bar into `host`, or hides it when the document is not in a plan set. */
 export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefined): void {
   clear(host);
@@ -336,7 +339,30 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
     (plan.report
       ? `${live.filter((d) => d.reviewState === "finished").length} of ${plan.counted} finished`
       : documentsApprovedText(plan.approved, plan.counted));
-  host.append(h("div", { class: "plan-count" }, plan.partial ? name : `${name} · ${count}`));
+  // Cut to two lines by CSS (#721 c3): the whole line is its tooltip.
+  const countLine = plan.partial ? name : `${name} · ${count}`;
+  // On a phone (styles.css, ≤600px) the set is this one line until tapped; the list then opens in the page's flow
+  // (#721 c5). Wider screens never show it.
+  const here = plan.documents.find((d) => d.current);
+  const opened = phoneOpen.has(host);
+  host.classList.toggle("phone-shut", !opened);
+  const phoneToggle = h(
+    "button",
+    {
+      type: "button",
+      class: "plan-phone-toggle",
+      aria: { expanded: String(opened) },
+      onClick: () => {
+        const nowOpen = !phoneOpen.has(host);
+        if (nowOpen) phoneOpen.add(host);
+        else phoneOpen.delete(host);
+        host.classList.toggle("phone-shut", !nowOpen);
+        phoneToggle.setAttribute("aria-expanded", String(nowOpen));
+      },
+    },
+    here ? `${countLine} ▸ You are on: ${kind === "options" ? here.path : here.title}` : countLine,
+  );
+  host.append(phoneToggle, h("div", { class: "plan-count", attrs: { title: countLine } }, countLine));
   const pickSlots = new Map(sets.map((s) => [s.family, h("span", { class: "plan-pick-slot" })]));
   append(
     host,

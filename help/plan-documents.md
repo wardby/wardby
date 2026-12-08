@@ -192,6 +192,11 @@ alternatives, each set with its own **Pick** button: "Layout options" with **Pic
 layout**, "Color options" with **Pick a color**), the **Other documents** (shared
 parts such as `screens/`), and what left the plan, folded under **Out of the plan**.
 
+On a window between 901 and 1180 pixels wide, and on narrower screens, the outline
+sits above the page instead of beside it, as a short list that scrolls. On a phone it
+is one line, the plan's name and count and the document you are on ("You are on:
+…"); tap it to open the whole list in the page.
+
 The planner names alternatives `<set>-<letter>-<slug>`: `layout-a-tree/` and
 `layout-b-cards/` are one set, `color-a-light/` and `color-b-dark/` another. That
 is how the page knows which documents are options and which are shared; a

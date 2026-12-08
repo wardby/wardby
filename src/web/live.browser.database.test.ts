@@ -303,7 +303,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       ).toEqual([false, true]);
       expect(await a.locator("[contenteditable='true']").count()).toBe(0);
       expect(await a.locator(".toolbar button:not(:disabled)").count()).toBe(0);
-      expect(await a.locator(".page-actions .primary").isDisabled()).toBe(true);
+      expect(await a.locator(".page-actions").getByRole("button", { name: "Comment" }).isDisabled()).toBe(true);
       expect(await a.locator(".ProseMirror").count()).toBe(0);
       // Navigation and the side panel's tabs work meanwhile.
       await a.locator(".tray-tabs button", { hasText: "Review" }).click();

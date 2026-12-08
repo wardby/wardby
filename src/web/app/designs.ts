@@ -449,7 +449,8 @@ async function mount(
   share.setAllowed(canShare());
   const commentBtn = h(
     "button",
-    { type: "button", class: "primary", data: { action: "comment" } },
+    // A chrome button, never filled: the Review panel's next step is the page's one primary (#721 D3).
+    { type: "button", data: { action: "comment" } },
     icon("comment"),
     "Comment",
   );
@@ -608,8 +609,6 @@ async function mount(
         h(
           "div",
           { class: "group page-actions" },
-          overviewBtn,
-          playBtn,
           exportBtn,
           share.el,
           commentBtn,
@@ -627,6 +626,8 @@ async function mount(
         { class: "toolbar design-toolbar", role: "toolbar", aria: { label: "Canvas" } },
         h("div", { class: "group", role: "group", aria: { label: "Device" } }, ...deviceButtons),
         undoGroup,
+        // Ways to view the whole design, at the toolbar's right end: the top bar keeps room for the title (#721 a4).
+        h("div", { class: "group canvas-view" }, overviewBtn, playBtn),
       ),
       banner,
       changedBanner,
@@ -1624,8 +1625,6 @@ async function mount(
       loadLatest: () => refresh(),
       onLock: (on, state) => {
         lockedNow = on;
-        // A locked design sends its comments to no one: Comment is no longer the page's main action (#721).
-        commentBtn.classList.toggle("primary", !on);
         // A lock drops a held double-click: it never opens later, when the design is reopened.
         if (on) holdDouble(null);
         const reworded = state !== lockState;

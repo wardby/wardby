@@ -80,6 +80,14 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await o.getByRole("checkbox", { name: "Bo Member" }).check();
       await o.locator(".rv-form").getByRole("button", { name: "Submit for review" }).click();
       await expect.poll(() => banner(o)).toContain("Waiting · v1 · 0 of 2 reviewers approved");
+      // A wide window: the top bar's buttons and the avatar sit together at the right, no hole between (#721 a1).
+      await o.setViewportSize({ width: 1440, height: 900 });
+      const lastAction = (await o.locator(".topbar .page-actions > :not([hidden])").last().boundingBox())!;
+      const save = (await o.locator(".topbar .save").boundingBox())!;
+      const avatar = (await o.locator(".topbar .account").boundingBox())!;
+      expect(save.x - (lastAction.x + lastAction.width)).toBeLessThanOrEqual(16);
+      expect(avatar.x - (save.x + save.width)).toBeLessThanOrEqual(16);
+      await o.setViewportSize({ width: 1280, height: 800 });
       expect(await o.locator(".rv-reviewers li").allTextContents()).toEqual([
         expect.stringContaining("No verdict yet"),
         expect.stringContaining("No verdict yet"),
@@ -87,6 +95,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
       const a = await open(d.cookie, d.documentId);
       await a.getByRole("tab", { name: "Review" }).click();
+      // The reviewer sees one filled button, the card's Approve: Comment in the top bar is never filled (#721 D3).
+      expect(
+        (await a.locator(".topbar .page-actions").getByRole("button", { name: "Comment" }).getAttribute("class")) ?? "",
+      ).not.toContain("primary");
       await a.getByRole("textbox", { name: "Your note (optional): sent with your verdict" }).fill("Looks right");
       await a.getByRole("button", { name: "Approve v1", exact: true }).click();
       await expect.poll(() => banner(o)).toContain("1 of 2 reviewers approved");
@@ -99,9 +111,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect.poll(() => banner(o)).toContain("Done · Accepted · v1 · 2 of 2 reviewers approved");
       await expect.poll(() => editable(o)).toBe("false");
       expect(await o.locator(".toolbar").isVisible()).toBe(false);
-      // Locked: comments are sent to no one, so Comment is not the top bar's main action (#721).
-      const commentClass = () =>
-        o.locator(".topbar .page-actions").getByRole("button", { name: "Comment" }).getAttribute("class");
+      // Comment in the top bar is a chrome button, never filled: the panel's next step is the one primary (#721 D3).
+      const commentClass = async () =>
+        (await o.locator(".topbar .page-actions").getByRole("button", { name: "Comment" }).getAttribute("class")) ?? "";
       expect(await commentClass()).not.toContain("primary");
       // Reopening starts v2, a copy of the approved v1, in review: the page moves to it, unlocked.
       // Reopen is a confirm step: the first click only opens it.
@@ -110,7 +122,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect.poll(() => banner(o)).toContain("Waiting · v2 · 0 of 2 reviewers approved");
       await expect.poll(() => shownVersion(o)).toBe("v2");
       await expect.poll(() => editable(o)).toBe("true");
-      await expect.poll(commentClass).toContain("primary");
+      expect(await commentClass()).not.toContain("primary");
       // The reviewer's page moves too: v2 holds what they read, so it is not news to review.
       await expect.poll(() => banner(a)).toContain("Waiting · v2");
       await expect.poll(() => shownVersion(a)).toBe("v2");
@@ -611,6 +623,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
               el.ownerDocument.defaultView!.getComputedStyle(el).textOverflow === "ellipsis",
           );
         expect(clipped).toBe(true);
+        // Cut, but still readable: "Next:" gives way first (#721 a2).
+        expect(title.width).toBeGreaterThanOrEqual(112);
         await o.setViewportSize({ width: 1280, height: 800 });
         await top.click();
         await o.locator(".rv-form").getByRole("button", { name: finishName }).click();
@@ -713,6 +727,22 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           const state = (await status.boundingBox())!;
           expect(pill.x + pill.width, `${width}px`).toBeLessThanOrEqual(state.x + 1);
         }
+        // A mid-size window puts the set above the page: the page keeps a readable width (#721 c4).
+        await o.setViewportSize({ width: 1000, height: 800 });
+        expect(await o.locator(".plan-rail").isVisible()).toBe(true);
+        expect((await o.locator(".main > .stage").boundingBox())!.width).toBeGreaterThanOrEqual(560);
+        // A phone: the set is one line; a tap opens the list in the page, which never scrolls sideways (#721 c5).
+        await o.setViewportSize({ width: 390, height: 800 });
+        const phoneToggle = o.locator(".plan-phone-toggle");
+        expect(await phoneToggle.isVisible()).toBe(true);
+        expect(await o.locator(".plan-rail .plan-chips").first().isVisible()).toBe(false);
+        await phoneToggle.click();
+        expect(await o.locator(".plan-rail .plan-chips").first().isVisible()).toBe(true);
+        const [scroll, inner] = await o
+          .locator("html")
+          .evaluate((root) => [root.scrollWidth, root.ownerDocument.defaultView!.innerWidth]);
+        expect(scroll).toBeLessThanOrEqual(inner);
+        await phoneToggle.click();
         // A cut title and crumbs keep their whole text on hover.
         const titleEl = o.locator(".topbar .crumbs .title");
         expect(await titleEl.getAttribute("title")).toBe(await titleEl.textContent());
@@ -1302,8 +1332,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       );
       expect(await page.locator(".reopen-banner").isVisible()).toBe(false);
       expect(await page.locator("[data-tab=style]").isVisible()).toBe(false);
-      // Locked: Comment is not the top bar's main action (#721).
-      expect(await page.locator('.topbar button[data-action="comment"]').getAttribute("class")).not.toContain(
+      // Comment in the top bar is never filled (#721 D3).
+      expect((await page.locator('.topbar button[data-action="comment"]').getAttribute("class")) ?? "").not.toContain(
         "primary",
       );
       await h1.dblclick();
