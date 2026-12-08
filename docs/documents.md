@@ -478,13 +478,18 @@ reviewers, so they are empty when nobody else has given a verdict or owes one,
 and `router` is null while a verdict is still owed and once the router has
 acted on the last one. A `moving` or `reviewed` item with an agent at work
 carries `nextStage` (`agentName`, `startedAt`, `kind`: `deciding`, `next` or
-`revising`) and its line as `nextStageText` (in `titlesText`).
+`revising`) and its line as `nextStageText` (in `titlesText`). `summary.closed`
+lists the 10 newest reviews no longer needed, with `summary.closedCount` for
+how many there are. Every row carries `rowText` (in `titlesText`): the row in
+one sentence, its feature, title and why it is on your list. `q` matches
+titles, feature names and issues; when nothing on the tab asked for matches but
+rows on another tab do, `matchesElsewhereText` names that tab.
 
 **Recently opened by you** shows the last 5 documents a person opened. It is
 private to that person; Wardby keeps their latest 200 and records an open at
 most once a minute per document. The filters are issue, agent and repository;
-the search matches titles and issues, and a search for an issue key opens the
-issue view.
+the search matches titles, feature names and issues, and a search for an issue
+key opens the issue view.
 
 **Issue view.** `/d/?issue=jira:KEY` or `/d/?issue=github:owner/repo#N` shows
 an issue's work, and `/d/?work=<setId>` a set that has no issue. A strip shows
