@@ -32,6 +32,7 @@ import { setWorkState } from "./work-state.js";
 import { listWork, type WorkList } from "./rows.js";
 import { waitingCount, waitingSummaryText } from "./waiting-summary-text.js";
 import { tooLateRouterStartedText, tooLateToTakeBackText } from "./state.js";
+import { nothingStartedText } from "./started-nothing-words.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (database)", { timeout: 60_000 }, () => {
   const db = createPrismaClient();
@@ -152,16 +153,36 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
       },
     });
     view = await getReviewView(db, id, asOwner, cipher);
-    expect(view.stateLine).toMatchObject({
-      label: `Handed to ${router}`,
-      sentence: `${router} ran and started no agent.`,
-    });
+    // #721 R16 4.1: amber Nothing started, with a reason and the way forward in one sentence (no agent name).
+    const chose = nothingStartedText({ kind: "chose_nothing" });
+    expect(view.stateLine).toMatchObject({ label: "Nothing started", sentence: chose, tone: "attention" });
     expect(view.can.handAgain).toBe(true);
-    // What that means and what to do, for the owner on the page and over MCP (#721 R7-7).
-    const next = `Nothing is being written from this brief. See what ${router} did to learn why, then hand it again, or add what it needs to the brief first.`;
-    expect(view.startedNothingNext).toBe(next);
-    expect(reviewJson(view).startedNothingNext).toBe(next);
-    expect(reviewPayload(view).reviewText).toContain(next);
+    // One sentence on the page and over MCP; no second paragraph beside it.
+    expect(view.startedNothingNext).toBeUndefined();
+    expect(reviewPayload(view).reviewText).toContain(`State: Nothing started. ${chose}`);
+    // Its reason, read from facts only: a refused start of another agent (a run step's tool and status, never its
+    // text), then the run's own status.
+    const step = await db.runStep.create({
+      data: {
+        runId: run.id,
+        seq: 1,
+        kind: "tool",
+        tool: "delegate_to_writer",
+        summary: `start it ${TASK_SECRET}`,
+        status: "error",
+        detail: `{"error":"x"} ${TASK_SECRET}`,
+        expiresAt: new Date(Date.now() + 86_400_000),
+      },
+    });
+    view = await getReviewView(db, id, asOwner, cipher);
+    expect(view.stateLine.sentence).toBe(nothingStartedText({ kind: "start_refused" }));
+    expect(JSON.stringify(reviewJson(view))).not.toContain(TASK_SECRET);
+    await db.runStep.delete({ where: { id: step.id } });
+    await db.run.update({ where: { id: run.id }, data: { status: "budget_exhausted" } });
+    view = await getReviewView(db, id, asOwner, cipher);
+    expect(view.stateLine.sentence).toBe(nothingStartedText({ kind: "budget" }));
+    await db.run.update({ where: { id: run.id }, data: { status: "succeeded" } });
+    view = await getReviewView(db, id, asOwner, cipher);
     const payload = reviewPayload(view);
     expect(payload).toMatchObject({ handoff: { routerRunId: run.id, nothing: true, canHandAgain: true } });
     expect(reviewJson(view).routing?.handoff).toMatchObject({ nothing: true, router });

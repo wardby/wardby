@@ -358,15 +358,12 @@ at a time with **Show all (n)**:
   **Your brief: <title without "Brief:"> · Finish it to start the loop (next:
   <stage>)**, its name opening it; the stage is the one after **Brief** in the
   router's `loopStages` (else its first), redacted against the router's secret
-  values, and left out without them. A finished brief whose router's run ended
-  having started no agent reads **<router> ran and started no agent** with
-  **See what <router> did** (the brief's Routing log) and **Hand to <router>
-  again**, which finishes it again so the router is told again (the person who
+  values, and left out without them. A finished brief that started nothing reads
+  **Nothing started** with one sentence giving the reason and what to do
+  (the reasons are listed in the help article errors/handoff-started-nothing),
+  with **See what happened** (the brief's Routing details) and **Hand again**, which finishes it again so the router is told again (the person who
   owns it only; `finish_document` with `handAgain: true`, refused with
-  `document_finish_refused` `not_needed` otherwise). Its card, and
-  `get_document`'s `reviewText` for the owner, add "Nothing is being written
-  from this brief. See what <router> did to learn why, then hand it again, or
-  add what it needs to the brief first." Other people's drafts and
+  `document_finish_refused` `not_needed` otherwise). Other people's drafts and
   a set's drafts are never listed.
 - **Your projects in progress** (heading), with **Nothing needed from you**
   beside it on the same line in quieter text: the viewer's features (projects,
@@ -1542,8 +1539,8 @@ arrives within about a minute it says "No outcome yet; reload to check." A brief
 set and plan, with a router) reads its hand-off as its state instead, the same
 on every surface: **Handed to <router>** ("<router> is deciding what starts
 next…", then "<router> started <agent>."), **Started <stage>** ("<router>
-started the <stage>.") once the first stage is written, or "<router> ran and started no agent." with
-**See what <router> did** and **Hand to <router> again**; its card has no
+started the <stage>.") once the first stage is written, or **Nothing started** (amber) with
+"Nothing started: <reason>. <what to do>." and **Hand again**; its card has no
 "Nothing waits on it" and no Submit once it is handed to its router, even after
 the router started nothing (to have it reviewed, **Take it back** to a draft
 first, while no agent has started; or **Hand to <router> again**), and
@@ -1639,7 +1636,7 @@ same function. The naming table:
 | The brief's router started an agent                     | Handed to _router_                                                      | _router_ started loop-explorer.                                                                                |
 | The brief once its first stage started                  | Started Directions                                                      | _router_ started the Directions.                                                                               |
 | The brief once the project it started has ended         | The project page's end: Done, Stopped, or Ended · _n_ done, _m_ stopped | It started the Directions. The project is done (or was stopped, or has ended): nothing more starts from it.    |
-| The brief's router ran and started no agent             | Handed to _router_                                                      | _router_ ran and started no agent.                                                                             |
+| The brief's router started nothing                      | **Nothing started** (amber)                                             | "Nothing started: <reason>. <what to do>." (see errors/handoff-started-nothing)                                |
 | Work a person marked done                               | Finished                                                                |                                                                                                                |
 | Nothing happening, the router declares a later stage    | (the state's own label)                                                 | Usually next in this loop: Critique.                                                                           |
 

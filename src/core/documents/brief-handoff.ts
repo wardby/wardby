@@ -13,6 +13,8 @@
 import type { PrismaClient } from "#prisma";
 import { liveAgentWhere } from "../live-agent.js";
 import { briefLiveProject } from "./next-stage.js";
+import type { NothingReason } from "../work/started-nothing-words.js";
+import { briefFeatureName } from "../work/state.js";
 
 /** How long a finish with no job yet still reads as "handed to its router" (the hook writes the job after commit). */
 
@@ -42,6 +44,8 @@ export interface BriefHandoff {
   firstAgent: string | null;
   /** The router's run ended having started no agent: something the brief's owner is asked about. */
   nothing: boolean;
+  /** With `nothing`, why (#721 R16 4.1): enumerated from the run's status, its steps and the owner's projects. */
+  nothingReason?: NothingReason;
   /** The finish event this hand-off is for. */
   finishedEventId: string;
   /**
@@ -195,7 +199,14 @@ export async function briefHandoffs(
     const name = routerName.get(job.routerAgentId);
     if (!name) continue;
     const pending = job.outcome === null || PENDING.has(job.outcome);
-    if (!pending && job.outcome !== "started") continue; // a refusal: nothing was handed
+    // A refusal before any run (#721 R16 4.1): nothing started, said with its reason, never a brief that just reads
+    // Finished. Other outcomes (a hold, parked work) are said by their own lines.
+    const refusal = pending ? undefined : REFUSED_HANDOFF[job.outcome ?? ""];
+    if (refusal) {
+      out.set(d.id, { ...base(name, job.routerAgentId, job.runId, finish.id), nothing: true, nothingReason: refusal });
+      continue;
+    }
+    if (!pending && job.outcome !== "started") continue; // nothing was handed
     const h = base(name, job.routerAgentId, job.runId, finish.id);
     const kids = job.runId ? children.filter((c) => c.parentRunId === job.runId) : [];
     if (job.runId && kids.length > 0) {
@@ -204,11 +215,82 @@ export async function briefHandoffs(
       if (!h.started || h.started.stage === null) h.agent = { name: kids[0].agent.name, startedAt: kids[0].startedAt };
     } else if (!pending && job.runId && !RUNNING.has(statusOf.get(job.runId) ?? "")) {
       h.nothing = true;
+      h.nothingReason = await nothingReasonOf(db, { briefId: d.id, runId: job.runId, status: statusOf.get(job.runId) });
     }
     out.set(d.id, h);
   }
   await addRedone(db, out, lastFinish, jobOf);
   return out;
+}
+
+/** Job outcomes of a hand-off refused before its router's run started, and how each reads (#721 R16 4.1). */
+const REFUSED_HANDOFF: Record<string, NothingReason> = {
+  run_refused: { kind: "refused" },
+  run_failed: { kind: "run_failed" },
+  route_failed: { kind: "run_failed" },
+  review_router_invalid: { kind: "not_a_router" },
+};
+
+/** Run statuses of a router run that ended without finishing its work. */
+const FAILED = new Set(["failed", "refused", "lost"]);
+
+/**
+ * Why a router run on a brief started nothing (#721 R16 4.1), from facts only, never its text: the run's status; a
+ * start of another agent it tried that was refused (a run step's tool name and status, never its input or output);
+ * another brief of the same owner and feature name whose work started (the router saw the project already exists);
+ * else it chose to start nothing.
+ */
+export async function nothingReasonOf(
+  db: PrismaClient,
+  input: { briefId: string; runId: string; status: string | undefined },
+): Promise<NothingReason> {
+  if (input.status === "budget_exhausted") return { kind: "budget" };
+  if (input.status === "cancelled") return { kind: "stopped" };
+  if (input.status && FAILED.has(input.status)) return { kind: "run_failed" };
+  const refused = await db.runStep.findFirst({
+    where: {
+      runId: input.runId,
+      kind: "tool",
+      status: "error",
+      OR: [{ tool: { startsWith: "delegate_to_" } }, { tool: { endsWith: "trigger_agent" } }],
+    },
+    select: { id: true },
+  });
+  if (refused) return { kind: "start_refused" };
+  const brief = await db.document.findUnique({ where: { id: input.briefId }, select: { title: true, ownerId: true } });
+  if (brief?.ownerId) {
+    const name = briefFeatureName(brief.title).trim().toLowerCase();
+    const others = (
+      await db.document.findMany({
+        where: {
+          ownerId: brief.ownerId,
+          id: { not: input.briefId },
+          setId: null,
+          planSetId: null,
+          routerAgentId: { not: null },
+          reviewState: { not: "archived" },
+        },
+        select: { id: true, title: true },
+      })
+    ).filter((o) => briefFeatureName(o.title).trim().toLowerCase() === name);
+    if (others.length) {
+      const jobs = await db.reviewJob.findMany({
+        where: { documentId: { in: others.map((o) => o.id) }, routerRunId: { not: null } },
+        select: { documentId: true, routerRunId: true },
+      });
+      const started = jobs.length
+        ? await db.run.findFirst({
+            where: { parentRunId: { in: jobs.map((j) => j.routerRunId as string) } },
+            select: { parentRunId: true },
+          })
+        : null;
+      const twin = started
+        ? others.find((o) => jobs.some((j) => j.documentId === o.id && j.routerRunId === started.parentRunId))
+        : null;
+      if (twin) return { kind: "name_taken", name: briefFeatureName(twin.title) };
+    }
+  }
+  return { kind: "chose_nothing" };
 }
 
 /**

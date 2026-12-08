@@ -7,6 +7,7 @@
  * verdict loses the race the page says so inline, keeps the typed note, shows the changes and relabels
  * the buttons.
  */
+import { NOTHING_STARTED_HELP, SEE_WHAT_HAPPENED_TEXT } from "../../core/work/started-nothing-words.js";
 import { ApiError, errorMessage, type Api, type ReviewAction, type ReviewPayload, type ReviewState } from "./api.js";
 import { relativeTime } from "./comments.js";
 import { append, clear, h } from "./dom.js";
@@ -53,7 +54,6 @@ import {
   handAgainText,
   reopenLinesOf,
   handedToLabel,
-  seeWhatDidText,
   verdictChangeLateText,
   noRewriteText,
   REVIEW_AS_IS_TEXT,
@@ -111,7 +111,8 @@ function badgeChip(r: ReviewPayload): HTMLSpanElement {
   const handed = r.state === "finished" && r.routing?.handoff ? (r.stateLine?.sentence ?? null) : undefined;
   const detail = handed !== undefined ? handed : stateBadgeDetail(r.state, r.acceptedByAgent);
   const text = badgeText(r);
-  const chip = detailBadge(`chip review-chip state-${r.state}`, text, detail);
+  const tone = r.stateLine?.tone;
+  const chip = detailBadge(`chip review-chip state-${r.state}${tone ? ` tone-${tone}` : ""}`, text, detail);
   if (!detail) chip.title = text;
   return chip;
 }
@@ -546,7 +547,9 @@ export class ReviewPanel {
     const { banner } = this.host;
     clear(banner);
     // Ended work's class (critic round 13): its dot reads as stopped or done, never as the review state it ended in.
-    banner.className = `review-banner state-${r.state}${r.workEnded ? ` work-${r.workEnded}` : ""}`;
+    // The state line's tone, when it gives one (#721 R16 SC3, 4.1): its colour from the state, never from its words.
+    const tone = r.stateLine?.tone;
+    banner.className = `review-banner state-${r.state}${r.workEnded ? ` work-${r.workEnded}` : ""}${tone ? ` tone-${tone}` : ""}`;
     // The state's length (the pill's first part), for its floor in a narrow top bar (styles.css): never cut.
     const parts = pillParts(r);
     banner.style.setProperty("--status-ch", String(parts[0]?.length ?? 0));
@@ -680,7 +683,12 @@ export class ReviewPanel {
         this.stepOpener = null;
       });
     // Reviewers right under the next step (Review tab feedback): who is still to answer is seen without scrolling.
-    panel.append(this.nextStep(), ...this.flagNotes(), ...this.reviewersSection(), ...this.sections());
+    panel.append(this.nextStep());
+    // A hand-off that started nothing (#721 R16 4.1, designer step A): Routing right under the card, so "See what
+    // happened" lands in view; otherwise it comes last.
+    const routingFirst = r.state === "finished" && r.routing?.handoff?.nothing === true;
+    if (routingFirst) this.routingSection(panel);
+    panel.append(...this.flagNotes(), ...this.reviewersSection(), ...this.sections());
     if (keep?.isConnected) keep.focus({ preventScroll: true });
     // The chip was redrawn (its inputs changed): focus that was in the old one goes to the new chip.
     else if (keep && this.inputFlag && !keep.isConnected && this.inputFlag.el.isConnected)
@@ -709,7 +717,7 @@ export class ReviewPanel {
         ),
       );
     }
-    this.routingSection(panel);
+    if (!routingFirst) this.routingSection(panel);
   }
 
   /** "See what <router> did": the Routing log, where each run's outcome and started agents are listed. */
@@ -1346,8 +1354,7 @@ export class ReviewPanel {
             r.stateLine?.sentence
               ? h("p", { class: "rv-handoff", attrs: { role: "status", "aria-live": "polite" } }, r.stateLine.sentence)
               : null,
-            hand.nothing && r.startedNothingNext ? text(r.startedNothingNext) : null,
-            hand.nothing ? this.button(seeWhatDidText(hand.router), () => this.showRouting(), "neutral") : null,
+            // Nothing started (#721 R16 4.1): the way forward is the one primary, then what happened, then help.
             hand.nothing && can.handAgain
               ? this.button(
                   handAgainText(hand.router),
@@ -1356,6 +1363,8 @@ export class ReviewPanel {
                   "send",
                 )
               : null,
+            hand.nothing ? this.button(SEE_WHAT_HAPPENED_TEXT, () => this.showRouting(), "neutral") : null,
+            hand.nothing ? helpLink(NOTHING_STARTED_HELP, "a hand-off that started nothing", "rv-help") : null,
             // Take it back (#721 recovery 3): while the hand-off has started no agent (core can.takeBack).
             can.takeBack ? text(takeBackHintText(hand.router)) : null,
             can.takeBack ? this.button(TAKE_BACK_TEXT, () => void this.takeBack(), "neutral", "undo") : null,

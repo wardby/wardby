@@ -73,7 +73,6 @@ import {
   type WrittenFrom,
   type VerdictChangeFacts,
   type StageFromFacts,
-  startedNothingNextText,
   rejectWindowText,
   stoppedByText,
 } from "../work/state.js";
@@ -2776,9 +2775,8 @@ export async function getReviewView(
     // Nothing to add to once its project has ended (#721 R7-3).
     ...(addition.addToBrief && !routing?.handoff?.projectDone ? { addToBrief: addition.addToBrief } : {}),
     ...(addition.handAgainAfterEdit ? { handAgainAfterEdit: addition.handAgainAfterEdit } : {}),
-    ...(viewer.kind === "principal" && access === "owner" && routing?.handoff?.nothing === true
-      ? { startedNothingNext: startedNothingNextText(routing.handoff.router) }
-      : {}),
+    // A hand-off that started nothing (#721 R16 4.1): its state line carries the reason and the way forward, so no
+    // second paragraph (startedNothingNext) is added.
     currentVersion: rule.currentVersion,
     progress: { approved: approvedCount(rule), total: reviewers.length },
     reviewers: reviewerViews,

@@ -156,6 +156,8 @@ export interface WaitingSummaryView {
     pagePath: string;
     router: string;
     briefAsk: "finish" | "nothing";
+    /** Why nothing started (#721 R16 4.1); absent from an older server. */
+    nothingReason?: import("../../core/work/started-nothing-words.js").NothingReason;
     nextStageLabel: string | null;
     routerRunId: string | null;
     updatedAt: string;

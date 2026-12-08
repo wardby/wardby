@@ -1086,18 +1086,15 @@ describe("ReviewPanel: review states", () => {
     expect(button(other.panel, "Submit for review")).toBeUndefined();
   });
 
-  it("a finished brief whose router started nothing: its state line, See what <router> did, Hand to <router> again (#721 proposal 1)", async () => {
+  it("a finished brief whose router started nothing: amber Nothing started, its reason, Hand again first, See what happened, Routing under the card (#721 R16 4.1)", async () => {
     const review = vi.fn().mockResolvedValue({ review: { ...payload(2), state: "finished", reviewers: [] } });
-    const { panel } = mountPanel(
+    const sentence =
+      'Nothing started: a project named "gift wrap" already exists. Reopen it, or rename this brief and hand it again.';
+    const { panel, banner } = mountPanel(
       {
         state: "finished",
         reviewers: [],
-        stateLine: {
-          label: "Handed to feature-router",
-          sentence: "feature-router ran and started no agent.",
-          super: "closed",
-          outcome: "finished",
-        },
+        stateLine: { label: "Nothing started", sentence, super: "closed", outcome: "finished", tone: "attention" },
         routing: {
           router: { id: "rt", name: "feature-router" },
           jobs: [],
@@ -1108,10 +1105,19 @@ describe("ReviewPanel: review states", () => {
       review,
     );
     const card = panel.querySelector(".rv-card")!;
-    expect(card.textContent).toContain("Handed to feature-router");
-    expect(card.querySelector("[role=status]")?.textContent).toBe("feature-router ran and started no agent.");
+    expect(card.textContent).toContain("Nothing started");
+    expect(card.querySelector("[role=status]")?.textContent).toBe(sentence);
     expect(card.textContent).not.toContain("Nothing waits on it");
-    expect(button(panel, "See what feature-router did")).toBeDefined();
+    // The pill and chip read amber from the state line's tone, never from its words.
+    expect(banner.className).toContain("tone-attention");
+    expect(panel.querySelector(".review-chip")?.className).toContain("tone-attention");
+    // The way forward is the one primary; then what happened, and its help article.
+    const buttons = [...card.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    expect(buttons.indexOf("Hand to feature-router again")).toBeLessThan(buttons.indexOf("See what happened"));
+    expect(card.querySelector("a.rv-help")?.getAttribute("href")).toBe("/web/help/errors/handoff-started-nothing");
+    // Routing right under the card, before History.
+    const headings = [...panel.querySelectorAll("h3.rv-heading")].map((x) => x.textContent);
+    expect(headings[0]).toBe("Routing");
     // Already handed to its router: no "Want it reviewed?" offer (#721 E2); Hand again (or Take it back) instead.
     expect(button(panel, "Submit for review")).toBeUndefined();
     expect(card.textContent).not.toContain("Want it reviewed?");

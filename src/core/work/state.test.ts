@@ -366,7 +366,10 @@ describe("list wording added in #721's fix round (E-3, E-5, E6)", () => {
       "feature-router started loop-explorer.",
     );
     expect(handoffDetailText({ ...h, started: "Directions" })).toBe("feature-router started the Directions.");
-    expect(handoffDetailText({ ...h, nothing: true })).toBe("feature-router ran and started no agent.");
+    expect(handoffDetailText({ ...h, nothing: true })).toMatch(/^Nothing started: it chose not to start anything\./);
+    expect(handoffDetailText({ ...h, nothing: true, nothingReason: { kind: "name_taken", name: "gift wrap" } })).toBe(
+      'Nothing started: a project named "gift wrap" already exists. Reopen it, or rename this brief and hand it again.',
+    );
   });
 
   it("a reopened document: who reopened it, and the version the viewer's approval is on", () => {

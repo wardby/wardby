@@ -111,8 +111,9 @@ const TABLE: [string, StateFacts, string, string | null][] = [
   [
     "brief, router started nothing",
     { state: "finished", handoff: { router, started: null, nothing: true } },
-    "Handed to feature-router",
-    "feature-router ran and started no agent.",
+    // #721 R16 4.1: the step, a reason and a way forward; no agent name.
+    "Nothing started",
+    "Nothing started: it chose not to start anything. See the run in Routing details, add what it needs to the brief, then hand it again.",
   ],
   // Unrouted documents keep their states and wording.
   ["unrouted in review", { state: "in_review" }, "Waiting", null],

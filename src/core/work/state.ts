@@ -4,6 +4,7 @@
  * `src/core/documents/option-family.ts`) so this module stays import-light.
  */
 
+import { NOTHING_STARTED_LABEL, nothingStartedText, type NothingReason } from "./started-nothing-words.js";
 import {
   CARRIED_FORWARD_TEXT,
   CARRIED_INTO_TEXT,
@@ -720,6 +721,8 @@ export interface StateFacts {
     router: string;
     started: string | null;
     nothing?: boolean;
+    /** With `nothing`, why (#721 R16 4.1, started-nothing-words.ts). */
+    nothingReason?: NothingReason | null;
     /** An agent the router started that has not written a stage with a label yet. */
     agent?: { name: string; startedAt: Date } | null;
     /** A first stage exists (a set its agents wrote into), labelled or not (#721 R6-2): its project carries it. */
@@ -753,6 +756,11 @@ export interface StateFacts {
 export interface StateLine {
   /** The one short label every surface shows. */
   label: string;
+  /**
+   * The state's colour as a kind, never read from the label's words (#721 R16 SC3). Builder A owns the full set;
+   * `attention` (amber) here: a hand-off that started nothing.
+   */
+  tone?: "approved" | "review" | "changes" | "draft" | "ended" | "attention";
   /** One sentence, by priority: what is happening now, else what comes next. Null when there is nothing to add. */
   sentence: string | null;
   super: SuperState;
@@ -857,7 +865,7 @@ export const ranStartedNothingText = (router: string): string => `${router} ran 
  * It didn't go through review.", which reads as a failure. While its router decides: routerDecidingNowText.
  */
 export function handoffDetailText(h: NonNullable<StateFacts["handoff"]>): string {
-  if (h.nothing) return ranStartedNothingText(h.router);
+  if (h.nothing) return nothingStartedText(h.nothingReason); // #721 R16 4.1: the reason and a way forward
   if (h.agent) return `${h.router} started ${h.agent.name}.`;
   if (h.started) return `${h.router} started the ${h.started}.`;
   return routerDecidingNowText();
@@ -1028,6 +1036,7 @@ export function documentStateLine(f: StateFacts): StateLine {
     const r = f.handoff.redone;
     if (r) return line(redoneStageLabel(r.stage, r.building), redoneStageText(r.stage, r.version, r.building));
     if (f.handoff.started) return line(startedStageLabel(f.handoff.started), handoffDetailText(f.handoff));
+    if (f.handoff.nothing) return { ...line(NOTHING_STARTED_LABEL, handoffDetailText(f.handoff)), tone: "attention" }; // #721 R16 4.1
     return line(handedToLabel(f.handoff.router), handoffDetailText(f.handoff));
   }
 

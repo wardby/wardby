@@ -115,8 +115,8 @@ In this order, the last two shown only when they have rows, newest first, five a
 - No heading; right after the rows that ask for your review. A brief is a document outside any set with a review router to hand it to.
 - A brief you own that is not finished yet reads **Your brief: gift messages on orders · Finish it to start the loop (next: Directions)**, its name opening it.
 - The stage named is the one after **Brief** in the router's declared loop (see [Loop stages](loop-stages.md)). Other people's drafts and a set's drafts are never listed.
-- A finished brief whose router's run ended having started no agent reads **<router> ran and started no agent**.
-- It offers **See what <router> did** (the brief's Routing log) and **Hand to <router> again**. That finishes it again so the router is told again; it needs the same permission as Finish (the person who owns it).
+- A finished brief that started nothing reads **Nothing started** with one sentence: the reason and what to do (see [Nothing started after a hand-off](errors/handoff-started-nothing.md)).
+- It offers **See what happened** (the brief's Routing details) and **Hand again**. That finishes it again so the router is told again; it needs the same permission as Finish (the person who owns it).
 
 ### Late verdict changes
 

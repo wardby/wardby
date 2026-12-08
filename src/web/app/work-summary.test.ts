@@ -317,7 +317,7 @@ describe("Waiting for me's summary", () => {
     // No extra Open (#721 E2): its name opens it.
     expect(finish.querySelector("a.w-open-stage")).toBeNull();
     expect(nothing.querySelector(".w-meta")?.textContent).toBe(
-      "feature-router ran and started no agent · See what feature-router did · Hand to feature-router again",
+      "Nothing started: it chose not to start anything. See the run in Routing details, add what it needs to the brief, then hand it again. · See what happened · Hand to feature-router again",
     );
     expect(nothing.querySelector<HTMLAnchorElement>("a.w-see-routing")?.getAttribute("href")).toBe(
       "/d/b-nothing#rv-routing",

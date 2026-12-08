@@ -129,6 +129,7 @@ export async function ownBriefs(
         pagePath: d.pagePath,
         router: h.router,
         briefAsk: "nothing",
+        ...(h.nothingReason ? { nothingReason: h.nothingReason } : {}),
         nextStageLabel: null,
         routerRunId: h.routerRunId,
         updatedAt: l.row.updatedAt,

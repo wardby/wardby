@@ -4,6 +4,7 @@
  * no outcome yet). Wording is core's (waiting-summary-text.ts), shared with list_work. A section with no rows is not
  * drawn. Every server string is set as text.
  */
+import { SEE_WHAT_HAPPENED_TEXT } from "../../core/work/started-nothing-words.js";
 import {
   briefAskText,
   briefRowName,
@@ -32,7 +33,6 @@ import {
   REWRITE_CONFIRM_TEXT,
   rewriteConfirmText,
   rewriteWithText,
-  seeWhatDidText,
   SEND_ON_TEXT,
   TAKE_BACK_TEXT,
   unsentDraftsText,
@@ -103,7 +103,7 @@ export function renderBriefRows(
                     attrs: { href: `${b.pagePath}${ROUTING_ANCHOR}` },
                     onClick: navClick(nav, `${b.pagePath}${ROUTING_ANCHOR}`),
                   },
-                  seeWhatDidText(b.router),
+                  SEE_WHAT_HAPPENED_TEXT,
                 ),
             b.briefAsk === "nothing" && handAgain
               ? h(
