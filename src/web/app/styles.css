@@ -1990,7 +1990,10 @@ select:not(.gjs-field select):disabled {
 .pill.danger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--bad) 16%, transparent);
 }
-.rv-panel .rv-actions button:not(.rv-explain-toggle) {
+/* The owner's weightier actions (each over its own folded line) are the everyday row's size: one size in one group
+   (#721 D-R16-11). */
+.rv-panel .rv-actions button:not(.rv-explain-toggle),
+.rv-panel .rv-owner .rv-explained-row > button:not(.rv-explain-toggle) {
   height: 28px;
   padding: 0 11px;
   font-size: 12.5px;

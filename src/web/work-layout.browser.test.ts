@@ -317,6 +317,30 @@ describe.skipIf(!existsSync(chromium.executablePath()))("work row layout (browse
     }
   }, 60_000);
 
+  it("the owner's actions are one button size, the everyday and the weightier ones alike (#721 D-R16-11)", async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const info = `<button type="button" class="link rv-explain-toggle" aria-label="What it does">i</button>`;
+    const weighty = (label: string) =>
+      `<div class="rv-explained"><div class="rv-explained-row"><button type="button" class="neutral">${label}</button>` +
+      `${info}</div><p class="rv-explain muted" hidden>…</p></div>`;
+    await page.setContent(
+      `<!doctype html><style>${css}</style><aside class="rv-panel"><div class="rv-section rv-owner"><h4>Owner actions</h4>` +
+        `<div class="rv-actions rv-manage"><button type="button" class="neutral">Reject</button>${info}` +
+        `<button type="button" class="neutral">Edit reviewers</button>${info}` +
+        `<button type="button" class="neutral">Mark replaced by…</button>${info}</div>` +
+        weighty("Force approve") +
+        weighty("Archive") +
+        weighty("Make this set a gate") +
+        `</div></aside>`,
+    );
+    const heights = await page
+      .locator(".rv-owner button:not(.rv-explain-toggle)")
+      .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+    expect(heights).toHaveLength(6);
+    expect(new Set(heights).size, heights.join(", ")).toBe(1);
+    await page.close();
+  }, 60_000);
+
   it("an empty status row takes no room", async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     await page.setContent(
