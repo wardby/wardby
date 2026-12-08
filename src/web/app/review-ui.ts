@@ -468,7 +468,7 @@ export class ReviewPanel {
     // tone, not the accent tint (#721 D-R16-8).
     el.classList.toggle(
       "tone-out",
-      Boolean(r.workEnded) || (r.stateLine ? cardToneOf(r.stateLine.tone) === "out" : false),
+      Boolean(r.workEnded) || (r.stateLine?.tone ? cardToneOf(r.stateLine.tone) === "out" : false),
     );
     if (!b) return;
     el.append(b.text);
