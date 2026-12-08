@@ -854,8 +854,20 @@ const withCompletable = (p: ProjectDetail, viewerMayAct: boolean): ProjectDetail
       ? { ...p, canReopen: true }
       : p;
 
+/**
+ * Every project of a load's rows, assembled once per rows list (#721 R16 SC4): the feature card, the held ask's
+ * Mark project done and the counts name a project from the same assembly, never a second walk that could differ.
+ */
+const projectsOfRows = new WeakMap<LoadedRow[], Promise<ProjectDetail[]>>();
 async function allProjects(db: PrismaClient, rows: LoadedRow[]): Promise<ProjectDetail[]> {
-  return assemble(db, await membership(db, rows), rows);
+  let made = projectsOfRows.get(rows);
+  if (!made) {
+    made = (async () => assemble(db, await membership(db, rows), rows))();
+    projectsOfRows.set(rows, made);
+    // A failed assembly is not kept: the next caller tries again.
+    made.catch(() => projectsOfRows.delete(rows));
+  }
+  return made;
 }
 
 /** Marks the set whose Stop ends the project (#721 R15 1.4, D7): its one stage still open, while the project is. */
