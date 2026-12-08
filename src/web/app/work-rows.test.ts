@@ -119,14 +119,15 @@ describe("stage titles on the work index", () => {
       row({ title: "card-on-file-checkout-build", stage: "Build", documents: [docView("spec"), docView("b")] }),
       ctx(),
     );
+    // The set name reads as words (#721 D1); its tooltip keeps the stored slug.
     const link = el.querySelector<HTMLAnchorElement>("a.w-title-link")!;
-    expect(link.querySelector(".w-title")?.textContent).toBe("card-on-file-checkout");
+    expect(link.querySelector(".w-title")?.textContent).toBe("card on file checkout");
     expect(link.querySelector(".w-title")?.getAttribute("title")).toBe(
       "Stage: Build · Set: card-on-file-checkout-build",
     );
     expect(link.querySelector(".w-set-name.muted")?.textContent).toBe("· Build");
     // A screen reader hears the visible text, then the full set name; no stage chip besides.
-    expect(link.textContent).toBe("card-on-file-checkout· Build, Set: card-on-file-checkout-build");
+    expect(link.textContent).toBe("card on file checkout· Build, Set: card-on-file-checkout-build");
     // The set's first document (none asks the viewer here).
     expect(link.getAttribute("href")).toBe("/d/spec");
     // The toggle beside it shows the documents, named by the row's full title.
@@ -138,7 +139,7 @@ describe("stage titles on the work index", () => {
     expect(only.querySelector(".w-title")?.textContent).toBe("Build");
     expect(only.querySelector(".w-set-name")).toBeNull();
     const plain = renderRow(row({ title: "card-on-file-checkout-spike" }), ctx());
-    expect(plain.querySelector(".w-title")?.textContent).toBe("card-on-file-checkout-spike");
+    expect(plain.querySelector(".w-title")?.textContent).toBe("card on file checkout spike");
     expect(plain.querySelector(".w-title")?.getAttribute("title")).toBeNull();
     expect(plain.querySelector(".w-set-name")).toBeNull();
   });
@@ -148,7 +149,7 @@ describe("stage titles on the work index", () => {
       stageTitles: true,
     });
     expect(el.querySelector(".w-title")?.getAttribute("title")).toBe("Set: card-on-file-checkout-build");
-    expect(el.querySelector(".w-set-name")?.textContent).toBe("card-on-file-checkout-build");
+    expect(el.querySelector(".w-set-name")?.textContent).toBe("card on file checkout build");
   });
 });
 

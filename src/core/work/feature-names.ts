@@ -4,8 +4,10 @@
  * (brief-handoff.ts briefsOfRootRuns). One rule for the Work row's link text, the set rail's header and the
  * breadcrumb, so the set's slug never names the project where a brief does.
  *
- * Only a brief the viewer can read names the feature; otherwise the set is left out (callers keep their own name).
- * A set whose chain reaches an issue is the issue's work: also left out (the issue names it). Titles only.
+ * The name is one name for everyone who sees the set (#721 D1): a reviewer who cannot open the brief still reads the
+ * feature as the owner does. Only the title's feature words are given, never the brief's link or body (briefOfSet,
+ * the "Based on" link, stays for the brief's readers). Callers only name sets the viewer can already see. A set whose
+ * chain reaches an issue is the issue's work: left out (the issue names it).
  */
 import type { PrismaClient } from "#prisma";
 import { documentAccess, type Viewer } from "../documents/access.js";
@@ -14,7 +16,7 @@ import { walkChains } from "./chains.js";
 import { rootRunsOfSets } from "./earlier-sets.js";
 import { briefFeatureName } from "./state.js";
 
-/** Each set's feature name (from its brief), for the sets among `setIds` whose chain started from a readable brief. */
+/** Each set's feature name (from its brief), for the sets among `setIds` whose chain started from a brief. */
 export async function briefFeatureNames(
   db: PrismaClient,
   setIds: readonly string[],
@@ -35,7 +37,7 @@ export async function briefFeatureNames(
     where: { id: { in: briefIds }, reviewState: { not: "archived" } },
     select: { id: true, title: true },
   }))
-    if ((await documentAccess(db, b.id, viewer)) !== "none") titles.set(b.id, briefFeatureName(b.title));
+    titles.set(b.id, briefFeatureName(b.title));
   for (const [setId, first] of firstOf) {
     const brief = briefOf.get(first);
     const name = brief ? titles.get(brief) : undefined;

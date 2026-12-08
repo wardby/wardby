@@ -16,7 +16,7 @@ import { attachSecret, createSecret } from "../secrets.js";
 import { reviewPayload } from "../../mcp/tools/documents.js";
 import { reviewJson } from "../../web/api.js";
 import { crumbsFor } from "./crumbs.js";
-import { briefOfSet } from "./feature-names.js";
+import { briefFeatureNames, briefOfSet } from "./feature-names.js";
 import { handleDocumentTool } from "../document-tools.js";
 import { agentGranteeKey } from "../grants.js";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
@@ -24,7 +24,7 @@ import { Client } from "@modelcontextprotocol/client";
 import type { McpProviders } from "../../mcp/context.js";
 import { buildMcpServer } from "../../mcp/server.js";
 import { registerDocumentTools } from "../../mcp/tools/documents.js";
-import { basedOnText } from "./state.js";
+import { basedOnText, briefFeatureName } from "./state.js";
 import { documentPayload } from "../../web/api.js";
 import type { WebDeps } from "../../web/context.js";
 import { getProject } from "./projects.js";
@@ -605,6 +605,10 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     ).id;
     expect(await briefOfSet(db, setId, asOwner)).toEqual({ id: b, title });
     expect(await briefOfSet(db, setId, { kind: "principal", principalId: other })).toBeNull();
+    // The feature's name is one name for everyone who sees the set (#721 D1), the brief link for its readers only.
+    expect((await briefFeatureNames(db, [setId], { kind: "principal", principalId: other })).get(setId)).toBe(
+      briefFeatureName(title),
+    );
     const web = { db, cipher } as unknown as WebDeps;
     const page = await documentPayload(web, doc, asOwner, false);
     expect(page.basedOn).toEqual({ id: b, title });

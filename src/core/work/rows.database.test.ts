@@ -835,6 +835,11 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     const byName = await list(ownerId, { tab: "active", q: "lead-to-CASH" });
     expect(byName.rows.map((r) => r.id)).toEqual([setId]);
     expect(byName.rows.map((r) => r.id)).not.toContain(other);
+    // A slug set name shows as words (#721 D1), so the words find it as well as the slug.
+    const slugSet = await newSet("weekend-delivery-slots");
+    await doc("Slots draft", { setId: slugSet });
+    expect((await list(ownerId, { tab: "active", q: "delivery slots" })).rows.map((r) => r.id)).toEqual([slugSet]);
+    expect((await list(ownerId, { tab: "active", q: "weekend-delivery" })).rows.map((r) => r.id)).toEqual([slugSet]);
 
     expect(await listWork(db, ownerId, { tab: "active", q: "PROJ-123" })).toEqual({
       redirect: "/d/?issue=jira:PROJ-123",

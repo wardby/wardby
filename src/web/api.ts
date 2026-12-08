@@ -15,6 +15,7 @@ import { inputsAgentCouldNotOpen } from "../core/documents/input-reach.js";
 import { isBriefShape } from "../core/documents/brief-handoff.js";
 import { briefCurrentStage, routedEver, stageAfter } from "../core/documents/next-stage.js";
 import { briefFeatureNameOf, briefOfSet } from "../core/work/feature-names.js";
+import { readableSetName } from "../core/work/stage-title.js";
 import { draftPartOf, partOfTitle } from "../core/documents/draft-part-of.js";
 import { listedStateMarks } from "../core/documents/state-facts.js";
 import { planSetIsReport } from "../core/plans/report.js";
@@ -380,7 +381,8 @@ async function railSetName(
   viewer: Viewer,
 ): Promise<string | null> {
   const feature = await briefFeatureNameOf(db, setId, viewer);
-  if (!feature) return name;
+  // Without a brief, the set's name, a slug read as words (#721 D1).
+  if (!feature) return name === null ? null : readableSetName(name);
   const stage = (await db.documentSet.findUnique({ where: { id: setId }, select: { stage: true } }))?.stage ?? null;
   return stage ? `${feature} · ${stage}` : feature;
 }

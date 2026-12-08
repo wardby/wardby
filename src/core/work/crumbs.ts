@@ -8,6 +8,7 @@ import type { PrismaClient } from "#prisma";
 import { documentAccess, type Viewer } from "../documents/access.js";
 import { rootPaths, walkChains, workHref } from "./chains.js";
 import { briefFeatureNameOf } from "./feature-names.js";
+import { readableSetName } from "./stage-title.js";
 import { issueHref, SET_LABEL_PLAN_SELECT, setLabelOf, type LoadedIssue } from "./loader.js";
 
 export interface Crumb {
@@ -58,7 +59,8 @@ async function readableSet(db: PrismaClient, setId: string, viewer: Viewer) {
   const w = set.workIssueLinks[0]?.workItem;
   return {
     id: set.id,
-    label: setLabelOf(set, firstTitle),
+    // The breadcrumb is for people: a set slug reads as words (#721 D1).
+    label: readableSetName(setLabelOf(set, firstTitle)),
     stage: set.stage,
     issue: w ? toIssue(w) : null,
   };

@@ -9,7 +9,7 @@
  * Loads carry a generation (a response for an older load is dropped), and redraws keep focus (work-rows.ts).
  */
 import { markdownToPlainText } from "../../core/documents/plain-text.js";
-import { issueViewTitle } from "../../core/work/stage-title.js";
+import { issueViewTitle, readableSetName } from "../../core/work/stage-title.js";
 import { stripEndText } from "../../core/work/strip.js";
 import { REOPEN_PROJECT_TEXT } from "../../core/work/work-state-wording.js";
 import { relativeTime } from "./comments.js";
@@ -198,11 +198,13 @@ export class WorkProject {
       );
       return;
     }
-    this.onName(p.issue ? `${p.issue.key} ${p.name}` : p.name, p.name);
+    // A set slug reads as words (#721 D1); an issue's own title is shown as the tracker has it.
+    const name = p.issue ? p.name : readableSetName(p.name);
+    this.onName(p.issue ? `${p.issue.key} ${name}` : name, name);
     const now = this.nav.now();
     // One shared name prefix over every title the page shows, said once under the Work heading.
     const prefix = sharedPrefix(shownTitles(p));
-    this.shown = (t) => stripPrefix(t, prefix);
+    this.shown = (t) => readableSetName(stripPrefix(t, prefix));
     const ctx = {
       displayTitle: this.shown,
       api: this.api,
@@ -229,7 +231,7 @@ export class WorkProject {
             "h1",
             { class: "p-title" },
             p.issue ? h("span", { class: "w-issue-key" }, p.issue.key) : null,
-            h("span", {}, p.name),
+            h("span", {}, name),
           ),
           p.issue
             ? h(

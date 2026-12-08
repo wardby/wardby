@@ -1917,16 +1917,16 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     // set's document; the toggle beside it is named by the full set name.
     const idx = await open(me.cookie, "/d/?tab=active");
     const row = idx.locator(`.work-panel .w-row:has([data-focus-key="row:${design}:toggle"])`);
-    await expect.poll(() => row.locator(".w-title").textContent()).toBe("expense-hub");
+    await expect.poll(() => row.locator(".w-title").textContent()).toBe("expense hub");
     expect(await row.locator(".w-set-name").textContent()).toBe("· Design");
     expect(await row.locator(".w-title").getAttribute("title")).toBe("Stage: Design · Set: expense-hub-design");
     expect(
-      await row.getByRole("link", { name: /^expense-hub\s*·\s*Design\s*, Set: expense-hub-design$/ }).count(),
+      await row.getByRole("link", { name: /^expense hub\s*·\s*Design\s*, Set: expense-hub-design$/ }).count(),
     ).toBe(1);
     expect(await row.getByRole("button", { name: "expense-hub-design", exact: true }).count()).toBe(1);
     expect(await row.locator(".w-stage-chip").count()).toBe(0);
     // An unstaged set is titled by its name, as before.
-    await expect.poll(() => rowTitles(idx)).toContain("expense-hub-notes");
+    await expect.poll(() => rowTitles(idx)).toContain("expense hub notes");
     // At phone width the stage-titled row still fits: nothing scrolls sideways.
     await idx.setViewportSize({ width: 375, height: 800 });
     expect(await idx.evaluate<boolean>("document.documentElement.scrollWidth <= window.innerWidth")).toBe(true);

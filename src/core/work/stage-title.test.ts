@@ -40,3 +40,13 @@ describe("stage titles (#721)", () => {
     expect(stageIndex(null, ["Epic"])).toBeNull();
   });
 });
+
+describe("set names as words (#721 D1)", () => {
+  it("a slug reads as words; a name already in words, or with other punctuation, is kept", async () => {
+    const { readableSetName } = await import("./stage-title.js");
+    expect(readableSetName("card-on-file-checkout")).toBe("card on file checkout");
+    expect(readableSetName("weekend_delivery__slots")).toBe("weekend delivery slots");
+    expect(readableSetName("Q4 plan: pricing")).toBe("Q4 plan: pricing");
+    expect(readableSetName("-lead-")).toBe("lead");
+  });
+});

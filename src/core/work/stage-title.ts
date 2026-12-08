@@ -119,3 +119,14 @@ export function docLinkText(feature: string | null, title: string): string {
   if (name === "" || ` ${own} `.includes(` ${name} `)) return title;
   return `${feature} · ${title}`;
 }
+
+/**
+ * A set's name as it shows as a title (#721 D1): an agent's slug (`card-on-file-checkout`) reads as words ("card on
+ * file checkout"). A name with a space already is a person's words and is kept. Display only: routing and search match
+ * the stored name, and tooltips show it as stored.
+ */
+export function readableSetName(name: string): string {
+  if (/\s/u.test(name)) return name;
+  const words = name.replace(/[-_]+/gu, " ").trim();
+  return words === "" ? name : words;
+}

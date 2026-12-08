@@ -11,6 +11,7 @@ import {
   indexStageTitle,
   indexStageTooltip,
   issueViewTitle,
+  readableSetName,
   setNameTooltip,
   shortLinkText,
 } from "../../core/work/stage-title.js";
@@ -770,7 +771,11 @@ function issueTag(issue: IssueView, nav: WorkNav): HTMLElement {
  */
 function indexTitle(t: { stage: string; setName: string | null }, fullName: string): HTMLElement[] {
   return [
-    h("span", { class: "w-title", title: indexStageTooltip(t.stage, fullName) }, t.setName ?? t.stage),
+    h(
+      "span",
+      { class: "w-title", title: indexStageTooltip(t.stage, fullName) },
+      t.setName ? readableSetName(t.setName) : t.stage,
+    ),
     ...(t.setName ? [h("span", { class: "w-set-name muted" }, `· ${t.stage}`)] : []),
     h("span", { class: "sr-only" }, `, Set: ${fullName}`),
   ];
@@ -792,7 +797,8 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
    * The set name shown beside a stage label, less the page's shared prefix; none when it only repeats the label
    * ("Design" beside "design"), compared ignoring case and separators. The full name is in the title's tooltip.
    */
-  const shownName = ctx.displayTitle ?? ((t: string) => t);
+  // A set name shows its slug as words (#721 D1); the tooltip keeps it as stored.
+  const shownName = ctx.displayTitle ?? readableSetName;
   const sameWords = (a: string, b: string) =>
     a
       .toLowerCase()
@@ -810,7 +816,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   const open = ctx.expanded.has(row.id);
   const confirming = ctx.confirming ?? new Set<string>();
   const statuses = ctx.status ?? new Map<string, RowStatus>();
-  const shown = ctx.displayTitle ?? ((t: string) => t);
+  const shown = ctx.displayTitle ?? readableSetName;
   const status = h("span", { class: "w-error", role: "status" });
   const showStatus = (next: ({ text: string } | { race: { documentId: string; read: number } }) | null) => {
     // Kept by the refreshes in flight now and the one this action asks for next (startRefresh's next number).

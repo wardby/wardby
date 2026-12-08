@@ -371,7 +371,11 @@ at a time with **Show all (n)**:
   from a brief has the brief as its first stage (**Brief**, with its state
   label, such as **Started Directions**) and is named after the brief's title
   without "Brief:", on the Projects tab, the project view and in `list_work`
-  and `get_project` too; the brief is linked to the sets it produced by one
+  and `get_project` too, for everyone who sees the work (a reviewer who cannot
+  open the brief sees its name but not its **Based on** link). A set with no
+  brief shows its name, with a slug such as `card-on-file-checkout` written as
+  words ("card on file checkout") on the page; search finds either form, and
+  `list_work` and `get_project` keep the stored name; the brief is linked to the sets it produced by one
   rule: a set's creating run traced up to its root run is the router run of
   the brief's finish job. A brief just finished is listed at once, before any
   set exists, with the brief as its only stage and the line "<router> is

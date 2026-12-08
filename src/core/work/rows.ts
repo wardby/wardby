@@ -31,6 +31,7 @@ import {
   type WaitingSummary,
 } from "./waiting-summary-text.js";
 import type { Cipher } from "../documents/review.js";
+import { readableSetName } from "./stage-title.js";
 
 export type { WorkRow } from "./loader.js";
 
@@ -197,7 +198,8 @@ async function tabList(
         ...l.docs.map((d) => d.title),
         ...issues.flatMap((i) => [i.key, ...(i.title ? [i.title] : [])]),
       ];
-      if (!texts.some((t) => t.toLowerCase().includes(q))) return false;
+      // A set's name shows as words on the page (#721 D1): a search typed as the shown words matches its slug too.
+      if (!texts.some((t) => t.toLowerCase().includes(q) || readableSetName(t).toLowerCase().includes(q))) return false;
     }
     return true;
   };

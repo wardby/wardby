@@ -507,7 +507,7 @@ export async function loadWork(
   });
   const setIds = [...new Set(docs.map((d) => d.setId).filter((s): s is string => s !== null))];
   const docIds = docs.map((d) => d.id);
-  // Each set's feature, named after the brief its work started from (feature-names.ts), when the viewer reads it.
+  // Each set's feature, named after the brief its work started from (feature-names.ts): one name for everyone.
   const featureOf = await briefFeatureNames(db, setIds, {
     kind: "principal",
     principalId,
