@@ -46,6 +46,7 @@ import {
   stopWorkResultText,
   finishedWorkResultText,
   nextStageStillWritingText,
+  stateToneClass,
 } from "../../core/work/state.js";
 import {
   hasReviewWork,
@@ -1455,7 +1456,10 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       // An open stage ("In review") says what it counts on hover: "1 in review" (#721 RW).
       h(
         "span",
-        { class: `w-state tone-${row.state.tone}`, ...(row.state.detail ? { title: row.state.detail } : {}) },
+        {
+          class: `w-state tone-${stateToneClass(row.state, row.workState)}`,
+          ...(row.state.detail ? { title: row.state.detail } : {}),
+        },
         row.state.summary,
       ),
       row.gate

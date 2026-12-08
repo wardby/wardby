@@ -77,7 +77,7 @@ describe("the project page's Status and Pinned sections", () => {
     expect(el.querySelector(".status-meta")?.textContent).toBe("router · v4 · updated 3h · Open");
     expect(el.querySelector(".status-open")?.getAttribute("href")).toBe("/d/st1");
     const pin = el.querySelector(".pin-row")!;
-    expect(pin.textContent).toContain("Finished by author — QA: Pass");
+    expect(pin.textContent).toContain("Finished by author · QA: Pass");
     expect(pin.textContent).toContain("pinned by router");
     expect(pin.querySelector(".pin-note")?.textContent).toBe(evil);
   });

@@ -221,6 +221,20 @@ export function withWorkState(state: SetState, workState: "parked" | "stopped" |
   return workState ? { ...state, summary: WORK_STATE_LABELS[workState], detail: undefined } : state;
 }
 
+/**
+ * The colour class a state chip shows (Impeccable b1): ended work (parked or stopped) reads muted ("ended"), never the
+ * in-review blue its documents' tone would give; work marked done reads approved. `SetState.tone` itself stays as it
+ * is, because logic reads it.
+ */
+export function stateToneClass(
+  state: Pick<SetState, "tone">,
+  workState: "parked" | "stopped" | "completed" | null | undefined,
+): SetState["tone"] | "ended" {
+  if (workState === "parked" || workState === "stopped") return "ended";
+  if (workState === "completed") return "approved";
+  return state.tone;
+}
+
 /** What a row waits on, before its people's names are joined. */
 export type WaitingOn =
   | { on: "review" | "choice"; who: string[] }

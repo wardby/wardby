@@ -11,6 +11,7 @@ import {
   doneCountText,
   moreInSetText,
   withWorkState,
+  stateToneClass,
   handoffDetailText,
   heldWaitingText,
   reopenedNoticeText,
@@ -276,6 +277,14 @@ describe("work state and waiting-on wording", () => {
     expect(withWorkState(working, "parked")).toMatchObject({ summary: "Parked", tone: working.tone });
     expect(withWorkState(working, "stopped").summary).toBe("Stopped");
     expect(withWorkState(working, null)).toBe(working);
+  });
+
+  it("stateToneClass: ended work reads muted, never the in-review blue; done reads approved (Impeccable b1)", () => {
+    const working = setState([doc("draft")], optionGroup);
+    expect(stateToneClass(working, "stopped")).toBe("ended");
+    expect(stateToneClass(working, "parked")).toBe("ended");
+    expect(stateToneClass(working, "completed")).toBe("approved");
+    expect(stateToneClass(working, null)).toBe(working.tone);
   });
   it("a Waiting set waits on its reviewers; a Working one is with its author", () => {
     // One list joiner everywhere (#721 RW): "a and b", "you, a and b".

@@ -87,7 +87,7 @@ The later sets (`card-on-file-checkout-plan`, `-build`, `-qa`) are named the sam
 - **Name the stage, not the feature:** "Design", not "Checkout design". The issue view is already about one feature.
 - **Keep the feature in the set name**, as `card-on-file-checkout-design`: the router tells features apart by set name, never by stage.
 - **Order is the strip order:** list them in the order the work moves through them.
-- **Stage labels and loop labels are different things.** A stage names which step a _set_ is; a [loop label](loop-labels.md) names where a _document_ stands. Side by side, the set `card-on-file-checkout-qa` has the stage **QA**, and its report document can carry the loop label **QA: Fail**, shown after its badge ("Finished by author — QA: Fail").
+- **Stage labels and loop labels are different things.** A stage names which step a _set_ is; a [loop label](loop-labels.md) names where a _document_ stands. Side by side, the set `card-on-file-checkout-qa` has the stage **QA**, and its report document can carry the loop label **QA: Fail**, shown after its badge ("Finished by author · QA: Fail").
 - **Changing the list later:** a set keeps the stage text it stored. A stage still in the list takes its new place on the strip; one removed from the list still shows its text but loses its place (it orders with the sets that have no stage), and new sets can no longer be given it (`stage_unknown`).
 
 ## Where stages show

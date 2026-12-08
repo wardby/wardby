@@ -194,7 +194,7 @@ export function verdictCountsText(reviewers: readonly { verdict: string; current
 
 export function bannerText(r: ReviewPayload): string {
   if (r.state === "approved" && r.forced) {
-    const label = r.label ? ` — ${r.label}` : "";
+    const label = r.label ? ` · ${r.label}` : "";
     return `${stateText("approved", null)} (forced by ${r.forced.byName})${label} · ${r.forced.notes.join(" · ")}`;
   }
   return `${badgeText(r)} · ${bannerTail(r)}`;

@@ -1057,7 +1057,7 @@ describe("ReviewPanel: review states", () => {
     expect(panel.textContent).toContain("closes the document as finished");
     button(panel, "Mark finished")!.click();
     await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "finish" }));
-    await vi.waitFor(() => expect(banner.textContent).toContain("Finished by author — QA: Fail"));
+    await vi.waitFor(() => expect(banner.textContent).toContain("Finished by author · QA: Fail"));
   });
 
   it("offers Submit for review on a finished document to whoever may submit, and nothing to anyone else", () => {

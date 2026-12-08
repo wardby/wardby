@@ -182,7 +182,7 @@ describe("documentStateLine: the naming table (#721 proposal 2)", () => {
   it("a carried stage's outcome is carried, never replaced; the loop label goes last", () => {
     expect(documentStateLine({ state: "replaced", carried: true, carriedInto: "Critique" }).outcome).toBe("carried");
     expect(documentStateLine({ state: "replaced" }).outcome).toBe("replaced");
-    expect(documentStateLine({ state: "finished", label: "QA: Fail" }).label).toBe("Finished by author — QA: Fail");
+    expect(documentStateLine({ state: "finished", label: "QA: Fail" }).label).toBe("Finished by author · QA: Fail");
     expect(
       documentStateLine({ state: "replaced", carried: true, carriedInto: "Critique", label: "carried into critique" })
         .label,

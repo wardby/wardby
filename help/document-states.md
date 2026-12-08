@@ -95,7 +95,7 @@ Each stored state and the badge people see:
 | `replaced`            | Done · Replaced by _the newer document_ (Carried into _it_ after a stage close; Carried forward in lists)              |
 | `archived`            | Archived                                                                                                               |
 
-A loop label is shown after the badge ("Finished by author — QA: Fail").
+A loop label is shown after the badge ("Finished by author · QA: Fail").
 
 A document in review whose input changed after it was written is **On hold** until its owner rewrites it or sends it to review as is: see [On hold](hold-and-rerun.md).
 

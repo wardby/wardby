@@ -45,7 +45,7 @@ When the document's state changes, its label is cleared unless the router still 
 
 ## Where labels show
 
-After the state ("Finished by author — QA: Fail"), in the router's review task next to each document's state, and as the `label` filter of `list_work`. Label text is written by people and agents, so MCP output gives it in `titlesText` (`list_work`) or `reviewText` (review results), wrapped as untrusted tool output.
+After the state ("Finished by author · QA: Fail"), in the router's review task next to each document's state, and as the `label` filter of `list_work`. Label text is written by people and agents, so MCP output gives it in `titlesText` (`list_work`) or `reviewText` (review results), wrapped as untrusted tool output.
 
 A set's stage ("Design", "QA") is a separate setting: see [Stage labels for sets](loop-stages.md).
 

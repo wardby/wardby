@@ -44,7 +44,7 @@ The older review-state names (`draft`, `in_review`, `changes_requested`, `approv
 
 ## Labels sit on top
 
-A loop label is a short name such as "QA: Fail" tied to a state, shown after it (`Finished by author — QA: Fail`). It never changes behaviour. See [Loop labels](loop-labels.md).
+A loop label is a short name such as "QA: Fail" tied to a state, shown after it (`Finished by author · QA: Fail`). It never changes behaviour. See [Loop labels](loop-labels.md).
 
 ## Sets, strips and rows
 

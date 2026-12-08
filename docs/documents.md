@@ -615,7 +615,7 @@ help article `pinned-documents`.
 Rows and the project page show the review states in the fixed words **Working**,
 **Waiting**, **Done** (with **Accepted**, **Declined** or **Not chosen**,
 **Finished** or **Replaced**) and **Archived**, then the loop label (`Done ·
-Finished — QA: Fail`). A set's strip reads `n of m done` (left out while none is), counting Done
+Finished · QA: Fail`). A set's strip reads `n of m done` (left out while none is), counting Done
 documents. The index has a **Label** filter (`label` in the address and in
 `/web/api/work`). A Waiting row shows `Waiting · 3 days`, highlighted once it is
 past the router's `waitingThresholdDays`; any other row names the documents
@@ -1584,7 +1584,7 @@ Each stored state and the badge people see:
 | `replaced`            | Done · Replaced by _the newer document_ (Carried into _it_ after a stage close; Carried forward in lists)              |
 | `archived`            | Archived                                                                                                               |
 
-A loop label is shown after the badge ("Finished by author — QA: Fail").
+A loop label is shown after the badge ("Finished by author · QA: Fail").
 
 Every surface shows one label, written by one function: the page's header
 pill and banner, the set rail, the Inputs rail, the Work rows, the project
@@ -2252,7 +2252,7 @@ changes, its label is cleared unless the router still declares it and it still
 fits the new state. A router needs `documentTools` with `write` access to call
 `doc_set_label`.
 
-The label is shown after the state ("Finished by author — QA: Fail"), the
+The label is shown after the state ("Finished by author · QA: Fail"), the
 router's review task lists it next to each document's state, and `list_work`
 filters on it with `label`. In MCP output a label is text a person or agent
 wrote: `list_work` gives it in `titlesText`, and the review result gives it in
@@ -2315,7 +2315,7 @@ set name, which routing matches on; list them in the order the work moves,
 which is the strip order. A stage names which step a _set_ is, a loop label
 where a _document_ stands: the set `card-on-file-checkout-qa` has the stage
 **QA**, and its report document can carry the label **QA: Fail** ("Finished by
-author — QA: Fail"). Changing the list later leaves each set's stored stage
+author · QA: Fail"). Changing the list later leaves each set's stored stage
 text as it is: a stage still listed takes its new place, a removed one keeps its
 text but orders with the sets that have no stage, and new sets can no longer be
 given it (`stage_unknown`).

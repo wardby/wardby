@@ -799,10 +799,18 @@ describe("review states on a row", () => {
     const waiting = { ...row().state, summary: "Waiting 1", detail: "1 in review", tone: "review" as const };
     const { host } = mount(row({ state: waiting, waitingDays: 0 }));
     expect(host.querySelector(".w-state")?.getAttribute("title")).toBe("1 in review");
+
     // Waiting under a day: the meta line's last-change time is the card's one time, no "today" beside it.
     expect(host.querySelector(".w-age")).toBeNull();
     expect(host.textContent).not.toContain("today");
     expect(mount(row()).host.querySelector(".w-state")?.hasAttribute("title")).toBe(false);
+  });
+
+  it("a stopped or parked row's chip is muted, never the in-review blue; a row marked done reads approved (Impeccable b1)", () => {
+    const chip = (over: Partial<WorkRowView>) => mount(row(over)).host.querySelector(".w-state")!.className;
+    expect(chip({ workState: "stopped", workStateReason: "x" })).toBe("w-state tone-ended");
+    expect(chip({ workState: "parked", workStateReason: "x" })).toBe("w-state tone-ended");
+    expect(chip({ workState: "completed", workStateReason: null })).toBe("w-state tone-approved");
   });
 
   it("a Working row names the documents its age counts, never Waiting; parked work has no age", () => {
@@ -908,9 +916,9 @@ describe("review states on a row", () => {
     expect(d({})).toBe("Working");
     // A draft whose set has moved on (#721 AA): what it is part of, not "Working".
     expect(d({ partOf: "Directions overview" })).toBe("Part of Directions overview");
-    expect(d({ state: "finished", label: "QA: Fail" })).toBe("Finished by author — QA: Fail");
+    expect(d({ state: "finished", label: "QA: Fail" })).toBe("Finished by author · QA: Fail");
     expect(d({ state: "in_review" })).toBe("Waiting");
-    expect(d({ state: "changes_requested", label: "Needs work" })).toBe(`${CHANGES_REQUESTED_TEXT} — Needs work`);
+    expect(d({ state: "changes_requested", label: "Needs work" })).toBe(`${CHANGES_REQUESTED_TEXT} · Needs work`);
     // Nobody works on it yet (#721 WS): Waiting, never Working.
     expect(d({ state: "changes_requested", changesWaiting: true })).toBe("Waiting · changes requested");
     expect(d({ state: "replaced" })).toBe("Done · Replaced");
@@ -981,7 +989,7 @@ describe("review states on a row", () => {
     expect(host.querySelector(".w-reason")?.textContent).toBe(` — ${evil}`);
     // The badge's text, then its detail for screen readers (detailBadge's sr-only span).
     expect(host.querySelector(".w-doc-state")?.textContent).toBe(
-      `Finished by author — ${evil}, Its author finished it without asking for review.`,
+      `Finished by author · ${evil}, Its author finished it without asking for review.`,
     );
   });
 

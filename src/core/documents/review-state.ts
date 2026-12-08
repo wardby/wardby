@@ -239,12 +239,12 @@ export function stateBadge(
 }
 
 /**
- * A badge with its loop label last ("Finished by author — QA: Fail"), the label left out when the badge already says
+ * A badge with its loop label last ("Finished by author · QA: Fail"), the label left out when the badge already says
  * it (a stage close labelled "Carried into critique" under "Carried into Critique: …", #721 FR1). The label is
  * text the caller keeps as text.
  */
 export const labelledText = (text: string, label: string | null | undefined): string =>
-  label && !text.toLowerCase().includes(label.trim().toLowerCase()) ? `${text} — ${label}` : text;
+  label && !text.toLowerCase().includes(label.trim().toLowerCase()) ? `${text} · ${label}` : text;
 
 /**
  * A replaced document's badge where its replacement is named (the document page, the MCP App card): "Done ·

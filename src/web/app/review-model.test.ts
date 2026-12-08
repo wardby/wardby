@@ -550,7 +550,7 @@ describe("lockBannerText", () => {
         label: "Carried into critique",
       }),
     ).toBe("Carried into Critique: gift");
-    expect(badgeText({ state: "finished", label: "QA: Fail" })).toBe("Finished by author — QA: Fail");
+    expect(badgeText({ state: "finished", label: "QA: Fail" })).toBe("Finished by author · QA: Fail");
   });
 
   it("anyone else is told to ask, with no button and no agent", () => {
@@ -648,8 +648,8 @@ describe("review states wording", () => {
     );
     expect(badge({ state: "archived" })).toBe("Archived");
     // The label comes last, after the state.
-    expect(badge({ state: "finished", label: "QA: Fail" })).toBe("Finished by author — QA: Fail");
-    expect(badge({ state: "in_review", label: "Design review" })).toBe("Waiting — Design review");
+    expect(badge({ state: "finished", label: "QA: Fail" })).toBe("Finished by author · QA: Fail");
+    expect(badge({ state: "in_review", label: "Design review" })).toBe("Waiting · Design review");
   });
 
   it("shows an agent's close as the agent's, never as a person's approval", () => {
