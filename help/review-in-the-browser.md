@@ -167,7 +167,7 @@ This is the reviewer's side, in the browser. What the review states mean, and th
 - **Help** sits at the end of the top bar's page actions, and beside the state on the Review tab. It opens the matching help article (from the Review tab, [Review and approve documents](document-review.md)) in a new browser tab.
 - Every article is at `/web/help/<id>` on your Wardby address. It needs no sign-in, and shows only the help that ships with this release.
 - **Help** in a help page's top line opens `/web/help/`: every article in groups, with a search box.
-- `/web/help/errors/` lists every error code's article. An address under `/web/help/` that is no article shows the help's "not found" page, with the search box.
+- `/web/help/errors/` lists every error code's article. An address under `/web/help/` that is no article shows the help's "not found" page, with the search box. Any other address that is no page shows **Page not found** (error code `not_found`).
 
 ### In the desktop Viewer
 

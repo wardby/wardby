@@ -81,6 +81,7 @@ import {
   sendDocumentPage,
   sendDocumentUnavailablePage,
   sendErrorPage,
+  sendPageNotFound,
   type PageBootstrap,
   type PageViewer,
 } from "./page.js";
@@ -256,7 +257,7 @@ export async function handleWebRequest(
   // A browser asking for a page that does not exist gets the app's error page (#721 D-R16-9); the JSON API and other
   // clients keep the JSON answer.
   if (method === "GET" && !path.startsWith("/d/api/") && acceptsHtml(req)) {
-    await sendErrorPage(res, 404, "not_found", {}, deps.assetsRoot);
+    await sendPageNotFound(res, deps.assetsRoot);
     return true;
   }
   sendWebJson(res, 404, { error: "not_found" });

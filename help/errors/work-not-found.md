@@ -15,4 +15,4 @@ appliesTo: ">=0.12.0"
 
 Check the `issue` ref (`jira:PROJ-123`, `github:owner/repo#12`) or set id, and your access to the documents. `list_work` shows what you can reach.
 
-See [The work index](../work-index.md).
+See [The work index](../work-index.md). An address that is no page at all shows **Page not found** instead: see [not_found](not-found.md).

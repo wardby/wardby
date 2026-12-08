@@ -211,3 +211,4 @@ On a row under Your projects in progress, the row says so in place of who it is 
 - [Follow a project's progress](project-view-in-the-browser.md)
 - [Park, stop and complete work](park-and-stop-work.md)
 - [Late verdict notes](late-notes.md)
+- [Page not found (not_found)](errors/not-found.md): an address under `/d/` or `/web/` that is no page
