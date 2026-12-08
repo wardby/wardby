@@ -948,6 +948,23 @@ button.w-labeled-btn .icon {
      Stop… last before the "⋯" (work-rows.ts), so a longer meta line or another button never moves them. */
   justify-content: flex-end;
 }
+/* A row with Park… and Stop… keeps one shape whatever its meta line's length (#721 D-R16-12): the meta line takes a
+   fixed share of the line (its own text no longer decides whether it fits beside the actions) and wraps inside it,
+   and both start at the top, level with the buttons, so a two-line meta does not move Park… or Stop… down. */
+.w-line:has(> .w-actions > .w-work-control) {
+  align-items: flex-start;
+}
+.w-line:has(> .w-actions > .w-work-control) > .w-meta {
+  flex: 1 1 14rem;
+}
+.w-line:has(> .w-actions > .w-work-control) > .w-actions {
+  flex-grow: 0;
+}
+/* Centred on the 26px buttons' first line. */
+.w-line:has(> .w-actions > .w-work-control) > .w-meta,
+.w-line:has(> .w-actions > .w-work-control) > .w-age {
+  padding-top: 5px;
+}
 .w-line > .w-actions > .w-overflow {
   margin-left: 0;
 }

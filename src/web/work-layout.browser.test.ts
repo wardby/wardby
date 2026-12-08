@@ -156,6 +156,37 @@ describe.skipIf(!existsSync(chromium.executablePath()))("work row layout (browse
       await page.close();
     }
   }, 60_000);
+  it("an Active row keeps one shape whatever its meta line's length: the meta line beside Park… and Stop… (#721 D-R16-12)", async () => {
+    const control = (c: "park" | "stop", label: string, note: string) =>
+      `<span class="w-work-control w-work-control-${c}"><button class="w-icon-btn w-labeled-btn w-${c}">` +
+      `<span class="w-btn-label">${label}</span></button><span class="w-control-note muted">${note}</span></span>`;
+    const row = (meta: string) =>
+      `<li class="w-row"><div class="w-line"><span class="w-meta muted">${meta}</span><div class="w-actions">` +
+      control("park", "Park…", "Pauses it; Unpark resumes it.") +
+      control("stop", "Stop…", "Ends it here; Reopen brings it back.") +
+      `<span class="w-overflow"><button class="icon-only w-icon-btn w-more">⋯</button></span></div></div></li>`;
+    for (const width of [1440, 1280, 1000]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      await page.setContent(
+        `<!doctype html><style>${css}</style><div class="work-page"><main class="work-main"><div class="work-panel"><ul class="w-rows">` +
+          row("Waiting on Priya Reviewer · 2m") +
+          row(
+            "With frank-writer · changes requested by Priya Reviewer, Frankie Reviewer, Lee Reviewer and " +
+              "Charli Reviewer on the second version of the directions · 3 h",
+          ) +
+          `</ul></div></main></div>`,
+      );
+      const offsets = await page.locator(".w-row").evaluateAll((rows) =>
+        rows.map((r) => {
+          const top = r.getBoundingClientRect().y;
+          const y = (sel: string) => Math.round(r.querySelector(sel)!.getBoundingClientRect().y - top);
+          return { meta: y(".w-meta"), park: y(".w-park") };
+        }),
+      );
+      expect(offsets[1], `at ${width}`).toEqual(offsets[0]);
+      await page.close();
+    }
+  }, 60_000);
   it("the top bar never cuts the stage crumb, and Next wraps in the status row under it (#721 R16 3.5)", async () => {
     const stage = "Critique of gift wrap directions";
     const next = "Next: Proposal: email alerts for saved searches and the rest of a long stage title";
