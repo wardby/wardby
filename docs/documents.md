@@ -634,7 +634,9 @@ the age counts (`1 waiting · 3 days`), and parked or stopped work has none and 
 Rows carry `waitingSince` (when that oldest wait started) with `waitingDays`.
 Every relative time on the work and document pages shows the exact date and
 time, in the viewer's locale and time zone, on hover, and is worded again every
-30 seconds while the page is open, so `just now` becomes `2m`. A
+30 seconds while the page is open, so `just now` becomes `2m`; so are the
+"started 3 min ago" parts of the working and next-stage lines, and a row's
+waiting age. A
 parked or stopped set reads **Parked** or **Stopped** on its row and its
 strip stage. A row's `waitingOn` line (rows, the project page and
 `list_work`) names people first: `Waiting on <reviewers>` (or `Waiting on

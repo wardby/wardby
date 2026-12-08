@@ -1780,53 +1780,38 @@ a.plan-review:hover .plan-state {
 .rv-section {
   margin: 0;
 }
-/* Owner actions' heading row carries its ⓘ (explain-fold.ts) at the right. */
-.rv-owner-head {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 1.4rem 0 0.25rem;
-}
-.rv-owner-head h4 {
-  margin: 0;
-}
-/* The ⓘ: a 26px target. Shown: the icon on a tonal fill. Folded: muted, with a visible "Explanations" label. */
+/* Each button's own ⓘ (explain-fold.ts, #721 R16 3.7): right after the button, muted (no tonal fill, so five of them
+   never read as five accents), a 26px target; the accent while its line is open. */
 button.link.rv-explain-toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.3rem;
+  flex: none;
+  width: 26px;
+  height: 26px;
   min-width: 26px;
-  min-height: 26px;
-  margin-left: auto;
-  padding: 0 0.35rem;
+  padding: 0;
   border-radius: 999px;
-  font-size: 0.8rem;
   text-decoration: none;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-}
-button.link.rv-explain-toggle.folded {
   color: var(--muted);
   background: transparent;
 }
+button.link.rv-explain-toggle.open {
+  color: var(--accent);
+}
 button.link.rv-explain-toggle:hover {
-  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
-}
-/* The verdict card's ⓘ has a line of its own, at its right end: folded, it keeps its word, like the owner's, and never
-   moves (#721 step C). */
-.rv-explain-row {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 0.35rem;
-}
-.rv-actions button.link.rv-explain-toggle {
-  height: 26px;
-  padding: 0 0.2rem;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
 }
 button.link.rv-explain-toggle svg {
   width: 16px;
   height: 16px;
+}
+/* A button and its ⓘ on one row, the line under them. */
+.rv-explained-row {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
 }
 .plan-result {
   flex-basis: 100%;

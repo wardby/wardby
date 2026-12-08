@@ -16,8 +16,9 @@ import {
   shortLinkText,
 } from "../../core/work/stage-title.js";
 import { CURRENT_STAGE_TEXT } from "../../core/work/strip.js";
+import { workingDaysBetween } from "../../core/work/waiting-age.js";
 import { relativeTime } from "./comments.js";
-import { liveTimeEl, timeEl } from "./time.js";
+import { liveTimeEl } from "./time.js";
 import { append, clear, h, trapFocus } from "./dom.js";
 import { detailBadge } from "./detail-badge.js";
 import { icon } from "./icons.js";
@@ -414,6 +415,15 @@ export function waitingLine(row: Pick<WorkRowView, "waitingOn" | "waitingFor" | 
 }
 
 /** A wait in working days as words: "today", "1 day", "9 days" (null: nothing waits). */
+/**
+ * Working days that passed since the row was read (`readAt`) until `at`, in the viewer's own time zone (#721 R16 P9): a
+ * waiting age keeps counting while the page stays open overnight. The server counts the age itself in the router's
+ * zone; this only adds what passed since.
+ */
+function daysSince(readAt: number, at: number): number {
+  return workingDaysBetween(new Date(readAt), new Date(at), Intl.DateTimeFormat().resolvedOptions().timeZone);
+}
+
 export function waitingDays(days: number | null): string | null {
   if (days === null) return null;
   return days <= 0 ? "today" : `${days} ${days === 1 ? "day" : "days"}`;
@@ -1191,7 +1201,15 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
             ageText ? " · " : null,
             ageText
               ? row.waitingSince
-                ? timeEl(row.waitingSince, ageText, { class: ageCls, titlePrefix: "Waiting since" })
+                ? liveTimeEl(
+                    row.waitingSince,
+                    (_iso, at) => waitingDays(waited! + daysSince(ctx.nav.now(), at)) ?? "",
+                    {
+                      class: ageCls,
+                      titlePrefix: "Waiting since",
+                      now: ctx.nav.now(),
+                    },
+                  )
                 : h("span", { class: ageCls }, ageText)
               : null,
           );
@@ -1572,10 +1590,12 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       h("span", { class: "w-meta muted" }, ...meta),
       age
         ? row.waitingSince
-          ? timeEl(row.waitingSince, age, {
-              class: `w-age${row.overdue ? " overdue" : ""}`,
-              titlePrefix: "Waiting since",
-            })
+          ? liveTimeEl(
+              row.waitingSince,
+              (_iso, at) =>
+                rowAgeText({ ...row, waitingDays: (row.waitingDays ?? 0) + daysSince(ctx.nav.now(), at) }) ?? age,
+              { class: `w-age${row.overdue ? " overdue" : ""}`, titlePrefix: "Waiting since", now: ctx.nav.now() },
+            )
           : h("span", { class: `w-age${row.overdue ? " overdue" : ""}` }, age)
         : null,
       actions,

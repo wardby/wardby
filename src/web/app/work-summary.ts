@@ -39,6 +39,7 @@ import {
   YOU,
 } from "../../core/work/state.js";
 import { h } from "./dom.js";
+import { liveTimeEl } from "./time.js";
 import type { WaitingSummaryView } from "./work-api.js";
 import { renderStrip } from "./work-strip.js";
 import { navClick, type WorkNav } from "./work-rows.js";
@@ -341,11 +342,7 @@ export function renderSummarySections(
             { class: "w-meta muted" },
             ...dotted(
               // An agent at work now (#721 CG) says so, in place of who it waits on.
-              f.nextStage
-                ? h("span", { class: "w-next-stage" }, nextStageText(f.nextStage, new Date(nav.now())))
-                : f.waitingOn
-                  ? h("span", {}, f.waitingOn)
-                  : null,
+              f.nextStage ? liveNextStage(f.nextStage, nav.now()) : f.waitingOn ? h("span", {}, f.waitingOn) : null,
               // Unsent drafts wait on the viewer (#721 R7-14): never "Nothing for you to do" beside that.
               f.waitingOn === unsentDraftsText(YOU) ? null : h("span", { class: "w-nothing" }, NOTHING_FOR_YOU_TEXT),
               f.open
@@ -409,7 +406,7 @@ export function renderSummarySections(
               h("span", { class: "w-my-verdict" }, myVerdictText(r.verdict, r.version)),
               // An agent at work on its set now (#721 CG): who and since when, in place of the verdict list.
               ...(r.nextStage
-                ? [h("span", { class: "w-next-stage" }, nextStageText(r.nextStage, new Date(nav.now())))]
+                ? [liveNextStage(r.nextStage, nav.now())]
                 : [others ? h("span", {}, others) : null, next ? h("span", {}, next) : null]),
             ),
           ),
@@ -468,4 +465,9 @@ export function renderSummarySections(
     );
   }
   return out;
+}
+
+/** "loop-critic is writing the next stage · started 3 min ago", kept current while the page is open (#721 R16 P9). */
+function liveNextStage(w: Parameters<typeof nextStageText>[0], now: number): HTMLElement {
+  return liveTimeEl(w.startedAt, (_iso, at) => nextStageText(w, new Date(at)), { class: "w-next-stage", now });
 }

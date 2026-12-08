@@ -931,6 +931,26 @@ describe("review states on a row", () => {
     );
   });
 
+  it("a waiting age keeps counting while the page stays open (#721 R16 P9)", async () => {
+    const { refreshLiveTimes } = await import("./time.js");
+    // Read on Wednesday 2 December 2026 at noon, waiting 3 working days.
+    const read = Date.parse("2026-12-02T12:00:00");
+    const waiting = row({
+      state: { ...row().state, tone: "review", summary: "In review" },
+      waitingDays: 3,
+      waitingSince: "2026-11-27T09:00:00Z",
+      documents: [idle("a", { waitingDays: 3 })],
+    });
+    const { host } = mount(waiting, { nav: { ...nav, now: () => read } });
+    const age = () => host.querySelector(".w-age")?.textContent;
+    expect(age()).toBe("Waiting · 3 days");
+    // Thursday morning, the page still open.
+    refreshLiveTimes(Date.parse("2026-12-03T09:00:00"));
+    expect(age()).toBe("Waiting · 4 days");
+    host.remove();
+    refreshLiveTimes();
+  });
+
   it("words the waiting age and the progress", () => {
     expect(waitingAgeText(null)).toBeNull();
     expect(waitingAgeText(0)).toBe("Waiting · today");

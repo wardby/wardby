@@ -80,3 +80,23 @@ describe("relative times that stay current (#721 R16 P9)", () => {
     vi.useRealTimers();
   });
 });
+
+describe("server sentences that carry a start time stay current (#721 R16 P9)", () => {
+  it("re-words the started part of a server sentence from when the page received it", async () => {
+    const { liveSentence, refreshLiveTimes } = await import("./time.js");
+    const received = Date.parse(ISO);
+    const p = document.createElement("p");
+    p.append(...liveSentence("loop-explorer is working · started just now.", received));
+    document.body.append(p);
+    expect(p.textContent).toBe("loop-explorer is working · started just now.");
+    refreshLiveTimes(received + 3 * 60_000);
+    expect(p.textContent).toBe("loop-explorer is working · started 3 min ago.");
+    p.replaceChildren(...liveSentence("loop-critic is writing the Critique · started 5 min ago.", received));
+    refreshLiveTimes(received + 7 * 60_000);
+    expect(p.textContent).toBe("loop-critic is writing the Critique · started 12 min ago.");
+    // A sentence with no start time is left as it is.
+    expect(liveSentence("Choosing what starts next…", received)).toEqual(["Choosing what starts next…"]);
+    p.remove();
+    refreshLiveTimes();
+  });
+});

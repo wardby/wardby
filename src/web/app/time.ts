@@ -3,6 +3,7 @@
  * `datetime`, and the exact date and time in the viewer's own locale and time zone as the hover title. Every surface
  * that shows a relative time builds it here, so a re-render always writes the text, `datetime` and `title` together.
  */
+import { startedAgoText } from "../../core/work/state.js";
 import { h } from "./dom.js";
 
 /** The exact local date and time for a hover ("5 Dec 2026, 14:03" in en-GB); "" for a value that is not a date. */
@@ -74,4 +75,25 @@ export function refreshLiveTimes(now: number = Date.now()): void {
     clearInterval(ticker);
     ticker = null;
   }
+}
+
+/** The "started …" part of a server sentence (core work/state.ts startedAgoText): "started just now", "… 3 min ago". */
+const STARTED_AGO = /started (?:just now|(\d+) min ago|(\d+) h ago)/u;
+
+/**
+ * A server sentence ("loop-explorer is working · started just now.") whose "started …" part stays current while the page
+ * is open (#721 R16 P9): the part is worded again by core's startedAgoText from the start time it gives, counted back
+ * from when the page received the sentence (`receivedAt`), to the minute it was worded in. A sentence without one is
+ * returned as it is.
+ */
+export function liveSentence(text: string, receivedAt: number = Date.now()): (string | HTMLElement)[] {
+  const m = STARTED_AGO.exec(text);
+  if (!m) return [text];
+  const minutes = m[1] ? Number(m[1]) : m[2] ? Number(m[2]) * 60 : 0;
+  const startedAt = new Date(receivedAt - minutes * 60_000).toISOString();
+  const words: RelativeWords = (iso, now) => startedAgoText(new Date(iso), new Date(now));
+  const el = h("span", { class: "live-ago" }, m[0]);
+  live.set(el, { iso: startedAt, words });
+  ticker ??= setInterval(() => refreshLiveTimes(), LIVE_TIME_TICK_MS);
+  return [text.slice(0, m.index), el, text.slice(m.index + m[0].length)].filter((x) => x !== "");
 }

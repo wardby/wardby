@@ -122,7 +122,7 @@ The line is about the work and the people. Which agent the router started is in 
 - Under a day the age is left out: the row's last-change time (`1m`) is its one time.
 - Hover a state (**In review**, **In review · 2 documents**) to see what it counts, for example "1 in review" or "1 of 2 done · 1 in review".
 - Hover any relative time (`16m`, `1d`, a waiting age) to see the exact date and time, in your own locale and time zone. A waiting age's hover gives the date the wait started.
-- Relative times keep up while the page is open: `just now` becomes `2m` without a reload, on Work and on document pages.
+- Relative times keep up while the page is open: `just now` becomes `2m` without a reload, on Work and on document pages. So do "started 3 min ago" in lines such as "loop-critic is writing the next stage", and a row's waiting age when the page stays open past midnight.
 
 ### Who has the work
 
