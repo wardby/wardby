@@ -48,6 +48,7 @@ import {
   SETTLE_LEASED,
   SETTLING,
   SUPERSEDED,
+  NEVER_SUPERSEDES,
 } from "../review-routing/settle.js";
 import {
   afterVerdictText,
@@ -1835,43 +1836,31 @@ async function reviewerComments(
 /** The review events that open or complete a round: a router run that starts nothing after one was waiting (#721 RL). */
 const ROUND_KINDS = [...SETTLE_KINDS, "submitted", "revised", "updated", "reopened"];
 
-/** The kinds a later action that takes a waiting verdict's place can have (settle.ts stillSettles, hook.ts). */
-const REPLACING_KINDS = [
-  "approved",
-  "changes_requested",
-  "reviewers_changed",
-  "revised",
-  "updated",
-  "rejected",
-  "force_approved",
-  "archived",
-  "reopened",
-  "stopped",
-  "completed",
-  "parked",
-];
-
 /**
- * For each event id, the next replacing action on the same document after it (its kind and who did it), or nothing.
- * Derived from the document's own review events, so an older superseded entry reads the same.
+ * For each superseded job, the action that took its place (its kind and who did it), or nothing (#721 R16 review-2
+ * I2'): the first event on the same document after the job's own, of a kind that supersedes (settle.ts
+ * NEVER_SUPERSEDES, the list stillSettles uses), and no later than the job was superseded (its updatedAt). An action
+ * after that is unrelated, so an older entry never changes. Nothing in that window: the generic line.
  */
 async function laterActions(
   db: PrismaClient,
-  eventIds: readonly string[],
+  superseded: readonly { eventId: string; until: Date }[],
 ): Promise<Map<string, { kind: string; actor: string | null }>> {
   const out = new Map<string, { kind: string; actor: string | null }>();
-  if (eventIds.length === 0) return out;
+  if (superseded.length === 0) return out;
+  const untilOf = new Map(superseded.map((j) => [j.eventId, j.until]));
   const own = await db.documentReviewEvent.findMany({
-    where: { id: { in: [...eventIds] } },
+    where: { id: { in: [...untilOf.keys()] } },
     select: { id: true, documentId: true, createdAt: true },
   });
   if (own.length === 0) return out;
   const since = new Date(Math.min(...own.map((e) => e.createdAt.getTime())));
+  const until = new Date(Math.max(...superseded.map((j) => j.until.getTime())));
   const later = await db.documentReviewEvent.findMany({
     where: {
       documentId: { in: [...new Set(own.map((e) => e.documentId))] },
-      createdAt: { gte: since },
-      kind: { in: REPLACING_KINDS },
+      createdAt: { gte: since, lte: until },
+      kind: { notIn: [...NEVER_SUPERSEDES] },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, documentId: true, kind: true, createdAt: true, actorPrincipalId: true },
@@ -1884,6 +1873,7 @@ async function laterActions(
       (x) =>
         x.documentId === e.documentId &&
         x.id !== e.id &&
+        x.createdAt <= untilOf.get(e.id)! &&
         (x.createdAt > e.createdAt || (x.createdAt.getTime() === e.createdAt.getTime() && x.id > e.id)),
     );
     if (next)
@@ -1975,6 +1965,7 @@ async function routingView(
     routerRunId: true,
     routerAgentId: true,
     queuedDocumentIds: true,
+    updatedAt: true,
   } as const;
   // A brief's redo asks the router of the stage before the one built again (critic round 13): its job is on that
   // stage's document, and shows in the brief's log too, for a viewer who may read that document.
@@ -2221,7 +2212,7 @@ async function routingView(
   // same document after its own, from the review events (nothing new is stored).
   const replacedBy = await laterActions(
     db,
-    jobs.filter((j) => j.outcome === SUPERSEDED).map((j) => j.reviewEventId),
+    jobs.filter((j) => j.outcome === SUPERSEDED).map((j) => ({ eventId: j.reviewEventId, until: j.updatedAt })),
   );
   const decide = (j: (typeof jobs)[number], waitingFor: string[]): string | null => {
     const name = routers.get(j.routerAgentId)?.name ?? "The router";

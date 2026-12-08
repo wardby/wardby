@@ -26,6 +26,13 @@ export const SETTLE_LEASED = "settle_leased";
 
 /** The review actions that wait for every reviewer's verdict (#721): verdicts, and a change of reviewers. */
 export const SETTLE_KINDS: readonly string[] = ["approved", "changes_requested", "reviewers_changed"];
+/**
+ * The review events that never take a waiting verdict's place (#721 R16 review-2 I2'): a cleared input-change flag,
+ * reviewing as is and asking for a rewrite are no review decision. Every other later event does: a verdict or change
+ * of reviewers supersedes a settling one (settleVerdict), anything else ends it (stillSettles). The one list both use,
+ * and the Routing log's "what took its place" (review.ts laterActions).
+ */
+export const NEVER_SUPERSEDES: readonly string[] = ["input_change_cleared", "review_as_is", "rewrite_requested"];
 
 type SettleDb = Pick<PrismaClient, "reviewJob" | "documentReviewEvent" | "documentReviewer" | "document">;
 
@@ -118,7 +125,7 @@ export async function stillSettles(
     where: {
       documentId,
       // A cleared input-change flag is no review decision (it is never routed): it ends nothing.
-      kind: { notIn: [...SETTLE_KINDS, "input_change_cleared", "review_as_is", "rewrite_requested"] },
+      kind: { notIn: [...SETTLE_KINDS, ...NEVER_SUPERSEDES] },
       OR: [{ createdAt: { gt: event.createdAt } }, { createdAt: event.createdAt, id: { gt: event.id } }],
     },
     select: { id: true },

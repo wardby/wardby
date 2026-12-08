@@ -29,6 +29,7 @@ import { setWorkState } from "../work/work-state.js";
 import { loadWork, workViewerOf } from "../work/loader.js";
 import { listProjects } from "../work/projects.js";
 import { REBUILDING_STAGE_TEXT, REBUILT_STAGE_TEXT } from "../work/strip.js";
+import { ROUTING_SUPERSEDED } from "../work/state.js";
 import { briefRebuildingText } from "../documents/brief-addition-words.js";
 import { groupFinishJobEventId } from "../documents/alternative-group.js";
 import { replaceDocuments } from "../documents/replace.js";
@@ -399,6 +400,43 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       expect((await db.reviewJob.findUniqueOrThrow({ where: { id: second.id } })).outcome).toBe("superseded");
       const after = (await log())!;
       expect(after.filter((j) => j[0] === "superseded")[0]?.[1]).toBe("Not started: a new version took its place.");
+    });
+
+    it("a superseded entry names only an action from its own window, never a later unrelated approval (#721 R16 review-2 I2')", async () => {
+      install();
+      const id = await doc({ title: "Replaced meanwhile" });
+      await routed(id);
+      await submit(id);
+      await approve(id);
+      await routed_();
+      const job = await jobOf(id, "approved");
+      // Inside the window a stage close replaced it (hook.ts writes superseded: stillSettles saw the replaced event).
+      const at = new Date();
+      await db.documentReviewEvent.create({
+        data: {
+          documentId: id,
+          kind: "replaced",
+          fromState: "approved",
+          toState: "approved",
+          versionNumber: 1,
+          createdAt: at,
+        },
+      });
+      await db.reviewJob.update({ where: { id: job.id }, data: { outcome: "superseded", settleUntil: null } });
+      // A week later someone approves again: an unrelated action, never the one that took its place.
+      await db.documentReviewEvent.create({
+        data: {
+          documentId: id,
+          kind: "approved",
+          fromState: "approved",
+          toState: "approved",
+          versionNumber: 1,
+          actorPrincipalId: owner.id,
+          createdAt: new Date(at.getTime() + 7 * 86_400_000),
+        },
+      });
+      const entry = (await getReviewView(db, id, as(owner))).routing?.jobs.find((j) => j.outcome === "superseded");
+      expect(entry?.decision).toBe(ROUTING_SUPERSEDED);
     });
 
     it("survives a restart: the settling job is a row the next leader's tick starts; a taken one is leased", async () => {
