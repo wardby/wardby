@@ -102,7 +102,7 @@ A project is one issue's work (a Jira ticket or GitHub issue). Work with no issu
 
 - A row shows an **agent working** marker while a run is live: the agent's name and minutes (`<agent> working · 5 min`), `starting` before it begins, or `the last run failed`. It carries no run content.
 - A set's document pages also show a bar, `<agent> is working on this set · started 5 min ago`, while one of its agents runs.
-- While its router decides, the bar reads `Choosing what starts next…`. While the agent the router started writes the next stage, `<agent> is writing the next stage · started 3 min ago`, the same words as Work.
+- In the minute after the last verdict the bar reads `<router> starts in about a minute`; while its router decides, `Choosing what starts next…`. While the agent the router started writes the next stage, `<agent> is writing the next stage · started 3 min ago`, the same words as Work.
 - Once that next stage is written the bar goes away, and **Next:** links to it.
 
 ### Breadcrumbs on a document

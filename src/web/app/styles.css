@@ -2285,17 +2285,47 @@ button.bubble .icon {
   color: var(--ok);
   border-color: var(--ok);
 }
-/* The state line's tone (#721 R16 SC3): a hand-off that started nothing reads amber, whatever its stored state. */
-.review-banner.tone-attention .rb-status::before {
-  background: var(--warn);
+.review-chip.state-replaced {
+  color: var(--muted);
+  border-color: var(--muted);
 }
+/* The state line's tone (#721 R15 SC3): set from the facts, it outranks the stored state's colour (a hand-off that
+   started nothing is amber, ended work muted, whatever state it was left in). */
+.review-chip.tone-approved {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+.review-chip.tone-review {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.review-chip.tone-changes,
 .review-chip.tone-attention {
   color: var(--warn);
   border-color: var(--warn);
 }
-.review-chip.state-replaced {
+.review-chip.tone-ended {
   color: var(--muted);
   border-color: var(--muted);
+}
+.review-banner.tone-approved .rb-status::before {
+  background: var(--ok);
+}
+.review-banner.tone-review .rb-status::before {
+  background: var(--accent);
+}
+.review-banner.tone-changes .rb-status::before,
+.review-banner.tone-attention .rb-status::before {
+  background: var(--warn);
+}
+.review-banner.tone-ended .rb-status::before {
+  background: var(--muted);
+}
+.plan-row.tone-attention .plan-state {
+  color: var(--warn);
+}
+.plan-row.tone-ended .plan-state {
+  color: var(--muted);
 }
 /* A flag under the card is a line, not a second box (layout check: the card is the panel's only box): its chip, then
    what it means. */

@@ -356,6 +356,7 @@ describe("stripEndText counts with the stages' own words (#721 step C)", () => {
     expect(stripEndText([brief, { label: "Directions", mark: "stopped", sub: "Stopped" }])).toEqual({
       text: "Stopped",
       ended: true,
+      kind: "stopped",
     });
   });
 });

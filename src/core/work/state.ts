@@ -734,6 +734,8 @@ export interface StateFacts {
      * done, 1 stopped"), so the brief and the project page say one end (#721 R15 1.3).
      */
     projectEnd?: string;
+    /** How it ended, as a kind (strip.ts stripEndText `kind`): what the sentence and colour read, never the words. */
+    projectEndKind?: ProjectEndKind;
     /** Who stopped the project and why (stoppedByText), said after the end (#721 R15 1.8). Text only. */
     projectStop?: string;
     /** Its newest finish redid a stage: that stage, the version it is built from, and whether it is still being built. */
@@ -753,14 +755,20 @@ export interface StateFacts {
   now?: Date;
 }
 
+/** How a project ended (strip.ts stripEndText): every stage done, every stage stopped, or a mix. */
+export type ProjectEndKind = "done" | "stopped" | "ended";
+/**
+ * The colour a state line shows (#721 R15 SC3), set from the facts with its label, so a word and its colour never
+ * disagree and a renamed label never changes a colour: ended work is muted, done work green, a send-back the changes
+ * colour, a review waiting on people the review colour, something that needs its owner (a hand-off that started
+ * nothing, a hold) amber, anything else none.
+ */
+export type StateTone = "approved" | "review" | "changes" | "draft" | "ended" | "attention";
 export interface StateLine {
   /** The one short label every surface shows. */
   label: string;
-  /**
-   * The state's colour as a kind, never read from the label's words (#721 R16 SC3). Builder A owns the full set;
-   * `attention` (amber) here: a hand-off that started nothing.
-   */
-  tone?: "approved" | "review" | "changes" | "draft" | "ended" | "attention";
+  /** Its colour (StateTone): every surface reads this, never a match on the label. */
+  tone: StateTone;
   /** One sentence, by priority: what is happening now, else what comes next. Null when there is nothing to add. */
   sentence: string | null;
   super: SuperState;
@@ -793,9 +801,9 @@ export const redoneStageLabel = (stage: string, building: boolean): string =>
 export const redoneStageText = (stage: string, version: number, building: boolean): string =>
   `${building ? "Building" : "Built"} ${stage} again from v${version}; the stages before it were kept.`;
 /** A brief whose project has ended (#721 R7-3): "Done", then this, in the past tense. */
-export const projectDoneText = (started: string | null, end: string = "Done"): string =>
+export const projectDoneText = (started: string | null, end: ProjectEndKind = "done"): string =>
   `${started ? `It started the ${started}. ` : ""}${
-    end === "Done" ? "The project is done" : end === "Stopped" ? "The project was stopped" : "The project has ended"
+    end === "done" ? "The project is done" : end === "stopped" ? "The project was stopped" : "The project has ended"
   }: nothing more starts from it.`;
 /** Work a person marked done (#721 recovery 4): distinct from Stopped; Done, the one word for ended work (#721 R7-7). */
 export const COMPLETED_LABEL = WORK_STATE_LABELS.completed;
@@ -985,13 +993,44 @@ export const handoffStoppedText = (stopped: number, notStopped: number): string 
  */
 export const usuallyNextText = (stage: string): string => `Usually next in this loop: ${stage}.`;
 
+/** A state line's colour from its stored state and outcome (the branches below override it where the facts say more). */
+function baseTone(f: StateFacts, out: StateLine["outcome"]): StateTone {
+  if (out === "carried") return "approved";
+  if (f.state === "in_review" && f.review?.changesBy?.length) return "changes";
+  return stateTone(f.state);
+}
+
+/**
+ * The colour of a stored state alone, for a list entry the server gave no state line (a removed document, an older
+ * server): the same colours as documentStateLine's.
+ */
+export function stateTone(state: string): StateTone {
+  switch (state) {
+    case "approved":
+    case "finished":
+      return "approved";
+    case "changes_requested":
+      return "changes";
+    case "in_review":
+      return "review";
+    case "rejected":
+    case "archived":
+    case "replaced":
+    case "removed":
+      return "ended";
+    default:
+      return "draft";
+  }
+}
+
 /** The state line: one label, one sentence, from one set of facts. */
 export function documentStateLine(f: StateFacts): StateLine {
   const sup = superState(f.state);
   const out = outcomeOf(f);
   const labelled = (label: string) => labelledText(label, f.label);
-  const line = (label: string, sentence: string | null): StateLine => ({
+  const line = (label: string, sentence: string | null, tone: StateTone = baseTone(f, out)): StateLine => ({
     label: labelled(label),
+    tone,
     sentence,
     super: sup,
     outcome: out,
@@ -1000,27 +1039,30 @@ export function documentStateLine(f: StateFacts): StateLine {
 
   // Ended work (#721 recovery 4): its documents say so, and that no one is asked any more. The loop's label is left off
   // (#721 R15 1.9): a draft of a stopped stage never reads "Stopped · carried into critique".
-  const endedLine = (label: string, sentence: string): StateLine => ({ ...line(label, sentence), label });
+  const endedLine = (label: string, sentence: string): StateLine => ({ ...line(label, sentence, "ended"), label });
   // Ended work (#721 recovery 4): its documents say so, and that no one is asked any more.
   const ended =
     f.state === "in_review" || f.state === "changes_requested" ? WORK_ENDED_REVIEW_SENTENCE : WORK_ENDED_SENTENCE;
   // Said how it ended (#721 R7-1): who wrapped it up, never a count of approvals it no longer waits for.
   if (f.workState === "completed")
-    return endedLine(COMPLETED_LABEL, `${f.workStateBy ? `${wrappedUpByText(f.workStateBy)} ` : ""}${ended}`);
+    return {
+      ...endedLine(COMPLETED_LABEL, `${f.workStateBy ? `${wrappedUpByText(f.workStateBy)} ` : ""}${ended}`),
+      tone: "approved",
+    };
   // Who stopped it and why, then that no one is asked (#721 R15 1.8): the page's notice links Reopen project.
   if (f.workState === "stopped") {
     if (f.rebuilt) return endedLine(WORK_STATE_LABELS.stopped, `${ended} ${rebuiltStoppedText(f.rebuilt.stage)}`);
     const by = stoppedByText(f.workStateBy, f.workStateReason);
     return endedLine(WORK_STATE_LABELS.stopped, `${by ? `${by} ` : ""}${ended}`);
   }
-  if (f.workState) return line(WORK_STATE_LABELS[f.workState], null);
+  if (f.workState) return line(WORK_STATE_LABELS[f.workState], null, "ended");
 
   // On hold: its owner decides (rewrite, or review as is); while its agent rewrites it, that is what happens now. The
   // hold is only computed for a document in review, or a routed send-back whose round is open (hold.ts).
   if (f.hold && (f.state === "in_review" || f.state === "changes_requested")) {
     const rw = f.hold.rewriting;
-    if (rw) return line(rewritingLabel(rw.name), rewritingText({ ...f.hold, rewriting: rw }, f.now));
-    return line(ON_HOLD_LABEL, holdSentence(f.hold));
+    if (rw) return line(rewritingLabel(rw.name), rewritingText({ ...f.hold, rewriting: rw }, f.now), "draft");
+    return line(ON_HOLD_LABEL, holdSentence(f.hold), "attention");
   }
 
   if (f.state === "replaced" && f.carried) return line(carriedLabel(f.carriedInto), carriedSentence(f.carriedInto));
@@ -1030,14 +1072,17 @@ export function documentStateLine(f: StateFacts): StateLine {
   if (f.state === "finished" && f.handoff) {
     if (f.handoff.projectDone) {
       const end = f.handoff.projectEnd ?? "Done";
+      const kind = f.handoff.projectEndKind ?? "done";
       const stop = f.handoff.projectStop ? ` ${f.handoff.projectStop}` : "";
-      return line(end, `${projectDoneText(f.handoff.started, end)}${stop}`);
+      return line(end, `${projectDoneText(f.handoff.started, kind)}${stop}`, kind === "done" ? "approved" : "ended");
     }
     const r = f.handoff.redone;
     if (r) return line(redoneStageLabel(r.stage, r.building), redoneStageText(r.stage, r.version, r.building));
     if (f.handoff.started) return line(startedStageLabel(f.handoff.started), handoffDetailText(f.handoff));
-    if (f.handoff.nothing) return { ...line(NOTHING_STARTED_LABEL, handoffDetailText(f.handoff)), tone: "attention" }; // #721 R16 4.1
-    return line(handedToLabel(f.handoff.router), handoffDetailText(f.handoff));
+    // A hand-off that started nothing waits on its owner: amber, never Finished's green (#721 R15 SC3, 4.1); its label
+    // says so, with the reason in its sentence (started-nothing-words.ts).
+    if (f.handoff.nothing) return line(NOTHING_STARTED_LABEL, handoffDetailText(f.handoff), "attention");
+    return line(handedToLabel(f.handoff.router), handoffDetailText(f.handoff), "approved");
   }
 
   // Someone works on this very document now.
@@ -1045,6 +1090,7 @@ export function documentStateLine(f: StateFacts): StateLine {
     return line(
       withAgentLabel(f.withAgent.name, f.state === "changes_requested"),
       agentWorkingText(f.withAgent, f.now),
+      "draft",
     );
   }
 
@@ -1202,6 +1248,35 @@ export function decisionDetailText(router: string, d: RouterDecision): string {
 export const routerDecidingNowText = (): string => "Choosing what starts next…";
 
 /**
+ * The document page's working strip (web crumbs.ts workingBarText): the router about to start (its settle minute) or
+ * deciding, the agent it started writing the next stage, or the set's own agent at work. One wording with Work, the
+ * Review panel and the state line (#721 R7-4, R15 1.7); times as ISO strings or dates.
+ */
+export function workingStripText(
+  mark: {
+    agentName: string;
+    startedAt: string | Date;
+    status: "starting" | "working" | "failed";
+    stage?: { kind: "deciding" | "next" | "revising"; agentName: string; startedAt: string | Date } | null;
+    settling?: true;
+  },
+  now: number = Date.now(),
+): string {
+  if (mark.status === "failed") return "the last run failed";
+  if (mark.stage?.kind === "deciding")
+    return mark.settling ? routerStartsSoonText(mark.agentName).replace(/\.$/u, "") : routerDecidingNowText();
+  if (mark.stage?.kind === "next")
+    return nextAgentText(
+      { name: mark.stage.agentName, stage: null, startedAt: new Date(mark.stage.startedAt) },
+      new Date(now),
+    ).replace(/\.$/u, "");
+  if (mark.status === "starting") return `${mark.agentName} starting`;
+  const elapsed = Math.floor((now - new Date(mark.startedAt).getTime()) / 60_000);
+  const minutes = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
+  return `${mark.agentName} is working on this set · started ${minutes} min ago`;
+}
+
+/**
  * What one router run decided (#721 change 7 item 6), from what it did, for the document's Routing log and the Work
  * row alike (router-decision.ts): the agents it started (newest first) and what the newest wrote.
  */
@@ -1214,7 +1289,14 @@ export function routerDecisionOf(input: {
    */
   ended?: boolean;
   /** The newest agent it started, if any: its name, whether it writes this stage, and what it wrote. */
-  started: { agent: string; writesThis: boolean; wroteHere: boolean; wroteStage: string | null | undefined } | null;
+  started: {
+    agent: string;
+    writesThis: boolean;
+    wroteHere: boolean;
+    wroteStage: string | null | undefined;
+    /** Its run has ended: what it moved on to is written, said in the past tense (#721 R15 1.1, 1.7). */
+    finished?: boolean;
+  } | null;
   /** Reviewers the action that ran it was still waiting for. */
   waitingFor: readonly string[];
 }): RouterDecision {
@@ -1224,7 +1306,8 @@ export function routerDecisionOf(input: {
     return input.waitingFor.length ? { kind: "waiting", who: input.waitingFor } : { kind: "nothing" };
   }
   if (k.wroteHere) return { kind: "sent_back", agent: k.agent };
-  if (k.wroteStage !== undefined) return { kind: "moved_on", agent: k.agent, stage: k.wroteStage };
+  if (k.wroteStage !== undefined)
+    return { kind: "moved_on", agent: k.agent, stage: k.wroteStage, ...(k.finished ? { written: true } : {}) };
   // Nothing written yet: the agent that writes this stage revises it; any other agent is only named as started.
   return k.writesThis ? { kind: "sent_back", agent: k.agent } : { kind: "started", agent: k.agent };
 }
@@ -1539,9 +1622,11 @@ export function verdictChangeText(i: {
   forced: boolean;
   /** In a set (a loop's stage): false for a document on its own, which has no next stage. */
   inLoop?: boolean;
+  /** The loop's last stage (#721 R15 1.2): no next stage to change it until. */
+  lastStage?: boolean;
 }): string | null {
   if (i.forced) return VERDICT_FINAL_TEXT;
-  if (i.started) return null;
+  if (i.started || i.lastStage) return null;
   if (!i.router && i.inLoop === false) return VERDICT_CHANGE_ANY_TIME_TEXT;
   return verdictChangeUntilText(i.router);
 }

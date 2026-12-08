@@ -18,7 +18,6 @@
  * transaction, as comment bodies are; events carry ids, states, version numbers and notes only.
  * Errors are codes; nothing here logs.
  */
-import { stripEndText } from "../work/strip.js";
 import { carriedIds, isCarried, type CarriedDb } from "./carried.js";
 import { optionGroup } from "./option-family.js";
 import { labelFits, labelsForDocument, labelStillFits } from "./labels.js";
@@ -74,7 +73,6 @@ import {
   type VerdictChangeFacts,
   type StageFromFacts,
   rejectWindowText,
-  stoppedByText,
 } from "../work/state.js";
 import { stageFromOf } from "./stage-from.js";
 import { handoffFacts, listedStateFacts } from "./state-facts.js";
@@ -93,6 +91,7 @@ import { DOCUMENT_WRITE_ATTEMPTS, MAX_REVIEW_EVENTS, MAX_REVIEW_NOTE_CHARS, MAX_
 import { BRIEF_EDIT_HELD_OUTCOME, briefHandoffs, type BriefHandoff } from "./brief-handoff.js";
 import { briefLiveProject, briefStages, rebuiltCopyOf, rebuiltFromOf, stageAfterUnchecked } from "./next-stage.js";
 import { REDO_REASON } from "./brief-addition-words.js";
+import { withProjectEnd } from "./brief-project-end.js";
 import { assertWorkWritable } from "../work/work-state.js";
 import { briefAdditionOf } from "./brief-addition.js";
 import { documentSecretValues, redactForDocumentAgent } from "./redact.js";
@@ -2158,13 +2157,13 @@ async function routingView(
             writesThis: k.agentId === doc.agentId || (set !== null && k.agentId === set.agentId),
             wroteHere: own.some((w) => w.document.id === documentId || (set !== null && w.document.setId === set.id)),
             wroteStage: elsewhere ? (elsewhere.document.set?.stage ?? null) : undefined,
+            finished: !RUN_GOING.has(k.status),
           }
         : null,
       waitingFor,
     });
     // The tense follows what has happened (#721 R15 1.1, 1.2): written once the started agent has finished; a stop is
     // said as the person's, and the loop's last stage as the end of the project.
-    if (decision.kind === "moved_on" && k && !RUN_GOING.has(k.status)) decision.written = true;
     if (decision.kind === "nothing") {
       if (set?.workState === "stopped") decision.end = { kind: "stopped", by: stoppedBy };
       else if (loopStages.length > 0 && declaredNext === null) decision.end = { kind: "last" };
@@ -2178,23 +2177,8 @@ async function routingView(
           documentId,
         ) ?? null)
       : null;
-  if (handoff?.started && viewer.kind === "principal" && viewer.shareLinkId === undefined) {
-    // Loaded here, not at the top: projects.ts reaches this module through the work loader.
-    const { getProject, projectOpen } = await import("../work/projects.js");
-    const project = await getProject(db, viewer.principalId, { work: handoff.started.setId }, cipher);
-    if (project && !projectOpen(project)) {
-      handoff.projectDone = true;
-      // The project page's own end words, so the brief says the same end (#721 R15 1.3).
-      handoff.projectEnd = stripEndText(project.strip.stages).text;
-      // Who stopped it and why, as under the project page's strip (#721 R15 1.8): its newest stop. The reason was
-      // redacted on read (park-reason.ts); without a cipher it is left out.
-      const stop = project.sets
-        .filter((r) => r.kind === "set" && r.workState === "stopped" && r.workStateReason !== REDO_REASON)
-        .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())[0];
-      const said = stop ? stoppedByText(stop.workStateBy, stop.workStateReason) : null;
-      if (said) handoff.projectStop = said;
-    }
-  }
+  // The project it started has ended: the project page's own end, on the brief as on its Inputs chips (#721 R15 1.3).
+  if (handoff) await withProjectEnd(db, handoff, viewer, cipher);
   return {
     router,
     usuallyNext,

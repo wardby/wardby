@@ -9,7 +9,14 @@
 import type { PrismaClient } from "#prisma";
 import { liveAgentWhere } from "../live-agent.js";
 import { DOCUMENT_ON_HOLD_OUTCOME, documentHolds } from "../documents/hold.js";
-import { decisionText, routerDecidingNowText, routerDecisionOf, routerHeldText } from "./state.js";
+import {
+  decisionText,
+  nextLoopStage,
+  routerDecidingNowText,
+  routerDecisionOf,
+  routerHeldText,
+  routerStartsSoonText,
+} from "./state.js";
 import { routerPendingOnSets } from "./working.js";
 
 const GOING = new Set(["pending", "running"]);
@@ -54,7 +61,10 @@ export async function setDecisions(
     ),
     setOfDoc,
   );
-  for (const [setId] of pending) if (!held.has(setId)) out.set(setId, routerDecidingNowText());
+  // The settle minute reads as the Review panel says it (#721 R15 1.7): the router starts in about a minute.
+  for (const [setId, mark] of pending)
+    if (!held.has(setId))
+      out.set(setId, mark.settling ? routerStartsSoonText(mark.agentName) : routerDecidingNowText());
   const jobs = await db.reviewJob.findMany({
     where: {
       outcome: { in: DECIDED },
@@ -93,16 +103,30 @@ export async function setDecisions(
       ? db.run.findMany({
           where: { parentRunId: { in: runIds } },
           orderBy: [{ startedAt: "desc" }, { id: "desc" }],
-          select: { id: true, parentRunId: true, agentId: true, agent: { select: { name: true } } },
+          select: { id: true, parentRunId: true, agentId: true, status: true, agent: { select: { name: true } } },
         })
       : [],
     db.agent.findMany({
       where: liveAgentWhere({ id: { in: [...new Set([...newest.values()].map((j) => j.routerAgentId))] } }),
-      select: { id: true, name: true },
+      select: { id: true, name: true, loopStages: true },
     }),
   ]);
   const status = new Map(runs.map((r) => [r.id, r.status]));
   const routerName = new Map(routers.map((a) => [a.id, a.name]));
+  // The loop's last stage (#721 R15 1.7): a run that started nothing after it ended the project, in the Routing log's
+  // words (review.ts), never a bare "Nothing started after this".
+  const loopOf = new Map(
+    routers.map((a) => [
+      a.id,
+      Array.isArray(a.loopStages) ? (a.loopStages as unknown[]).filter((x): x is string => typeof x === "string") : [],
+    ]),
+  );
+  const stageOf = new Map(
+    (await db.documentSet.findMany({ where: { id: { in: setIds } }, select: { id: true, stage: true } })).map((x) => [
+      x.id,
+      x.stage,
+    ]),
+  );
   const firstChild = new Map<string, (typeof children)[number]>();
   for (const c of children) if (c.parentRunId && !firstChild.has(c.parentRunId)) firstChild.set(c.parentRunId, c);
   const kids = [...firstChild.values()];
@@ -143,10 +167,16 @@ export async function setDecisions(
             writesThis: x.agentIds.includes(k.agentId),
             wroteHere: own.some((w) => w.document.setId === x.id),
             wroteStage: elsewhere ? (elsewhere.document.set?.stage ?? null) : undefined,
+            // The same tense as the document's Routing log (#721 R15 1.7): written once its agent has finished.
+            finished: !GOING.has(k.status),
           }
         : null,
       waitingFor: [],
     });
+    if (decision.kind === "nothing") {
+      const loop = loopOf.get(j.routerAgentId) ?? [];
+      if (loop.length > 0 && nextLoopStage(loop, stageOf.get(x.id) ?? null) === null) decision.end = { kind: "last" };
+    }
     if (decision.kind === "moved_on" || decision.kind === "nothing") decided?.add(x.id);
     // A run that started nothing while reviewers are asked was waiting for them: the row's own line says who.
     if (decision.kind === "nothing" && x.inReview) continue;

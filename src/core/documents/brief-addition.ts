@@ -45,11 +45,24 @@ export async function briefAdditionOf(
     const h = input.handoff;
     if (!h?.firstAgent) return NONE;
     const stage = await liveStage(db, input.documentId, h);
-    if (stage)
+    if (stage) {
+      // "An earlier version" only when one exists (#721 R15 2.4).
+      const current =
+        stage.from === null
+          ? (
+              await db.document.findUnique({
+                where: { id: input.documentId },
+                select: { currentVersion: { select: { number: true } } },
+              })
+            )?.currentVersion?.number
+          : undefined;
       return {
-        addToBrief: stage.rebuilding ? briefRebuildingText(stage.label) : briefEditHoldText(stage.label, stage.from),
+        addToBrief: stage.rebuilding
+          ? briefRebuildingText(stage.label)
+          : briefEditHoldText(stage.label, stage.from, current),
         handAgainAfterEdit: null,
       };
+    }
     const version = await finishVersion(db, h.finishedEventId);
     return version === null
       ? NONE
@@ -68,7 +81,8 @@ export async function briefAdditionOf(
       select: { currentVersion: { select: { number: true } } },
     });
     const n = current?.currentVersion?.number;
-    if (n !== undefined) return { addToBrief: null, handAgainAfterEdit: briefHeldDraftText(stage.label, n) };
+    if (n !== undefined)
+      return { addToBrief: null, handAgainAfterEdit: briefHeldDraftText(stage.label, n, stage.from) };
   }
   const version = await finishVersion(db, h.finishedEventId);
   return version === null

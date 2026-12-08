@@ -430,6 +430,7 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
         lateChange,
       forced: view.forced !== null,
       inLoop: !!view.set,
+      lastStage: view.routing?.lastStage === true,
     });
     if (changeLine && !view.forced) lines.push(changeLine);
     if (until) lines.push(until);

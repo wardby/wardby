@@ -105,7 +105,8 @@ Under a routed set's row, one line says what its router last decided, in the sam
 - **Moved on: the Critique is being written.** while the agent the router started writes the next stage, then **Moved on: the Critique is written.** once it has.
 - **Sent back: a new version is being written.**
 - **Sent to the team.** when the router started an agent that has written nothing yet.
-- **Choosing what starts next…** while its run is going or about to start (the minute after the last verdict). Never while a document of the set is on hold, which waits on its owner.
+- **_router_ starts in about a minute.** in the minute after the last verdict, as the document's Review panel says, then **Choosing what starts next…** while its run is going. Never while a document of the set is on hold, which waits on its owner.
+- **Last stage: the project is done. Nothing else will ask you.** when the router started nothing after the loop's last stage, the same words as the document's Routing log.
 - **Nothing started after this.** only once that run has ended. It is left out while reviewers still owe a verdict: the row names them.
 - **Last stage: the project is done. Nothing else will ask you.** on the last stage of the router's loop.
 - **Stopped by <person>.** when a person stopped the work: never said as the router's decision.
@@ -113,6 +114,7 @@ Under a routed set's row, one line says what its router last decided, in the sam
 The line is about the work and the people. Which agent the router started is in the document's Routing details.
 
 - Once the work is stopped or marked done, the line never says the router is deciding, even while its stopped run is still ending: nothing more starts from it.
+- Once the router has started an agent, the working line and the document's Routing log both name that agent's stage, even while the router's own run is still ending: neither goes back to "Choosing what starts next…".
 
 ### Waiting age
 

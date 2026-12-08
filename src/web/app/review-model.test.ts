@@ -33,6 +33,8 @@ import {
   REVIEWED_CHANGES,
   reviewedApproved,
   reviewerMayUnlock,
+  changeWindowOpen,
+  APPROVED_CHANGE_WINDOW_TEXT,
   lockBannerText,
   lockWord,
   badgeText,
@@ -602,6 +604,46 @@ describe("lockBannerText", () => {
     expect(reviewerMayUnlock({ ...base, can: { ...base.can, review: false } })).toBe(false);
     expect(reviewerMayUnlock({ ...base, forced: {} } as typeof base)).toBe(false);
     expect(reviewerMayUnlock({ ...base, state: "in_review" })).toBe(false);
+    // The loop's last stage: nothing comes after it to unlock for (#721 R15 1.2).
+    expect(reviewerMayUnlock({ ...base, routing: { lastStage: true } } as unknown as typeof base)).toBe(false);
+  });
+
+  it("while the change window is open an approved document reads changeable, never locked (#721 R15 2.2)", () => {
+    const base = {
+      state: "approved",
+      forced: null,
+      acceptedByAgent: null,
+      can: { review: true, reopen: false },
+      routing: { lastVerdict: { settling: true, mine: true } },
+    } as unknown as Parameters<typeof changeWindowOpen>[0];
+    expect(changeWindowOpen(base)).toBe(true);
+    // Read from the server: the router has started (no longer settling), the last stage, a force approval.
+    expect(
+      changeWindowOpen({ ...base, routing: { lastVerdict: { settling: false, mine: true } } } as typeof base),
+    ).toBe(false);
+    expect(
+      changeWindowOpen({ ...base, routing: { lastStage: true, lastVerdict: { settling: true } } } as typeof base),
+    ).toBe(false);
+    expect(changeWindowOpen({ ...base, forced: {} } as typeof base)).toBe(false);
+    expect(changeWindowOpen({ ...base, can: { review: false, reopen: false } } as typeof base)).toBe(false);
+    expect(APPROVED_CHANGE_WINDOW_TEXT).toBe("Approved · you can change this until the next stage starts.");
+    const b = lockBannerText({
+      state: "approved",
+      version: 5,
+      canAct: false,
+      agentName: null,
+      reviewerMayUnlock: true,
+      changeWindowOpen: true,
+    });
+    expect(b).toEqual({ text: "Approved (v5) · you can change this until the next stage starts.", action: null });
+    expect(b?.text).not.toMatch(/locked/u);
+    // A person who can reopen keeps the way out, with the same words.
+    expect(
+      lockBannerText({ state: "approved", version: 5, canAct: true, agentName: null, changeWindowOpen: true }),
+    ).toEqual({
+      text: "Approved (v5) · you can change this until the next stage starts.",
+      action: { kind: "reopen", label: "Reopen for review", after: " to make changes." },
+    });
   });
 
   it("the Your review card says where a given verdict stands", () => {

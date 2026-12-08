@@ -253,7 +253,7 @@ export interface ReviewPayload {
     sentence: string | null;
     super: string;
     outcome: string | null;
-    /** Its colour as a kind (#721 R16 SC3); absent when the server gives none. */
+    /** Its colour (#721 R15 SC3): the pill, the banner's dot and the card read this. Older servers leave it out. */
     tone?: "approved" | "review" | "changes" | "draft" | "ended" | "attention";
   };
   /** Reject on an approved loop document: until when it is offered (#721 R8-3). Older servers leave it out. */
@@ -358,6 +358,8 @@ export interface ReviewPayload {
     keptFinishes?: string[];
     /** What usually follows in its router's loop (#721 change 7 item 7); null or absent without one. */
     usuallyNext?: string | null;
+    /** The loop's last stage (#721 R15 1.2). */
+    lastStage?: true;
     /** A finished alternative's event whose job carried its finish (its own, or the group's completing finish). */
     finishJobEventId?: string | null;
     /** The server's clock when the view was read. */

@@ -81,6 +81,7 @@ import {
   doThisAfterText,
   dependentHoldText,
   routerDecidingNowText,
+  stateTone,
 } from "../../core/work/state.js";
 import {
   ADD_TO_BRIEF_TEXT,
@@ -111,8 +112,9 @@ function badgeChip(r: ReviewPayload): HTMLSpanElement {
   const handed = r.state === "finished" && r.routing?.handoff ? (r.stateLine?.sentence ?? null) : undefined;
   const detail = handed !== undefined ? handed : stateBadgeDetail(r.state, r.acceptedByAgent);
   const text = badgeText(r);
-  const tone = r.stateLine?.tone;
-  const chip = detailBadge(`chip review-chip state-${r.state}${tone ? ` tone-${tone}` : ""}`, text, detail);
+  // Its colour is the state line's (#721 R15 SC3): a hand-off that started nothing is amber, never Finished's green.
+  const tone = r.stateLine?.tone ?? stateTone(r.state);
+  const chip = detailBadge(`chip review-chip state-${r.state} tone-${tone}`, text, detail);
   if (!detail) chip.title = text;
   return chip;
 }
@@ -142,6 +144,8 @@ import {
   showAllReviewersText,
   redoAskedText,
   ASK_TO_UNLOCK_BELOW,
+  APPROVED_CHANGE_WINDOW_TEXT,
+  changeWindowOpen,
   reviewerMayUnlock,
   askToReopen,
   REJECT_EXPLAIN,
@@ -432,6 +436,7 @@ export class ReviewPanel {
       declinedBy: r.declinedBy ?? null,
       acceptedByAgent: r.acceptedByAgent ?? null,
       reviewerMayUnlock: reviewerMayUnlock(r),
+      changeWindowOpen: changeWindowOpen(r),
       replacedBy: r.state === "replaced" ? (r.replacedBy ?? null) : null,
       ...(r.workEnded ? { workEnded: r.workEnded } : {}),
       ...(r.workRebuilt ? { rebuilt: true } : {}),
@@ -547,9 +552,7 @@ export class ReviewPanel {
     const { banner } = this.host;
     clear(banner);
     // Ended work's class (critic round 13): its dot reads as stopped or done, never as the review state it ended in.
-    // The state line's tone, when it gives one (#721 R16 SC3, 4.1): its colour from the state, never from its words.
-    const tone = r.stateLine?.tone;
-    banner.className = `review-banner state-${r.state}${r.workEnded ? ` work-${r.workEnded}` : ""}${tone ? ` tone-${tone}` : ""}`;
+    banner.className = `review-banner state-${r.state} tone-${r.stateLine?.tone ?? stateTone(r.state)}${r.workEnded ? ` work-${r.workEnded}` : ""}`;
     // The state's length (the pill's first part), for its floor in a narrow top bar (styles.css): never cut.
     const parts = pillParts(r);
     banner.style.setProperty("--status-ch", String(parts[0]?.length ?? 0));
@@ -940,6 +943,7 @@ export class ReviewPanel {
         started: this.lateNow() || (isLockedState(r.state) && r.routing?.lastVerdict?.settling !== true),
         forced: r.forced !== null,
         inLoop: !!r.set,
+        lastStage: r.routing?.lastStage === true,
       });
       if (until) box.append(h("p", { class: "rv-change-until muted" }, until));
     }
@@ -1335,7 +1339,16 @@ export class ReviewPanel {
         else if (r.routing?.router && (lastVerdict?.started || lastVerdict?.queued) && !r.forced)
           lines.push(text(decided ?? `${r.routing.router.name} decides what comes next.`));
         lines.push(
-          text(can.reopen ? "Nothing to do here." : reviewerMayUnlock(r) ? ASK_TO_UNLOCK_BELOW : ASK_TO_REOPEN),
+          text(
+            // While the change window is open (#721 R15 2.2): changeable, never "locked" beside "You can change this".
+            changeWindowOpen(r)
+              ? APPROVED_CHANGE_WINDOW_TEXT
+              : can.reopen
+                ? "Nothing to do here."
+                : reviewerMayUnlock(r)
+                  ? ASK_TO_UNLOCK_BELOW
+                  : ASK_TO_REOPEN,
+          ),
         );
         return card("done", "Accepted", ...lines);
       }
@@ -1347,7 +1360,8 @@ export class ReviewPanel {
         if (hand) {
           if (by && this.handoffLines(by).pending) this.watchRouting(by.id);
           return card(
-            hand.nothing ? "wait" : "done",
+            // Its mark from the state line's tone (#721 R16 4.1): amber attention waits on the owner.
+            r.stateLine?.tone === "attention" ? "wait" : "done",
             r.stateLine?.label ?? handedToLabel(hand.router),
             text(`Finished v${r.currentVersion}${by ? ` by ${by.actorName}` : ""}, without review.`),
             by?.note ? text(`Note: “${by.note}”`) : null,
@@ -1998,7 +2012,7 @@ export class ReviewPanel {
     append(
       form,
       h("h3", {}, title),
-      h("p", {}, finishProjectRunningText(stage, current?.briefVersion ?? null)),
+      h("p", {}, finishProjectRunningText(stage, current?.briefVersion ?? null, v)),
       choice(
         keepGoingText(stage, current?.briefVersion ?? null, v),
         this.button(KEEP_GOING_TEXT, () => finish("keep"), "primary", "finish"),

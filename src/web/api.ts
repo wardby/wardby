@@ -17,7 +17,10 @@ import { briefCurrentStage, routedEver, stageAfter, type StageAfter } from "../c
 import { briefFeatureNameOf, briefOfSet } from "../core/work/feature-names.js";
 import { readableSetName } from "../core/work/stage-title.js";
 import { draftPartOf, partOfTitle } from "../core/documents/draft-part-of.js";
-import { listedStateMarks } from "../core/documents/state-facts.js";
+import { handoffFacts, listedStateMarks } from "../core/documents/state-facts.js";
+import { briefHandoffs } from "../core/documents/brief-handoff.js";
+import { withProjectEnd } from "../core/documents/brief-project-end.js";
+import { documentStateLine, type StateTone } from "../core/work/state.js";
 import { planSetIsReport } from "../core/plans/report.js";
 import type { ServerResponse } from "node:http";
 import { atLeast } from "../core/grants.js";
@@ -222,7 +225,7 @@ export async function documentPayload(
   const brief = member && document.setId ? await briefOfSet(deps.db, document.setId, viewer) : null;
   const basedOn = brief && brief.id !== documentId ? brief : null;
   if (basedOn && plan?.planSet && !plan.planSet.asInput)
-    plan.planSet = await withBriefInput(deps, plan.planSet, basedOn);
+    plan.planSet = await withBriefInput(deps, plan.planSet, basedOn, viewer);
   // A document's next stage (#721 E6, R7-5), closed or reopened: the stage it was carried into, else the first stage
   // written from it that the viewer reads.
   // Read from what its router started (#721 R8-1); a chain people built with no router keeps the link rule.
@@ -306,6 +309,32 @@ async function nextStageOf(
 }
 
 /**
+ * A finished brief among a rail's inputs whose project has ended reads the project page's end, as the brief's own page
+ * does (#721 R15 2.3), never "Handed off · <stage> started". The list words know no viewer, so it is read here and
+ * set into `labels`.
+ */
+async function endedBriefLabels(
+  deps: WebDeps,
+  rows: readonly { id: string; setId: string | null; reviewState: string; planSetId: string | null }[],
+  viewer: Viewer,
+  labels: Map<string, string>,
+  tones: Map<string, StateTone>,
+): Promise<void> {
+  const finished = rows.filter((d) => d.reviewState === "finished" && d.setId === null && d.planSetId === null);
+  if (!finished.length) return;
+  const handoffs = await briefHandoffs(
+    deps.db,
+    finished.map((d) => ({ id: d.id, reviewState: "finished", setId: null, planSetId: null })),
+  );
+  for (const [id, handoff] of handoffs)
+    if ((await withProjectEnd(deps.db, handoff, viewer, deps.cipher)).projectDone) {
+      const line = documentStateLine({ state: "finished", handoff: handoffFacts(handoff) });
+      labels.set(id, line.label);
+      tones.set(id, line.tone);
+    }
+}
+
+/**
  * The rail's inputs with the brief the work started from (#721 E11), first, on every stage of its chain: the stages
  * after the first link to the stage before, not to the brief. Kept as it is when the brief is already listed.
  */
@@ -313,15 +342,17 @@ async function withBriefInput(
   deps: WebDeps,
   planSet: PlanSetPayload,
   brief: { id: string; title: string },
+  viewer: Viewer,
 ): Promise<PlanSetPayload> {
   const inputs = planSet.inputs ?? [];
   if (inputs.some((d) => d.id === brief.id) || planSet.documents.some((d) => d.id === brief.id)) return planSet;
   const row = await deps.db.document.findUnique({
     where: { id: brief.id },
-    select: { setId: true, reviewState: true },
+    select: { setId: true, reviewState: true, planSetId: true },
   });
   if (!row) return planSet;
   const marks = await listedStateMarks(deps.db, [{ id: brief.id, setId: row.setId, state: row.reviewState }]);
+  await endedBriefLabels(deps, [{ id: brief.id, ...row }], viewer, marks.labels, marks.tones);
   return {
     ...planSet,
     inputs: [
@@ -334,6 +365,7 @@ async function withBriefInput(
         ...(marks.changesWaiting.has(brief.id) ? { changesWaiting: true as const } : {}),
         ...(marks.carried.has(brief.id) ? { carried: true as const } : {}),
         ...(marks.labels.has(brief.id) ? { stateLabel: marks.labels.get(brief.id)! } : {}),
+        ...(marks.tones.has(brief.id) ? { stateTone: marks.tones.get(brief.id)! } : {}),
       },
       ...inputs,
     ],
@@ -492,12 +524,13 @@ async function barInputs(
   // The list words every rail uses (#721 WS, FR1): each input with its own set.
   const rows = await deps.db.document.findMany({
     where: { id: { in: inputs.map((d) => d.id) } },
-    select: { id: true, setId: true, reviewState: true },
+    select: { id: true, setId: true, reviewState: true, planSetId: true },
   });
   const marks = await listedStateMarks(
     deps.db,
     rows.map((d) => ({ id: d.id, setId: d.setId, state: d.reviewState })),
   );
+  await endedBriefLabels(deps, rows, viewer, marks.labels, marks.tones);
   return {
     inputs: inputs.map((d) => ({
       ...d,
@@ -505,6 +538,7 @@ async function barInputs(
       ...(marks.changesWaiting.has(d.id) ? { changesWaiting: true as const } : {}),
       ...(marks.carried.has(d.id) ? { carried: true as const } : {}),
       ...(marks.labels.has(d.id) ? { stateLabel: marks.labels.get(d.id)! } : {}),
+      ...(marks.tones.has(d.id) ? { stateTone: marks.tones.get(d.id)! } : {}),
     })),
   };
 }
@@ -533,6 +567,7 @@ async function markChangesWaiting(
     ...(marks.changesWaiting.has(d.id) ? { changesWaiting: true as const } : {}),
     ...(marks.carried.has(d.id) ? { carried: true as const } : {}),
     ...(marks.labels.has(d.id) ? { stateLabel: marks.labels.get(d.id)! } : {}),
+    ...(marks.tones.has(d.id) ? { stateTone: marks.tones.get(d.id)! } : {}),
   }));
 }
 
@@ -676,6 +711,8 @@ export function reviewJson(view: ReviewView) {
           ...(view.routing.redoneFinishes ? { redoneFinishes: view.routing.redoneFinishes } : {}),
           // What usually follows in its router's loop (redacted against the router's secret values; null without).
           usuallyNext: view.routing.usuallyNext,
+          // The loop's last stage (#721 R15 1.2): no unlock, no "until the next stage starts".
+          ...(view.routing.lastStage ? { lastStage: true as const } : {}),
           finishJobEventId: view.routing.finishJobEventId,
           now: view.routing.now.toISOString(),
           lastVerdict: view.routing.lastVerdict,

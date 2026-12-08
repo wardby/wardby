@@ -1,5 +1,11 @@
 /** Review wording for the page (spec "Page"): pure, so it is unit-tested without a DOM. */
-import { IN_REVIEW_LEAD, namesText, REVIEW_AS_IS_EVENT_TEXT, REWRITE_EVENT_TEXT } from "../../core/work/state.js";
+import {
+  IN_REVIEW_LEAD,
+  namesText,
+  REVIEW_AS_IS_EVENT_TEXT,
+  REWRITE_EVENT_TEXT,
+  verdictWord,
+} from "../../core/work/state.js";
 import { NO_VERDICT_ENDED_TEXT } from "../../core/documents/reviewer-chip.js";
 import { optionFamily, optionGroup } from "../../core/documents/option-family.js";
 import { WORK_STATE_LABELS } from "../../core/documents/review-state.js";
@@ -452,8 +458,28 @@ export const ASK_TO_REOPEN = askToReopen(stateText("approved", null));
 /** A named reviewer's own Request changes unlocks an accepted document (not a force approval or an agent's close). */
 const UNLOCK_TAIL = "or ask someone who can edit it to reopen it.";
 export const ASK_TO_UNLOCK_BELOW = `${stateText("approved", null)} and locked. Request changes below to unlock it, ${UNLOCK_TAIL}`;
+/**
+ * The change window (#721 R15 2.2), read from the server: an approved document whose router has not started yet
+ * (routing.lastVerdict.settling), not the loop's last stage, not force- or agent-approved, seen by one of its reviewers.
+ * While it is open the page says the verdict can change, never "locked".
+ */
+export const changeWindowOpen = (r: ReviewPayload): boolean =>
+  r.state === "approved" &&
+  r.can.review &&
+  r.forced === null &&
+  !r.acceptedByAgent &&
+  r.routing?.lastVerdict?.settling === true &&
+  r.routing?.lastStage !== true;
+const CHANGE_WINDOW_TAIL = "you can change this until the next stage starts.";
+export const APPROVED_CHANGE_WINDOW_TEXT = `${verdictWord("approved")} · ${CHANGE_WINDOW_TAIL}`;
 export const reviewerMayUnlock = (r: ReviewPayload): boolean =>
-  r.state === "approved" && r.can.review && !r.can.reopen && r.forced === null && !r.acceptedByAgent;
+  r.state === "approved" &&
+  r.can.review &&
+  !r.can.reopen &&
+  r.forced === null &&
+  !r.acceptedByAgent &&
+  // The loop's last stage: nothing comes after it, so there is nothing to unlock it for (#721 R15 1.2).
+  r.routing?.lastStage !== true;
 
 // The Review tab's card once the viewer has given a verdict on the current version: the after-verdict wording lives in core (work/state.ts afterVerdictText), shared with review_document.
 export { REVIEWED_CHANGES, reviewedApproved } from "../../core/work/state.js";
@@ -480,7 +506,14 @@ export function lockBannerText(i: {
   workEnded?: "stopped" | "completed";
   /** Stopped by a redo: being built again. */
   rebuilt?: boolean;
+  /** The change window is open (changeWindowOpen): it reads changeable, never locked (#721 R15 2.2). */
+  changeWindowOpen?: boolean;
 }): { text: string; action: { kind: "reopen" | "unarchive" | "changes"; label: string; after: string } | null } | null {
+  if (i.changeWindowOpen && i.state === "approved" && !i.workEnded)
+    return {
+      text: `${verdictWord("approved")} (v${i.version}) · ${CHANGE_WINDOW_TAIL}`,
+      action: i.canAct ? { kind: "reopen", label: "Reopen for review", after: " to make changes." } : null,
+    };
   if (i.workEnded && i.state !== "archived")
     return { text: i.rebuilt ? REBUILT_BANNER_TEXT : workEndedBannerText(i.workEnded), action: null };
   if (!isLockedState(i.state)) return null;
