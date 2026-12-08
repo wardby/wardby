@@ -239,6 +239,27 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
       sub: "",
     });
     expect(project?.strip.stages.some((st) => st.setId === setId)).toBe(true);
+    // The brief's stage links to it like every other stage (#721 R16 P4), for its owner and for a reviewer who reads it.
+    expect(project?.strip.stages[0].href).toBe(`/d/${id}`);
+    const grantRead = (documentId: string) =>
+      db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: documentId,
+          granteeKind: "principal",
+          granteePrincipalId: other,
+          granteeKey: `principal:${other}`,
+          level: "comment",
+        },
+      });
+    await grantRead(overview);
+    const unread = await getProject(db, other, { work: setId }, cipher);
+    // Someone who cannot read the brief: its place and mark, never its link.
+    expect(unread?.strip.stages[0]).toMatchObject({ label: "Brief", href: null });
+    await grantRead(id);
+    const read = await getProject(db, other, { work: setId }, cipher);
+    expect(read?.strip.stages[0]).toMatchObject({ label: "Brief", href: `/d/${id}` });
+    await db.resourceGrant.deleteMany({ where: { granteePrincipalId: other } });
     list = await waiting();
     const moving = list.summary!.moving.find((m) => m.id === setId);
     expect(moving?.name).toBe(`loyalty ${s}`);
