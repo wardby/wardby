@@ -8,10 +8,11 @@
  */
 import type { PrismaClient } from "#prisma";
 import { liveAgentWhere } from "../live-agent.js";
+import { principalNames } from "../documents/comments.js";
 import { DOCUMENT_ON_HOLD_OUTCOME, documentHolds } from "../documents/hold.js";
 import {
   decisionText,
-  nextLoopStage,
+  decisionEnd,
   routerDecidingNowText,
   routerDecisionOf,
   routerHeldText,
@@ -45,7 +46,7 @@ export async function setDecisions(
   const [endedRows, pending] = await Promise.all([
     db.documentSet.findMany({
       where: { id: { in: setIds }, workState: { in: ["stopped", "completed"] } },
-      select: { id: true },
+      select: { id: true, workState: true, workStateById: true },
     }),
     routerPendingOnSets(db, setIds),
   ]);
@@ -127,6 +128,10 @@ export async function setDecisions(
       x.stage,
     ]),
   );
+  // Who stopped or marked done each ended set, named on its line as on the Routing log (decisionEnd).
+  const enders = [...new Set(endedRows.flatMap((x) => (x.workStateById ? [x.workStateById] : [])))];
+  const enderName = enders.length ? await principalNames(db, enders) : new Map<string, string>();
+  const endOf = new Map(endedRows.map((x) => [x.id, x]));
   const firstChild = new Map<string, (typeof children)[number]>();
   for (const c of children) if (c.parentRunId && !firstChild.has(c.parentRunId)) firstChild.set(c.parentRunId, c);
   const kids = [...firstChild.values()];
@@ -174,14 +179,19 @@ export async function setDecisions(
       waitingFor: [],
     });
     if (decision.kind === "nothing") {
-      const loop = loopOf.get(j.routerAgentId) ?? [];
-      if (loop.length > 0 && nextLoopStage(loop, stageOf.get(x.id) ?? null) === null) decision.end = { kind: "last" };
+      // The one end rule (#721 R15 SC1), the Routing log's own: a person's stop or Mark done, else the last stage.
+      const e = endOf.get(x.id);
+      const end = decisionEnd({
+        workState: e?.workState,
+        by: e?.workStateById ? (enderName.get(e.workStateById) ?? null) : null,
+        loopStages: loopOf.get(j.routerAgentId) ?? [],
+        stage: stageOf.get(x.id) ?? null,
+      });
+      if (end) decision.end = end;
     }
     if (decision.kind === "moved_on" || decision.kind === "nothing") decided?.add(x.id);
     // A run that started nothing while reviewers are asked was waiting for them: the row's own line says who.
     if (decision.kind === "nothing" && x.inReview) continue;
-    // Stopped or finished work: the row's own state says it ended; a run that started nothing adds nothing.
-    if (decision.kind === "nothing" && ended.has(x.id)) continue;
     out.set(x.id, decisionText(router, decision));
   }
   return out;

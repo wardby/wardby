@@ -102,7 +102,9 @@ describe.skipIf(!process.env.DATABASE_URL)("working runs (database)", { timeout:
     await run(router, "running", { parentRunId: started });
     const mark = (await workingOnSets(db, [setId])).get(setId);
     expect(mark?.agentName).toBe(router);
-    expect(mark?.stage).toEqual({ kind: "next", agentName: writer, startedAt, published: false });
+    // The router started the set's own writer, which has written nothing yet: it revises this set, as the Routing log
+    // says "Sent back" (routerDecisionOf writesThis, #721 R15 SC1), never "writing the next stage".
+    expect(mark?.stage).toEqual({ kind: "revising", agentName: writer, startedAt, published: false });
     // The started agent publishes the next document (in another set): the next document exists.
     const nextSet = await newSet();
     await doc(started, nextSet);

@@ -52,6 +52,7 @@ import {
 } from "../review-routing/settle.js";
 import {
   afterVerdictText,
+  decisionEnd,
   decisionText,
   routerDecisionOf,
   documentStateLine,
@@ -2134,9 +2135,9 @@ async function routingView(
         : (await db.document.findUnique({ where: { id }, select: { title: true } }))?.title;
     if (t) heldTitles.set(id, t);
   }
-  // Who stopped this stage's work, named on its decision line ("Stopped by Frank Owner.", #721 R15 1.1).
-  const stoppedBy =
-    set?.workState === "stopped" && set.workStateById
+  // Who stopped or marked done this stage's work, named on its decision line ("Stopped by Frank Owner.", #721 R15 1.1).
+  const endedBy =
+    (set?.workState === "stopped" || set?.workState === "completed") && set.workStateById
       ? ((await principalNames(db, [set.workStateById])).get(set.workStateById) ?? null)
       : null;
   const decide = (j: (typeof jobs)[number], waitingFor: string[]): string | null => {
@@ -2166,8 +2167,8 @@ async function routingView(
     // The tense follows what has happened (#721 R15 1.1, 1.2): written once the started agent has finished; a stop is
     // said as the person's, and the loop's last stage as the end of the project.
     if (decision.kind === "nothing") {
-      if (set?.workState === "stopped") decision.end = { kind: "stopped", by: stoppedBy };
-      else if (loopStages.length > 0 && declaredNext === null) decision.end = { kind: "last" };
+      const end = decisionEnd({ workState: set?.workState, by: endedBy, loopStages, stage: ownStage });
+      if (end) decision.end = end;
     }
     return decisionText(name, decision);
   };

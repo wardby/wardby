@@ -29,6 +29,7 @@ interface RunRow {
   status: string;
   startedAt: Date;
   finishedAt: Date | null;
+  agentId?: string;
   agent: { name: string };
 }
 
@@ -166,10 +167,17 @@ export async function liveOnSets(db: PrismaClient, asked: string[]): Promise<Map
   const setIds = asked.filter((id) => !ended.has(id));
   if (setIds.length === 0) return out;
 
-  const docs = await db.document.findMany({
-    where: { setId: { in: setIds } },
-    select: { id: true, setId: true, updatedAt: true },
-  });
+  const [docs, setRows] = await Promise.all([
+    db.document.findMany({
+      where: { setId: { in: setIds } },
+      select: { id: true, setId: true, updatedAt: true, agentId: true },
+    }),
+    db.documentSet.findMany({ where: { id: { in: setIds } }, select: { id: true, agentId: true } }),
+  ]);
+  // The agents that write each set (its own and its documents'): one the router starts revises it (#721 R15 SC1), the
+  // same test as routerDecisionOf's `writesThis`, until it writes into another set.
+  const writersOf = new Map<string, Set<string>>(setRows.map((x) => [x.id, new Set(x.agentId ? [x.agentId] : [])]));
+  for (const d of docs) if (d.setId && d.agentId) writersOf.get(d.setId)?.add(d.agentId);
   const setOfDoc = new Map<string, string>();
   const lastChange = new Map<string, Date>();
   for (const d of docs) {
@@ -236,7 +244,14 @@ export async function liveOnSets(db: PrismaClient, asked: string[]): Promise<Map
   // A soft-deleted agent's runs give no mark (live-agent.ts: it does not exist for any caller).
   const runs = await db.run.findMany({
     where: { id: { in: [...setsOfRun.keys()] }, agent: LIVE_AGENT },
-    select: { id: true, status: true, startedAt: true, finishedAt: true, agent: { select: { name: true } } },
+    select: {
+      id: true,
+      status: true,
+      startedAt: true,
+      finishedAt: true,
+      agentId: true,
+      agent: { select: { name: true } },
+    },
   });
   const runById = new Map(runs.map((r) => [r.id, r]));
   /** The path from the top of the live run's tree (as loaded) down to it: [top, …, live]. */
@@ -282,6 +297,8 @@ export async function liveOnSets(db: PrismaClient, asked: string[]): Promise<Map
     for (const s of setsOfRun.get(r.id) ?? []) bySet.set(s, [...(bySet.get(s) ?? []), r]);
   }
   const nextRuns = new Map<string, string[]>();
+  // Sets whose started agent is their own writer: revising, unless it has written into another set (moved on).
+  const writerStarted = new Set<string>();
   for (const [setId, rows] of bySet) {
     const live = newest(rows.filter(isLive));
     if (live) {
@@ -291,6 +308,7 @@ export async function liveOnSets(db: PrismaClient, asked: string[]): Promise<Map
         stage: { kind, agentName: named.agent.name, startedAt: named.startedAt, published: false },
       });
       if (kind === "next") nextRuns.set(setId, subtree(named.id));
+      if (kind === "next" && named.agentId && writersOf.get(setId)?.has(named.agentId)) writerStarted.add(setId);
       continue;
     }
     const last = newest(rows);
@@ -314,6 +332,15 @@ export async function liveOnSets(db: PrismaClient, asked: string[]): Promise<Map
     for (const [setId, ids] of nextRuns) {
       const mark = out.get(setId);
       if (mark?.stage && ids.some((id) => wrote.has(id))) mark.stage.published = true;
+    }
+  }
+  // The set's own writer, started by its router, that has written nowhere else: it revises this set (sent back), as the
+  // Routing log says, never "writing the next stage".
+  for (const setId of writerStarted) {
+    const mark = out.get(setId);
+    if (mark?.stage && !mark.stage.published) {
+      mark.stage.kind = "revising";
+      nextRuns.delete(setId);
     }
   }
   return out;

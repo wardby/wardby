@@ -26,20 +26,19 @@ import { loadWork } from "./loader.js";
 import { listWork, type WorkList } from "./rows.js";
 import { getProject, listProjects } from "./projects.js";
 import { stripEndText } from "./strip.js";
-import { allVerdictsInText, ON_HOLD_LABEL, workingStripText } from "./state.js";
+import {
+  decisionText,
+  ON_HOLD_LABEL,
+  routerDecidingNowText,
+  routerStartsSoonText,
+  type RouterDecision,
+} from "./state.js";
 import { setWorkState } from "./work-state.js";
+import { principalNames } from "../documents/comments.js";
 
-/** What a routing phrase says happens now, whatever its words: the fact two surfaces must agree on. */
-const phase = (text: string | null | undefined): string | null => {
-  if (!text) return null;
-  if (/starts in about a minute/u.test(text)) return "soon";
-  if (/Choosing what starts next/u.test(text)) return "deciding";
-  if (/being written|is writing|writing the/u.test(text)) return "writing";
-  if (/is written|was written|wrote/u.test(text)) return "written";
-  if (/started no agent|nothing (more )?starts|started nothing|Nothing started|project is done/u.test(text))
-    return "nothing";
-  return `other: ${text}`;
-};
+/** The strip's state as a kind (working.ts mark), not its words: the settle minute, the router deciding, or a stage. */
+const stripKind = (m: { stage?: { kind: string } | null; settling?: true } | null | undefined): string | null =>
+  m ? (m.settling ? "soon" : (m.stage?.kind ?? "working")) : null;
 
 describe.skipIf(!process.env.DATABASE_URL)(
   "lifecycle matrix: every surface agrees (database)",
@@ -112,10 +111,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
             }
           ).planSet?.inputs?.find((d) => d.id === id)
         : undefined;
-      // The Review panel's settle line (review-ui.ts settleLine), else the Routing log's newest decision.
+      // The Review panel's settle line (review-ui.ts settleLine ends with routerStartsSoonText), else the Routing log's
+      // newest decision.
       const panel =
         view.routing?.lastVerdict?.settling && view.routing.router
-          ? allVerdictsInText([], view.routing.router.name, true)
+          ? routerStartsSoonText(view.routing.router.name)
           : (view.routing?.jobs.find((j) => j.decision)?.decision ?? null);
       return {
         label: {
@@ -130,7 +130,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         sentence: view.stateLine.sentence,
         routing: {
           panel,
-          strip: page.working ? workingStripText(page.working) : null,
+          strip: stripKind(page.working),
           workRow: row?.decision ?? null,
           listWork: mcpRow?.decision ?? null,
         },
@@ -143,16 +143,29 @@ describe.skipIf(!process.env.DATABASE_URL)(
       if (label) expect([...values][0]).toBe(label);
     };
     /**
-     * The routing surfaces say the same thing happens now: one phase among those that speak, and `expected` when given.
-     * The strip may be silent once the next stage is written (nobody works on this set); while the router is about to
-     * start or deciding it must speak.
+     * The routing surfaces say one decision, read as its kind, never matched by words: the panel, the Work row and
+     * list_work give core's own text for `expected` (decisionText, or the settle and deciding lines), and the strip's
+     * mark is one of `strip` (null: silent, once nobody works on this set).
      */
-    const sameRouting = (got: Record<string, string | null>, expected: string | null) => {
-      const phases = Object.fromEntries(Object.entries(got).map(([k, v]) => [k, phase(v)]));
-      const spoken = new Set(Object.values(phases).filter((p) => p !== null));
-      expect(spoken.size <= 1, JSON.stringify(got)).toBe(true);
-      expect([...spoken][0] ?? null, JSON.stringify(got)).toBe(expected);
-      if (expected === "soon" || expected === "deciding") expect(phases.strip, JSON.stringify(got)).toBe(expected);
+    const sameRouting = (
+      got: { panel: string | null; workRow: string | null; listWork: string | null; strip: string | null },
+      expected: RouterDecision | "soon" | null,
+      strip: readonly (string | null)[],
+    ) => {
+      const text =
+        expected === null
+          ? null
+          : expected === "soon"
+            ? routerStartsSoonText(router)
+            : expected.kind === "deciding"
+              ? routerDecidingNowText()
+              : decisionText(router, expected);
+      expect({ panel: got.panel, workRow: got.workRow, listWork: got.listWork }, JSON.stringify(got)).toEqual({
+        panel: text,
+        workRow: text,
+        listWork: text,
+      });
+      expect(strip, JSON.stringify(got)).toContain(got.strip);
     };
     const projectEnd = async (projectId: string) => {
       const page = await getProject(db, owner, { work: projectId }, cipher, asOwner);
@@ -194,7 +207,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       // Row 1: a verdict owed.
       let at = await surfaces(overview, directions, directions);
       agree(at.label, "In review · 0 of 1 verdicts in");
-      sameRouting(at.routing, null);
+      sameRouting(at.routing, null, [null]);
       agree((await surfaces(draft, directions, directions)).label, "Part of Overview");
 
       // Row 2: the last verdict in; the settle minute before its router starts.
@@ -219,7 +232,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
       at = await surfaces(overview, directions, directions);
       agree(at.label);
-      sameRouting(at.routing, "soon");
+      sameRouting(at.routing, "soon", ["soon"]);
 
       // Row 3: the router's run is deciding what starts next.
       const routerRun = (await db.run.create({ data: { agentId: router, status: "running" } })).id;
@@ -229,7 +242,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
       at = await surfaces(overview, directions, directions);
       agree(at.label);
-      sameRouting(at.routing, "deciding");
+      sameRouting(at.routing, { kind: "deciding" }, ["deciding"]);
       // A draft never reads Working while the router decides (1.6).
       agree((await surfaces(draft, directions, directions)).label, "Part of Overview");
 
@@ -266,19 +279,19 @@ describe.skipIf(!process.env.DATABASE_URL)(
       agree((await surfaces(draft, directions, directions)).label, "Carried into Critique");
       at = await surfaces(overview, directions, directions, critique);
       agree(at.label);
-      sameRouting(at.routing, "writing");
+      sameRouting(at.routing, { kind: "moved_on", agent: writer, stage: "Critique" }, ["next", null]);
       // The router's own run is still ending after it started the agent: still not deciding (2.1).
       await db.run.update({ where: { id: routerRun }, data: { status: "succeeded" } });
       at = await surfaces(overview, directions, directions, critique);
       agree(at.label);
-      sameRouting(at.routing, "writing");
+      sameRouting(at.routing, { kind: "moved_on", agent: writer, stage: "Critique" }, ["next", null]);
 
       // Row 5: the Critique is written (its agent finished) and sent for review.
       await db.run.update({ where: { id: child }, data: { status: "succeeded" } });
       await submitForReview(db, cipher, { documentId: critique, viewer: asOwner, reviewers: [reviewer] });
       at = await surfaces(overview, directions, directions, critique);
       agree(at.label);
-      sameRouting(at.routing, "written");
+      sameRouting(at.routing, { kind: "moved_on", agent: writer, stage: "Critique", written: true }, [null]);
       agree((await surfaces(critique, critiqueSet, directions)).label, "In review · 0 of 1 verdicts in");
       expect(at.project?.sets.find((r) => r.id === critiqueSet)?.stopEndsProject).toBe(true);
 
@@ -327,7 +340,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
       const auto = await surfaces(critique, critiqueSet, directions);
       agree(auto.label);
-      sameRouting(auto.routing, "nothing");
+      sameRouting(auto.routing, { kind: "nothing", end: { kind: "last" } }, [null]);
       const autoEnd = await projectEnd(directions);
       expect(autoEnd.page).toBe("Done");
       expect(autoEnd.chip).toBe(autoEnd.page);
@@ -340,10 +353,59 @@ describe.skipIf(!process.env.DATABASE_URL)(
         { target: { work: directions }, state: "completed", viewer: asOwner },
         { runStopper },
       );
-      agree((await surfaces(critique, critiqueSet, directions)).label);
+      const marked = await surfaces(critique, critiqueSet, directions);
+      agree(marked.label);
+      // Its Routing line says how the work ended, from the one end rule (decisionEnd), on every surface.
+      const critiqueState = (await db.documentSet.findUniqueOrThrow({ where: { id: critiqueSet } })).workState;
+      const ownerName = (await principalNames(db, [owner])).get(owner) ?? null;
+      sameRouting(
+        marked.routing,
+        {
+          kind: "nothing",
+          end: critiqueState === "completed" ? { kind: "completed", by: ownerName } : { kind: "last" },
+        },
+        [null],
+      );
       const end = await projectEnd(directions);
       expect(end.page).toBe(end.chip);
       expect(end.page).toMatch(/^(Done|Ended)/u);
+    });
+
+    it("a send-back: the router started the stage's own writer, which has written nothing yet; strip and panel agree (SC1)", async () => {
+      const set = (
+        await db.documentSet.create({
+          data: { agentId: writer, ownerId: owner, name: `lm-sb-${s}`, routerAgentId: router, stage: "Directions" },
+        })
+      ).id;
+      const doc = (
+        await createDocument(db, cipher, {
+          ownerId: owner,
+          title: "Send back",
+          markdown: "# S",
+          agentId: writer,
+          setId: set,
+        })
+      ).id;
+      await submitForReview(db, cipher, { documentId: doc, viewer: asOwner, reviewers: [reviewer] });
+      await reviewDocument(db, cipher, {
+        documentId: doc,
+        viewer: asReviewer,
+        verdict: "request_changes",
+        versionNumber: 1,
+        note: "tighten it",
+      });
+      const event = await db.documentReviewEvent.findFirstOrThrow({
+        where: { documentId: doc, kind: "changes_requested" },
+        orderBy: { createdAt: "desc" },
+      });
+      const run = (await db.run.create({ data: { agentId: router, status: "running" } })).id;
+      await db.reviewJob.create({
+        data: { reviewEventId: event.id, setId: set, routerAgentId: router, routerRunId: run, outcome: "started" },
+      });
+      await db.run.create({ data: { agentId: writer, status: "running", parentRunId: run } });
+      const at = await surfaces(doc, set, set);
+      agree(at.label);
+      sameRouting(at.routing, { kind: "sent_back", agent: writer }, ["revising"]);
     });
 
     it("a stage on hold reads On hold on every surface, and the change that held it reads the same", async () => {

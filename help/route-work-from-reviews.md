@@ -114,7 +114,7 @@ The document's **Review** tab has a **Routing** section: the router (or "No rout
 
 ### The line that says what happened next
 
-Documents, Work rows and `get_document` say what the router's newest run decided in one line about the work and the people, not the agents: **Choosing what starts next…** while it runs, **Moved on: the Critique is being written.** (then **… is written.**), **Sent back: a new version is being written.**, **Nothing started after this.**, **Last stage: the project is done. Nothing else will ask you.**, or **Stopped by <person>.** when a person stopped the work. Which agent the router started is in the document's Routing details. For every form, see the help article work-rows-in-the-browser.
+Documents, Work rows and `get_document` say what the router's newest run decided in one line about the work and the people, not the agents: **Choosing what starts next…** while it runs, **Moved on: the Critique is being written.** (then **… is written.**), **Sent back: a new version is being written.**, **Nothing started after this.**, **Last stage: the project is done. Nothing else will ask you.**, **Stopped by <person>.** when a person stopped the work, or **Marked done by <person>.** when a person marked the project done. One rule picks that end for the Routing log and the Work row alike. Which agent the router started is in the document's Routing details. For every form, see the help article work-rows-in-the-browser.
 
 ## A starting system prompt for a router
 

@@ -1189,7 +1189,27 @@ export type RouterDecision =
    * Nothing started. `end`: why nothing will (#721 R15 1.1, 1.2): this was the loop's last stage, or a person stopped
    * the work (never "the router decided" then).
    */
-  | { kind: "nothing"; end?: { kind: "last" } | { kind: "stopped"; by: string | null } };
+  | { kind: "nothing"; end?: DecisionEnd };
+/** How a router run that started nothing ended its work (decisionEnd): a person's stop or Mark done, or the last stage. */
+export type DecisionEnd =
+  { kind: "last" } | { kind: "stopped"; by: string | null } | { kind: "completed"; by: string | null };
+
+/**
+ * The one rule for the end a run that started nothing reads (#721 R15 SC1), for the Routing log (review.ts) and Work
+ * rows (router-decisions.ts) alike: a person's stop, then a person's Mark done, then the loop's declared last stage.
+ * `by` is the person's display name (null when unknown).
+ */
+export function decisionEnd(i: {
+  workState: string | null | undefined;
+  by: string | null;
+  loopStages: readonly string[];
+  stage: string | null;
+}): DecisionEnd | undefined {
+  if (i.workState === "stopped") return { kind: "stopped", by: i.by };
+  if (i.workState === "completed") return { kind: "completed", by: i.by };
+  if (i.loopStages.length > 0 && nextLoopStage(i.loopStages, i.stage) === null) return { kind: "last" };
+  return undefined;
+}
 
 /**
  * The decision in one line, outcome first and about the work and its people, never the agents (#721 D8: agent names
@@ -1210,6 +1230,7 @@ export function decisionText(_router: string, d: RouterDecision): string {
     case "nothing":
       if (d.end?.kind === "last") return LAST_STAGE_TEXT;
       if (d.end?.kind === "stopped") return d.end.by ? `Stopped by ${d.end.by}.` : "Stopped.";
+      if (d.end?.kind === "completed") return d.end.by ? `Marked done by ${d.end.by}.` : "Marked done.";
       // Said as an outcome (#721 R7-1): nothing comes after this stage. The project's own surfaces then read Done.
       return "Nothing started after this.";
     case "started":
