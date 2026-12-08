@@ -579,9 +579,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await row.locator(".w-meta").textContent()).toMatch(/^Waiting for Ota Other · /);
 
     await server.db.run.update({ where: { id: r.id }, data: { status: "running", startedAt: new Date() } });
-    await expect
-      .poll(() => row.locator(".working").textContent(), { timeout: 10_000 })
-      .toBe(`pm-live-${run} working · 0 min`);
+    await expect.poll(() => row.locator(".working").textContent(), { timeout: 10_000 }).toBe("Being written · 0 min");
     await server.db.run.update({ where: { id: r.id }, data: { status: "succeeded", finishedAt: new Date() } });
     await expect.poll(() => row.locator(".working").count(), { timeout: 10_000 }).toBe(0);
     await p.context().close();
