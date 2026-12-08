@@ -1283,6 +1283,44 @@ describe("ReviewPanel: review states", () => {
     expect(panel.textContent).toContain("Handed off · Directions started");
   });
 
+  it("Too late stays on the page once shown, until dismissed, when Stop the work… goes (#721 R16 P8)", () => {
+    const handoff = {
+      router: "feature-router",
+      routerRunId: "run-1",
+      started: null as { setId: string; stage: string } | null,
+      nothing: false,
+      agent: { name: "loop-explorer" } as { name: string } | null,
+    };
+    const working = {
+      ...payload(2),
+      state: "finished" as const,
+      reviewers: [],
+      routing: { router: { id: "rt", name: "feature-router" }, jobs: [], handoff },
+      can: { ...payload(2).can, review: false, takeBack: false, stopHandoff: true },
+      takeBackTooLate: "Too late to take back: loop-explorer is already working.",
+    };
+    const { panel, p } = mountPanel(working);
+    expect(panel.textContent).toContain("Too late to take back: loop-explorer is already working.");
+    expect(button(panel, "Stop the work…")).toBeDefined();
+    // The work ended: nothing to stop any more, but the reason the take-back went stays, with the server's words.
+    p.apply({
+      ...working,
+      routing: {
+        ...working.routing,
+        handoff: { ...handoff, agent: null, started: { setId: "s", stage: "Directions" } },
+      },
+      can: { ...working.can, stopHandoff: false },
+      takeBackTooLate: "Too late: feature-router already started loop-explorer.",
+    });
+    expect(button(panel, "Stop the work…")).toBeUndefined();
+    expect(panel.textContent).toContain("Too late: feature-router already started loop-explorer.");
+    // Dismiss puts it away for this visit.
+    button(panel, "Dismiss")!.click();
+    expect(panel.textContent).not.toContain("Too late");
+    p.apply({ ...working, can: { ...working.can, stopHandoff: false } });
+    expect(panel.textContent).not.toContain("Too late");
+  });
+
   it("too late to take back: Add to the brief says what an edit does and puts the cursor in the brief (#721 R6-8)", () => {
     const line = addToBriefText({ router: "feature-router", agent: "loop-explorer", version: 1 });
     const editDocument = vi.fn();

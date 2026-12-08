@@ -443,7 +443,8 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     view = await getReviewView(db, x, asOwner, cipher);
     expect(view.can.takeBack).toBe(false);
     expect(view.takeBackTooLate).toBe(tooLateToTakeBackText(writer));
-    // It wrote the first stage (a set with a stage label): no button and no Stop the work…, but the reason stays.
+    // It wrote the first stage (a set with a stage label): no button; Stop the work… stays while that agent still
+    // works (#721 R16 P8: it no longer flashes for the few seconds before the first version), and the reason stays.
     const setX = (
       await db.documentSet.create({
         data: {
@@ -467,6 +468,10 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     view = await getReviewView(db, x, asOwner, cipher);
     expect(view.stateLine.label).toBe("Handed off · Directions started");
     expect(view.can.takeBack).toBe(false);
+    expect(view.can.stopHandoff).toBe(true);
+    // Once the work it started has ended, there is nothing to stop.
+    await db.run.update({ where: { id: childX.id }, data: { status: "succeeded" } });
+    view = await getReviewView(db, x, asOwner, cipher);
     expect(view.can.stopHandoff).toBe(false);
     const line = tooLateRouterStartedText(router, writer);
     expect(line).toBe(`Too late: ${router} already started ${writer}.`);

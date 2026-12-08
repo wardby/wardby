@@ -399,7 +399,9 @@ at a time with **Show all (n)**:
   going, as `stop_run` does), says how many it stopped and how many are still
   going, and leaves the brief finished. Once that agent has written the first
   stage, the Review tab (and `reviewText`) says "Too late: <router> already
-  started <agent>." and the work is stopped from its project.
+  started <agent>."; **Stop the work…** stays for as long as the router's run or
+  a run it started is still going, and after that the work is stopped from its
+  project. A too-late line stays on the page until you dismiss it.
   Once it is too late to take back, the owner is also offered **Add to the
   brief**; the button puts the cursor in the brief. The edit is the brief's own
   new version (a draft again). While the project the brief started is still

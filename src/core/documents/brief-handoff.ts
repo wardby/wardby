@@ -42,6 +42,11 @@ export interface BriefHandoff {
   firstAgent: string | null;
   /** The router's run ended having started no agent: something the brief's owner is asked about. */
   nothing: boolean;
+  /**
+   * The router's run, or a run it started (or one of theirs), is still going (#721 R16 P8): Stop the work… is offered
+   * for as long as there is work to stop, not only until the first version is written.
+   */
+  going?: true;
   /** The finish event this hand-off is for. */
   finishedEventId: string;
   /**
@@ -135,7 +140,7 @@ export async function briefHandoffs(
       ? db.run.findMany({
           where: { parentRunId: { in: runIds } },
           orderBy: [{ startedAt: "asc" }, { id: "asc" }],
-          select: { id: true, parentRunId: true, startedAt: true, agent: { select: { name: true } } },
+          select: { id: true, parentRunId: true, startedAt: true, status: true, agent: { select: { name: true } } },
         })
       : Promise.resolve([]),
     routerIds.length
@@ -147,7 +152,10 @@ export async function briefHandoffs(
   // What the started agents (and their own sub-runs) wrote: the first set is the brief's first stage.
   const childIds = children.map((c) => c.id);
   const grandchildren = childIds.length
-    ? await db.run.findMany({ where: { parentRunId: { in: childIds } }, select: { id: true, parentRunId: true } })
+    ? await db.run.findMany({
+        where: { parentRunId: { in: childIds } },
+        select: { id: true, parentRunId: true, status: true },
+      })
     : [];
   const routerRunOf = new Map<string, string>([
     ...children.map((c) => [c.id, c.parentRunId!] as const),
@@ -198,6 +206,15 @@ export async function briefHandoffs(
     if (!pending && job.outcome !== "started") continue; // a refusal: nothing was handed
     const h = base(name, job.routerAgentId, job.runId, finish.id);
     const kids = job.runId ? children.filter((c) => c.parentRunId === job.runId) : [];
+    if (job.runId) {
+      const kidIds = new Set(kids.map((k) => k.id));
+      if (
+        RUNNING.has(statusOf.get(job.runId) ?? "") ||
+        kids.some((k) => RUNNING.has(k.status)) ||
+        grandchildren.some((g) => g.parentRunId !== null && kidIds.has(g.parentRunId) && RUNNING.has(g.status))
+      )
+        h.going = true;
+    }
     if (job.runId && kids.length > 0) {
       h.firstAgent = kids[0].agent.name;
       h.started = firstSetOf.get(job.runId) ?? null;

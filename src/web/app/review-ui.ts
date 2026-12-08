@@ -354,6 +354,8 @@ export class ReviewPanel {
   private settleAsks = 0;
   /** Take it back was pressed on this page: its "too late" reason is then an answer (#721 R7-6). */
   private takeBackTried = false;
+  /** The too-late line was shown on this page (it then stays), or was dismissed (#721 R16 P8). */
+  private tooLate: "unseen" | "shown" | "dismissed" = "unseen";
 
   constructor(
     private readonly host: ReviewHost,
@@ -1373,7 +1375,8 @@ export class ReviewPanel {
             // (core can.stopHandoff) while that agent still writes.
             // Said only where it answers something (#721 R7-6): after a Take it back was tried, or beside Stop the work…
             // while that agent still writes. Never on a brief the owner opens later, unasked.
-            r.takeBackTooLate && (this.takeBackTried || can.stopHandoff) ? text(r.takeBackTooLate) : null,
+            // Once shown it stays on the page until dismissed (#721 R16 P8), even when Stop the work… goes.
+            this.tooLateLine(r.takeBackTooLate ?? null, this.takeBackTried || can.stopHandoff),
             // Add to the brief (#721 R6-8): the brief's own new version is the way; the button puts the cursor in it.
             can.addToBrief && r.addToBrief ? text(r.addToBrief) : null,
             can.addToBrief && r.addToBrief && this.host.editDocument
@@ -2172,6 +2175,34 @@ export class ReviewPanel {
     );
     form.querySelector("p")?.after(h("ul", { class: "rv-reopen-preview" }, ...lines.map((l) => h("li", {}, l))));
     return form;
+  }
+
+  /**
+   * Why Take it back is gone (core takeBackTooLate), where it answers something (`asked`: after a Take it back was
+   * tried, or beside Stop the work…). Once shown it stays until the person dismisses it (#721 R16 P8), never a flash
+   * of a few seconds while the work moves on; the words are always the server's current ones.
+   */
+  private tooLateLine(line: string | null, asked: boolean): HTMLElement | null {
+    if (!line || this.tooLate === "dismissed" || (!asked && this.tooLate !== "shown")) return null;
+    this.tooLate = "shown";
+    return h(
+      "p",
+      { class: "rv-too-late" },
+      line,
+      " ",
+      h(
+        "button",
+        {
+          type: "button",
+          class: "link",
+          onClick: () => {
+            this.tooLate = "dismissed";
+            this.render();
+          },
+        },
+        "Dismiss",
+      ),
+    );
   }
 
   /** Take it back: refused when the hand-off moved on since the page was read (or its run is not theirs to stop). */
