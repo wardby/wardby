@@ -956,7 +956,7 @@ describe("ReviewPanel: review states", () => {
     expect(tone({ state: "in_review", workEnded: "completed" })).toBe(true);
     // A brief whose project ended has no workEnded: its line's tone says it (cardToneOf), never its label.
     const ended = { label: "Anything", tone: "ended", sentence: null, super: "closed", outcome: null } as const;
-    expect(tone({ state: "approved", stateLine: ended as unknown as ReviewPayload["stateLine"] })).toBe(true);
+    expect(tone({ state: "approved", stateLine: ended })).toBe(true);
     // A plain locked approval keeps the banner's own tint.
     expect(tone({ state: "approved" })).toBe(false);
   });
