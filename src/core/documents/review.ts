@@ -73,6 +73,7 @@ import {
   type StageFromFacts,
   startedNothingNextText,
   rejectWindowText,
+  supersededText,
 } from "../work/state.js";
 import { stageFromOf } from "./stage-from.js";
 import { handoffFacts, listedStateFacts } from "./state-facts.js";
@@ -1818,6 +1819,66 @@ async function reviewerComments(
 /** The review events that open or complete a round: a router run that starts nothing after one was waiting (#721 RL). */
 const ROUND_KINDS = [...SETTLE_KINDS, "submitted", "revised", "updated", "reopened"];
 
+/** The kinds a later action that takes a waiting verdict's place can have (settle.ts stillSettles, hook.ts). */
+const REPLACING_KINDS = [
+  "approved",
+  "changes_requested",
+  "reviewers_changed",
+  "revised",
+  "updated",
+  "rejected",
+  "force_approved",
+  "archived",
+  "reopened",
+  "stopped",
+  "completed",
+  "parked",
+];
+
+/**
+ * For each event id, the next replacing action on the same document after it (its kind and who did it), or nothing.
+ * Derived from the document's own review events, so an older superseded entry reads the same.
+ */
+async function laterActions(
+  db: PrismaClient,
+  eventIds: readonly string[],
+): Promise<Map<string, { kind: string; actor: string | null }>> {
+  const out = new Map<string, { kind: string; actor: string | null }>();
+  if (eventIds.length === 0) return out;
+  const own = await db.documentReviewEvent.findMany({
+    where: { id: { in: [...eventIds] } },
+    select: { id: true, documentId: true, createdAt: true },
+  });
+  if (own.length === 0) return out;
+  const since = new Date(Math.min(...own.map((e) => e.createdAt.getTime())));
+  const later = await db.documentReviewEvent.findMany({
+    where: {
+      documentId: { in: [...new Set(own.map((e) => e.documentId))] },
+      createdAt: { gte: since },
+      kind: { in: REPLACING_KINDS },
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, documentId: true, kind: true, createdAt: true, actorPrincipalId: true },
+  });
+  const names = await principalNames(db, [
+    ...new Set(later.flatMap((e) => (e.actorPrincipalId ? [e.actorPrincipalId] : []))),
+  ]);
+  for (const e of own) {
+    const next = later.find(
+      (x) =>
+        x.documentId === e.documentId &&
+        x.id !== e.id &&
+        (x.createdAt > e.createdAt || (x.createdAt.getTime() === e.createdAt.getTime() && x.id > e.id)),
+    );
+    if (next)
+      out.set(e.id, {
+        kind: next.kind,
+        actor: next.actorPrincipalId ? (names.get(next.actorPrincipalId) ?? null) : null,
+      });
+  }
+  return out;
+}
+
 async function routingView(
   db: PrismaClient,
   documentId: string,
@@ -2127,9 +2188,16 @@ async function routingView(
     (set?.workState === "stopped" || set?.workState === "completed") && set.workStateById
       ? ((await principalNames(db, [set.workStateById])).get(set.workStateById) ?? null)
       : null;
+  // A superseded verdict's entry says which later action took its place (#721 R15 3.8, P6): the next action on the
+  // same document after its own, from the review events (nothing new is stored).
+  const replacedBy = await laterActions(
+    db,
+    jobs.filter((j) => j.outcome === SUPERSEDED).map((j) => j.reviewEventId),
+  );
   const decide = (j: (typeof jobs)[number], waitingFor: string[]): string | null => {
     const name = routers.get(j.routerAgentId)?.name ?? "The router";
     if (j.outcome === DOCUMENT_ON_HOLD_OUTCOME) return heldLines.get(j.id) ?? null;
+    if (j.outcome === SUPERSEDED) return supersededText(replacedBy.get(j.reviewEventId) ?? null);
     if (j.outcome !== "started" && j.outcome !== "combined") return null;
     const kids = j.routerRunId ? (childrenOf.get(j.routerRunId) ?? []) : [];
     const k = kids[0];
@@ -2963,7 +3031,9 @@ export function reviewStateFacts(
         : null,
     withAgent: live?.withAgent ?? null,
     nextAgent: live?.nextAgent ? { ...live.nextAgent, stage: live.nextAgent.stage ?? null } : null,
-    decision: live?.decision ?? view.routing?.jobs.find((j) => j.decision)?.decision ?? null,
+    // The newest run's decision; a superseded entry's line is about the log, never the document's state.
+    decision:
+      live?.decision ?? view.routing?.jobs.find((j) => j.decision && j.outcome !== SUPERSEDED)?.decision ?? null,
     usuallyNext: live?.usuallyNext ?? view.routing?.usuallyNext ?? null,
     changeWindow:
       view.state === "approved" && !view.forced && !view.acceptedByAgent && view.routing?.lastVerdict?.settling === true

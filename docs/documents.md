@@ -2546,8 +2546,12 @@ last reviewer. …"), then "Then the next step is chosen." once it has
 started (see **Verdicts wait for every reviewer** above). The Routing log
 keeps every action: an action whose minute is up reads "Routing…" until its
 router run starts, and a waiting action replaced by a later one before its
-minute was up stays as "Not started: a later action on this document took its
-place." Replaced actions do not count toward the log's 20 newest entries. An
+minute was up stays, saying which action took its place ("Not started:
+<reviewer>'s request for changes took its place.", "Not started: a new version
+took its place."). An action whose router was gone when its minute was up reads
+"Not routed: there was no router to start when its minute was up." (job outcome
+`router_gone`); `get_document`'s `Routing:` line gives a refusal in the same
+words. Replaced actions do not count toward the log's 20 newest entries. An
 entry's decision line can still move on while the agents it started work.
 
 ## Agent levels and gate tiers

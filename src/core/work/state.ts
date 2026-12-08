@@ -1663,6 +1663,48 @@ export function rewriteThreadBody(h: {
  */
 export const ROUTING_SUPERSEDED = "Not started: a later action on this document took its place.";
 
+/** The later action, in words, by its review event kind (#721 R15 3.8, P6): what took a waiting verdict's place. */
+const LATER_ACTION: Partial<Record<string, string>> = {
+  approved: "approval",
+  changes_requested: "request for changes",
+  reviewers_changed: "change of reviewers",
+  rejected: "reject",
+  force_approved: "force approval",
+  archived: "archive",
+  reopened: "reopen",
+  stopped: "stop",
+  completed: "Mark done",
+  parked: "park",
+};
+/**
+ * Which later action took a waiting verdict's place, said by who did it when known: "Not started: Lee's request for
+ * changes took its place.", "Not started: a new version took its place.". Without one, ROUTING_SUPERSEDED.
+ */
+export function supersededText(by: { kind: string; actor: string | null } | null): string {
+  if (!by) return ROUTING_SUPERSEDED;
+  if (by.kind === "revised" || by.kind === "updated") return "Not started: a new version took its place.";
+  const what = LATER_ACTION[by.kind];
+  if (!what) return ROUTING_SUPERSEDED;
+  return by.actor
+    ? `Not started: ${by.actor}'s ${what} took its place.`
+    : `Not started: a later ${what} took its place.`;
+}
+
+/**
+ * A job's refusal outcome in plain words, one wording for the page's Routing log and MCP (#721 R15 SC6: moved from the
+ * web). `router_gone`: its settle minute ended but the router was no longer there to start.
+ */
+export const ROUTING_REFUSAL_TEXT: Readonly<Record<string, string>> = {
+  review_route_limit: "Stopped: this decision started the most agents its router allows.",
+  review_router_invalid: "Not routed: the router is no longer a router.",
+  run_refused: "Not routed: the router's run was refused (budget).",
+  run_failed: "Not routed: the router's run failed to start.",
+  route_failed: "Not routed: something went wrong starting the router.",
+  taken_back: "Not routed: its owner took it back before the router started anything.",
+  router_gone: "Not routed: there was no router to start when its minute was up.",
+  superseded: ROUTING_SUPERSEDED,
+};
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The document page and its review panel (#721 fix round, builder 1): findable or explained in place. One wording for
 // the page and, where it applies, MCP (review_document, get_document).

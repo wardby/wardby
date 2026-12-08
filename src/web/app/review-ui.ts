@@ -46,7 +46,7 @@ import {
   REJECT_MEANING_TEXT,
   routerNextText,
   routerStartsSoonText,
-  ROUTING_SUPERSEDED,
+  ROUTING_REFUSAL_TEXT,
   afterVerdictText,
   allVerdictsInText,
   earlierNoteText,
@@ -185,17 +185,8 @@ import {
   verdictControls,
 } from "./review-model.js";
 
-/** A job's refusal code in plain words. */
-const ROUTING_REFUSAL: Record<string, string> = {
-  review_route_limit: "Stopped: this decision started the most agents its router allows.",
-  review_router_invalid: "Not routed: the router is no longer a router.",
-  run_refused: "Not routed: the router's run was refused (budget).",
-  run_failed: "Not routed: the router's run failed to start.",
-  route_failed: "Not routed: something went wrong starting the router.",
-  taken_back: "Not routed: its owner took it back before the router started anything.",
-  // A settling verdict a later action replaced before its minute was up (#721 E8): it stays in the log, settled.
-  superseded: ROUTING_SUPERSEDED,
-};
+/** A job's refusal code in plain words: core's one wording, also MCP's (#721 R15 SC6). */
+const ROUTING_REFUSAL = ROUTING_REFUSAL_TEXT;
 
 /** The Routing log's heading, which "See what <router> did" brings into view. */
 const ROUTING_HEADING_ID = "rv-routing";

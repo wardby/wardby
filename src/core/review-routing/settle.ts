@@ -19,6 +19,8 @@ export const SETTLE_LEASE_MS = 5 * 60 * 1000;
 export const SETTLING = "settling";
 export const AWAITING_VERDICTS = "awaiting_verdicts";
 export const SUPERSEDED = "superseded";
+/** A settled job whose router was gone when its minute was up (hook.ts): not a later action's doing (#721 R15 P6). */
+export const ROUTER_GONE = "router_gone";
 /** A settling job the leader took (takeSettledJobs) and is routing now; reclaimed once its lease (settleUntil) ends. */
 export const SETTLE_LEASED = "settle_leased";
 

@@ -1,3 +1,4 @@
+import { SUPERSEDED } from "../../core/review-routing/settle.js";
 import { REBUILT_BANNER_TEXT, rebuiltFromText } from "../../core/documents/brief-addition-words.js";
 import { inputsAgentCouldNotOpen } from "../../core/documents/input-reach.js";
 import { finishBrief } from "../../core/documents/start-over.js";
@@ -19,6 +20,7 @@ import {
   REJECT_MEANING_TEXT,
   routerNextText,
   verdictMeaningText,
+  ROUTING_REFUSAL_TEXT,
 } from "../../core/work/state.js";
 import type { PrismaClient } from "#prisma";
 import type { WardbyMcpServer } from "../server.js";
@@ -475,7 +477,11 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = [], opts:
     }
   }
   // What the newest router run decided (#721 change 7 item 6), from what it did: the Routing log's line.
-  const decision = view.routing?.jobs.find((j) => j.decision)?.decision;
+  // A refusal says why in the page's words (core ROUTING_REFUSAL_TEXT); a superseded entry is the log's, not the line.
+  const newest = view.routing?.jobs.find(
+    (j) => j.outcome !== SUPERSEDED && (j.decision || (j.outcome && ROUTING_REFUSAL_TEXT[j.outcome])),
+  );
+  const decision = newest ? (newest.decision ?? (newest.outcome ? ROUTING_REFUSAL_TEXT[newest.outcome] : null)) : null;
   if (decision) lines.push(`Routing: ${decision}`);
   return {
     // The one state line in structure (#721 change 7): read state.label first. outcome "carried" is a stage the loop

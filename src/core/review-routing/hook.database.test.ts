@@ -366,12 +366,13 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       expect((await db.reviewJob.findUniqueOrThrow({ where: { id: first.id } })).outcome).toBe("superseded");
       const second = await jobOf(id, "changes_requested");
       expect(second.outcome).toBe("settling");
-      // routing_log_only_grows (#721 E8): a superseded verdict's job stays in the Routing log, settled, with no decision.
+      // routing_log_only_grows (#721 E8): a superseded verdict's job stays in the Routing log, settled. It says which
+      // later action took its place (#721 R15 3.8, P6), derived from the document's next action.
       const log = async () =>
         (await getReviewView(db, id, as(owner))).routing?.jobs.map((j) => [j.outcome, j.decision ?? null]);
       const firstRead = await log();
       expect(firstRead?.map((j) => j[0])).toEqual(["settling", "superseded", "started"]);
-      expect(firstRead?.[1]?.[1]).toBeNull();
+      expect(firstRead?.[1]?.[1]).toMatch(/^Not started: .+'s request for changes took its place\.$/u);
       expect(await log()).toEqual(firstRead);
       // Superseded entries do not count toward the log's 20 (#721 I3): many verdict flips keep the start in view.
       for (let i = 0; i < 25; i++) {
@@ -396,6 +397,8 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       await tick();
       expect(calls.length).toBe(before);
       expect((await db.reviewJob.findUniqueOrThrow({ where: { id: second.id } })).outcome).toBe("superseded");
+      const after = (await log())!;
+      expect(after.filter((j) => j[0] === "superseded")[0]?.[1]).toBe("Not started: a new version took its place.");
     });
 
     it("survives a restart: the settling job is a row the next leader's tick starts; a taken one is leased", async () => {
@@ -429,6 +432,21 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       await drainQueuedRouting(db);
       expect(calls.filter((c) => c.jobId === job.id)).toHaveLength(1);
       expect((await db.reviewJob.findUniqueOrThrow({ where: { id: job.id } })).outcome).toBe("started");
+    });
+
+    it("a settled verdict whose router is gone gets its own outcome, never 'a later action took its place' (#721 R15 P6)", async () => {
+      install();
+      const id = await doc({ title: "Router gone" });
+      await routed(id);
+      await submit(id);
+      await approve(id);
+      await routed_();
+      const job = await jobOf(id, "approved");
+      expect(job.outcome).toBe("settling");
+      await db.document.update({ where: { id }, data: { routerAgentId: null } });
+      await due(job.id, -1_000);
+      await tick();
+      expect((await db.reviewJob.findUniqueOrThrow({ where: { id: job.id } })).outcome).toBe("router_gone");
     });
 
     it("a leased job another path already decided is never reserved or started (a conditional reserve)", async () => {
@@ -2135,7 +2153,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       // Its add-to-brief line says the Critique is being built again, not that it still runs (critic round 11).
       expect(view.addToBrief).toBe(briefRebuildingText("Critique"));
       // Its state line names the redo, never "Directions started" alone (critic round 12).
-      expect(view.stateLine?.label).toBe("Handed off · building Critique again");
+      expect(view.stateLine?.label).toBe("Sent on · building Critique again");
       expect(view.stateLine?.sentence).toBe("Building Critique again from v2; the stages before it were kept.");
       expect(view.routing?.keptFinishes ?? []).not.toContain(finish.id);
       // Next never names the stopped Critique (critic round 12): the Directions until the new one is written.

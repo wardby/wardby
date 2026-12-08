@@ -40,6 +40,7 @@ import {
   settleVerdict,
   stillSettles,
   SUPERSEDED,
+  ROUTER_GONE,
   takeSettledJobs,
 } from "./settle.js";
 
@@ -106,10 +107,10 @@ export async function drainSettledRouting(db: PrismaClient, deps: ReviewRouterDe
           { settledJobId: job.id },
         );
       }
-      // Not routed after all (the router is gone, say): it never started, so it leaves the log.
+      // Not routed after all (the router is gone, say): its own outcome, never "a later action took its place".
       await db.reviewJob.updateMany({
         where: { id: job.id, outcome: SETTLE_LEASED },
-        data: { outcome: SUPERSEDED, settleUntil: null },
+        data: { outcome: ROUTER_GONE, settleUntil: null },
       });
     } catch (err) {
       await db.reviewJob
