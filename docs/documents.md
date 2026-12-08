@@ -398,8 +398,7 @@ at a time with **Show all (n)**:
   if you may stop it (which also stops anything it started that is still
   going, as `stop_run` does), says how many it stopped and how many are still
   going, and leaves the brief finished. Once that agent has written the first
-  stage, the Review tab (and `reviewText`) says "Too late: <router> already
-  started <agent>." and the work is stopped from its project.
+  stage, the Review tab (and `reviewText`) says "Too late: the next stage is already being written." and the work is stopped from its project.
   Once it is too late to take back, the owner is also offered **Add to the
   brief**; the button puts the cursor in the brief. The edit is the brief's own
   new version (a draft again). While the project the brief started is still
@@ -662,8 +661,7 @@ while other reviewers still owe a verdict on the current version, it waits on
 them instead when the work has a review router (the router acts once every
 verdict is in): `Waiting for <reviewers> · changes requested by <reviewer>`,
 and to the reviewer who requested changes, `Changes requested by you. Waiting
-for <reviewers>. When every reviewer has given a verdict, <router> decides
-what comes next.` A reviewer who still owes a verdict there is still asked (the
+for <reviewers>. When every reviewer has given a verdict, the next step is chosen.` A reviewer who still owes a verdict there is still asked (the
 row stays in their Waiting for me, its state reads **Waiting for your
 review**), with or without a router, and their line says what the others gave:
 `<reviewer A> approved · <reviewer C> requested changes · you're the last reviewer` (or
@@ -1362,8 +1360,7 @@ other one on the same version (`review_document` with the other verdict and the
 same `versionNumber`, as its description says): it replaces the earlier one,
 which stays in the history. After your verdict on the current version, the
 Review tab and the `reviewText` of `review_document` and `get_document` say how
-long it can still change: "You can change this until <router> starts the next
-stage." (or "…until its owner starts…" in a set without a router; "You can
+long it can still change: "You can change this until the next stage starts." (or "…until its owner starts…" in a set without a router; "You can
 change this: give the other verdict on this version." for a document outside any
 set), nothing once the router has started or the document closed without a
 router waiting to start, and "It can no longer change: the document was
@@ -1396,10 +1393,7 @@ have typed one, and with an empty box first opens "What needs to change? (the
 author and the next agent will read it)" in place (a box that grows to show the
 whole reason), recording the request only on **Send request for changes**. A Work row's **Approve** stays one click, without a note.
 When your approval would be the last verdict owed on the current version of a
-document with a review router, the button reads **Approve and hand to
-<router>**, under "You're the last reviewer. Your approval hands this to
-<router>. Add anything it should know first. Requesting changes hands it to
-<router> too: it sends this back for a new version." A request for changes
+document with a review router, the button reads **Approve: the next stage starts**, under "You're the last reviewer. Your approval sends this on. Add anything the next step should know first. Requesting changes sends it on too: it comes back for a new version." A request for changes
 always sends the document back for a new version: it is never carried into the
 next stage, and only a person's **Force approve** overrides it. If the next
 stage already started (from an earlier approval), it waits for its owner, who
@@ -1409,10 +1403,9 @@ after the request for changes may not write a next stage from that document:
 `input_changes_requested` (a plan is refused whole, before any document is
 written). Work that had already started when the verdict changed is not refused:
 it is held for its owner. A request for changes in time
-is answered "Sent back: <router> will ask <author> for a new version." On a
+is answered "Sent back: <author> is asked for a new version." On a
 draft option of a set, which the loop may still carry with its group, the
-words promise no send-back: "Requesting changes hands it to <router> too: it
-decides what comes next for this option." Once every verdict is in and one asked for changes, the
+words promise no send-back: "Requesting changes sends it on too: the next step is chosen for this option." Once every verdict is in and one asked for changes, the
 document reads **In review · changes requested by <name>**, not "all verdicts
 in". A stage carried forward offers no verdict buttons, and an "In time" answer
 to a verdict change is not shown once the router has started since. It is still one click: the note
@@ -1424,7 +1417,7 @@ sends the note and the verdict together.
 Until the reviewer has given a verdict on the version, short quiet lines under
 the buttons say what each does, one line each: "Approve: you're fine with this
 version." and "Request changes: your note goes to the author." (on a routed
-document "…and to <router>."), and on a routed document "When every reviewer
+document "…and to the team."), and on a routed document "When every reviewer
 has given a verdict, the next step is chosen. A request for changes
 sends this back for a new version." To someone who may reject the
 document, "Reject: takes this document out of its set; it stays as a read-only
@@ -1434,8 +1427,7 @@ list a reviewer who has not given a verdict reads **No verdict yet**
 (`get_document`'s `reviewText`: "no verdict yet").
 After requesting changes on a document with a review router while other
 reviewers still owe a verdict, the Review tab's card says "Changes requested by
-you. Waiting for <reviewers>. When every reviewer has given a verdict,
-<router> decides what comes next." (the Work row's wording); it never names
+you. Waiting for <reviewers>. When every reviewer has given a verdict, the next step is chosen." (the Work row's wording); it never names
 what the router will start.
 
 - **Force approve**: the owner or the final approver approves the current
@@ -1521,14 +1513,11 @@ On the page, the Review tab also offers **Mark finished** (a draft the viewer
 owns, outside a gate, a plan and a status page; the document closes as
 **Finished**, stays editable and returns to **Working** on a new version by its
 author or owner; on a document with a router, the draft card says "Marking it
-finished hands it to <router>, which decides what starts next." and leads with
+finished sends it on. Then the next step is chosen." and leads with
 **Finish and send on** as its primary button beside the review button,
 the top bar shows the same button beside the review status (it opens the finish
-step, whose heading and confirm have the same name; it says first "This hands
-this document to <router>, which decides what happens next (for example
-starting an agent to work on it). You'll see it under Your projects in progress.";
-never that nothing waits on it), and the finished card says "Handed to
-<router>." with "Choosing what starts next…" and then what the
+step, whose heading and confirm have the same name; it says first "This sends this document on: the next step is chosen for it (for example an agent starts work on it). You'll see it under Your projects in progress.";
+never that nothing waits on it), and the finished card says "Sent to the team." with "Choosing what starts next…" and then what the
 router started,
 that it started nothing, or why it was not routed, as it arrives; if no outcome
 arrives within about a minute it says "No outcome yet; reload to check." A brief (a document outside any
@@ -2410,18 +2399,14 @@ minute.", and so do the Routing section, the Work row's **Waiting for others**
 line, `list_work` (`routerStartsSoon`) and `review_document`/`get_document`
 (`routerStartsSoon`, and the line in `reviewText`). While other reviewers still
 owe a verdict, `reviewText` says what the Review tab says after a verdict:
-"Waiting for <names>. When every reviewer has given a verdict, <router>
-decides what comes next."; once the router has started, "<router> decides what
-comes next." Once it has started the
+"Waiting for <names>. When every reviewer has given a verdict, the next step is chosen."; once the router has started, "Choosing what starts next…" Once it has started the
 card says "Then the next step is chosen." A note saved after that is still
 recorded, but it does not reach that run: the note box says so before you type
 ("Too late to reach <document> as it's written. A note added now goes to its
-owner to send on.", or, before that document exists, "Too late to reach
-<router>'s run. A note added now goes to the next stage's owner to send on."),
+owner to send on.", or, before that document exists, "Too late to reach the next step. A note added now goes to the next stage's owner to send on."),
 and once saved the page and `review_document` say "Saved, but too late for
 <document>: <router> had already started. <owner> can still send it to <agent>
-from <document>." (before the document exists: "Saved, but too late: <router>
-had already started. The next stage's owner can send it on."; while that run
+from <document>." (before the document exists: "Saved, but too late: the next step had already started. The next stage's owner can send it on."; while that run
 waits behind the work's running router run: "…<router>'s next run already has
 this verdict as it was…"). _<document>_ is the newest document written from
 this one that you can read. Under **Reviewers** (and in `reviewText`) such a

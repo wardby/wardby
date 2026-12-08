@@ -129,7 +129,7 @@ Beside **Reopen for review**, in the banner and under **Owner actions**, one lin
 
 - "Starts v6, a copy of v5, back in review."
 - "Earlier verdicts no longer count: _reviewer A_ and _reviewer B_ are asked again." (or "No reviewer is asked: add reviewers to have it reviewed.")
-- "<router> is told at once and decides what starts next." on a document with a review router (or "No agent starts.").
+- "The team is told at once, and the next step is chosen." on a document with a review router (or "No agent starts.").
 - On a replaced document: "<newer document> is not changed; this document is just no longer marked as replaced by it."
 - On a carried stage: "<later document> is not changed: its work goes on, and this document is no longer marked as carried into it."
 

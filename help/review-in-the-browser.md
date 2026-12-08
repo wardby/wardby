@@ -78,7 +78,7 @@ This is the reviewer's side, in the browser. What the review states mean, and th
 ### The lines under the buttons
 
 - You are offered only the verdict you have not already given on the current version.
-- With no verdict yet, one short line each: "Approve: you're fine with this version." and "Request changes: your note goes to the author." On a routed document the second ends "…and to <router>."
+- With no verdict yet, one short line each: "Approve: you're fine with this version." and "Request changes: your note goes to the author." On a routed document the second ends "…and to the team."
 - On a routed document the lines end "When every reviewer has given a verdict, the next step is chosen. A request for changes sends this back for a new version."
 - On a draft option of a set (which the loop may still carry with its group), the line is "When every reviewer has given a verdict, the next step is chosen." No send-back is promised.
 - Someone who may reject the document reads, once, under **Options** beside **Reject**: "Reject: takes this document out of its set; it stays as a read-only record until someone reopens it." See [Choose between options in a set](choose-an-option-in-the-browser.md).
@@ -93,15 +93,15 @@ This is the reviewer's side, in the browser. What the review states mean, and th
 ### When you are the last reviewer on a routed document
 
 - The router starts only once every reviewer has given a verdict, about a minute after the last one. The last reviewer can still add or change a note: "You're the last reviewer. The next step starts in about a minute: add or change your note before then."
-- Before that, when your approval would be the last verdict owed, the button reads **Approve and hand to <router>**. It records in one click, with the note box's text.
-- A line above it says "You're the last reviewer. Your approval hands this to <router>. Add anything it should know first. Requesting changes hands it to <router> too: it sends this back for a new version."
-- A request for changes in time reads "Sent back: <router> will ask <author> for a new version."
+- Before that, when your approval would be the last verdict owed, the button reads **Approve: the next stage starts**. It records in one click, with the note box's text.
+- A line above it says "You're the last reviewer. Your approval sends this on. Add anything the next step should know first. Requesting changes sends it on too: it comes back for a new version."
+- A request for changes in time reads "Sent back: <author> is asked for a new version."
 - A stage carried forward shows no verdict buttons. See [Route work from reviews](route-work-from-reviews.md#verdicts-wait-for-every-reviewer).
 
 ### Change your verdict
 
 - Give the other verdict on the same version: after approving, **Request changes on vN**; after requesting changes, **Approve vN**. The newer verdict replaces yours, with its own note. Your earlier verdict stays in History.
-- One line under your verdict says how long you can still change it: "You can change this until <router> starts the next stage." on a routed document.
+- One line under your verdict says how long you can still change it: "You can change this until the next stage starts." on a routed document.
 - In a set without a router it reads "…until its owner starts the next stage."; outside any set, "You can change this: give the other verdict on this version."
 - Once the next stage has started the line is gone, and a change is a late one (below). After a force approval it reads "It can no longer change: the document was force-approved."
 
