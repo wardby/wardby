@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import type { Api, DocumentPayload, ThreadView } from "./api.js";
-import { CommentsUI, commentsByText } from "./comments-ui.js";
+import { CommentsUI, commentsByText, isSent } from "./comments-ui.js";
 import type { AnchorSurface } from "./surface.js";
 import {
   alreadyInText,
@@ -523,5 +523,15 @@ describe("CommentsUI: resolved threads say who and where, empty filters hide (#7
       "All 1",
       "Mine 1",
     ]);
+  });
+  it("an input thread sent on from another document counts as sent (Sent to agent lists it)", () => {
+    const sentOn: ThreadView = {
+      ...resolved("2", { by: null, usedIn: 3 }),
+      broughtInto: [{ documentId: "d2", title: "Critique", number: 2, agentName: "critic" }],
+    };
+    expect(isSent(sentOn)).toBe(true);
+    expect(isSent(thread("1"))).toBe(false);
+    setup([thread("1"), sentOn]);
+    expect([...document.querySelectorAll(".tp-filters button")].map((b) => b.textContent)).toContain("Sent to agent 1");
   });
 });

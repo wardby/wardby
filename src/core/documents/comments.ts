@@ -450,19 +450,35 @@ export async function listThreads(
   }
   // Who resolved each resolved thread, and the version its agent wrote from it (#721 R16 4.4): names and numbers only.
   for (const t of threads) if (t.status === "resolved" && t.resolvedById) principalIds.push(t.resolvedById);
-  // The run that used it: the send's, else the run of its newest agent reply (an agent resolving it with its own tool).
-  const usedRunOf = (t: (typeof threads)[number]): string | null =>
-    t.sentRunId ?? [...t.comments].reverse().find((c) => c.runId !== null)?.runId ?? null;
-  const usedRuns = [
-    ...new Set(threads.flatMap((t) => (t.status === "resolved" && usedRunOf(t) ? [usedRunOf(t) as string] : []))),
-  ];
+  const sentOn = await broughtIntoViews(
+    db,
+    threads.flatMap((t) => t.broughtInto),
+    viewer,
+  );
+  // The run that used it, and the document that run wrote: the send's (this document), else the run of its newest
+  // agent reply (an agent resolving it with its own tool), else the newest send of it into another document this
+  // viewer can read (#721 R16 4.4: an input thread is used where it was brought, so its version is that document's).
+  const usedRunOf = (t: (typeof threads)[number]): { runId: string; documentId: string } | null => {
+    const own = t.sentRunId ?? [...t.comments].reverse().find((c) => c.runId !== null)?.runId ?? null;
+    if (own) return { runId: own, documentId: input.documentId };
+    const sent = [...t.broughtInto].reverse().find((b) => b.sentRunId !== null && sentOn.has(b.documentId));
+    return sent?.sentRunId ? { runId: sent.sentRunId, documentId: sent.documentId } : null;
+  };
+  const used = threads.flatMap((t) => {
+    const u = t.status === "resolved" ? usedRunOf(t) : null;
+    return u ? [u] : [];
+  });
   const usedIn = new Map<string, number>();
-  if (usedRuns.length)
+  const usedKey = (u: { runId: string; documentId: string }) => `${u.documentId}:${u.runId}`;
+  if (used.length)
     for (const v of await db.documentVersion.findMany({
-      where: { documentId: input.documentId, runId: { in: usedRuns } },
-      select: { runId: true, number: true },
+      where: { OR: used.map((u) => ({ documentId: u.documentId, runId: u.runId })) },
+      select: { documentId: true, runId: true, number: true },
     }))
-      if (v.runId && v.number > (usedIn.get(v.runId) ?? 0)) usedIn.set(v.runId, v.number);
+      if (v.runId) {
+        const k = usedKey({ runId: v.runId, documentId: v.documentId });
+        if (v.number > (usedIn.get(k) ?? 0)) usedIn.set(k, v.number);
+      }
   const [names, guests] = await Promise.all([
     principalNames(db, principalIds),
     guestIds.size
@@ -473,11 +489,6 @@ export async function listThreads(
   const isMine = (c: { authorId: string | null; guestId: string | null; runId: string | null }) =>
     viewer.kind === "agent" ? c.runId === viewer.runId : wroteAsSelf(c, viewer);
 
-  const sentOn = await broughtIntoViews(
-    db,
-    threads.flatMap((t) => t.broughtInto),
-    viewer,
-  );
   // Each send's run status (status only, never its error text): shown where the thread was sent from (#721).
   const sendRunIds = [
     ...new Set(threads.flatMap((t) => t.broughtInto.flatMap((b) => (b.sentRunId ? [b.sentRunId] : [])))),
@@ -514,7 +525,7 @@ export async function listThreads(
           ? {
               resolution: {
                 by: t.resolvedById ? (names.get(t.resolvedById) ?? FORMER_MEMBER) : null,
-                usedIn: usedRunOf(t) ? (usedIn.get(usedRunOf(t) as string) ?? null) : null,
+                usedIn: ((u) => (u ? (usedIn.get(usedKey(u)) ?? null) : null))(usedRunOf(t)),
               },
             }
           : {}),

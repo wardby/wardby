@@ -101,6 +101,11 @@ export const commentsByText = (name: string, shown?: number, total?: number): st
 const isMine = (t: ThreadView) => t.startedByMe || liveComments(t).some((c) => c.mine);
 
 type Filter = "open" | "all" | "resolved" | "sent" | "mine";
+
+/** Sent to an agent: here, or brought into another document's send (#721 R16 4.4: an input thread is sent from there). */
+export function isSent(t: Pick<ThreadView, "sentAt" | "broughtInto">): boolean {
+  return !!t.sentAt || !!t.broughtInto?.length;
+}
 const FILTERS: [Filter, string][] = [
   ["open", "Open"],
   ["all", "All"],
@@ -1256,7 +1261,7 @@ export class CommentsUI {
     for (const t of this.threads) {
       if (t.status === "resolved") c.resolved++;
       else c.open++;
-      if (t.sentAt) c.sent++;
+      if (isSent(t)) c.sent++;
       if (isMine(t)) c.mine++;
     }
     return c;
@@ -1278,7 +1283,7 @@ export class CommentsUI {
         : this.filter === "resolved"
           ? t.status === "resolved"
           : this.filter === "sent"
-            ? !!t.sentAt
+            ? isSent(t)
             : isMine(t),
     );
   }

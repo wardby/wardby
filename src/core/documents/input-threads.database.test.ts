@@ -297,6 +297,25 @@ describe.skipIf(!process.env.DATABASE_URL)("comments on a document's inputs (dat
     expect(theirs.json.threads.every((t: object) => !("broughtInto" in t))).toBe(true);
     expect(original.comments.at(-1)!.authorId).toBe(writer.id);
 
+    // #721 R16 4.4: resolved on the input after its send, it says the version its send wrote, in the document it was
+    // brought into; only for a reader of that document.
+    const written = await db.documentVersion.findFirstOrThrow({
+      where: { documentId: docId },
+      orderBy: { number: "desc" },
+    });
+    await db.documentVersion.update({ where: { id: written.id }, data: { runId: out.runId } });
+    await db.commentThread.update({
+      where: { id: a.thread.threadId },
+      data: { status: "resolved", resolvedById: writer.id },
+    });
+    const resolutionFor = async (viewer: Viewer) =>
+      (await listThreads(db, { documentId: a.id, viewer, filter: "all" })).find((t) => t.id === a.thread.threadId)
+        ?.resolution;
+    expect((await resolutionFor(as(writer)))?.usedIn).toBe(written.number);
+    expect((await resolutionFor(as(inputOnly)))?.usedIn).toBeNull();
+    await db.commentThread.update({ where: { id: a.thread.threadId }, data: { status: "open", resolvedById: null } });
+    await db.documentVersion.update({ where: { id: written.id }, data: { runId: written.runId } });
+
     // Brought in once: no longer listed, and a second send is refused.
     expect((await listInputThreads(db, { documentId: docId, viewer: as(writer) })).total).toBe(0);
     await expect(
