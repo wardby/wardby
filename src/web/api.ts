@@ -413,10 +413,13 @@ async function optionSetPayload(
   }
   // After partOf: the one state line's label reads it (#721 proposal 2).
   bar.documents = await markChangesWaiting(deps, bar.documents, setId);
+  // A person's hold on the set's work, for its count line (Impeccable b3).
+  const hold = (await deps.db.documentSet.findUnique({ where: { id: setId }, select: { workState: true } }))?.workState;
   return {
     planSet: {
       kind: "options",
       setId,
+      ...(hold === "parked" || hold === "stopped" || hold === "completed" ? { workState: hold } : {}),
       name: await railSetName(deps.db, setId, set.name, viewer),
       number: 0,
       ...bar,

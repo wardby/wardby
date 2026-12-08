@@ -23,6 +23,37 @@ const doc = (path: string, reviewState: string, removed = false): PlanSetPayload
 });
 
 describe("renderPlanBar", () => {
+  it("a row's colour follows its words, and a set a person stopped says Stopped, never an approval count (Impeccable b2, b3)", () => {
+    const host = document.createElement("nav");
+    const stopped = { ...doc("a.md", "approved"), stateLabel: "Stopped" };
+    renderPlanBar(host, {
+      kind: "options",
+      name: "directions",
+      number: 0,
+      approved: 1,
+      counted: 2,
+      workState: "stopped",
+      documents: [stopped, doc("b.md", "in_review")],
+    });
+    expect(host.querySelector(".plan-count")?.textContent).toBe("directions · Stopped");
+    const rows = [...host.querySelectorAll(".plan-row")];
+    expect(rows[0].querySelector(".plan-state")?.textContent).toBe("Stopped");
+    expect(rows[0].classList.contains("tone-ended")).toBe(true);
+    expect(rows[0].classList.contains("tone-approved")).toBe(false);
+    expect(rows[1].classList.contains("tone-review")).toBe(true);
+    // A set marked done reads Done.
+    renderPlanBar(host, {
+      kind: "options",
+      name: "d",
+      number: 0,
+      approved: 0,
+      counted: 1,
+      workState: "completed",
+      documents: [doc("c.md", "draft")],
+    });
+    expect(host.querySelector(".plan-count")?.textContent).toBe("d · Done");
+  });
+
   it("labels a rejected document Rejected and a removed one Removed, both struck through", () => {
     const host = document.createElement("nav");
     renderPlanBar(host, {

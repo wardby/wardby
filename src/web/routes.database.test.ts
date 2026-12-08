@@ -2135,6 +2135,12 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
         expect(page.planLinks).toBeUndefined();
         expect(page.planSet).toMatchObject({ kind: "options", name: "landing", approved: 0, counted: 2 });
         expect(page.planSet.partial).toBeUndefined();
+        expect(page.planSet.workState).toBeUndefined();
+        // A person's hold on the set's work reaches the bar, for its count line (Impeccable b3).
+        await db.documentSet.update({ where: { id: set.id }, data: { workState: "stopped" } });
+        const held = (await (await call(`/d/api/${a}`, { jar: o.jar })).json()) as any;
+        expect(held.planSet.workState).toBe("stopped");
+        await db.documentSet.update({ where: { id: set.id }, data: { workState: null } });
         expect(page.planSet.documents.map((d: any) => [d.id, d.path, d.current, d.pagePath])).toEqual([
           [a, "concept-a", true, `/d/${a}`],
           [b, "concept-b", false, `/d/${b}`],

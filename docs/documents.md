@@ -2446,7 +2446,10 @@ alternatives: a group enters review once per round, a person picks one with
 alternatives of its group (`document_choice_not_alternative` for anything
 else), and the choice is one action for the router. Every page of the set
 shows the same rail as a plan, titled by the set's name ("Coffee Shop Loyalty ·
-2 of 5 documents approved", or its outcome once it has one), with each group and its **Pick** step and the other
+2 of 5 documents approved", or its outcome once it has one; while a person has
+parked or stopped the set's work, or marked it done, **Parked**, **Stopped** or
+**Done**, as its Work row says), each document's state coloured by its words
+(grey for ended work, never green or blue), with each group and its **Pick** step and the other
 documents under **Documents**. There is no `plan.md`, no plan links and nothing
 to build. Under **Approve**, the Review tab lists the set's documents that are
 not approved yet. A share-link guest sees only the document their link opens,

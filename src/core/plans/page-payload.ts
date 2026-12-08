@@ -34,6 +34,11 @@ export interface PlanSetPayload {
   approved: number;
   /** Documents of the set that count toward approval (not removed). */
   counted: number;
+  /**
+   * A person's hold on the set's work (Parked, Stopped, or marked Done), when it has one: the count line then says it
+   * in the Work row's word instead of an approval count (Impeccable round 14 b3).
+   */
+  workState?: "parked" | "stopped" | "completed";
   /** True when the viewer sees only part of the set (a share-link guest): the bar shows no count. */
   partial?: boolean;
   documents: Array<{

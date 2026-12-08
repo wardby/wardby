@@ -24,7 +24,13 @@ import { errorMessage, type ReviewAction } from "./api.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon } from "./icons.js";
 import { detailBadge } from "./detail-badge.js";
-import { documentsApprovedText, isReviewState, stateBadgeDetail } from "../../core/documents/review-state.js";
+import {
+  documentsApprovedText,
+  isReviewState,
+  stateBadgeDetail,
+  stateTextTone,
+  WORK_STATE_LABELS,
+} from "../../core/documents/review-state.js";
 import { optionGroup } from "../../core/documents/option-family.js";
 import { setState } from "../../core/work/state.js";
 
@@ -286,7 +292,13 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
       })(),
       d.pagePath ? h("span", { class: "plan-more", aria: { hidden: "true" } }, "›") : null,
     );
-    const body = h("div", { class: `plan-row state-${d.reviewState}${d.current ? " current" : ""}` }, link, state);
+    // The colour follows the words shown, so "Stopped" is never green (Impeccable b2).
+    const body = h(
+      "div",
+      { class: `plan-row tone-${stateTextTone(stateText)}${d.current ? " current" : ""}` },
+      link,
+      state,
+    );
     return h("li", {}, d.removed ? h("s", {}, body) : body);
   };
   // The plan as an outline: plan.md, the alternatives (when the plan offers some), the other documents, and
@@ -317,6 +329,8 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
   // outcome in the Work row's words ("Done · nothing accepted", "Done"), never "0 of 4 documents approved".
   // A report is read, not approved: its count is of finished documents.
   const count =
+    // A person's hold on the work says it in the Work row's word: "Stopped", "Parked", "Done" (Impeccable b3).
+    (plan.workState ? WORK_STATE_LABELS[plan.workState] : null) ??
     // A report already counts its outcome ("2 of 2 finished").
     (!plan.report && plan.approved < plan.counted ? outcomeText(plan.documents.filter((d) => !d.removed)) : null) ??
     (plan.report

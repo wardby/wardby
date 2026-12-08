@@ -133,6 +133,21 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
  * Work a person parked or stopped (#721): its state's wording wherever the work's state is shown. Work marked done
  * reads Done, the one word for anything that has ended: a stage, a project, the Work tab (#721 R7-7).
  */
+/**
+ * The colour a state line shows, from the very words shown (Impeccable round 14 b2), so a word and its colour never
+ * disagree: ended work (Stopped, Parked, Removed, Archived, Not chosen, Declined, nothing accepted) is muted; Done,
+ * Accepted, Finished and Carried are approved; a send-back is changes; In review, Waiting and Choosing wait on people;
+ * anything else (Working, With <agent>, a draft) has no colour.
+ */
+export function stateTextTone(text: string): "ended" | "approved" | "changes" | "review" | "draft" {
+  const t = text.trim();
+  if (/^(Stopped|Parked|Removed|Archived|Not chosen)\b/.test(t) || /Declined|nothing accepted/.test(t)) return "ended";
+  if (/changes requested/i.test(t)) return "changes";
+  if (/^(Done|Accepted|Finished|Carried)\b/.test(t)) return "approved";
+  if (/^(In review|Waiting|Choosing)\b/.test(t)) return "review";
+  return "draft";
+}
+
 export const WORK_STATE_LABELS: Record<WorkHold, string> = {
   parked: "Parked",
   stopped: "Stopped",

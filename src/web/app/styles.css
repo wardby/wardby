@@ -1408,13 +1408,13 @@ a.plan-review:hover .plan-state {
 .plan-chip {
   min-width: 35%;
 }
-.plan-row.state-in_review .plan-state {
+.plan-row.tone-review .plan-state {
   color: var(--accent);
 }
-.plan-row.state-changes_requested .plan-state {
+.plan-row.tone-changes .plan-state {
   color: var(--warn);
 }
-.plan-row.state-approved .plan-state {
+.plan-row.tone-approved .plan-state {
   color: var(--ok);
 }
 .plan-chips s .plan-chip,
