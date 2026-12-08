@@ -483,7 +483,7 @@ export const noteQueuedText = (next: WrittenFrom | null = null): string =>
 /** The note box's placeholder once the verdict's router has started (or queued it): said before the note is typed. */
 export const lateNotePlaceholderText = (next: WrittenFrom | null = null): string =>
   next
-    ? `Too late to reach ${next.title} as it's written. A note added now goes to its owner to send on.`
+    ? `Too late to reach ${next.title} as it's written. A note added now goes to ${next.owner} to send on.`
     : `Too late to reach the next step. A note added now goes to the next stage's owner to send on.`;
 
 /**
@@ -1473,7 +1473,7 @@ export const verdictChangeHeldText = (next: string, owner: string): string =>
 /** Before a reviewer changes a verdict whose router already started (the same rule as the late-note warning). */
 export const verdictChangeLateText = (next: WrittenFrom | null = null, toChanges = false): string =>
   next
-    ? `Changing your verdict now is too late for ${next.title} as it's written: the change is recorded, and its owner is asked to send it on.${toChanges ? ` ${holdWarningText(next.title, next.owner)}` : ""}`
+    ? `Changing your verdict now is too late for ${next.title} as it's written: the change is recorded, and ${next.owner} is asked to send it on.${toChanges ? ` ${holdWarningText(next.title, next.owner)}` : ""}`
     : `Changing your verdict now is too late for the next step: the change is recorded, and the next stage's owner is asked to send it on.`;
 /** Send on and Open, on Waiting for me's late-verdict ask. */
 export const SEND_ON_TEXT = "Send on";

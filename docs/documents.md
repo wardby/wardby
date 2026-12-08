@@ -2402,8 +2402,7 @@ owe a verdict, `reviewText` says what the Review tab says after a verdict:
 "Waiting for <names>. When every reviewer has given a verdict, the next step is chosen."; once the router has started, "Choosing what starts next…" Once it has started the
 card says "Then the next step is chosen." A note saved after that is still
 recorded, but it does not reach that run: the note box says so before you type
-("Too late to reach <document> as it's written. A note added now goes to its
-owner to send on.", or, before that document exists, "Too late to reach the next step. A note added now goes to the next stage's owner to send on."),
+("Too late to reach <document> as it's written. A note added now goes to <owner> to send on.", or, before that document exists, "Too late to reach the next step. A note added now goes to the next stage's owner to send on."),
 and once saved the page and `review_document` say "Saved, but too late for
 <document>: <router> had already started. <owner> can still send it to <agent>
 from <document>." (before the document exists: "Saved, but too late: the next step had already started. The next stage's owner can send it on."; while that run

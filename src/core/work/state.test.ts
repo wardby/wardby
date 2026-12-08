@@ -474,3 +474,18 @@ describe("a late change never promises a hold the next stage cannot get (#721 R8
     ).toContain("goes on hold for Sam");
   });
 });
+
+describe("a change of mind names who is asked (#721 R15 3.2)", () => {
+  const next = { title: "Critique: gifts", owner: "Dana Owner", agent: "loop-critic" };
+  it("the late verdict change and the late note box name the next stage's owner, never 'its owner'", async () => {
+    const s = await import("./state.js");
+    expect(s.verdictChangeLateText(next)).toBe(
+      "Changing your verdict now is too late for Critique: gifts as it's written: the change is recorded, and Dana Owner is asked to send it on.",
+    );
+    expect(s.lateNotePlaceholderText(next)).toBe(
+      "Too late to reach Critique: gifts as it's written. A note added now goes to Dana Owner to send on.",
+    );
+    for (const line of [s.verdictChangeLateText(next, true), s.lateNotePlaceholderText(next)])
+      expect(line).not.toContain("its owner");
+  });
+});

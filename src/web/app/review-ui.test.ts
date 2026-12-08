@@ -2828,7 +2828,7 @@ describe("ReviewPanel: changes requested while others still owe a verdict", () =
       // Beside the note under Reviewers; and the box names the document now.
       expect(panel.querySelector(".rv-note-late")?.textContent).toBe("added after Critique: gifts was started");
       expect(panel.querySelector<HTMLTextAreaElement>("textarea")!.placeholder).toBe(
-        "Too late to reach Critique: gifts as it's written. A note added now goes to its owner to send on.",
+        "Too late to reach Critique: gifts as it's written. A note added now goes to Dana Owner to send on.",
       );
     });
 
