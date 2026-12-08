@@ -17,6 +17,7 @@ import {
   submitForReview,
 } from "./review.js";
 import { createDocument } from "./service.js";
+import { listedStateFacts } from "./state-facts.js";
 import { rejectWindowText, stoppedByText } from "../work/state.js";
 import { reviewJson } from "../../web/api.js";
 import { reviewPayload } from "../../mcp/tools/documents.js";
@@ -151,6 +152,50 @@ describe.skipIf(!process.env.DATABASE_URL)(
       } finally {
         await db.agent.update({ where: { id: router }, data: { loopStages: [] } });
       }
+    });
+
+    it("a sibling's settle minute never shows the change window on another approved document of the set (#721 R16 review-2 I3')", async () => {
+      const a = await inReview();
+      const b = (
+        await createDocument(db, cipher, {
+          ownerId: owner,
+          title: "Direction B",
+          markdown: "# B",
+          agentId: writer,
+          setId: a.setId,
+        })
+      ).id;
+      // Both approved by a reviewer; direction-a long ago, direction-b just now, with the set's job settling.
+      const approve = (documentId: string, createdAt: Date) =>
+        db.documentReviewEvent.create({
+          data: {
+            documentId,
+            kind: "approved",
+            fromState: "in_review",
+            toState: "approved",
+            versionNumber: 1,
+            createdAt,
+          },
+        });
+      await approve(a.id, new Date(Date.now() - 86_400_000));
+      const onB = await approve(b, new Date());
+      await db.document.updateMany({ where: { id: { in: [a.id, b] } }, data: { reviewState: "approved" } });
+      await db.reviewJob.create({
+        data: {
+          reviewEventId: onB.id,
+          documentId: null,
+          setId: a.setId,
+          routerAgentId: router,
+          outcome: "settling",
+          settleUntil: new Date(Date.now() + 60_000),
+        },
+      });
+      const facts = await listedStateFacts(db, [
+        { id: a.id, setId: a.setId, state: "approved" },
+        { id: b, setId: a.setId, state: "approved" },
+      ]);
+      expect(facts.get(b)?.changeWindow).toBe("next_stage");
+      expect(facts.get(a.id)?.changeWindow ?? null).toBeNull();
     });
 
     it("reject on an approved document is offered until the next stage starts, then not", async () => {

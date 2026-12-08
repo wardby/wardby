@@ -126,8 +126,9 @@ export async function listedStateFacts(
 }
 
 /**
- * The approved documents among `docs` in their change window (#721 R15 2.2): a settling job of the document or its set
- * (settle.ts), not force- or agent-approved. "last_stage" when the set's stage is its router's declared last.
+ * The approved documents among `docs` in their change window (#721 R15 2.2): a settling job whose verdict is on that
+ * document (a set's job is keyed by the set, its event names the document, as settle.ts settlingOn reads it: never a
+ * sibling's, #721 R16 review-2 I3'), not force- or agent-approved. "last_stage" when the set's stage is its router's declared last.
  */
 async function changeWindows(
   db: PrismaClient,
@@ -141,9 +142,17 @@ async function changeWindows(
       outcome: SETTLING,
       OR: [{ documentId: { in: docs.map((d) => d.id) } }, ...(setIds.length ? [{ setId: { in: setIds } }] : [])],
     },
-    select: { documentId: true, setId: true },
+    select: { reviewEventId: true },
   });
   if (jobs.length === 0) return out;
+  const settlingOn = new Set(
+    (
+      await db.documentReviewEvent.findMany({
+        where: { id: { in: jobs.map((j) => j.reviewEventId) }, documentId: { in: docs.map((d) => d.id) } },
+        select: { documentId: true },
+      })
+    ).map((e) => e.documentId),
+  );
   // Force- or agent-approved: its newest closing event is not a reviewers' approval, so nothing can change it.
   const closes = await db.documentReviewEvent.findMany({
     where: {
@@ -174,7 +183,7 @@ async function changeWindows(
   );
   for (const d of docs) {
     if (forced.has(d.id)) continue;
-    if (!jobs.some((j) => j.documentId === d.id || (d.setId !== null && j.setId === d.setId))) continue;
+    if (!settlingOn.has(d.id)) continue;
     out.set(d.id, d.setId && last.has(d.setId) ? "last_stage" : "next_stage");
   }
   return out;
