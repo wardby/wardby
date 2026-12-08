@@ -369,10 +369,8 @@ describe("list wording added in #721's fix round (E-3, E-5, E6)", () => {
   it("a brief's hand-off as its badge detail, never Finished's 'didn't go through review'", () => {
     const h = { router: "feature-router", started: null };
     expect(handoffDetailText(h)).toBe("Choosing what starts next…");
-    expect(handoffDetailText({ ...h, agent: { name: "loop-explorer", startedAt: new Date() } })).toBe(
-      "Sent to the team.",
-    );
-    expect(handoffDetailText({ ...h, started: "Directions" })).toBe("Sent to the team · Directions started.");
+    expect(handoffDetailText({ ...h, agent: { name: "loop-explorer", startedAt: new Date() } })).toBe("Sent on.");
+    expect(handoffDetailText({ ...h, started: "Directions" })).toBe("Sent on · Directions started.");
     expect(handoffDetailText({ ...h, nothing: true })).toMatch(/^Nothing started: no next stage was chosen\./);
     expect(handoffDetailText({ ...h, nothing: true, nothingReason: { kind: "start_refused" } })).toBe(
       "Nothing started: starting the next stage was refused. See the run in Routing details, then send it on again.",

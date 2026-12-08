@@ -7,7 +7,7 @@ describe("newestDecisionOf", () => {
     const jobs = [
       { outcome: null, decision: null },
       { outcome: "superseded", decision: "Not started: Lee's approval took its place." },
-      { outcome: "started", decision: "Sent to the team · Critique started." },
+      { outcome: "started", decision: "Sent on · Critique started." },
     ];
     expect(newestDecisionOf(jobs)).toBeNull();
   });
@@ -15,13 +15,13 @@ describe("newestDecisionOf", () => {
     expect(
       newestDecisionOf([
         { outcome: "superseded", decision: "Not started: x" },
-        { outcome: "started", decision: "Sent to the team." },
+        { outcome: "started", decision: "Sent on." },
       ]),
-    ).toBe("Sent to the team.");
+    ).toBe("Sent on.");
     expect(
       newestDecisionOf([
         { outcome: "router_gone", decision: null },
-        { outcome: "started", decision: "Sent to the team." },
+        { outcome: "started", decision: "Sent on." },
       ]),
     ).toBe(ROUTING_REFUSAL_TEXT.router_gone);
     expect(newestDecisionOf([])).toBeNull();

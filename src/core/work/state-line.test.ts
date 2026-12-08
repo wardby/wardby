@@ -106,7 +106,7 @@ const TABLE: [string, StateFacts, string, string | null][] = [
     "brief, first stage started",
     { state: "finished", handoff: { router, started: "Directions" } },
     "Sent on",
-    "Sent to the team · Directions started.",
+    "Sent on · Directions started.",
   ],
   [
     "brief, router started nothing",
@@ -211,7 +211,7 @@ describe("what the router decided, the next stage, and the state in structure (#
     expect(decisionText(router, { kind: "waiting", who: ["Sam", "Priya"] })).toBe("Waiting for Sam and Priya.");
     expect(decisionText(router, { kind: "nothing" })).toBe("Nothing started after this.");
     expect(decisionText(router, { kind: "deciding" })).toBe("Choosing what starts next…");
-    expect(decisionText(router, { kind: "started", agent: "loop-critic" })).toBe("Sent to the team.");
+    expect(decisionText(router, { kind: "started", agent: "loop-critic" })).toBe("Sent on.");
   });
 
   it("speaks in the past once the work is written, the project is over, or a person stopped it (#721 R15 1.1, 1.2)", async () => {

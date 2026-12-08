@@ -515,7 +515,7 @@ describe("lockBannerText", () => {
 
   it("an approved document: why it is locked, and Reopen for review to whoever may reopen it", () => {
     expect(say(lockBannerText({ state: "approved", version: 5, canAct: true, agentName: "Doc writer" }))).toBe(
-      "Done · Accepted (v5). It's locked, so it can't be edited or sent to Doc writer. [Reopen for review] to make changes.",
+      "Done · Accepted (v5). It's locked, so it can't be edited or sent to its agent. [Reopen for review] to make changes.",
     );
     expect(lockBannerText({ state: "approved", version: 5, canAct: true, agentName: null })?.text).toBe(
       "Done · Accepted (v5). It's locked, so it can't be edited.",
@@ -669,7 +669,7 @@ describe("lockBannerText", () => {
   it("an archived document offers Unarchive, or says to ask its owner", () => {
     const b = lockBannerText({ state: "archived", version: 4, canAct: true, agentName: "Doc writer" });
     expect(say(b)).toBe(
-      "Archived (v4). It's locked, so it can't be edited or sent to Doc writer. [Unarchive] to make changes.",
+      "Archived (v4). It's locked, so it can't be edited or sent to its agent. [Unarchive] to make changes.",
     );
     expect(b?.action?.kind).toBe("unarchive");
     expect(say(lockBannerText({ state: "archived", version: 4, canAct: false, agentName: null }))).toBe(

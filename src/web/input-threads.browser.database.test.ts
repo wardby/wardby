@@ -110,9 +110,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           .first()
           .textContent(),
       ).toContain("(0 · 1 from inputs)");
-      expect(await section(page).textContent()).toContain(
-        `Send starts ${agent.name} on this document with that comment.`,
-      );
+      expect(await section(page).textContent()).toContain("Send starts this document's agent on it with that comment.");
       const entry = section(page).locator(".tp-input");
       expect(await entry.textContent()).toContain("Directions");
       expect(await entry.textContent()).toContain('the text "north"');
@@ -197,7 +195,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         `/d/${input.documentId}?tab=review`,
       );
       expect(await section(page).textContent()).toContain(
-        `Send starts ${agent.name} on this document with that comment or note.`,
+        "Send starts this document's agent on it with that comment or note.",
       );
 
       await entry.getByRole("button", { name: `✦ Send to ${agent.name}` }).click();
@@ -246,9 +244,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect
         .poll(() => section(page).locator("h3").textContent(), { timeout: 20_000 })
         .toBe("Comments on inputs (1)");
-      expect(await section(page).getByRole("note").textContent()).toBe(
-        "Only the owner or a writer can send these to agent.",
-      );
+      expect(await section(page).getByRole("note").textContent()).toBe("Only the owner or a writer can send these on.");
       expect(await section(page).getByRole("button").count()).toBe(0);
       await server.db.document.delete({ where: { id: doc.id } });
       await context.close();

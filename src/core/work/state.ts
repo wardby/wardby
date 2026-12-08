@@ -320,16 +320,17 @@ export const namesText = (names: readonly string[]): string =>
 
 /**
  * Who acts in a step, as a line says it (#721 R15 3.1, D8: describe the step, keep the person's name, agent names only
- * in Routing details and history): a person by name; the agents a project's router starts as "the team", which only
- * "Sent to the team" says.
+ * in Routing details and history): a person by name. The agents a project's router starts are never a subject: the
+ * step is said instead ("Sent on"), never "the team", which wardby's Teams feature means (#721 R16 review-2 ruling).
  */
-export const actorPhrase = (a: { person: string } | { agent: true }): string => ("person" in a ? a.person : "the team");
+export const actorPhrase = (a: { person: string }): string => a.person;
 /** A finished document sent to its router (the hand-off), on the page's finished card and the brief's line. */
 export const SENT_ON_LABEL = "Sent on";
 /** Sends a comment thread on an input to the agent that writes this document (#721 D8: never its name). */
 export const SEND_TO_AGENT_TEXT = "✦ Send to agent";
+/** A hand-off's sentence: "Sent on." or "Sent on · Critique started." (no noun for who: #721 R16 review-2 ruling). */
 export const sentToTeamText = (stage: string | null = null): string =>
-  `Sent to ${actorPhrase({ agent: true })}${stage ? ` · ${stage} started` : ""}.`;
+  `${SENT_ON_LABEL}${stage ? ` · ${stage} started` : ""}.`;
 /** The finish action's label on a document whose finish goes to a router (top bar, draft card, finish step). */
 export const finishAndHandText = (): string => "Finish and send on";
 /** Under "What needs to change?": who reads the request. */
@@ -337,7 +338,7 @@ export const CHANGES_HINT = "(the author and whoever writes the next version rea
 /** On the finished card: the hand-off went to the router. */
 export const handedToText = (): string => sentToTeamText();
 /** A finished alternative whose group went to the router as one, on another member's finish. */
-export const handedWithGroupText = (): string => `Sent to ${actorPhrase({ agent: true })} with the rest of its group.`;
+export const handedWithGroupText = (): string => `${SENT_ON_LABEL} with the rest of its group.`;
 /** After the verdicts: what starts next is chosen (the router's step, never its name). */
 export const NEXT_IS_CHOSEN_TEXT = "Then the next step is chosen.";
 /** The last verdict's settle window (review-routing/settle.ts): its router has not started yet. */
@@ -386,7 +387,7 @@ function reopenEffectLines(i: Parameters<typeof reopenPreviewLines>[0]): string[
     i.reviewers.length
       ? `Earlier verdicts no longer count: ${namesText(i.reviewers)} ${i.reviewers.length === 1 ? "is" : "are"} asked again.`
       : "No reviewer is asked: add reviewers to have it reviewed.",
-    i.router ? `The team is told at once, and the next step is chosen.` : "No agent starts.",
+    i.router ? "It is sent on at once, and the next step is chosen." : "No agent starts.",
     ...(i.replacedBy
       ? [
           i.replacedBy.carried
@@ -506,7 +507,7 @@ export const noteAddedAfterText = (late: { title: string | null }): string =>
  */
 export const APPROVE_MEANING_TEXT = "Approve: you're fine with this version.";
 export const changesMeaningText = (routed: boolean): string =>
-  `Request changes: your note goes to the author${routed ? " and to the team" : ""}.`;
+  `Request changes: your note goes to the author${routed ? " and on to the next step" : ""}.`;
 export const verdictMeaningText = (routed: boolean): string => `${APPROVE_MEANING_TEXT} ${changesMeaningText(routed)}`;
 /** What Reject does (review.ts rejectDocument): a set's document leaves its set, kept read-only until reopened. */
 export const REJECT_MEANING_TEXT =
@@ -972,7 +973,7 @@ export const tooLateRouterStartedText = (): string => "Too late: the next stage 
 export const STOP_THE_WORK_TEXT = "Stop the work…";
 /** Take it back, refused by the server: the hand-off moved on (or its router's run is one they may not stop). */
 export const TAKE_BACK_REFUSED_TEXT =
-  "Too late to take back: its router has started work, or its run is one you may not stop. See what it did below.";
+  "Too late to take back: the next step has started, or its run is one you may not stop. See Routing details below.";
 export const stopTheWorkConfirmText = (): string => "Stop the work started from this brief? The brief stays finished.";
 /** What "Stop the work…" did: counts only. */
 /**
@@ -1292,8 +1293,8 @@ export function decisionText(_router: string, d: RouterDecision): string {
 
 /** The last stage of a project's loop, once it is done: no next stage, and nothing will ask anyone (#721 R15 1.2). */
 export const LAST_STAGE_TEXT = "Last stage: the project is done. Nothing else will ask you.";
-/** A hand-off that started the team's work (#721 D8): "the team" is the agents this project's router starts. */
-export const SENT_TO_TEAM_TEXT = "Sent to the team.";
+/** A hand-off that started work (#721 D8; no noun for who, #721 R16 review-2 ruling). */
+export const SENT_TO_TEAM_TEXT = "Sent on.";
 
 /** The Routing details' heading: which router the document's review actions go to (#721 D8, details only). */
 export const routedToDetailText = (router: string): string => `Routed to ${router}`;
@@ -1597,12 +1598,11 @@ export const noRewriteText = (owner: string, isOwner: boolean, design = false): 
       ? "No agent can rewrite it. Edit it yourself, or send it to review as is."
       : `Ask ${owner} to rewrite it, or edit it yourself.`;
 /**
- * The rewrite's confirm: "loop-critic writes a new version of the Critique from Directions overview v3. It counts
- * against the Loop budget group." `stage`: `name` is a stage label ("the Critique"), else a title. The budget is the
- * agent's budget group when it has one, else "its budget".
+ * The rewrite's confirm: "A new version of the Critique is written from Directions overview v3. It counts against
+ * the Loop budget group." `stage`: `name` is a stage label ("the Critique"), else a title. The budget is the agent's
+ * budget group when it has one, else "its budget". Names no agent (#721 R16 review-2 I6').
  */
 export function rewriteConfirmText(a: {
-  agent: string;
   name: string;
   stage?: boolean;
   budgetGroup?: string | null;
@@ -1617,7 +1617,7 @@ export function rewriteConfirmText(a: {
       ? names[0]
       : "its changed inputs";
   const budget = a.budgetGroup ? `the ${a.budgetGroup} budget group` : "its budget";
-  return `${a.agent} writes a new version of ${a.stage ? `the ${a.name}` : a.name} from ${from}. It counts against ${budget}. Verdicts on v${a.version} stay, marked "older version".`;
+  return `A new version of ${a.stage ? `the ${a.name}` : a.name} is written from ${from}. It counts against ${budget}. Verdicts on v${a.version} stay, marked "older version".`;
 }
 /** Review as is's confirm. */
 export const reviewAsIsConfirmText = (version: number): string =>

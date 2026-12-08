@@ -922,7 +922,7 @@ export class CommentsUI {
           ...(p.ref === AGENT_REF
             ? [
                 h("span", { class: "av sm av-agent", aria: { hidden: "true" } }, "✦"),
-                this.agentName ? `agent · ${this.agentName}` : "agent · send to the document's agent",
+                "agent · send to the document's agent",
               ]
             : [
                 h("span", { class: `av sm ${avatarClass(p.name)}`, aria: { hidden: "true" } }, initials(p.name)),
@@ -1138,7 +1138,7 @@ export class CommentsUI {
       this.checked.clear();
       this.sendConfirm = false;
       this.sendNote = "";
-      this.sentNote = sentToAgentText(ids.length, this.agentLabel);
+      this.sentNote = sentToAgentText(ids.length);
       await this.reload();
     } catch (err) {
       this.sendingSelected = false;
@@ -1153,7 +1153,7 @@ export class CommentsUI {
    */
   private sendConfirmBox(): HTMLElement {
     const picked = this.threads.filter((t) => this.checked.has(t.id));
-    const title = sendSelectedTitleText(picked.length, this.agentLabel);
+    const title = sendSelectedTitleText(picked.length);
     const note = h("textarea", {
       attrs: { rows: "3", maxlength: "2000" },
       aria: { label: SEND_INSTRUCTION_LABEL },
@@ -1432,7 +1432,7 @@ export class CommentsUI {
                     this.host.panel.querySelector<HTMLTextAreaElement>(".tp-send-confirm textarea")?.focus();
                   },
                 },
-                `✦ Send selected to ${this.agentLabel}${this.checked.size ? ` (${this.checked.size})` : ""}`,
+                `✦ Send selected to agent${this.checked.size ? ` (${this.checked.size})` : ""}`,
               ),
             ),
       );
@@ -1569,7 +1569,6 @@ export class CommentsUI {
   private renderInputThreads(): HTMLElement | null {
     const list = this.inputThreads;
     if (!list || list.total === 0) return null;
-    const agent = this.agentLabel;
     const refused = list.sendRefused;
     const section = h(
       "section",
@@ -1589,9 +1588,9 @@ export class CommentsUI {
         { class: "muted tp-inputs-note", ...(refused ? { role: "note" } : {}) },
         refused
           ? refused === "document_access_denied"
-            ? inputSendWhoText(agent)
+            ? inputSendWhoText()
             : codeMessage(refused)
-          : inputSendText(agent, notes.length > 0),
+          : inputSendText(notes.length > 0),
       ),
     );
     const rows = h("div", { class: "tp-list" });
@@ -1655,7 +1654,7 @@ export class CommentsUI {
             ? h(
                 "div",
                 { class: "tp-send-again", role: "group", aria: { label: SEND_AGAIN_TEXT } },
-                h("p", {}, sendAgainConfirmText(this.docTitle, agent)),
+                h("p", {}, sendAgainConfirmText(this.docTitle)),
                 h(
                   "button",
                   {
@@ -1686,7 +1685,7 @@ export class CommentsUI {
         ),
       );
     }
-    for (const n of notes) rows.append(this.lateNoteRow(n, agent, refused));
+    for (const n of notes) rows.append(this.lateNoteRow(n, refused));
     section.append(rows);
     return section;
   }
@@ -1695,7 +1694,7 @@ export class CommentsUI {
    * A late verdict note under Comments on inputs (#721 change 2): its input, "<Reviewer> added a note to their verdict
    * (<verdict>) after this was written:", the note, "Open in <input>" (its Review tab) and Send, as a comment's.
    */
-  private lateNoteRow(n: InputNoteView, agent: string, refused: string | null): HTMLElement {
+  private lateNoteRow(n: InputNoteView, refused: string | null): HTMLElement {
     const sending = this.sendingInput === n.id;
     return h(
       "div",

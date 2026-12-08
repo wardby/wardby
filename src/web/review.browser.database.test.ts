@@ -636,7 +636,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await o.locator(".rv-form").getByRole("button", { name: finishName }).click();
         await expect.poll(() => o.locator(".topbar .rb-finish").count()).toBe(0);
         // A brief (no set, a router): the state line's label and sentence (#721 proposal 1), no "Nothing waits on it".
-        await expect.poll(() => card.textContent()).toContain("Sent to the team.");
+        await expect.poll(() => card.textContent()).toContain("Sent on.");
         expect(await card.textContent()).not.toContain("Nothing waits on it");
         // Announced as it changes: the hand-off line is one polite status region.
         expect(await card.getByRole("status").textContent()).toBe("Choosing what starts next…");

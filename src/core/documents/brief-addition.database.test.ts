@@ -102,7 +102,7 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
     expect(view.can.addToBrief).toBe(true);
     const line = addToBriefText({ version: 1 });
     expect(line).toBe(
-      "To add to the brief, edit it: your edit makes v2 and puts it back to Working. The work already started from v1; your edit does not reach it or stop it. Finish v2 to send it on again: the team is told what already started, and the next step is chosen.",
+      "To add to the brief, edit it: your edit makes v2 and puts it back to Working. The work already started from v1; your edit does not reach it or stop it. Finish v2 to send it on again: what already started is passed on with it, and the next step is chosen.",
     );
     // Agent names stay in the details (#721 D8).
     expect(line).not.toContain(writer);
@@ -131,7 +131,7 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
     expect(view.can.finish).toBe(true);
     const again = handAgainAfterEditText({ version: 1 });
     expect(again).toBe(
-      "Work already started from v1. Finishing this version sends it on again: the team is told what already started, and the next step is chosen. Nothing already started is stopped.",
+      "Work already started from v1. Finishing this version sends it on again: what already started is passed on with it, and the next step is chosen. Nothing already started is stopped.",
     );
     expect(view.handAgainAfterEdit).toBe(again);
     expect(reviewJson(view).handAgainAfterEdit).toBe(again);

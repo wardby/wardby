@@ -222,7 +222,7 @@ describe("ReviewPanel: reopening", () => {
       2,
     );
     const line =
-      "Starts v3, a copy of v2, back in review. Earlier verdicts no longer count: Ada is asked again. The team is told at once, and the next step is chosen. Newer plan is not changed; this document is just no longer marked as replaced by it.";
+      "Starts v3, a copy of v2, back in review. Earlier verdicts no longer count: Ada is asked again. It is sent on at once, and the next step is chosen. Newer plan is not changed; this document is just no longer marked as replaced by it.";
     const owner = [...panel.querySelectorAll(".rv-explained")].find(
       (e) => e.querySelector("button")?.textContent?.trim() === "Reopen for review",
     );
@@ -1501,7 +1501,7 @@ describe("ReviewPanel: review states", () => {
       const { panel } = mountPanel(finishedOver([asked]));
       const entry = [...panel.querySelectorAll(".rv-events li")].find((li) => li.querySelector(".rv-redo"))!;
       expect(entry.querySelector(".rv-redo")?.textContent).toBe(
-        " Redo from Critique with v2 of this brief: feature-router was asked to build it again.",
+        " Redo from Critique with v2 of this brief: the Critique is built again.",
       );
       // Before the decision line.
       const decision = entry.querySelector(".rv-decision")!;
@@ -1854,7 +1854,7 @@ describe("ReviewPanel: review states", () => {
         const groupJob = { ...job("started", [{ agentName: "Critic", task: null }]), eventId: "ev-b" };
         const { panel } = mountPanel(finishedOver([groupJob], { finishJobEventId: "ev-b" }), vi.fn(), { loadLatest });
         const card = panel.querySelector(".rv-card")!.textContent;
-        expect(card).toContain("Sent to the team with the rest of its group.");
+        expect(card).toContain("Sent on with the rest of its group.");
         expect(card).toContain("Started Critic.");
         expect(card).not.toContain("Choosing what starts next…");
         vi.advanceTimersByTime(10_000);
@@ -1930,7 +1930,7 @@ describe("ReviewPanel: review states", () => {
     it("after finishing, the card names the router and what it started", () => {
       const { panel } = mountPanel(finishedOver([job("started", [{ agentName: "Critic", task: "Critique it" }])]));
       const card = panel.querySelector(".rv-card")!.textContent;
-      expect(card).toContain("Sent to the team.");
+      expect(card).toContain("Sent on.");
       expect(card).toContain("Started Critic.");
       const nothing = mountPanel(finishedOver([job("started")]));
       expect(nothing.panel.querySelector(".rv-card")!.textContent).toContain("Nothing started.");
@@ -3169,7 +3169,7 @@ describe("ReviewPanel: what a verdict does (#721 AV)", () => {
     });
     expect(lines(panel)).toEqual([
       "Approve: you're fine with this version.",
-      "Request changes: your note goes to the author and to the team.",
+      "Request changes: your note goes to the author and on to the next step.",
       "When every reviewer has given a verdict, the next step is chosen. A request for changes sends this back for a new version.",
     ]);
     const options = [...panel.querySelectorAll(".rv-section")].find(

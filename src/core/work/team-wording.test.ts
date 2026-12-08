@@ -66,6 +66,18 @@ const rendered: Record<string, string> = {
   verdictChangeUntilText: s.verdictChangeUntilText(true),
   addToBriefText: addToBriefText({ version: 1 }),
   handAgainAfterEditText: handAgainAfterEditText({ version: 1 }),
+  takeBackRefused: s.TAKE_BACK_REFUSED_TEXT,
+  rewriteConfirmText: s.rewriteConfirmText({
+    name: "Critique",
+    stage: true,
+    budgetGroup: null,
+    h: hold,
+    version: 2,
+  }),
+  reopenPreview: s.reopenPreviewLines({ version: 2, reviewers: ["Lee"], router: ROUTER, replacedBy: null }).join(" "),
+  changesMeaningRouted: s.changesMeaningText(true),
+  sentToTeamStage: s.sentToTeamText("Critique"),
+  SENT_TO_TEAM_TEXT: s.SENT_TO_TEAM_TEXT,
   stripDeciding: s.workingStripText(
     {
       agentName: ROUTER,
@@ -107,6 +119,11 @@ describe("the step phrases name the work, never the agents (#721 R15 3.6, D8)", 
     expect(text).not.toContain(AGENT);
     expect(text).not.toContain(ROUTER);
     expect(text.length).toBeGreaterThan(0);
+  });
+
+  // wardby has a real Teams feature (create_team): "the team" is never the subject of a step (#721 R16 review-2 ruling).
+  it.each(Object.entries(rendered))('%s never says "the team"', (_name, text) => {
+    expect(text.toLowerCase()).not.toContain("the team");
   });
 
   it("the Routing details are where the names go", () => {

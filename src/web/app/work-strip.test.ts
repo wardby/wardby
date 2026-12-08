@@ -99,22 +99,22 @@ describe("the working marker", () => {
     status,
   });
 
-  it("says who is working and for how long, starting, or that the last run failed", () => {
-    expect(workingText(mark("working", 4), NOW)).toBe("pm-stories working · 4 min");
-    expect(workingText(mark("starting", 0), NOW)).toBe("pm-stories starting");
+  it("says the work is being written and for how long, starting, or that the last run failed", () => {
+    expect(workingText(mark("working", 4), NOW)).toBe("Being written · 4 min");
+    expect(workingText(mark("starting", 0), NOW)).toBe("Starting");
     expect(workingText(mark("failed", 30), NOW)).toBe("the last run failed");
   });
 
   it("ticks its minutes from startedAt", () => {
     const host = document.createElement("div");
     host.append(workingMarker(mark("working", 4), NOW));
-    expect(host.textContent).toBe("pm-stories working · 4 min");
+    expect(host.textContent).toBe("Being written · 4 min");
     tickWorking(host, NOW + 3 * 60_000);
-    expect(host.textContent).toBe("pm-stories working · 7 min");
+    expect(host.textContent).toBe("Being written · 7 min");
   });
 
   it("shows on a stage", () => {
     const el = renderStrip([stage({ label: "Stories", mark: "progress", working: mark("working", 2) })], NOW);
-    expect(el.querySelector(".working")?.textContent).toBe("pm-stories working · 2 min");
+    expect(el.querySelector(".working")?.textContent).toBe("Being written · 2 min");
   });
 });

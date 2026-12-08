@@ -221,7 +221,6 @@ export function renderHeldRows(
         const text =
           what === "rewrite"
             ? rewriteConfirmText({
-                agent: a.agent ?? "",
                 name: a.name,
                 stage: a.stage === true,
                 budgetGroup: a.budgetGroup ?? null,

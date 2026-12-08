@@ -45,8 +45,8 @@ export const isLockedReview = (r: { state: ReviewState; workEnded?: "stopped" | 
 
 /** The lock banner of a stage a redo stopped (critic round 11): it is being built again, nothing to reopen. */
 /** A brief's Routing log entry for a redo's ask (critic round 13), before what the router decided. */
-export const redoAskedText = (router: string, stage: string, version: number): string =>
-  `Redo from ${stage} with v${version} of this brief: ${router} was asked to build it again.`;
+export const redoAskedText = (stage: string, version: number): string =>
+  `Redo from ${stage} with v${version} of this brief: the ${stage} is built again.`;
 
 /** How many reviewers the Review tab lists before Show all N reviewers (Review tab feedback). */
 export const REVIEWERS_SHOWN = 5;
@@ -525,7 +525,7 @@ export function lockBannerText(i: {
     const lead = `${CARRIED_BANNER_LEAD}${i.replacedBy.title}.`;
     if (!i.canAct) return { text: `${lead} ${ASK_TO_REOPEN_TAIL}`, action: null };
     return {
-      text: `${lead} It's locked, so it can't be edited${i.agentName ? ` or sent to ${i.agentName}` : ""}.`,
+      text: `${lead} It's locked, so it can't be edited${i.agentName ? " or sent to its agent" : ""}.`,
       action: { kind: "reopen", label: "Reopen for review", after: " to make changes." },
     };
   }
@@ -543,7 +543,7 @@ export function lockBannerText(i: {
       action: null,
     };
   return {
-    text: `${head}. It's locked, so it can't be edited${i.agentName ? ` or sent to ${i.agentName}` : ""}.`,
+    text: `${head}. It's locked, so it can't be edited${i.agentName ? " or sent to its agent" : ""}.`,
     action: archived
       ? { kind: "unarchive", label: "Unarchive", after: " to make changes." }
       : { kind: "reopen", label: "Reopen for review", after: " to make changes." },

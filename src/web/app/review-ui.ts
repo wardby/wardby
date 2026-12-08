@@ -899,11 +899,7 @@ export class ReviewPanel {
             liveTimeEl(j.at, relativeTime, { class: "rv-when" }),
             // A redo's ask, on the brief it was redone from (critic round 13): why this router ran.
             j.briefChanged
-              ? h(
-                  "div",
-                  { class: "rv-redo" },
-                  ` ${redoAskedText(j.routerName, j.briefChanged.stage, j.briefChanged.version)}`,
-                )
+              ? h("div", { class: "rv-redo" }, ` ${redoAskedText(j.briefChanged.stage, j.briefChanged.version)}`)
               : null,
             // What the run decided, in one line from what it did (#721 change 7, core decisionText).
             j.decision ? h("div", { class: "rv-decision" }, ` ${j.decision}`) : null,
@@ -2687,7 +2683,6 @@ export class ReviewPanel {
         text(
           rewrite
             ? rewriteConfirmText({
-                agent: hold.agent ?? "",
                 name,
                 stage: stage !== null,
                 budgetGroup: hold.budgetGroup ?? null,

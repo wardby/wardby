@@ -243,7 +243,8 @@ describe("CommentsUI with a surface", () => {
     ta.setSelectionRange(3, 3);
     ta.dispatchEvent(new Event("input"));
     const first = pop.querySelector(".suggest [role=option]")!;
-    expect(first.textContent).toContain("agent · epic-writer");
+    expect(first.textContent).toContain("agent · send to the document's agent");
+    expect(first.textContent).not.toContain("epic-writer");
     first.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     expect(ta.value).toBe("@agent ");
     expect(box.checked).toBe(true);
@@ -387,11 +388,11 @@ describe("CommentsUI: #721 fix round (document page)", () => {
     const { send } = writer([thread("1"), thread("2")]);
     // Each tick redraws the panel: ask for the boxes again.
     for (const n of [0, 1]) document.querySelectorAll<HTMLInputElement>(".tp-row input[type=checkbox]")[n].click();
-    button(/^✦ Send selected to loop-critic \(2\)$/)!.click();
+    button(/^✦ Send selected to agent \(2\)$/)!.click();
     // Nothing is sent until Send.
     expect(send).not.toHaveBeenCalled();
     const confirm = document.querySelector(".tp-send-confirm")!;
-    expect(confirm.querySelector("h4")?.textContent).toBe("Send 2 comments to loop-critic:");
+    expect(confirm.querySelector("h4")?.textContent).toBe("Send 2 comments to this document's agent:");
     expect([...confirm.querySelectorAll("li")].map((l) => l.textContent)).toEqual(["#1 “q1”", "#2 “q2”"]);
     const note = confirm.querySelector("textarea")!;
     expect(note.getAttribute("aria-label")).toBe(SEND_INSTRUCTION_LABEL);
@@ -399,9 +400,7 @@ describe("CommentsUI: #721 fix round (document page)", () => {
     note.dispatchEvent(new Event("input"));
     button("Send")!.click();
     await vi.waitFor(() => expect(send).toHaveBeenCalledWith(["1", "2"], "Keep it short"));
-    await vi.waitFor(() =>
-      expect(document.querySelector(".tp-sent-note")?.textContent).toBe(sentToAgentText(2, "loop-critic")),
-    );
+    await vi.waitFor(() => expect(document.querySelector(".tp-sent-note")?.textContent).toBe(sentToAgentText(2)));
     expect(document.querySelector(".tp-send-confirm")).toBeNull();
   });
 
@@ -446,9 +445,7 @@ describe("CommentsUI: #721 fix round (document page)", () => {
     expect(rows[1].querySelector(".tp-already-in")).toBeNull();
     rows[0].querySelector<HTMLButtonElement>(".tp-input-acts button")!.click();
     expect(sendInput).not.toHaveBeenCalled();
-    expect(document.querySelector(".tp-send-again p")?.textContent).toBe(
-      sendAgainConfirmText("Critique", "loop-critic"),
-    );
+    expect(document.querySelector(".tp-send-again p")?.textContent).toBe(sendAgainConfirmText("Critique"));
     button(SEND_AGAIN_TEXT)!.click();
     await vi.waitFor(() => expect(sendInput).toHaveBeenCalledWith(["it1"]));
   });

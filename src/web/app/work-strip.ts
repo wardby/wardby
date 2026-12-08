@@ -33,12 +33,12 @@ export function markSymbol(mark: StageMark): HTMLElement {
   return h("span", { class: `stage-mark mark-${mark}`, role: "img", aria: { label: SPOKEN[mark] } }, SYMBOL[mark]);
 }
 
-/** "pm-stories working · 4 min", "pm-stories starting", or "the last run failed". */
+/** "Being written · 4 min", "Starting", or "the last run failed": the step, never the agent's name (#721 D8, I6'). */
 export function workingText(mark: WorkingView, now: number = Date.now()): string {
   if (mark.status === "failed") return "the last run failed";
-  if (mark.status === "starting") return `${mark.agentName} starting`;
+  if (mark.status === "starting") return "Starting";
   const minutes = Math.max(0, Math.floor((now - Date.parse(mark.startedAt)) / 60_000));
-  return `${mark.agentName} working · ${minutes} min`;
+  return `Being written · ${minutes} min`;
 }
 
 /** The marker: a pulsing dot (decorative) and the text, which tickWorking keeps current. */

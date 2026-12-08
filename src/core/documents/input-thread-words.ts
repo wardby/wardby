@@ -19,12 +19,12 @@ export const inputThreadsCapText = (shown: number, total: number): string => `Th
  * What Send does (review.ts: only verdicts on the current version count, so a new version published in review
  * leaves earlier verdicts on the version they were given on).
  */
-export const inputSendText = (agent: string, notes = false): string =>
-  `Send starts ${agent} on this document with that comment${notes ? " or note" : ""}. If ${agent} publishes a new version while this ` +
+export const inputSendText = (notes = false): string =>
+  `Send starts this document's agent on it with that comment${notes ? " or note" : ""}. If a new version is published while this ` +
   "document is in review, verdicts given so far stay on the version they were given on, and the new one needs review again.";
 
 /** Who can send, for a reader who can't (the send's document_access_denied). */
-export const inputSendWhoText = (agent: string): string => `Only the owner or a writer can send these to ${agent}.`;
+export const inputSendWhoText = (): string => "Only the owner or a writer can send these on.";
 
 /**
  * The reply left on an input's thread once it was sent on. It names no document and no agent: readers of the input
@@ -115,8 +115,7 @@ export const sendFromNextText = (title: string): string => `${SEND_FROM_NEXT_LEA
  * `title` is this document's title.
  */
 export const alreadyInText = (title: string): string => `Already in ${title}`;
-export const sendAgainConfirmText = (title: string, agent: string): string =>
-  `${title} already quotes this comment. Send it to ${agent} again?`;
+export const sendAgainConfirmText = (title: string): string => `${title} already quotes this comment. Send it again?`;
 export const SEND_AGAIN_TEXT = "Send again";
 
 /** What Resolve does and who sees it (#721 D6): the line on the Resolve control. */
@@ -127,11 +126,11 @@ export const RESOLVE_HELP_TEXT =
  * Send selected's confirm (#721 E1): what goes, an optional note for the agent (redacted like comment text, in the
  * run's task after the threads), Send / Cancel; then a plain confirmation.
  */
-export const sendSelectedTitleText = (n: number, agent: string): string =>
-  `Send ${n} ${n === 1 ? "comment" : "comments"} to ${agent}`;
+export const sendSelectedTitleText = (n: number): string =>
+  `Send ${n} ${n === 1 ? "comment" : "comments"} to this document's agent`;
 export const SEND_INSTRUCTION_LABEL = "Anything else it should know? (optional)";
-export const sentToAgentText = (n: number, agent: string): string =>
-  `Sent ${n} ${n === 1 ? "comment" : "comments"} to ${agent}. It will reply here.`;
+export const sentToAgentText = (n: number): string =>
+  `Sent ${n} ${n === 1 ? "comment" : "comments"}. The reply comes here.`;
 
 const normQuoteText = (t: string): string =>
   t
