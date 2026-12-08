@@ -24,8 +24,12 @@ export const addToBriefText = (o: { router: string; agent: string; version: numb
 export const handAgainAfterEditText = (o: { router: string; agent: string; version: number }): string =>
   `${o.router} already started ${o.agent} from v${o.version}. Finishing this version hands it to ${o.router} again: it is told what it already started and decides what happens next. Nothing already started is stopped.`;
 
-/** A brief version as the finish step says it: "v1", or "an earlier version" when the stage never linked the brief. */
-const fromText = (version: number | null): string => (version === null ? "an earlier version" : `v${version}`);
+/**
+ * A brief version as the finish step says it: "v1"; when the stage never linked the brief, "an earlier version" only
+ * when one exists (#721 R15 2.4: `current`, the brief's newest version number), else "this version".
+ */
+const fromText = (version: number | null, current?: number): string =>
+  version !== null ? `v${version}` : current !== undefined && current <= 1 ? "this version" : "an earlier version";
 
 /** The label of a project before its first stage is written (next-stage.ts BRIEF_WORK_LABEL). */
 const BRIEF_WORK_TEXT = "the work";
@@ -34,8 +38,8 @@ const BRIEF_WORK_TEXT = "the work";
  * Before editing a brief whose project is still running (#721 R8-4, critic check G4): finishing the edit asks its
  * owner to stop that project and start over, or keep it running. `stage` is its first stage's label.
  */
-export const briefEditHoldText = (stage: string, from: number | null = null): string =>
-  `${stage === BRIEF_WORK_TEXT ? "The work already started is still running from this brief." : `The project is at ${stage}, written from ${fromText(from)} of this brief.`} To add to it, edit the brief: when you finish the new version, you choose to keep going, redo from a stage, or start over from it.`;
+export const briefEditHoldText = (stage: string, from: number | null = null, current?: number): string =>
+  `${stage === BRIEF_WORK_TEXT ? "The work already started is still running from this brief." : `The project is at ${stage}, written from ${fromText(from, current)} of this brief.`} To add to it, edit the brief: when you finish the new version, you choose to keep going, redo from a stage, or start over from it.`;
 
 /** A finished brief whose owner redid a stage from it (critic round 11): that stage is being built again. */
 export const briefRebuildingText = (stage: string): string =>
@@ -46,8 +50,12 @@ export const briefRebuildingText = (stage: string): string =>
  * asks first. Kept, nothing goes on hold and nothing new starts. `stage` is the stage running now ("the work" before
  * any); `version` is the edit's version.
  */
-export const briefHeldDraftText = (stage: string, version: number): string =>
-  `${stage === BRIEF_WORK_TEXT ? "The work already started is still running from an earlier version." : `The project is at ${stage}, written from an earlier version.`} Finishing v${version} asks you first: keep going, redo from a stage, or start over from v${version}.`;
+export const briefHeldDraftText = (stage: string, version: number, from: number | null = null): string => {
+  // An earlier version only when one exists (#721 R15 2.4): a draft reopened with no new version yet is the very
+  // version the project was written from.
+  const which = (from !== null ? from < version : version > 1) ? "an earlier version" : "this version";
+  return `${stage === BRIEF_WORK_TEXT ? `The work already started is still running from ${which}.` : `The project is at ${stage}, written from ${which}.`} Finishing v${version} asks you first: keep going, redo from a stage, or start over from v${version}.`;
+};
 
 /** Names in a sentence: "A", "A and B", "A, B and C". */
 const listText = (names: readonly string[]): string =>
@@ -57,8 +65,8 @@ const listText = (names: readonly string[]): string =>
  * The finish step's line for a brief whose project still runs (#721 critic check G4): the stage running now and the
  * brief version it was written from (null: it never linked the brief).
  */
-export const finishProjectRunningText = (stage: string, from: number | null): string =>
-  `The project is at ${stage}, written from ${fromText(from)} of this brief.`;
+export const finishProjectRunningText = (stage: string, from: number | null, current?: number): string =>
+  `The project is at ${stage}, written from ${fromText(from, current)} of this brief.`;
 
 /** The three answers (web; MCP finish_document then: "keep" | "redo" | "start_over"). Keep going is the default. */
 export const KEEP_GOING_TEXT = "Keep going";

@@ -2002,7 +2002,7 @@ export class ReviewPanel {
     append(
       form,
       h("h3", {}, title),
-      h("p", {}, finishProjectRunningText(stage, current?.briefVersion ?? null)),
+      h("p", {}, finishProjectRunningText(stage, current?.briefVersion ?? null, v)),
       choice(
         keepGoingText(stage, current?.briefVersion ?? null, v),
         this.button(KEEP_GOING_TEXT, () => finish("keep"), "primary", "finish"),
