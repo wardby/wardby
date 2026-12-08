@@ -19,20 +19,25 @@ export function basedOnHost(): { el: HTMLElement; set(brief: { id: string; title
   return linkedDocHost(BASED_ON_LEAD, "based-on");
 }
 
-/** How the document's work ended, from the review's one ended fact (#721 R16 D-R16-7), or null while it goes on. */
+/**
+ * How the document's work ended, from the review's one ended fact (#721 R16 D-R16-7), or null while it goes on. A stage
+ * stopped by a redo is being built again (its lock banner links the new copy), so it has not ended here.
+ */
 export type WorkEnd = "done" | "stopped" | "ended";
 export function workEndOf(r: {
   workEnded?: "stopped" | "completed";
+  workRebuilt?: boolean;
   routing?: { handoff?: { projectEndKind?: WorkEnd } | null } | null;
 }): WorkEnd | null {
+  if (r.workRebuilt) return null;
   if (r.workEnded) return r.workEnded === "completed" ? "done" : "stopped";
   return r.routing?.handoff?.projectEndKind ?? null;
 }
 
 /**
  * The status row's next stage for a closed document whose points went on to a later stage the viewer reads (#721 R7-9):
- * "Moved on to <title> →", linked. Once the work has ended (`end`), its end in the past tense instead (#721 R16
- * D-R16-7), also for a brief with no next stage of its own. Hidden with neither.
+ * "Moved on to <title> →", linked, also after the work has ended: people move between the pieces by it. With no next
+ * stage (an ended brief, the last stage), the work's end in the past tense (#721 R16 D-R16-7). Hidden with neither.
  */
 export function nextStageHost(): {
   el: HTMLElement;
@@ -42,7 +47,7 @@ export function nextStageHost(): {
   return {
     el: linked.el,
     set(next, end) {
-      if (!end) return linked.set(next);
+      if (next || !end) return linked.set(next);
       clear(linked.el);
       linked.el.hidden = false;
       linked.el.append(workEndStatusText(end));

@@ -255,25 +255,26 @@ the brief. `get_document` returns it as `basedOn.documentId`, with a
 "Based on:" line in `reviewText`. A document whose points went on to a later
 stage you can read shows **Moved on to <title> →** in that row too (earlier
 wording: **Next: <title>**; in full: a long stage name wraps, never cut), a link
-to the stage right after it, still there after it is reopened. Once the work has
-ended (stopped, marked done, or a brief whose project ended), the row says the
-end instead, in the past tense: "Done: nothing more starts from it." (or
-"Stopped: …", "Ended: …"). On a routed document, Next is
+to the stage right after it, still there after it is reopened and after its work
+has ended (stopped or marked done), so you can still go on to the next piece.
+Only with no next stage (a brief whose project ended, the last stage) does the
+row say the end instead, in the past tense: "Done: nothing more starts from it."
+(or "Stopped: …", "Ended: …"). A stage stopped by a redo says neither: its lock
+banner says it is being built again. On a routed document, the link is
 what its router actually started: the stage the router's run (or an agent it
 started) created, read from the routing record and never from links in the text.
 It names that stage's reviewed document, never a draft option or a status page.
 When the router started more than one (a brief finished again, a stage redone),
 the newest live one wins; a stopped one gives way. The stage a document was
 carried into by a stage close comes first. A chain people built without a router
-falls back to links: the first stage written from it. Next is hidden from a
+falls back to links: the first stage written from it. The link is hidden from a
 viewer who cannot read that stage, and from share-link visitors. A brief shows
-**Next:** for the stage its project is at now: the stage its hand-off started,
+**Moved on to <title> →** for the stage its project is at now: the stage its hand-off started,
 followed stage by stage to the newest (the Critique once the Directions moved on
 to it), and it updates live as later stages change. While an agent is still
-writing a stage, **Next:** names nothing in it until a document of it goes to
-review, never a first draft. **Next:** never links a stopped stage, and a brief
-whose project has ended (done, stopped or both) shows none: its state line says
-the end. On
+writing a stage, the link names nothing in it until a document of it goes to
+review, never a first draft. It never links a stopped stage, and a brief whose
+project has ended (done, stopped or both) shows the end phrase in its place. On
 **Waiting for me**, the line naming your task (**Your review · <title>**)
 opens that document.
 

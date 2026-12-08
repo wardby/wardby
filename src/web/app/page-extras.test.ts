@@ -39,15 +39,18 @@ describe("the next-stage link (#721 R7-9)", () => {
     expect(host.el.textContent).toBe("");
   });
 
-  it("after the end, the end phrase in the past tense, never the next stage (#721 R16 D-R16-7)", () => {
+  it("after the end, the forward link stays while a next stage exists; the end phrase only without one (#721 R16 D-R16-7)", () => {
     const host = nextStageHost();
+    // Critics move between pieces by this link (3 of 3 in R15): ending the work keeps it.
     host.set({ id: "p1", title: "Proposal" }, "done");
     expect(host.el.hidden).toBe(false);
-    expect(host.el.textContent).toBe(workEndStatusText("done"));
-    expect(host.el.textContent).not.toContain("Proposal");
-    // An ended brief has no next stage of its own, and still says its end.
+    expect(host.el.textContent).toBe("Moved on to Proposal →");
+    expect(host.el.querySelector("a")?.getAttribute("href")).toBe("/d/p1");
+    expect(host.el.textContent).not.toContain(workEndStatusText("done"));
+    // An ended brief (or last stage) has no next stage of its own: it says its end.
     host.set(null, "stopped");
     expect(host.el.textContent).toBe("Stopped: nothing more starts from it.");
+    expect(host.el.querySelector("a")).toBeNull();
   });
 
   it("the end comes from the review's one ended fact", () => {
@@ -55,6 +58,10 @@ describe("the next-stage link (#721 R7-9)", () => {
     expect(workEndOf({ workEnded: "stopped" })).toBe("stopped");
     expect(workEndOf({ routing: { handoff: { projectEndKind: "ended" } } })).toBe("ended");
     expect(workEndOf({})).toBeNull();
+  });
+
+  it("a stage being rebuilt by a redo has not ended: never 'nothing more starts' under its rebuilt banner", () => {
+    expect(workEndOf({ workEnded: "stopped", workRebuilt: true })).toBeNull();
   });
 });
 

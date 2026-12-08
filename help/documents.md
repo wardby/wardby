@@ -49,7 +49,7 @@ A document is a Markdown file (or a [design](designs.md): a set of HTML boards) 
 | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | **vN is new: show what changed**                              | Someone else published since your last visit. It opens History on what changed since the version you saw. |
 | **Based on: _brief_**                                         | The document's work started from a brief you can read. A link to the brief.                               |
-| **Next: _title_**                                             | Its points went on to a later stage you can read. A link to that stage.                                   |
+| **Moved on to _title_ →**                                     | Its points went on to a later stage you can read. A link to that stage, also after the work has ended.    |
 | "Offline — reconnecting"                                      | The page is not connected for live updates.                                                               |
 | "Select the text you want to comment on, then click Comment." | You clicked the top bar's **Comment** with no words selected.                                             |
 | "Comment deleted"                                             | A deleted comment that has replies after it.                                                              |
@@ -87,7 +87,7 @@ A document is a Markdown file (or a [design](designs.md): a set of HTML boards) 
 - Your initials at the right end open the account menu: who is signed in, and **Sign out**.
 - The page actions end with **Help**, which opens this article (on a design, [Designs](designs.md)) in a new tab. The Review tab has its own **Help** for reviewing.
 - **Based on: _brief_** also lists the brief first under **Inputs** in the set rail.
-- **Next: _title_** links the stage right after it, never one that skips a stage, and is still there after a Reopen. A brief links to the stage its project is at now, and shows none once its project has ended. **Next:** never links a stopped stage.
+- **Moved on to _title_ →** (earlier wording: **Next: _title_**) links the stage right after it, never one that skips a stage, and is still there after a Reopen and after the work has ended. A brief links to the stage its project is at now; once its project has ended it says the end instead ("Done: nothing more starts from it."). It never links a stopped stage, and a stage stopped by a redo shows no end phrase.
 
 ### Mentions
 

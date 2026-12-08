@@ -105,7 +105,7 @@ A project is one issue's work (a Jira ticket or GitHub issue). Work with no issu
 - A row shows a **working** marker while a run is live: the step and minutes (`Being written · 5 min`; earlier wording `<agent> working · 5 min`), `Starting` before it begins, or `the last run failed`. The agent is named only in the Routing details. It carries no run content.
 - A set's document pages also show a bar, `Being written · started 5 min ago`, while one of its agents runs.
 - In the minute after the last verdict the bar reads `The next step starts in about a minute`; while its router decides, `Choosing what starts next…`. While the agent the router started writes the next stage, `<agent> is writing the next stage · started 3 min ago`, the same words as Work.
-- Once that next stage is written the bar goes away, and **Next:** links to it.
+- Once that next stage is written the bar goes away, and **Moved on to <title> →** links to it.
 
 ### Breadcrumbs on a document
 
@@ -114,7 +114,7 @@ A project is one issue's work (a Jira ticket or GitHub issue). Work with no issu
 - When the crumbs start with the same words, those words are cut from the left of the later crumbs ("…design" under "Expense hub first visit"). So the part that differs shows, and the trail looks the same on every document of the project.
 - A cut crumb keeps that part even when the bar is narrow (never just "…"). **Work** is never shortened, and each crumb's tooltip is its whole name.
 - The stage's crumb always shows the full stage name: on a narrow bar the project crumb before it gives way first, and the stage name wraps rather than being cut.
-- Under the top bar, one status row holds who is working now, **Next:** and **Based on:**. They wrap there in full instead of being cut beside the title.
+- Under the top bar, one status row holds who is working now, **Moved on to <title> →** (or, with no next stage, how the work ended) and **Based on:**. They wrap there in full instead of being cut beside the title.
 
 ## Related
 
