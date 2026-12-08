@@ -487,6 +487,11 @@ export interface ReviewRoutingView {
   /** The stage after this document's own in its router's declared loop (loopStages); null when none. */
   usuallyNext: string | null;
   /**
+   * This document's stage is the last of its router's declared loop (#721 R15 1.2): no stage follows, so nothing says
+   * "until the next stage starts". Absent when it is not, or when the router declares no loop.
+   */
+  lastStage?: true;
+  /**
    * A finished brief's hand-off to its router (#721 proposal 1, brief-handoff.ts): what its router's run started,
    * or that it started nothing (the owner may hand it again). Null for anything that is not a finished brief.
    */
@@ -2175,6 +2180,7 @@ async function routingView(
   return {
     router,
     usuallyNext,
+    ...(loopStages.length > 0 && ownStage !== null && declaredNext === null ? { lastStage: true as const } : {}),
     handoff,
     finishRoutes,
     ...(finishProject !== null ? { finishProject } : {}),
@@ -2664,7 +2670,9 @@ export async function getReviewView(
   const rejectOffered =
     canReject && !workBlocked && !(approvedInLoop && (await stageAfterUnchecked(db, documentId)) !== null);
   const rejectWindow =
-    rejectOffered && approvedInLoop ? rejectWindowText(routing?.usuallyNext ?? "the next stage") : null;
+    rejectOffered && approvedInLoop && !routing?.lastStage
+      ? rejectWindowText(routing?.usuallyNext ?? "the next stage")
+      : null;
   const routerStart = routing?.router && !written ? await routerStartedAt(db, documentId, rule.currentVersion) : null;
   for (const r of reviewerViews) {
     const row = reviewers.find((x) => x.id === r.id);

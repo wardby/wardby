@@ -123,6 +123,27 @@ describe.skipIf(!process.env.DATABASE_URL)(
       ).rejects.toThrow("work_parked");
     });
 
+    it("the loop's last stage names no next stage: no 'until the next stage starts' (#721 R15 1.2)", async () => {
+      await db.agent.update({ where: { id: router }, data: { loopStages: ["Directions", "Critique"] } });
+      try {
+        const d = await inReview();
+        await db.documentSet.update({ where: { id: d.setId }, data: { stage: "Critique" } });
+        await reviewDocument(db, cipher, {
+          documentId: d.id,
+          viewer: { kind: "principal", principalId: reviewer },
+          verdict: "approve",
+          versionNumber: 1,
+        });
+        const view = await getReviewView(db, d.id, asOwner, cipher);
+        expect(view.state).toBe("approved");
+        expect(view.routing?.lastStage).toBe(true);
+        expect(view.rejectWindow ?? null).toBeNull();
+        expect(String(reviewPayload(view).reviewText)).not.toContain("until the next stage starts");
+      } finally {
+        await db.agent.update({ where: { id: router }, data: { loopStages: [] } });
+      }
+    });
+
     it("reject on an approved document is offered until the next stage starts, then not", async () => {
       const d = await inReview();
       await reviewDocument(db, cipher, {
