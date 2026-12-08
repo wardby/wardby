@@ -312,7 +312,12 @@ async function documentPage(
 ): Promise<void> {
   const ctx = await resolveContext(req, deps);
   if (ctx.kind === "none") return sendRedirect(res, loginUrl(`/d/${id}`));
-  if ((await documentAccess(deps.db, id, ctx.viewer)) === "none") throw new Error("document_not_found");
+  if ((await documentAccess(deps.db, id, ctx.viewer)) === "none") {
+    // The reason and a way forward (#721 R16 4.8), with the member's own name: shared with another account of theirs
+    // is a reason too. The same page for a missing document, so it never confirms one exists.
+    const me = ctx.kind === "member" ? (await principalNames(deps.db, [ctx.principalId])).get(ctx.principalId) : null;
+    return sendDocumentUnavailablePage(res, 404, "document_not_found", deps.assetsRoot, me ?? null);
+  }
   // The version the member saw when they last opened the page (#721 D4), read before this visit is recorded.
   const seenVersion = ctx.kind === "member" ? await seenVersionOf(deps, ctx.principalId, id) : null;
   // Recently opened (work index): members only, after the access check; a failed write never fails the page.

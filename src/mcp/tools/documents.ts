@@ -3,6 +3,7 @@ import { inputsAgentCouldNotOpen } from "../../core/documents/input-reach.js";
 import { finishBrief } from "../../core/documents/start-over.js";
 import { inputsNotOpenedText } from "../../core/documents/agent-input-words.js";
 import { z } from "zod";
+import { DOCUMENT_NOT_FOUND_TOOL_TEXT } from "../../core/documents/not-found-words.js";
 import { isLocked } from "../../core/documents/review-state.js";
 import { DRAFT_PART_OF_NOTE, draftPartOfText } from "../../core/documents/draft-part-of.js";
 import { NO_VERDICT_ENDED_TEXT, NO_VERDICT_TEXT } from "../../core/documents/reviewer-chip.js";
@@ -332,6 +333,9 @@ export async function mapped<T>(run: () => Promise<T>): Promise<T> {
     }
     // On hold (#721 hold and rerun): the fixed words say who decides.
     if (error.message === "document_on_hold") throw new McpError(status, `document_on_hold: ${DOCUMENT_ON_HOLD_TEXT}`);
+    // Can't be opened (#721 R16 4.8): the reason and a way forward, the same for a missing document and one not shared.
+    if (error.message === "document_not_found")
+      throw new McpError(status, `document_not_found: ${DOCUMENT_NOT_FOUND_TOOL_TEXT}`);
     throw new McpError(status, error.message);
   }
 }

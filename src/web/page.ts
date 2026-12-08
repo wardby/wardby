@@ -6,6 +6,12 @@ import { logger } from "../core/logger.js";
 import { loadBundledHelpCatalog } from "../help/runtime.js";
 import { findHelpPage } from "../help/search.js";
 import { pageHeaders } from "./security.js";
+import {
+  DOCUMENT_UNAVAILABLE_NEXT,
+  DOCUMENT_UNAVAILABLE_TEXT,
+  DOCUMENT_UNAVAILABLE_TITLE,
+  signedInAsText,
+} from "../core/documents/not-found-words.js";
 import { readPageAssets, STATIC_PREFIX, type AssetManifest } from "./static.js";
 
 /** Who the page is for, as the browser app sees it. Names only: never an email. */
@@ -141,9 +147,7 @@ function sendAppPage(
 }
 
 /** What a document page says when it can't be opened: the same for a missing document and one you can't read. */
-export const DOCUMENT_UNAVAILABLE_TITLE = "You can't open this document";
-export const DOCUMENT_UNAVAILABLE_TEXT =
-  "It may not exist, or you may not have access to it. Ask whoever shared the link with you.";
+export { DOCUMENT_UNAVAILABLE_TITLE, DOCUMENT_UNAVAILABLE_TEXT } from "../core/documents/not-found-words.js";
 
 /**
  * The document page's stylesheet as a `<link>` (with its integrity digest), for the plain pages: help and error pages
@@ -184,6 +188,8 @@ export function errorPageHtml(opts: {
   code: string;
   css: string;
   helpHref: string | null;
+  /** Further sentences, each its own paragraph after the reason (#721 R16 4.8: the way forward). Fixed text. */
+  more?: readonly string[];
 }): string {
   const links = [
     '<a href="/d/">Back to Work</a>',
@@ -194,6 +200,7 @@ export function errorPageHtml(opts: {
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     `<title>Wardby</title>${opts.css}</head><body class="help-body"><main class="help-page error-page">` +
     `<h1>${escapeHtml(opts.title)}</h1><p>${escapeHtml(opts.text)}</p>` +
+    (opts.more ?? []).map((p) => `<p>${escapeHtml(p)}</p>`).join("") +
     `<p class="error-links">${links.join(" · ")}</p>` +
     `<footer><p><small>Error code: <code>${escapeHtml(opts.code)}</code></small></p></footer></main></body></html>`
   );
@@ -208,11 +215,14 @@ export async function sendDocumentUnavailablePage(
   status: number,
   code: string,
   assetsRoot?: string,
+  /** The signed-in member's own name (#721 R16 4.8): shared with another of their accounts is a reason too. */
+  signedInAs?: string | null,
 ): Promise<void> {
   const nonce = newNonce();
   const html = errorPageHtml({
     title: DOCUMENT_UNAVAILABLE_TITLE,
     text: DOCUMENT_UNAVAILABLE_TEXT,
+    more: [DOCUMENT_UNAVAILABLE_NEXT, ...(signedInAs ? [signedInAsText(signedInAs)] : [])],
     code,
     css: await pageStylesheet(assetsRoot),
     helpHref: await errorHelpHref(code),
