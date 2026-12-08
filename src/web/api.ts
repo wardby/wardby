@@ -728,6 +728,8 @@ export function reviewJson(view: ReviewView) {
                 nothing: view.routing.handoff.nothing,
                 // The agent its router started, before it wrote a stage: the too-late line names it.
                 agent: view.routing.handoff.agent ? { name: view.routing.handoff.agent.name } : null,
+                // How the project it started ended (#721 R16 D-R16-7): the status row says the end, not a next stage.
+                ...(view.routing.handoff.projectEndKind ? { projectEndKind: view.routing.handoff.projectEndKind } : {}),
               }
             : null,
           jobs: view.routing.jobs.map((j) => ({

@@ -59,7 +59,14 @@ import { unresolvedLinksText } from "../../core/plans/page-payload.js";
 import { hasUnkeepableSyntax, isLosslessRoundTrip, LOSSY_NOTICE } from "./roundtrip.js";
 import { TextSurface } from "./text-surface.js";
 import { helpLink } from "./help-link.js";
-import { basedOnHost, inputsNotOpenedHost, newVersionNote, nextStageHost, requestedCompare } from "./page-extras.js";
+import {
+  basedOnHost,
+  inputsNotOpenedHost,
+  newVersionNote,
+  nextStageHost,
+  requestedCompare,
+  workEndOf,
+} from "./page-extras.js";
 
 const SAVE_DELAY_MS = 1500;
 
@@ -153,7 +160,7 @@ async function mount(
   const basedOn = basedOnHost();
   basedOn.set(payload.basedOn);
   const nextStageEl = nextStageHost();
-  nextStageEl.set(payload.nextStage);
+  nextStageEl.set(payload.nextStage, workEndOf(payload.review));
   // Inputs its agent could not open (#721 R6-7): a banner naming them.
   const notOpened = inputsNotOpenedHost();
   notOpened.set(payload.inputsNotOpened);
@@ -679,7 +686,7 @@ async function mount(
     renderPlan(next);
     workingBar.set(next.working ?? null);
     basedOn.set(next.basedOn);
-    nextStageEl.set(next.nextStage);
+    nextStageEl.set(next.nextStage, workEndOf(next.review));
     notOpened.set(next.inputsNotOpened);
     agentName = next.document.agentName ?? null;
     const act = versionAction({
@@ -723,7 +730,7 @@ async function mount(
       const next = await api.load();
       review.apply(next.review);
       renderPlan(next);
-      nextStageEl.set(next.nextStage);
+      nextStageEl.set(next.nextStage, workEndOf(next.review));
     } catch {
       /* the next event or reconnect reads it again */
     }

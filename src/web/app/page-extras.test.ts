@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { inputsNotOpenedHost, nextStageHost } from "./page-extras.js";
+import { inputsNotOpenedHost, nextStageHost, workEndOf } from "./page-extras.js";
+import { workEndStatusText } from "../../core/work/state.js";
 
 describe("the inputs-not-opened banner (#721 R6-7)", () => {
   it("names each input as a link, and hides when there is none", () => {
@@ -30,11 +31,30 @@ describe("the next-stage link (#721 R7-9)", () => {
     expect(host.el.hidden).toBe(true);
     host.set({ id: "d 2", title: "Plan" });
     expect(host.el.hidden).toBe(false);
-    expect(host.el.textContent).toBe("Next: Plan");
+    // Its tense (#721 R16 D-R16-7): the next stage has started, so the work moved on.
+    expect(host.el.textContent).toBe("Moved on to Plan →");
     expect(host.el.querySelector("a")?.getAttribute("href")).toBe("/d/d%202");
     host.set(null);
     expect(host.el.hidden).toBe(true);
     expect(host.el.textContent).toBe("");
+  });
+
+  it("after the end, the end phrase in the past tense, never the next stage (#721 R16 D-R16-7)", () => {
+    const host = nextStageHost();
+    host.set({ id: "p1", title: "Proposal" }, "done");
+    expect(host.el.hidden).toBe(false);
+    expect(host.el.textContent).toBe(workEndStatusText("done"));
+    expect(host.el.textContent).not.toContain("Proposal");
+    // An ended brief has no next stage of its own, and still says its end.
+    host.set(null, "stopped");
+    expect(host.el.textContent).toBe("Stopped: nothing more starts from it.");
+  });
+
+  it("the end comes from the review's one ended fact", () => {
+    expect(workEndOf({ workEnded: "completed" })).toBe("done");
+    expect(workEndOf({ workEnded: "stopped" })).toBe("stopped");
+    expect(workEndOf({ routing: { handoff: { projectEndKind: "ended" } } })).toBe("ended");
+    expect(workEndOf({})).toBeNull();
   });
 });
 

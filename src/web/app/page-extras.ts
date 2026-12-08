@@ -3,7 +3,14 @@
  * and "v<n> is new: show what changed" when a newer version exists than the one the viewer last saw (D4). One source
  * for both pages; the words are core's (work/state.ts).
  */
-import { BASED_ON_LEAD, NEXT_STAGE_LEAD, newVersionLead, SHOW_WHAT_CHANGED_TEXT } from "../../core/work/state.js";
+import {
+  BASED_ON_LEAD,
+  NEXT_STAGE_LEAD,
+  NEXT_STAGE_TAIL,
+  newVersionLead,
+  SHOW_WHAT_CHANGED_TEXT,
+  workEndStatusText,
+} from "../../core/work/state.js";
 import { inputsNotOpenedLead, inputsNotOpenedTail } from "../../core/documents/agent-input-words.js";
 import { clear, h } from "./dom.js";
 
@@ -12,20 +19,41 @@ export function basedOnHost(): { el: HTMLElement; set(brief: { id: string; title
   return linkedDocHost(BASED_ON_LEAD, "based-on");
 }
 
+/** How the document's work ended, from the review's one ended fact (#721 R16 D-R16-7), or null while it goes on. */
+export type WorkEnd = "done" | "stopped" | "ended";
+export function workEndOf(r: {
+  workEnded?: "stopped" | "completed";
+  routing?: { handoff?: { projectEndKind?: WorkEnd } | null } | null;
+}): WorkEnd | null {
+  if (r.workEnded) return r.workEnded === "completed" ? "done" : "stopped";
+  return r.routing?.handoff?.projectEndKind ?? null;
+}
+
 /**
- * "Next: <title>" for a closed document whose points went on to a later stage the viewer reads (#721 R7-9): the page
- * names where the work is now, linked, instead of only in the Comments panel. Hidden without one.
+ * The status row's next stage for a closed document whose points went on to a later stage the viewer reads (#721 R7-9):
+ * "Moved on to <title> →", linked. Once the work has ended (`end`), its end in the past tense instead (#721 R16
+ * D-R16-7), also for a brief with no next stage of its own. Hidden with neither.
  */
 export function nextStageHost(): {
   el: HTMLElement;
-  set(next: { id: string; title: string } | null | undefined): void;
+  set(next: { id: string; title: string } | null | undefined, end?: WorkEnd | null): void;
 } {
-  return linkedDocHost(NEXT_STAGE_LEAD, "next-stage");
+  const linked = linkedDocHost(NEXT_STAGE_LEAD, "next-stage", NEXT_STAGE_TAIL);
+  return {
+    el: linked.el,
+    set(next, end) {
+      if (!end) return linked.set(next);
+      clear(linked.el);
+      linked.el.hidden = false;
+      linked.el.append(workEndStatusText(end));
+    },
+  };
 }
 
 function linkedDocHost(
   lead: string,
   cls: string,
+  tail = "",
 ): { el: HTMLElement; set(doc: { id: string; title: string } | null | undefined): void } {
   const el = h("span", { class: `${cls} based-on`, hidden: true });
   return {
@@ -35,6 +63,7 @@ function linkedDocHost(
       el.hidden = !doc;
       if (!doc) return;
       el.append(lead, h("a", { attrs: { href: `/d/${encodeURIComponent(doc.id)}`, title: doc.title } }, doc.title));
+      if (tail) el.append(tail);
     },
   };
 }

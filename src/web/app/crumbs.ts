@@ -166,7 +166,7 @@ export function workingBarHost(initial: WorkingBarMark | null, tickMs = 30_000):
 }
 
 /**
- * The one status row under the top bar (designer step A, #721 R16 3.5): who is working now, then "Next: <stage>", then
+ * The one status row under the top bar (designer step A, #721 R16 3.5): who is working now, then "Moved on to <stage> →" (or the end, once ended), then
  * "Based on: <brief>", each on the page's full width so a long stage name wraps instead of being cut in the top bar.
  * It takes no room while all of them are empty or hidden (styles.css .status-row).
  */

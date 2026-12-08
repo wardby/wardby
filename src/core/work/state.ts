@@ -1844,8 +1844,15 @@ export const MARK_REPLACED_EXPLAIN_TEXT =
 
 /** "Based on: <brief>" beside the title of every document whose chain starts at a brief (#721 E2). */
 export const BASED_ON_LEAD = "Based on: ";
-/** A closed document's next stage, beside its title (#721 R7-9): "Next: <title>", linked. */
-export const NEXT_STAGE_LEAD = "Next: ";
+/**
+ * A document's next stage in the status row (#721 R7-9), in its tense (#721 R16 D-R16-7): the link is only there once
+ * that stage has started, so "Moved on to <title> →", linked. After the end, workEndStatusText instead.
+ */
+export const NEXT_STAGE_LEAD = "Moved on to ";
+export const NEXT_STAGE_TAIL = " →";
+/** The status row once the work has ended (#721 R16 D-R16-7): its end, in the past tense, never a next stage. */
+export const workEndStatusText = (end: "done" | "stopped" | "ended"): string =>
+  `${end === "done" ? "Done" : end === "stopped" ? "Stopped" : "Ended"}: nothing more starts from it.`;
 export const basedOnText = (title: string): string => `${BASED_ON_LEAD}${title}`;
 
 /** A newer version than the one the viewer last saw (#721 D4): "v3 is new: show what changed". */

@@ -42,7 +42,14 @@ import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
 import { projectHrefOf, renderCrumbs, statusRow, workingBarHost } from "./crumbs.js";
 import { helpLink } from "./help-link.js";
-import { basedOnHost, inputsNotOpenedHost, newVersionNote, nextStageHost, requestedCompare } from "./page-extras.js";
+import {
+  basedOnHost,
+  inputsNotOpenedHost,
+  newVersionNote,
+  nextStageHost,
+  requestedCompare,
+  workEndOf,
+} from "./page-extras.js";
 import { measureFidelity } from "./fidelity.js";
 import { DesignSurface } from "./design-surface.js";
 import { DesignHistory } from "./design-history.js";
@@ -407,7 +414,7 @@ async function mount(
   const basedOn = basedOnHost();
   basedOn.set(payload.basedOn);
   const nextStageEl = nextStageHost();
-  nextStageEl.set(payload.nextStage);
+  nextStageEl.set(payload.nextStage, workEndOf(payload.review));
   // Inputs its agent could not open (#721 R6-7): a banner naming them.
   const notOpened = inputsNotOpenedHost();
   notOpened.set(payload.inputsNotOpened);
@@ -1552,7 +1559,7 @@ async function mount(
     syncLeft();
     workingBar.set(next.working ?? null);
     basedOn.set(next.basedOn);
-    nextStageEl.set(next.nextStage);
+    nextStageEl.set(next.nextStage, workEndOf(next.review));
     notOpened.set(next.inputsNotOpened);
     const act = versionAction({
       shown: baseNumber,

@@ -158,7 +158,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("work row layout (browse
   }, 60_000);
   it("the top bar never cuts the stage crumb, and Next wraps in the status row under it (#721 R16 3.5)", async () => {
     const stage = "Critique of gift wrap directions";
-    const next = "Next: Proposal: email alerts for saved searches and the rest of a long stage title";
+    const next = "Moved on to Proposal: email alerts for saved searches and the rest of a long stage title";
     for (const width of [1280, 1000, 390]) {
       const page = await browser.newPage({ viewport: { width, height: 800 } });
       await page.setContent(

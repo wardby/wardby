@@ -253,9 +253,12 @@ a review router), each document of the set shows **Based on: <brief>** in the
 status row under its top bar and lists the brief first under **Inputs**, for a viewer who can read
 the brief. `get_document` returns it as `basedOn.documentId`, with a
 "Based on:" line in `reviewText`. A document whose points went on to a later
-stage you can read shows **Next: <title>** in that row too (in full: a long
-stage name wraps, never cut), a link to the stage
-right after it, still there after it is reopened. On a routed document, Next is
+stage you can read shows **Moved on to <title> →** in that row too (earlier
+wording: **Next: <title>**; in full: a long stage name wraps, never cut), a link
+to the stage right after it, still there after it is reopened. Once the work has
+ended (stopped, marked done, or a brief whose project ended), the row says the
+end instead, in the past tense: "Done: nothing more starts from it." (or
+"Stopped: …", "Ended: …"). On a routed document, Next is
 what its router actually started: the stage the router's run (or an agent it
 started) created, read from the routing record and never from links in the text.
 It names that stage's reviewed document, never a draft option or a status page.

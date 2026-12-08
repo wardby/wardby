@@ -380,6 +380,8 @@ export interface ReviewPayload {
       nothing: boolean;
       /** The agent its router started, before it wrote a stage (#721 recovery 3). */
       agent?: { name: string } | null;
+      /** How the project it started ended, once it has (#721 R16 D-R16-7). */
+      projectEndKind?: "done" | "stopped" | "ended";
     } | null;
     jobs: {
       at: string;
