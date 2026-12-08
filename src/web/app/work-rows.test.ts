@@ -1059,7 +1059,7 @@ describe("review states on a row", () => {
     ).host;
     expect(stopped.querySelector(".w-flag-stopped")).toBeNull();
     expect([...stopped.querySelectorAll(".w-decision")].map((e) => e.textContent)).toEqual([
-      "Stopped by Frank Owner: Wrong brief.",
+      "Stopped by Frank Owner: Wrong brief. No one is asked any more.",
     ]);
     // Nothing to add to the chip: no line at all.
     const bare = mount(row({ workState: "stopped", workStateBy: null, workStateReason: null })).host;
@@ -1079,7 +1079,7 @@ describe("review states on a row", () => {
       }),
     );
     expect(host.querySelector("img")).toBeNull();
-    expect(host.querySelector(".w-decision")?.textContent).toBe(`Stopped: ${evil}.`);
+    expect(host.querySelector(".w-decision")?.textContent).toBe(`Stopped: ${evil}. No one is asked any more.`);
     // The badge's text, then its detail for screen readers (detailBadge's sr-only span).
     expect(host.querySelector(".w-doc-state")?.textContent).toBe(
       `Finished by author · ${evil}, Its author finished it without asking for review.`,

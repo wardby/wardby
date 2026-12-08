@@ -728,7 +728,14 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
         const res = await call(path, { jar, headers: html });
         expect(res.status, path).toBe(404);
         expect(res.headers.get("content-type"), path).toContain("text/html");
-        expect(await res.text(), path).toContain("<small>Error code: <code>not_found</code></small>");
+        const body = await res.text();
+        expect(body, path).toContain("<small>Error code: <code>not_found</code></small>");
+        // It says the page was not found and what to do, never "Something went wrong… Try again" (spec 4.8).
+        expect(body, path).toContain("Page not found");
+        expect(body, path).toContain("There is no page at this address. Check the link, or go back to Work.");
+        expect(body, path).not.toContain("Something went wrong");
+        // Its "What this means" link (help/errors/not-found.md) appears once the bundled release includes the article
+        // (appliesTo >=0.12.0); src/help/not-found.test.ts checks search_help finds it.
       }
       // The JSON API never answers with a page.
       const api = await call(`/d/api/${docId}/nope`, { jar, headers: html });

@@ -3072,7 +3072,8 @@ same words. `GET /web/help/errors/` lists every error code's article, open. An
 unknown article id, or any other address under `/web/help/`, answers 404 with
 that search box and a link to all help. Any other address under `/d/` or
 `/web/` that is not a page answers 404: a browser (a request accepting
-`text/html`) gets the error page with code `not_found`, other clients and the
+`text/html`) gets **Page not found** ("There is no page at this address. Check
+the link, or go back to Work.", code `not_found`), other clients and the
 `/d/api/` JSON API get `{"error":"not_found"}`.
 
 Review notes are redacted against the linked agent's secret values before they are stored, and returned to MCP as untrusted text. Review events carry ids, states, version numbers and notes only.

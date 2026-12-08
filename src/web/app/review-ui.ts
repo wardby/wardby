@@ -1367,13 +1367,6 @@ export class ReviewPanel {
             text(can.reopen ? "A person can reopen it." : askToReopen(badgeText(r))),
           );
         }
-        // Done work says it once (#721 R16 1.2): the pill's label and its one sentence.
-        if (this.doneWork())
-          return card(
-            "done",
-            r.stateLine?.label ?? "Done",
-            text(r.workEnded ? (r.stateLine?.sentence ?? `Accepted v${r.currentVersion}.`) : LAST_STAGE_TEXT),
-          );
         const by = r.events.find((e) => e.kind === "approved" || e.kind === "force_approved");
         const when = by ? relativeTime(by.createdAt) : "";
         // "12m" reads as "12m ago"; "just now" as is; an older date as "on 2026-11-20". Kept current (#721 R16 P9).
@@ -1396,6 +1389,12 @@ export class ReviewPanel {
                 )
               : text(`Accepted v${r.currentVersion}.`),
         ];
+        // Done work says it once (#721 R16 1.2): the pill's label and its one sentence, then who approved it and when
+        // (step C): nothing about what comes next, no reopen line.
+        if (this.doneWork()) {
+          const sentence = r.workEnded ? (r.stateLine?.sentence ?? null) : LAST_STAGE_TEXT;
+          return card("done", r.stateLine?.label ?? "Done", sentence ? text(sentence) : null, ...lines);
+        }
         // The last approval on a routed document: its router starts after the settle window (core settle.ts).
         // Once it has started, the router decides what comes next (never a promised agent); once its run has decided,
         // what it decided, in the past tense (#721 R7-3: never "decides" after it acted).

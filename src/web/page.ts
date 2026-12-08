@@ -235,6 +235,23 @@ export const PAGE_UNAVAILABLE_TITLE = "This page can't be shown";
 export const PAGE_UNAVAILABLE_TEXT =
   "Something went wrong opening this page. Try again, or go back to Work. The code below says what happened.";
 
+/** An address that is no page (#721 D-R16-9, spec 4.8): the reason and the way forward, never "Try again". */
+export const PAGE_NOT_FOUND_TITLE = "Page not found";
+export const PAGE_NOT_FOUND_TEXT = "There is no page at this address. Check the link, or go back to Work.";
+
+/** The page for an address that is no page: 404, code not_found, with its help article. */
+export async function sendPageNotFound(res: ServerResponse, assetsRoot?: string): Promise<void> {
+  const nonce = newNonce();
+  const html = errorPageHtml({
+    title: PAGE_NOT_FOUND_TITLE,
+    text: PAGE_NOT_FOUND_TEXT,
+    code: "not_found",
+    css: await pageStylesheet(assetsRoot),
+    helpHref: await errorHelpHref("not_found"),
+  });
+  res.writeHead(404, { ...pageHeaders(nonce), "content-type": "text/html; charset=utf-8" }).end(html);
+}
+
 /** A plain error page carrying only a fixed error code (never a message). */
 export async function sendErrorPage(
   res: ServerResponse,

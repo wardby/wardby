@@ -52,7 +52,7 @@ import {
   finishedWorkResultText,
   nextStageStillWritingText,
   stateToneClass,
-  stoppedByText,
+  stoppedRowText,
   markedDoneByText,
 } from "../../core/work/state.js";
 import {
@@ -1242,7 +1242,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
     !endedHere || ctx.projectReopen
       ? null
       : row.workState === "stopped"
-        ? stoppedByText(row.workStateBy, row.workStateReason)
+        ? stoppedRowText(row.workStateBy, row.workStateReason)
         : markedDoneByText(row.workStateBy, row.workStateReason);
   /** The marks under the head: Parked with its reason, Input changed, Run failed, spot checks. */
   const marks = h("div", { class: "w-marks" });

@@ -375,6 +375,31 @@ describe.skipIf(!existsSync(chromium.executablePath()))("work row layout (browse
     }
   }, 60_000);
 
+  it("two Recently opened chips with the same title still show their feature names (#721 D-R16-3, R15-dana-2)", async () => {
+    const chip = (feature: string, title: string) =>
+      `<li><a class="recent-item" href="#"><span class="recent-title"><span class="recent-feature">${feature}</span>` +
+      `<span class="recent-sep"> · </span><span class="recent-name">${title}</span></span></a></li>`;
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      await page.setContent(
+        `<!doctype html><style>${css}</style><div class="work-page"><main class="work-main"><section class="recent"><ul>` +
+          chip("pickup slots (smooth)", "Directions overview") +
+          chip("gift wrap at checkout", "Directions overview") +
+          chip("saved card reminders", "Direction A: One-tap saved card banner and the rest of its title") +
+          `</ul></section></main></div>`,
+      );
+      // Each feature keeps at least four letters' width on screen, before the title is cut.
+      const shown = await page.locator(".recent-feature").evaluateAll((els) =>
+        els.map((e) => {
+          const em = parseFloat(e.ownerDocument.defaultView!.getComputedStyle(e).fontSize);
+          return e.getBoundingClientRect().width / em;
+        }),
+      );
+      for (const w of shown) expect(w, `feature width (em) at ${width}`).toBeGreaterThanOrEqual(3.5);
+      await page.close();
+    }
+  }, 60_000);
+
   it("an empty status row takes no room", async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     await page.setContent(
