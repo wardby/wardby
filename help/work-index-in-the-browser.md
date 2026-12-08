@@ -140,9 +140,9 @@ In this order, the last two shown only when they have rows, newest first, five a
 - That covers the row's link, a document's breadcrumb (**Work › gift messages on orders · Directions › …**) and the header of an option set's rail (**gift messages on orders · Directions**).
 - The name is the same for everyone who sees the work, including reviewers who cannot open the brief itself. They see the name only; the **Based on** link to the brief is for people who can read it.
 - Work with no brief is named after its set. A set name written as a slug (`card-on-file-checkout`) shows as words (**card on file checkout**); search finds it by either form, and the tooltip shows the name as stored. Agent tools such as `list_work` and `get_project` give the stored name.
-- The brief is its first stage (**Brief**, with its state, such as **Started Directions**).
+- The brief is its first stage (**Brief**, with its state, such as **Sent on**; earlier wording **Started Directions**).
 - A brief you just finished shows up under Your projects in progress at once, before any set exists, with the brief as its only stage.
-- Its line reads **Choosing what starts next…** while its router's run is going, then **<router> started <agent>.** while the agent the router started writes. The brief's page and Work row say the same.
+- Its line reads **Choosing what starts next…** while its router's run is going, then **Sent on.** while the agent the router started writes, and **Sent on · _stage_ started.** once it has written the first stage (earlier wording: **<router> started <agent>.**). The brief's page and Work row say the same.
 
 ### While an agent is at work
 

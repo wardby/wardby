@@ -93,7 +93,7 @@ A row offers only what the document's own page would offer you, with the same pe
 - On every tab a row's title is a link to its document: a set's first document asking you, else its first document.
 - Inside the row, each document's link leads with its feature: "ux1-order-notes · Critique" (the set's name less a trailing repeat of its stage), or the title alone when it already holds the feature. **Waiting for others** links read the same. A project's own view keeps the plain titles.
 - Each document's badge is the same label as its page, from one function (the naming table in [Document review states and transitions](document-states.md)).
-- The badges: **In review · 1 of 3 verdicts in** on a routed document; **With <agent>** while an agent writes or revises it; **Working** (**Part of <document>** for a draft whose set has moved on); **Waiting**; **Done · Accepted**.
+- The badges: **In review · 1 of 3 verdicts in** on a routed document; **Being written** (**Being revised** after a send-back; earlier wording **With <agent>**) while an agent writes or revises it; **Working** (**Part of <document>** for a draft whose set has moved on); **Waiting**; **Done · Accepted**.
 - Also **Done · Declined** (**Not chosen** when another option was chosen), **Finished by author**, and **Done · Replaced** (**Carried forward** for a stage the loop closed and carried into a later one). Its loop label comes last (`Finished by author · QA: Fail`).
 - A [status page](pinned-documents.md) is badged **Status** and is not counted. A gate set shows a lock and its tier.
 - **n of m done** counts the documents done out of those counted. It is left out while none is.
@@ -104,7 +104,7 @@ Under a routed set's row, one line says what its router last decided, in the sam
 
 - **Moved on: the Critique is being written.** while the agent the router started writes the next stage, then **Moved on: the Critique is written.** once it has.
 - **Sent back: a new version is being written.**
-- **Sent to the team.** when the router started an agent that has written nothing yet.
+- **Sent on.** when the router started an agent that has written nothing yet (earlier wording: **Sent to the team.**).
 - **_router_ starts in about a minute.** in the minute after the last verdict, as the document's Review panel says, then **Choosing what starts next…** while its run is going. Never while a document of the set is on hold, which waits on its owner.
 - **Last stage: the project is done. Nothing else will ask you.** when the router started nothing after the loop's last stage, the same words as the document's Routing log.
 - **Nothing started after this.** only once that run has ended. It is left out while reviewers still owe a verdict: the row names them.

@@ -25,6 +25,10 @@ describe("the team's wording", () => {
     "handed to",
     "started no agent",
     "router decided",
+    // A routing outcome by its code (#721 R16 review-2 M6/M10).
+    "router_gone",
+    "superseded",
+    "took its place",
   ])("finds route-work-from-reviews for %s", (query) => {
     expect(top3(query)).toContain("route-work-from-reviews");
   });

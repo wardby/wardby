@@ -384,9 +384,10 @@ at a time with **Show all (n)**:
   `list_work` and `get_project` keep the stored name; the brief is linked to the sets it produced by one
   rule: a set's creating run traced up to its root run is the router run of
   the brief's finish job. A brief just finished is listed at once, before any
-  set exists, with the brief as its only stage and the line "<router> is
-  deciding what starts next…" while its router decides, then "<router> started
-  <agent>." (the brief's own page and Work row say the same).
+  set exists, with the brief as its only stage and the line "Choosing what
+  starts next…" while its router decides, then "Sent on." (earlier wording:
+  "<router> started <agent>.", "Sent to the team.") (the brief's own page and
+  Work row say the same).
   Until its router starts an agent, that row and the brief's Review tab offer
   **Take it back**: the brief's routing is cancelled (or the router's run,
   still going with no agent started, is stopped under `stop_run`'s rule) and it
@@ -503,8 +504,8 @@ started, `‖` parked, `■` stopped) with **Current** on the stage the work is 
 now; a stage scrolls to its set and opens it. A parent issue
 is a project even when the work is only on its child tickets, which roll up
 under it. While a run on a set is pending or running, its rows show the
-agent's name and minutes (`<agent> working · <n> min`), `starting`, or `the
-last run failed`, and nothing of the run itself. Document and design pages
+step and minutes (`Being written · <n> min`; earlier wording `<agent> working ·
+<n> min`), `Starting`, or `the last run failed`, and nothing of the run itself. Document and design pages
 show breadcrumbs back to the project and set (a guest sees only the title; on
 a phone they fold; words the crumbs and the title share are cut from the left
 of a crumb, "…design", with its whole name as its tooltip, and **Work** is
@@ -655,7 +656,7 @@ waits on its owner, not its reviewers: `On hold · input changed · waiting for
 <owner>` (`· waiting for you` to the owner; `waitingFor` in `list_work` names
 the owner too), and a feature with the viewer's own document on hold is never
 under Your projects in progress. While its agent rewrites it, it waits on that
-agent instead: `With <agent> · rewriting`, and the feature is back under Your
+agent instead: `Being rewritten` (earlier wording: `With <agent> · rewriting`), and the feature is back under Your
 projects in progress until the run ends. The input's own page shows that hold
 at the end of its status line, to people who can read the held document:
 `<title>: On hold · input changed · waiting for <owner>` (or `<title>: With
@@ -1435,7 +1436,7 @@ sends the note and the verdict together.
 Until the reviewer has given a verdict on the version, short quiet lines under
 the buttons say what each does, one line each: "Approve: you're fine with this
 version." and "Request changes: your note goes to the author." (on a routed
-document "…and to the team."), and on a routed document "When every reviewer
+document "…and on to the next step."), and on a routed document "When every reviewer
 has given a verdict, the next step is chosen. A request for changes
 sends this back for a new version." To someone who may reject the
 document, "Reject: takes this document out of its set; it stays as a read-only
@@ -1537,14 +1538,15 @@ finished sends it on. Then the next step is chosen." and leads with
 **Finish and send on** as its primary button beside the review button,
 the top bar shows the same button beside the review status (it opens the finish
 step, whose heading and confirm have the same name; it says first "This sends this document on: the next step is chosen for it (for example an agent starts work on it). You'll see it under Your projects in progress.";
-never that nothing waits on it), and the finished card says "Sent to the team." with "Choosing what starts next…" and then what the
+never that nothing waits on it), and the finished card says "Sent on." with "Choosing what starts next…" and then what the
 router started,
 that it started nothing, or why it was not routed, as it arrives; if no outcome
 arrives within about a minute it says "No outcome yet; reload to check." A brief (a document outside any
 set and plan, with a router) reads its hand-off as its state instead, the same
-on every surface: **Sent on** ("<router> is deciding what starts
-next…", then "<router> started <agent>."), **Started <stage>** ("<router>
-started the <stage>.") once the first stage is written, or **Nothing started** (amber) with
+on every surface: **Sent on** ("Choosing what starts next…", then "Sent on.",
+and "Sent on · <stage> started." once the first stage is written; earlier
+wording: **Handed to <router>**, **Started <stage>**, "Sent to the team."), or
+**Nothing started** (amber) with
 "Nothing started: <reason>. <what to do>." and **Send on again** (earlier **Hand again**); its card has no
 "Nothing waits on it" and no Submit once it is handed to its router, even after
 the router started nothing (to have it reviewed, **Take it back** to a draft
@@ -1554,7 +1556,7 @@ alternative of a set whose group still has a Working or Waiting member is not
 handed to the router on its own: its draft card offers **Mark finished** under
 Owner actions, and the Review tab says the router gets it with the rest of its group,
 once the other alternatives are finished; when the last one is finished,
-each earlier alternative's card says "Sent to the team with the rest of its group."
+each earlier alternative's card says "Sent on with the rest of its group."
 and what the router did with the group), **Mark
 replaced by…** (a newer document of the same set or by the same agent, picked or
 pasted as a link), the Input changed chip with **Dismiss flag** in its popover, a label picker (the labels the
@@ -2707,14 +2709,14 @@ inputs)"), and when the document has no open comments of its own the panel says
 "This document has no open comments of its own." instead of its usual empty
 state. Each entry names the input, the place on it (the quoted text, or a
 design's board and element) and its comments, links to the thread on the input
-(`/d/<input id>#thread-<number>`), and offers **✦ Send to _agent_** when a send
+(`/d/<input id>#thread-<number>`), and offers **✦ Send to agent** when a send
 of this document's own threads would be allowed. One line under the heading
-says what a send does: "Send starts _agent_ on this document with that comment.
-If _agent_ publishes a new version while this document is in review, verdicts
-given so far stay on the version they were given on, and the new one needs
-review again."
+says what a send does: "Send starts this document's agent on it with that
+comment. If a new version is published while this document is in review,
+verdicts given so far stay on the version they were given on, and the new one
+needs review again."
 When it can't be sent from here the line says why instead ("Only the owner or a
-writer can send these to _agent_." for a reader, otherwise the send's own
+writer can send these on." for a reader, otherwise the send's own
 refusal). The section updates live on thread and comment changes of the inputs.
 
 Every refusal that can be known beforehand is checked first: the send's own
@@ -2833,7 +2835,7 @@ with write access sees the actions on its Review tab, each confirmed in place:
 **Rewrite it** (`send_threads_to_agent` with `rewrite: true`) sends
 its agent one fixed comment naming the changed inputs, versions and links, with
 the verdict changes as their late items, in one run on the send path (same
-checks, hourly limit and budget); it then reads **With <agent> · rewriting**, a
+checks, hourly limit and budget); it then reads **Being rewritten** (earlier wording: **With <agent> · rewriting**), a
 second ask returns that run, its new version ends the hold, and a run that ends
 without one puts it back on hold ("<agent> stopped without a new version.").
 While on hold, any send to its agent is the rewrite. **Review as is**

@@ -78,7 +78,7 @@ This is the reviewer's side, in the browser. What the review states mean, and th
 ### The lines under the buttons
 
 - You are offered only the verdict you have not already given on the current version.
-- With no verdict yet, one short line each: "Approve: you're fine with this version." and "Request changes: your note goes to the author." On a routed document the second ends "…and to the team."
+- With no verdict yet, one short line each: "Approve: you're fine with this version." and "Request changes: your note goes to the author." On a routed document the second ends "…and on to the next step."
 - On a routed document the lines end "When every reviewer has given a verdict, the next step is chosen. A request for changes sends this back for a new version."
 - On a draft option of a set (which the loop may still carry with its group), the line is "When every reviewer has given a verdict, the next step is chosen." No send-back is promised.
 - Someone who may reject the document reads, once, under **Options** beside **Reject**: "Reject: takes this document out of its set; it stays as a read-only record until someone reopens it." See [Choose between options in a set](choose-an-option-in-the-browser.md).

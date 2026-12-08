@@ -91,7 +91,7 @@ On a routed document, the Review tab's panel also says in one sentence who is st
 - **Edit reviewers**: "Changes who is asked. People you add are asked for a verdict on the current version; people you remove are not asked any more."
 - **Mark replaced by…**: "Closes it as replaced by a newer document: its reviewers are not asked any more and it becomes a read-only record."
 - **Force approve**: "Approves the current version now, over the reviewers who have not approved; needs a note. No one else is asked." On a routed document, "Then the next step is chosen." follows.
-- **Stop the work…**, on a finished brief whose router already started an agent: "Stops the runs <router> started from this brief that are still going and that you may stop, then <router>'s own run. Nothing starts again by itself; the brief stays finished." See the help article _Finish and replace documents_.
+- **Stop the work…**, on a finished brief whose router already started an agent: "Stops the runs started from this brief that are still going and that you may stop. Nothing starts again by itself; the brief stays finished." See the help article _Finish and replace documents_.
 
 ### The ⓘ explanations
 
@@ -131,7 +131,7 @@ Beside **Reopen for review**, in the banner and under **Owner actions**, one lin
 
 - "Starts v6, a copy of v5, back in review."
 - "Earlier verdicts no longer count: _reviewer A_ and _reviewer B_ are asked again." (or "No reviewer is asked: add reviewers to have it reviewed.")
-- "The team is told at once, and the next step is chosen." on a document with a review router (or "No agent starts.").
+- "It is sent on at once, and the next step is chosen." on a document with a review router (or "No agent starts.").
 - On a replaced document: "<newer document> is not changed; this document is just no longer marked as replaced by it."
 - On a carried stage: "<later document> is not changed: its work goes on, and this document is no longer marked as carried into it."
 

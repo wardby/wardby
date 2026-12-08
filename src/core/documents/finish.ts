@@ -47,9 +47,9 @@ export const FINISH_REFUSAL_TEXT: Record<FinishRefusal, string> = {
   plan: "A plan's documents are never finished: their approval is a person's decision. Only a report's documents (review \"none\") can be.",
   status_page: "A status page reports progress and is never finished.",
   too_late:
-    "Too late to take it back: an agent its router started is already working (or its router's run is, and you may not stop it). Stop the work instead.",
+    "Too late to take it back: the next stage is already being written (or the run choosing it is going, and you may not stop it). Stop the work instead.",
   not_needed:
-    "Only a finished brief whose router's run started no agent is handed to its router again; this one's hand-off did not end that way.",
+    "Only a finished brief that nothing started from (its router's run started no agent, or the hand-off was refused) is sent on again; this one's hand-off did not end that way.",
   project_running:
     'The project this brief started is still running. Say what happens to it: then "keep" keeps going (the stage running now continues as is; stages after it use this version); then "redo" with redoFrom, a setId of get_document finishStages, keeps the stages before that one and builds it and the ones after it again from this version; then "start_over" stops everything and starts over from this version.',
   stage:
