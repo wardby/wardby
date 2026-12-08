@@ -107,7 +107,7 @@ export function renderCrumbs(
   return root;
 }
 
-/** "pm-stories is working on this set · started 4 min ago", "pm-stories is starting on this set", or the failure. */
+/** "Being written · started 4 min ago", its starting line, or the failure: the step, never the agent (core workingStripText). */
 export function workingBarText(mark: WorkingBarMark, now: number = Date.now()): string {
   // One wording with Work and the state line (core state.ts workingStripText, #721 R7-4, R15 1.7).
   return workingStripText(mark, now);

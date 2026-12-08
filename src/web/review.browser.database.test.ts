@@ -193,7 +193,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           versionNumber: 1,
         });
         // The work index's Approve v1… lands on the note box (?step=approve): the last reviewer's button says what it
-        // does, Approve and hand to <router>, and one click sends the note with the verdict (#721 LN, R7-3).
+        // does (no agent named, #721 D8), and one click sends the note with the verdict (#721 LN, R7-3).
         const context = await browser.newContext();
         await context.addCookies([d.cookie]);
         const a = await context.newPage();
@@ -201,13 +201,13 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         const panel = a.locator(".rv-panel");
         await expect
           .poll(() => panel.locator(".rv-last").textContent(), { timeout: 20_000 })
-          .toContain(`Your approval hands this to ${router.name}. Add anything it should know first.`);
+          .toContain("Your approval sends this on. Add anything the next step should know first.");
         expect(await a.getByRole("button", { name: "Approve v1", exact: true }).count()).toBe(0);
         const before = calls.length;
         await a
           .getByRole("textbox", { name: "Your note (optional): sent with your verdict" })
           .fill("Mind the totals line");
-        await a.getByRole("button", { name: `Approve and hand to ${router.name}` }).click();
+        await a.getByRole("button", { name: "Approve: the next stage starts" }).click();
         await expect
           .poll(
             async () =>
@@ -345,7 +345,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const lock = (p: Page) => p.locator(".lock-banner");
       const o = await open(d.ownerCookie, d.documentId);
       expect(await lock(o).textContent()).toBe(
-        `Done · Accepted (v1). It's locked, so it can't be edited or sent to ${writer.name}. Reopen for review to make changes.` +
+        `Done · Accepted (v1). It's locked, so it can't be edited or sent to its agent. Reopen for review to make changes.` +
           // What reopening does (#721 RO, S-11: the confirm's own words), on its own line beside the button.
           (await reopenLine(d.documentId, d.principalIds)),
       );
@@ -378,9 +378,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await o.getByRole("button", { name: "Cancel" }).click();
       await expect
         .poll(() => lock(o).textContent())
-        .toBe(
-          `Archived (v1). It's locked, so it can't be edited or sent to ${writer.name}. Unarchive to make changes.`,
-        );
+        .toBe("Archived (v1). It's locked, so it can't be edited or sent to its agent. Unarchive to make changes.");
       await lock(o).getByRole("button", { name: "Unarchive" }).click();
       await expect.poll(() => lock(o).textContent()).toContain("Done · Accepted (v1). It's locked");
       // Confirming the reopen: the banner goes, and the page is editable.
@@ -601,7 +599,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         const card = o.locator(".rv-panel .rv-card");
         await expect
           .poll(() => card.textContent())
-          .toContain(`Marking it finished hands it to Loop router ${tag}, which decides what starts next.`);
+          .toContain("Marking it finished sends it on. Then the next step is chosen.");
         // Finish and hand to <router> is the card's one primary action; Start review is beside it, tonal.
         const finishName = "Finish and send on";
         expect(await card.locator("button.primary").count()).toBe(1);
@@ -636,7 +634,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await o.locator(".rv-form").getByRole("button", { name: finishName }).click();
         await expect.poll(() => o.locator(".topbar .rb-finish").count()).toBe(0);
         // A brief (no set, a router): the state line's label and sentence (#721 proposal 1), no "Nothing waits on it".
-        await expect.poll(() => card.textContent()).toContain("Sent on.");
+        // The card's heading is the label; its sentence is the hand-off line while the router decides.
+        await expect.poll(() => card.locator("h3").textContent()).toBe("Sent on");
         expect(await card.textContent()).not.toContain("Nothing waits on it");
         // Announced as it changes: the hand-off line is one polite status region.
         expect(await card.getByRole("status").textContent()).toBe("Choosing what starts next…");
@@ -661,11 +660,13 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
             outcome: "started",
           },
         });
+        // ...and then it is too late: the card says so about the work (the names are in the Routing details, #721 D8),
+        // and Stop the work… takes the button's place.
         await expect
           .poll(() => card.textContent(), { timeout: 15_000 })
-          .toContain(`Loop router ${tag} started Critic ${tag}.`);
-        // ...and then it is too late: the line names the agent, and Stop the work… takes the button's place.
-        expect(await card.textContent()).toContain(`Too late to take back: Critic ${tag} is already working.`);
+          .toContain("Too late to take back: the next stage is already being written.");
+        expect(await card.textContent()).not.toContain(`Critic ${tag}`);
+        expect(await o.locator(".rv-panel").textContent()).toContain(`Critic ${tag}`);
         expect(await card.getByRole("button", { name: "Take it back" }).count()).toBe(0);
         expect(await card.getByRole("button", { name: "Stop the work…" }).count()).toBe(1);
       } finally {
@@ -1944,7 +1945,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           ["Stories", `/d/?issue=jira:${x.key}-1#stage-${x.setId}`],
         ]);
         expect(await p.locator(".topbar .crumbs .title").textContent()).toBe("Story: quote");
-        const bar = p.getByRole("status").filter({ hasText: "working on this set" });
+        // The working bar's own status region (the pill beside the title says the state, "Being written", too).
+        const bar = p.locator(".working-bar-host[role=status]");
         expect(await bar.textContent()).toMatch(/^Being written · started [34] min ago$/);
         await p.locator(".topbar .crumbs a", { hasText: "Work" }).click();
         await p.waitForURL(/\/d\/$/);
