@@ -113,6 +113,7 @@ Under a routed set's row, one line says what its router last decided, in the sam
 The line is about the work and the people. Which agent the router started is in the document's Routing details.
 
 - Once the work is stopped or marked done, the line never says the router is deciding, even while its stopped run is still ending: nothing more starts from it.
+- Once the router has started an agent, the working line and the document's Routing log both name that agent's stage, even while the router's own run is still ending: neither goes back to "Choosing what starts next…".
 
 ### Waiting age
 

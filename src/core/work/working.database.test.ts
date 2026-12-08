@@ -114,6 +114,25 @@ describe.skipIf(!process.env.DATABASE_URL)("working runs (database)", { timeout:
     expect(both.get(nextSet)?.stage).toMatchObject({ kind: "revising", agentName: writer, startedAt });
   });
 
+  it("the router still running after it started an agent is not deciding: the same fact as the Routing log (#721 R15 2.1)", async () => {
+    const setId = await newSet();
+    await doc(await run(writer, "succeeded", { finishedAt: new Date() }), setId);
+    const routerRun = await run(router, "running");
+    await db.reviewJob.create({
+      data: { reviewEventId: `ev-${randomUUID()}`, setId, routerAgentId: router, routerRunId: routerRun },
+    });
+    // The agent it started finished writing the next stage while the router's own run is still ending.
+    const started = await run(writer, "succeeded", { parentRunId: routerRun, finishedAt: new Date() });
+    await doc(started, await newSet());
+    const startedAt = (await db.run.findUniqueOrThrow({ where: { id: started } })).startedAt;
+    expect((await workingOnSets(db, [setId])).get(setId)?.stage).toEqual({
+      kind: "next",
+      agentName: writer,
+      startedAt,
+      published: true,
+    });
+  });
+
   it("stopped_stage_never_router_deciding: a stopped or done set has no working mark; a parked one keeps it", async () => {
     const setId = await newSet();
     await doc(await run(writer, "succeeded", { finishedAt: new Date() }), setId);

@@ -240,6 +240,8 @@ export async function liveOnSets(db: PrismaClient, asked: string[]): Promise<Map
     return path;
   };
   const counts = (runId: string, setId: string) => directSets.get(runId)?.has(setId) === true;
+  const childrenOf = new Map<string, string[]>();
+  for (const [child, parent] of parentOf) childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), child]);
   /**
    * What the set's live run is doing: walk up to the set's router run, if any. The router itself is deciding; the
    * agent it started (the top-level run below it) writes the next stage, or revises when it has written into this set.
@@ -248,16 +250,21 @@ export async function liveOnSets(db: PrismaClient, asked: string[]): Promise<Map
   const stageOf = (live: RunRow, setId: string): { named: RunRow; kind: "deciding" | "next" | "revising" } => {
     const path = pathTo(live.id);
     const r = path.findIndex((id) => routerRuns.has(id) && counts(id, setId));
-    if (r === path.length - 1) return { named: live, kind: "deciding" };
+    // The router's own run is the live one. Once it started an agent it is not deciding any more, even while its run
+    // is still ending: the same fact the Routing log reads (state.ts routerDecisionOf, #721 R15 2.1). Its newest
+    // started agent is the stage.
+    const startedId =
+      r === path.length - 1
+        ? newest((childrenOf.get(live.id) ?? []).flatMap((id) => runById.get(id) ?? []))?.id
+        : undefined;
+    if (r === path.length - 1 && !startedId) return { named: live, kind: "deciding" };
     if (r >= 0) {
-      const namedId = path[r + 1];
+      const namedId = startedId ?? path[r + 1];
       return { named: runById.get(namedId) ?? live, kind: counts(namedId, setId) ? "revising" : "next" };
     }
     const writer = path.find((id) => counts(id, setId)) ?? live.id;
     return { named: runById.get(writer) ?? live, kind: "revising" };
   };
-  const childrenOf = new Map<string, string[]>();
-  for (const [child, parent] of parentOf) childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), child]);
   const subtree = (id: string): string[] => {
     const out = [id];
     for (let i = 0; i < out.length && out.length < 10_000; i++) out.push(...(childrenOf.get(out[i]) ?? []));
