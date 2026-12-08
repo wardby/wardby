@@ -490,8 +490,12 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     const owner = await fresh("done-owner");
     const setId = await newSet(owner, "Only set");
     await approve(await doc(owner, "Finished", setId));
-    expect((await listProjects(db, owner, { done: false })).rows).toEqual([]);
+    const open = await listProjects(db, owner, { done: false });
+    expect(open.rows).toEqual([]);
+    // The Done projects fold's count comes with either list (#721 4d).
+    expect(open.doneCount).toBe(1);
     const done = await listProjects(db, owner, { done: true });
+    expect(done.doneCount).toBe(1);
     expect(done.rows.map((r) => r.id)).toEqual([setId]);
     expect(done.rows[0].strip.done).toBe(true);
   });

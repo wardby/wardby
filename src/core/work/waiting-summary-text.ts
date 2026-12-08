@@ -231,6 +231,8 @@ export const CLOSED_REVIEW_DAYS = 7;
 
 /** The heading of the reviews closed with their work, on Waiting for me (#721 R6-4). */
 export const CLOSED_REVIEWS_HEADING = "No longer needed";
+/** The line under it, shown while it is folded shut (#721 4d). */
+export const CLOSED_REVIEWS_NOTE = "Reviews whose work was stopped or marked done. Nothing to do.";
 
 /** A review the viewer still owed when its work was stopped or marked done by someone else (#721 R6-4). */
 export interface ClosedReview {

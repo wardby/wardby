@@ -974,7 +974,7 @@ export async function listProjects(
   who: WorkWho,
   /** `viewerMayAct`: false for a caller who may never change work (an agent, a share link): no canComplete. */
   opts: { done: boolean; cursor?: string; limit?: number; viewerMayAct?: boolean },
-): Promise<{ rows: ProjectRow[]; next: string | null; openCount: number }> {
+): Promise<{ rows: ProjectRow[]; next: string | null; openCount: number; doneCount: number }> {
   const { rows } = await loadWork(db, who);
   const all = await allProjects(db, rows);
   const projects = all.filter((p) => projectOpen(p) !== opts.done);
@@ -986,10 +986,13 @@ export async function listProjects(
     opts.limit ?? PROJECTS_PAGE,
   );
   // The Projects tab's count (open projects the viewer can see), computed only here: the other tabs leave it null.
+  // doneCount is the Done projects fold's count (#721 4d), shown before the fold is opened.
+  const openCount = all.filter(projectOpen).length;
   return {
     rows: page.map((p) => toProjectRow(withCompletable(p, opts.viewerMayAct !== false))),
     next,
-    openCount: all.filter(projectOpen).length,
+    openCount,
+    doneCount: all.length - openCount,
   };
 }
 

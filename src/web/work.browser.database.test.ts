@@ -1847,7 +1847,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await expect.poll(() => rowTitles(p)).toEqual(["Labelled set"]);
     expect(new URL(p.url()).searchParams.get("label")).toBe("Design draft");
     await p.getByRole("button", { name: "Labelled set" }).click();
-    expect(await p.locator(".w-doc-state").textContent()).toBe("Working — Design draft");
+    expect(await p.locator(".w-doc-state").textContent()).toBe("Working · Design draft");
     await p.context().close();
   }, 90_000);
 

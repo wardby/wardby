@@ -8,6 +8,7 @@ import {
   briefAskText,
   briefRowName,
   CLOSED_REVIEWS_HEADING,
+  CLOSED_REVIEWS_NOTE,
   closedReviewDetailText,
   heldRowText,
   lateVerdictRowText,
@@ -373,20 +374,6 @@ export function renderSummarySections(
       ),
       MOVING_NOTE,
     );
-  // Reviews closed with their work while the viewer still owed them (#721 R6-4): told, nothing asked.
-  if (s.closed?.length)
-    section(
-      "closed",
-      CLOSED_REVIEWS_HEADING,
-      s.closed.map((c) =>
-        h(
-          "li",
-          { class: "w-closed-row" },
-          h("a", { class: "p-name", attrs: { href: c.pagePath }, onClick: navClick(nav, c.pagePath) }, c.linkText),
-          h("div", { class: "w-meta muted" }, closedReviewDetailText(c.closedBy)),
-        ),
-      ),
-    );
   if (s.reviewed.length)
     section(
       "reviewed",
@@ -429,5 +416,56 @@ export function renderSummarySections(
         );
       }),
     );
+  // Reviews closed with their work while the viewer still owed them (#721 R6-4): told, nothing asked. Last, and
+  // folded shut with its count (#721 4d); its note stays shown so the count is never a mystery.
+  if (s.closed?.length) {
+    const open = shownAll.has("closed");
+    const id = "w-closed-rows";
+    out.push(
+      h(
+        "section",
+        { class: "w-quiet w-closed", aria: { label: CLOSED_REVIEWS_HEADING } },
+        h(
+          "div",
+          { class: "w-quiet-headline" },
+          h(
+            "button",
+            {
+              type: "button",
+              class: "fold-toggle",
+              aria: { expanded: open ? "true" : "false", controls: id },
+              data: { focusKey: "fold:w-closed" },
+              onClick: () => {
+                if (open) shownAll.delete("closed");
+                else shownAll.add("closed");
+                redraw();
+              },
+            },
+            CLOSED_REVIEWS_HEADING,
+            h("span", { class: "count" }, String(s.closed.length)),
+          ),
+          h("span", { class: "w-quiet-note muted" }, CLOSED_REVIEWS_NOTE),
+        ),
+        open
+          ? h(
+              "ul",
+              { class: "w-quiet-list", attrs: { id } },
+              ...s.closed.map((c) =>
+                h(
+                  "li",
+                  { class: "w-closed-row" },
+                  h(
+                    "a",
+                    { class: "p-name", attrs: { href: c.pagePath }, onClick: navClick(nav, c.pagePath) },
+                    c.linkText,
+                  ),
+                  h("div", { class: "w-meta muted" }, closedReviewDetailText(c.closedBy)),
+                ),
+              ),
+            )
+          : null,
+      ),
+    );
+  }
   return out;
 }

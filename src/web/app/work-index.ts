@@ -173,6 +173,8 @@ export class WorkIndex {
   private readonly content = h("div", { class: "panel-content" });
   private readonly quiet: Fold;
   private readonly doneFold: Fold;
+  /** The Done projects fold's count, from the Projects list (#721 4d); null until it has loaded. */
+  private doneCount: number | null = null;
   /** The Done tab's Stopped fold: work a person stopped, out of Waiting for me and Active (#721). */
   private readonly stoppedFold: Fold;
   private stopped: WorkRowView[] = [];
@@ -616,6 +618,7 @@ export class WorkIndex {
         if (!current()) return false;
         this.projects = { rows: open.rows, next: open.next };
         this.done = done;
+        this.doneCount = open.doneCount ?? null;
         openCount = open.openCount;
         this.error = null;
       } catch (err) {
@@ -855,7 +858,7 @@ export class WorkIndex {
     this.drawFold(this.stoppedFold, stoppedRows.length > 0, stoppedRows.length, (body) =>
       append(body, renderRows(stoppedRows, this.rowContext())),
     );
-    this.drawFold(this.doneFold, tab === "projects" && loaded, null, (body) => {
+    this.drawFold(this.doneFold, tab === "projects" && loaded, this.doneCount, (body) => {
       if (!this.done) append(body, h("p", { class: "muted loading" }, "Loading…"));
       else if (this.done.rows.length === 0) append(body, h("p", { class: "muted empty" }, "No finished projects yet."));
       else {

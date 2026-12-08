@@ -50,7 +50,7 @@ const summary = (over: Partial<WaitingSummaryView> = {}): WaitingSummaryView => 
   reviewed: [reviewed],
   ...over,
 });
-const draw = (s: WaitingSummaryView, shown: ShownAll = new Set(), redraw = () => undefined) => {
+const draw = (s: WaitingSummaryView, shown: ShownAll = new Set(), redraw: () => void = () => undefined) => {
   const host = document.createElement("div");
   host.append(...renderSummarySections(s, nav, shown, redraw));
   return host;
@@ -205,27 +205,59 @@ describe("Waiting for me's summary", () => {
   });
 
   it("a review closed with its work says so under No longer needed, and asks nothing (#721 R6-4)", () => {
-    const host = draw(
-      summary({
-        closed: [
-          {
-            documentId: "c1",
-            title: "Critique",
-            linkText: "gift receipts · Critique",
-            pagePath: "/d/c1",
-            workState: "stopped",
-            closedBy: "Dana Owner",
-            closedAt: new Date(NOW).toISOString(),
-          },
-        ],
-      }),
-    );
+    const shown: ShownAll = new Set();
+    let host = document.createElement("div");
+    const s = summary({
+      closed: [
+        {
+          documentId: "c1",
+          title: "Critique",
+          linkText: "gift receipts · Critique",
+          pagePath: "/d/c1",
+          workState: "stopped",
+          closedBy: "Dana Owner",
+          closedAt: new Date(NOW).toISOString(),
+        },
+      ],
+    });
+    const redraw = () => {
+      host = draw(s, shown, redraw);
+    };
+    redraw();
+    // Shut by default (#721 4d): open it as the person would.
+    (host.querySelector("section.w-closed .fold-toggle") as HTMLButtonElement).click();
     const section = host.querySelector("section.w-closed")!;
-    expect(section.querySelector("h3")?.textContent).toBe("No longer needed");
     expect(section.querySelector("a")?.getAttribute("href")).toBe("/d/c1");
     expect(section.querySelector("a")?.textContent).toBe("gift receipts · Critique");
     expect(section.querySelector(".w-meta")?.textContent).toBe(
       "Closed by Dana Owner; your review is no longer needed.",
+    );
+  });
+
+  it("No longer needed comes last, shut, with its count, and its note shows while shut (#721 4d)", () => {
+    const closed = (id: string) => ({
+      documentId: id,
+      title: "Critique",
+      linkText: `gift receipts · ${id}`,
+      pagePath: `/d/${id}`,
+      workState: "stopped" as const,
+      closedBy: "Dana Owner",
+      closedAt: new Date(NOW).toISOString(),
+    });
+    const host = draw(summary({ closed: [closed("c1"), closed("c2")] }));
+    expect([...host.querySelectorAll("section.w-quiet")].map((el) => el.classList[1])).toEqual([
+      "w-moving",
+      "w-reviewed",
+      "w-closed",
+    ]);
+    const section = host.querySelector("section.w-closed")!;
+    const toggle = section.querySelector(".fold-toggle")!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.textContent).toBe("No longer needed2");
+    expect(section.querySelector(".count")?.textContent).toBe("2");
+    expect(section.querySelector("ul")).toBeNull();
+    expect(section.querySelector(".w-quiet-note")?.textContent).toBe(
+      "Reviews whose work was stopped or marked done. Nothing to do.",
     );
   });
 

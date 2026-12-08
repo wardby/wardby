@@ -450,11 +450,14 @@ export class WorkApi {
     return this.request("GET", `${API}/recent`);
   }
 
-  /** A page of projects, and `openCount`: the Projects tab's count (open projects the viewer can see). */
+  /**
+   * A page of projects, `openCount` (the Projects tab's count: open projects the viewer can see) and `doneCount`
+   * (the Done projects fold's).
+   */
   projects(
     done: boolean,
     cursor?: string,
-  ): Promise<{ rows: ProjectRowView[]; next: string | null; openCount: number }> {
+  ): Promise<{ rows: ProjectRowView[]; next: string | null; openCount: number; doneCount?: number }> {
     const p = new URLSearchParams({ done: String(done) });
     if (cursor) p.set("cursor", cursor);
     return this.request("GET", `${API}/projects?${p.toString()}`);

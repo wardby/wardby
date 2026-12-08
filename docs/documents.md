@@ -779,7 +779,8 @@ any stage of it has not ended (an ended project is not offered it again). The ru
 stopped as Stop stops them (`runsStopped`, `runsNotStopped`), reviews still
 open are closed, and each reviewer who still owed a verdict is told on Waiting
 for me under **No longer needed** ("Closed by <name>; your review is no longer
-needed.", for a week; `list_work`'s `summary.closed`) and on the document. A
+needed.", for a week; `list_work`'s `summary.closed`; the section comes last
+and starts folded shut, showing its count) and on the document. A
 set's **Mark done** (`complete_work` with `setId`) ends one set that is
 finished, and is refused with `work_not_done` (409), changing nothing, while
 any document of it is a draft, in review or sent back with changes requested,
