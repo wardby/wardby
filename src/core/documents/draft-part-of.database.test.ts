@@ -210,6 +210,36 @@ describe.skipIf(!process.env.DATABASE_URL)("a draft whose set has moved on (data
     }
   });
 
+  it("a draft never reads Working while the router only decides: it stays part of the round (#721 R15 1.6)", async () => {
+    const { set, ids } = await setWith(`Deciding ${s}`, ["Overview", "Direction A"]);
+    const [overview, a] = ids;
+    await db.document.update({ where: { id: overview }, data: { reviewState: "approved" } });
+    const event = await db.documentReviewEvent.create({
+      data: { documentId: overview, kind: "approved", fromState: "in_review", toState: "approved", versionNumber: 1 },
+    });
+    const routerRun = await db.run.create({ data: { agentId: writer, status: "running" } });
+    try {
+      await db.reviewJob.create({
+        data: {
+          reviewEventId: event.id,
+          setId: set.id,
+          routerAgentId: writer,
+          outcome: "started",
+          routerRunId: routerRun.id,
+        },
+      });
+      // The router's own run is live and has started no one: it is choosing what starts next, not working on the draft.
+      expect((await draftPartOf(db, [a])).get(a)?.documentId).toBe(overview);
+      // Once it starts an agent on the set, that agent's work is in hand: Working, as before.
+      const child = await db.run.create({ data: { agentId: writer, status: "running", parentRunId: routerRun.id } });
+      expect((await draftPartOf(db, [a])).has(a)).toBe(false);
+      await db.run.delete({ where: { id: child.id } });
+    } finally {
+      await db.reviewJob.deleteMany({ where: { reviewEventId: event.id } });
+      await db.run.deleteMany({ where: { id: routerRun.id } });
+    }
+  });
+
   it("an overview sent back whose round is over (nobody owes, no router job open) is not a round its drafts are part of; one in review is", async () => {
     const { ids } = await setWith(`Sent back ${s}`, ["Directions overview", "Direction A", "Other overview"]);
     const [overview, a, other] = ids;

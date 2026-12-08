@@ -153,7 +153,8 @@ reads "Part of <that document's title>" (the set's name when the viewer
 cannot read that document, or when it was a finish) instead of "Working". A
 draft a run is still writing (its run is pending or running), one in a set an
 agent is working on now, or one reworked since the group was handed on, stays
-"Working". Its page, the set's rail, Work rows, `get_document`'s `reviewText`
+"Working". A router choosing what starts next is not working on the draft: until
+it starts an agent, the draft keeps reading "Part of …", never "Working". Its page, the set's rail, Work rows, `get_document`'s `reviewText`
 and `list_work` (`partOf`, in `titlesText`) say the same, and its Review tab
 says "Nothing is being worked on it now." (**Start review** stays for its
 owner only when that document is not in review). While that other document's
