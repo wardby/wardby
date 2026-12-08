@@ -675,6 +675,17 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     expect(ended.can.addToBrief).toBe(false);
     expect(ended.takeBackTooLate ?? null).toBeNull();
     expect(reviewPayload(ended).reviewText).toContain("The project is done");
+    // One end for the whole project (#721 R15 1.3): the brief's label is the project page's own end line.
+    const { getProject } = await import("./projects.js");
+    const { stripEndText } = await import("./strip.js");
+    const project = await getProject(db, owner, { work: setId });
+    expect(ended.stateLine?.label).toBe(stripEndText(project!.strip.stages).text);
+    // Stopped instead: the brief says the project was stopped, as the project page does.
+    await setWorkState(db, cipher, { target: { setId }, state: "stopped", reason: "pausing it", viewer: asOwner });
+    const stopped = await getReviewView(db, b, asOwner, cipher);
+    const stoppedProject = await getProject(db, owner, { work: setId });
+    expect(stopped.stateLine?.label).toBe(stripEndText(stoppedProject!.strip.stages).text);
+    expect(stopped.stateLine?.sentence).not.toContain("The project is done");
   });
 
   /** get_document over MCP as `principalId`: the JSON result. */

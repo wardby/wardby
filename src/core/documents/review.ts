@@ -18,6 +18,7 @@
  * transaction, as comment bodies are; events carry ids, states, version numbers and notes only.
  * Errors are codes; nothing here logs.
  */
+import { stripEndText } from "../work/strip.js";
 import { carriedIds, isCarried, type CarriedDb } from "./carried.js";
 import { optionGroup } from "./option-family.js";
 import { labelFits, labelsForDocument, labelStillFits } from "./labels.js";
@@ -2175,7 +2176,11 @@ async function routingView(
     // Loaded here, not at the top: projects.ts reaches this module through the work loader.
     const { getProject, projectOpen } = await import("../work/projects.js");
     const project = await getProject(db, viewer.principalId, { work: handoff.started.setId });
-    if (project && !projectOpen(project)) handoff.projectDone = true;
+    if (project && !projectOpen(project)) {
+      handoff.projectDone = true;
+      // The project page's own end words, so the brief says the same end (#721 R15 1.3).
+      handoff.projectEnd = stripEndText(project.strip.stages).text;
+    }
   }
   return {
     router,

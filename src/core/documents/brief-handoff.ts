@@ -49,6 +49,8 @@ export interface BriefHandoff {
    * see that project, so the brief reads Done like every other page of it. Absent otherwise.
    */
   projectDone?: true;
+  /** How it ended, in the project page's words (strip.ts stripEndText), when projectDone (#721 R15 1.3). */
+  projectEnd?: string;
   /**
    * The newest finish redid a stage (start-over.ts): its label, the brief version it is built from, and whether it is
    * still being built (no new copy of it yet). The hand-off itself stays the earlier finish's.

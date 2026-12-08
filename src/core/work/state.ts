@@ -726,6 +726,11 @@ export interface StateFacts {
     stageStarted?: boolean;
     /** The project it started has ended (#721 R7-3): the brief reads Done, as every page of that project does. */
     projectDone?: boolean;
+    /**
+     * How that project ended, in the project page's own words (strip.ts stripEndText: "Done", "Stopped", "Ended · 1
+     * done, 1 stopped"), so the brief and the project page say one end (#721 R15 1.3).
+     */
+    projectEnd?: string;
     /** Its newest finish redid a stage: that stage, the version it is built from, and whether it is still being built. */
     redone?: { stage: string; version: number; building: boolean };
   } | null;
@@ -776,8 +781,10 @@ export const redoneStageLabel = (stage: string, building: boolean): string =>
 export const redoneStageText = (stage: string, version: number, building: boolean): string =>
   `${building ? "Building" : "Built"} ${stage} again from v${version}; the stages before it were kept.`;
 /** A brief whose project has ended (#721 R7-3): "Done", then this, in the past tense. */
-export const projectDoneText = (started: string | null): string =>
-  `${started ? `It started the ${started}. ` : ""}The project is done: nothing more starts from it.`;
+export const projectDoneText = (started: string | null, end: string = "Done"): string =>
+  `${started ? `It started the ${started}. ` : ""}${
+    end === "Done" ? "The project is done" : end === "Stopped" ? "The project was stopped" : "The project has ended"
+  }: nothing more starts from it.`;
 /** Work a person marked done (#721 recovery 4): distinct from Stopped; Done, the one word for ended work (#721 R7-7). */
 export const COMPLETED_LABEL = WORK_STATE_LABELS.completed;
 /** The sentence of a document whose work was stopped or marked done (#721 recovery 4). */
@@ -994,7 +1001,10 @@ export function documentStateLine(f: StateFacts): StateLine {
   // A finished brief handed to its router: what the handoff did, never "Nothing waits on it". One wording with the
   // Work row, Your features and MCP (handoffDetailText).
   if (f.state === "finished" && f.handoff) {
-    if (f.handoff.projectDone) return line("Done", projectDoneText(f.handoff.started));
+    if (f.handoff.projectDone) {
+      const end = f.handoff.projectEnd ?? "Done";
+      return line(end, projectDoneText(f.handoff.started, end));
+    }
     const r = f.handoff.redone;
     if (r) return line(redoneStageLabel(r.stage, r.building), redoneStageText(r.stage, r.version, r.building));
     if (f.handoff.started) return line(startedStageLabel(f.handoff.started), handoffDetailText(f.handoff));

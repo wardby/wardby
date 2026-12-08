@@ -262,3 +262,26 @@ describe("what the router decided, the next stage, and the state in structure (#
     });
   });
 });
+
+describe("a brief whose project ended reads the project's own end (#721 R15 1.3)", () => {
+  const brief = (projectEnd: string) =>
+    documentStateLine({
+      state: "finished",
+      handoff: { router: "feature-router", started: "Directions", stageStarted: true, projectDone: true, projectEnd },
+    });
+
+  it("says the same end as the project page: Done, Stopped, or Ended with its count", () => {
+    expect(brief("Done")).toMatchObject({
+      label: "Done",
+      sentence: "It started the Directions. The project is done: nothing more starts from it.",
+    });
+    expect(brief("Ended · 1 done, 1 stopped")).toMatchObject({
+      label: "Ended · 1 done, 1 stopped",
+      sentence: "It started the Directions. The project has ended: nothing more starts from it.",
+    });
+    expect(brief("Stopped")).toMatchObject({
+      label: "Stopped",
+      sentence: "It started the Directions. The project was stopped: nothing more starts from it.",
+    });
+  });
+});
