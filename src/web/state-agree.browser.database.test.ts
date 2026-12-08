@@ -212,8 +212,34 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     it("the Help link opens the bundled article; an unknown article is not found", async () => {
       const page = await openAs(await server.memberCookie(), "/web/help/document-review");
       expect(await text(page, "main.help-page h1")).toMatch(/^Review and approve documents/);
+      // Readable type, the summary as a lead, and On this page (#721 e1, e2, e3).
+      expect(
+        await page
+          .locator(".help-article > p:not(.help-lead)")
+          .first()
+          .evaluate((el) => el.ownerDocument.defaultView!.getComputedStyle(el).fontSize),
+      ).toBe("16px");
+      expect(await page.locator(".help-lead").count()).toBe(1);
+      expect(await page.locator(".help-toc a").count()).toBeGreaterThanOrEqual(4);
+      expect(await page.title()).toBe("Review and approve documents · Wardby help");
+      // A phone never scrolls sideways: wide tables scroll in their own box (#721 e6).
+      await page.setViewportSize({ width: 390, height: 800 });
+      expect(
+        await page.locator("html").evaluate((root) => root.scrollWidth <= root.ownerDocument.defaultView!.innerWidth),
+      ).toBe(true);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      // Help in the top line opens the index: groups and a search box; a search lists what search_help finds (e4).
+      await page.locator(".help-nav").getByRole("link", { name: "Help" }).click();
+      await expect.poll(() => page.locator("h2").count()).toBeGreaterThan(2);
+      await page.getByRole("searchbox", { name: "Search help" }).fill("park");
+      await page.getByRole("button", { name: "Search" }).click();
+      await expect.poll(() => page.url()).toContain("q=park");
+      expect(await page.locator(".help-list a").count()).toBeGreaterThan(0);
+      // A missing article: a 404 in the help layout, with the search box and All help (e5).
       const missing = await page.goto(`${server.origin}/web/help/no-such-article`);
       expect(missing?.status()).toBe(404);
+      expect(await page.locator("main.help-page .help-search").count()).toBe(1);
+      expect(await page.getByRole("link", { name: "All help" }).count()).toBe(1);
       await page.context().close();
     }, 60_000);
   },

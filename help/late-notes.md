@@ -49,7 +49,7 @@ On a document with a [review router](route-work-from-reviews.md), the router sta
 
 _Document_ is the newest document written from this one that you can read (one whose current version links to it).
 
-The router's task says when it read the verdicts, as a time of day: "Every reviewer has given a verdict (as of 06:18 UTC; a note added after that is not here): Sam approved — note: "…"; Priya approved (no note at that time)."
+The router's task says when it read the verdicts, as a time of day: "Every reviewer has given a verdict (as of 06:18 UTC; a note added after that is not here): _reviewer A_ approved — note: "…"; _reviewer B_ approved (no note at that time)."
 
 ## Which notes are late
 
@@ -65,7 +65,7 @@ A note is **late** for a document when it was set after that document was starte
 It works as a comment from an input does, in the same run as anything sent with it. A new thread is started on this document by you:
 
 ```text
-Priya's note on their verdict on "Directions", added after this was written:
+_reviewer B_'s note on their verdict on "Directions", added after this was written:
 Gift wrap must be optional.
 Original: [Directions](/d/<input id>)
 ```
@@ -80,7 +80,7 @@ A reviewer can still change their verdict (approve to request changes, or back) 
 - After it, under **Reviewers** and on the reviewer's line in `reviewText` (also `review_document`'s result): "changed after _document_ was started: it does not see the change".
 - At the moment of the change, under your verdict (and in `review_document`'s and `get_document`'s `reviewText`), one sentence answers whether it came in time: "Too late for the run already started: _document_ was started from vN without your change. Once it's in review it goes on hold for _owner_, who will see your change." (once it is on hold: "Too late for the run already started. _document_ is on hold for _owner_, who will see your change."; a change back to approve: "… _owner_ can send it on from _document_."; before that document exists: "Too late for the run already started: _router_ had already started from vN. The change is recorded, and the next stage's owner is asked to send it on."). A change made before anything started from the version reads "In time: nothing had started from vN yet, so the next stage won't start on your earlier verdict." After a late change the page no longer says "_router_ starts in about a minute" or "You can change this until…", and `review_document` gives `verdictChange` (`to`, `late`) with `routerStartsSoon: false`.
 - A verdict counts as changed late when the reviewer gave the other verdict on the same version before the document was started, and this one after.
-- On the document written from it: the notice "_Reviewer_ changed their verdict to request changes after this was written. It isn't reflected below.", and under Comments on inputs "_Reviewer_ changed their verdict to request changes after this was written:" with their note, if any, **Open in _input_** and **✦ Send to _agent_**. A send starts a thread whose first line is `Priya changed their verdict on "Directions" to request changes after this was written.`
+- On the document written from it: the notice "_Reviewer_ changed their verdict to request changes after this was written. It isn't reflected below.", and under Comments on inputs "_Reviewer_ changed their verdict to request changes after this was written:" with their note, if any, **Open in _input_** and **✦ Send to _agent_**. A send starts a thread whose first line is `<reviewer B> changed their verdict on "Directions" to request changes after this was written.`
 - On **Waiting for me**, the owner of that document and the owner of the input are asked: "_Reviewer_ changed their verdict to request changes after _document_ was started", with **Send on** (the document's owner, when a send is possible now) and **Open**. It counts in the top line and leaves once it is sent on. Verdicts from the last 30 days are looked at.
 
 A change **to request changes** on the version a document in review was written from puts that document [on hold](hold-and-rerun.md): its owner rewrites it or sends it to review as is, and the hold's sentence is its one notice (the item stays listed under Comments on inputs, and its owner is asked about the hold, not about the late item). The warning before the change then adds "_document_ will be put on hold for _owner_." A change back to approve never holds anything.

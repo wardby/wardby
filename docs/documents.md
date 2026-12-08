@@ -449,7 +449,7 @@ at a time with **Show all (n)**:
   which the viewer gave a verdict on the current version and which ask nothing
   of them. Each row has the document's title (to the document), its set name,
   **You approved vN** or **You requested changes on vN**, the other reviewers'
-  state (**Lee requested changes · waiting for Priya**; reviewers still owed a
+  state (**_reviewer C_ requested changes · waiting for _reviewer B_**; reviewers still owed a
   verdict are named, share-link guests included) and, once every verdict is in
   on a document with a review router and until the router has acted on the
   last one, **<router> decides what comes next.** While an agent is at work on
@@ -657,10 +657,10 @@ for <reviewers>. When every reviewer has given a verdict, <router> decides
 what comes next.` A reviewer who still owes a verdict there is still asked (the
 row stays in their Waiting for me, its state reads **Waiting for your
 review**), with or without a router, and their line says what the others gave:
-`Sam approved · Lee requested changes · you're the last reviewer` (or
-`· waiting for you, Ada and Priya`). On a row the line
+`<reviewer A> approved · <reviewer C> requested changes · you're the last reviewer` (or
+`· waiting for you, Ada and <reviewer B>`). On a row the line
 leads the meta line and leaves out the row's own agent, which is named once at
-the end (`by <agent>`): a send-back to it reads `Changes requested by Sam ·
+the end (`by <agent>`): a send-back to it reads `Changes requested by <reviewer A> ·
 … · by checkout-writer`. Names follow the same readability rules as before. Rows carry the Input changed flag
 (a chip with the number of changed inputs, `inputChangeCount` in `list_work`;
 its popover's footer has **Dismiss flag**, which hides it without a new
@@ -1594,24 +1594,24 @@ can hold a title or an agent's name) and `get_document` / `review_document`
 (the `State:` line in `reviewText`). The review panel adds one sentence from the
 same function. The naming table:
 
-| Situation                                               | Label                                   | Sentence                                                                                       |
-| ------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Routed, some verdicts owed                              | In review · 1 of 3 verdicts in          | Lee asked for changes. Waiting for Priya. Nothing starts until all three have given a verdict. |
-| Routed, every verdict in, settle window                 | In review · all verdicts in             | _router_ starts in about a minute.                                                             |
-| Routed, every verdict in, router deciding               | In review · all verdicts in             | _router_ is deciding what starts next…                                                         |
-| Routed, every verdict in, one asked for changes         | In review · changes requested by _name_ | _router_ starts in about a minute. (then _router_ is deciding what starts next…)               |
-| Routed, the router started the next stage's agent       | In review · all verdicts in             | loop-critic is writing the Critique · started 2 min ago.                                       |
-| Sent back by the router, its agent revising             | With loop-explorer · revising           | loop-explorer is working · started 1 min ago.                                                  |
-| A draft an agent is writing                             | With _agent_                            | _agent_ is working · started _n_ min ago.                                                      |
-| Stage closed and carried                                | Carried into Critique                   | Its points continue in the Critique. This document will not be revised.                        |
-| A draft beside the document its set is reviewed through | Part of Directions overview             | Reviewed through Directions overview.                                                          |
-| A finished brief handed to its router                   | Handed to _router_                      | _router_ is deciding what starts next…                                                         |
-| The brief's router started an agent                     | Handed to _router_                      | _router_ started loop-explorer.                                                                |
-| The brief once its first stage started                  | Started Directions                      | _router_ started the Directions.                                                               |
-| The brief once the project it started has ended         | Done                                    | It started the Directions. The project is done: nothing more starts from it.                   |
-| The brief's router ran and started no agent             | Handed to _router_                      | _router_ ran and started no agent.                                                             |
-| Work a person marked done                               | Finished                                |                                                                                                |
-| Nothing happening, the router declares a later stage    | (the state's own label)                 | Usually next in this loop: Critique.                                                           |
+| Situation                                               | Label                                   | Sentence                                                                                                       |
+| ------------------------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Routed, some verdicts owed                              | In review · 1 of 3 verdicts in          | _reviewer C_ asked for changes. Waiting for _reviewer B_. Nothing starts until all three have given a verdict. |
+| Routed, every verdict in, settle window                 | In review · all verdicts in             | _router_ starts in about a minute.                                                                             |
+| Routed, every verdict in, router deciding               | In review · all verdicts in             | _router_ is deciding what starts next…                                                                         |
+| Routed, every verdict in, one asked for changes         | In review · changes requested by _name_ | _router_ starts in about a minute. (then _router_ is deciding what starts next…)                               |
+| Routed, the router started the next stage's agent       | In review · all verdicts in             | loop-critic is writing the Critique · started 2 min ago.                                                       |
+| Sent back by the router, its agent revising             | With loop-explorer · revising           | loop-explorer is working · started 1 min ago.                                                                  |
+| A draft an agent is writing                             | With _agent_                            | _agent_ is working · started _n_ min ago.                                                                      |
+| Stage closed and carried                                | Carried into Critique                   | Its points continue in the Critique. This document will not be revised.                                        |
+| A draft beside the document its set is reviewed through | Part of Directions overview             | Reviewed through Directions overview.                                                                          |
+| A finished brief handed to its router                   | Handed to _router_                      | _router_ is deciding what starts next…                                                                         |
+| The brief's router started an agent                     | Handed to _router_                      | _router_ started loop-explorer.                                                                                |
+| The brief once its first stage started                  | Started Directions                      | _router_ started the Directions.                                                                               |
+| The brief once the project it started has ended         | Done                                    | It started the Directions. The project is done: nothing more starts from it.                                   |
+| The brief's router ran and started no agent             | Handed to _router_                      | _router_ ran and started no agent.                                                                             |
+| Work a person marked done                               | Finished                                |                                                                                                                |
+| Nothing happening, the router declares a later stage    | (the state's own label)                 | Usually next in this loop: Critique.                                                                           |
 
 "With _agent_" is only ever on the document that agent is writing or
 revising: the reviewed document keeps "In review · all verdicts in" while the
@@ -2371,7 +2371,7 @@ the last reviewer who still owed one completes the others, so the router
 starts about a minute later. Two verdicts that complete the reviewers at the
 same moment start one router run. The router's task lists every reviewer's
 verdict on the version with its note as it is when the router starts ("Every
-reviewer has given a verdict: Sam approved — note: "…"; Lee requested changes
+reviewer has given a verdict: _reviewer A_ approved — note: "…"; _reviewer C_ requested changes
 — note: "…"."), each note cut at 2,000 characters and the line at 16,000; a
 change of reviewers that completes them keeps its own note on its own line.
 When any verdict requests changes, the task adds "A reviewer requested
@@ -2406,7 +2406,7 @@ note is marked "added after <document> was started" (or "added after <router>
 started"). When the router was refused or failed to start, the page says only
 that the note was saved. The router's task says when the verdicts and notes
 were read, as a time of day ("Every reviewer has given a verdict (as of 06:18
-UTC; a note added after that is not here): … Priya approved (no note at that
+UTC; a note added after that is not here): … _reviewer B_ approved (no note at that
 time)."), so the document it starts never reads a missing note as no note. See
 [Late verdict notes](#late-verdict-notes). Submits, finishes, rejects,
 force approvals, reopens, archives, choices and a plan's approval start the
@@ -2823,10 +2823,10 @@ verdict buttons (and in `get_document`'s and `review_document`'s `reviewText`,
 with `stageFrom`: `fromVersion` and `status`, one of `writing`, `held`,
 `rewriting` or `written`): which version the stage uses, that it does not wait
 for this review, and what a verdict on the new version changes, for example
-"frank-critic is writing the next stage from v1, not this v2: it does not wait
+"loop-critic is writing the next stage from v1, not this v2: it does not wait
 for your review. Once it's in review it goes on hold for its owner, who decides
 whether it is rewritten from v2." or "Critique was written from v1, not this
-v2: it does not wait for your review. It is on hold for Frank, who decides
+v2: it does not wait for your review. It is on hold for _owner_, who decides
 whether it is rewritten from v2; until then an approval here starts nothing
 new." Only reviewers see it, while the input is open to verdicts, and only for a
 stage document they can read.
@@ -3028,7 +3028,13 @@ article of the help bundled with this release, the same text `search_help` and
 sign-in and carries nothing about the instance or the viewer: raw HTML in an
 article is shown as text, images are left out, and only links to other
 articles, `http(s)` and `mailto` stay links. It is served with the same headers
-as document pages.
+as document pages. An article opens with its summary and, when it has four or
+more sections, an **On this page** list; wide tables scroll in their own box.
+`GET /web/help/` lists every article, grouped by the article's optional `group`
+frontmatter field (its first tag when it has none), with error codes last, and
+has a search box: `/web/help/?q=<words>` lists what `search_help` finds for the
+same words. An unknown article id answers 404 with that search box and a link
+to all help.
 
 Review notes are redacted against the linked agent's secret values before they are stored, and returned to MCP as untrusted text. Review events carry ids, states, version numbers and notes only.
 
@@ -3078,7 +3084,7 @@ Each error code has an article under `help/errors/`: `document_not_found`,
 `document_reject_not_plan_document`, `document_finish_refused`, `document_replace_refused`, `stage_close_refused`, `label_unknown`, `label_mismatch`, `loop_labels_invalid`, `stage_unknown`, `loop_stages_invalid`, `work_parked`, `work_reason_required`, `work_reason_too_long`, `pin_limit`, `pin_not_linked`, `resume_nothing_failed`, `resume_in_progress`, `resume_coding_unsupported`, `resume_continuation_refused`, `resume_not_available`, `run_refused`, `run_failed`, `gate_level_insufficient`, `gate_self_accept`, `gate_self_call`, `gate_no_tier`, `gate_people_only`, `gate_tier_below_floor`, `gate_stop_signal`, `level_rules_invalid`, `spot_check_not_found`, `memory_key_reserved`, `board_format_invalid`, `board_too_large`, `comment_anchor_invalid`, `comment_too_long`,
 `comment_thread_closed`, `comment_thread_already_sent`,
 `comment_send_rate_limited`, `comment_not_found`, `comment_edit_forbidden`,
-`guest_name_invalid`, `guest_email_invalid`, `share_link_invalid`,
+`guest<name>invalid`, `guest_email_invalid`, `share_link_invalid`,
 `share_link_not_found`, `share_expiry_invalid`, `share_permission_invalid`,
 `export_format_unsupported`, `export_sign_in_required`, `export_not_found`,
 `export_rate_limited`, `export_too_large`, `export_renderer_unavailable`,

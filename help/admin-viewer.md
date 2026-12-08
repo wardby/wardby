@@ -63,7 +63,7 @@ that it could not open the local callback listener on `127.0.0.1:8585`,
 another program is using that port: close it and sign in again. In
 self-hosted mode the viewer registers itself, so there is no client to set up.
 
-From Wardby 0.6.0, admins can also sign in to a mobile app for the same read-only live view; see the help article `mobile-app`.
+From Wardby 0.6.0, admins can also sign in to a mobile app for the same read-only live view; see [Use the wardby mobile app](mobile-app.md).
 
 The Infrastructure tab shows the Kubernetes pods where your deployment runs
 coding jobs, read-only. It uses your kubeconfig (switchable per server) and

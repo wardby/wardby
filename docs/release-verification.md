@@ -47,7 +47,11 @@ fails when an included article links to an omitted one. When adding a newer
 feature to an older article, move its guidance into a suitably versioned
 article or update the older article so it remains accurate for its stated
 minimum release. Mark newer features in the public `docs/` guides with their
-minimum release as well.
+minimum release as well. An optional `group` field names the heading the web
+help index (`/web/help/`) lists the article under; without it the article's
+first tag is used. Refer to another article with a link (`[Title](id.md)`),
+not its id in code, unless the build would refuse the link; the help tests
+check this.
 
 Before production deployment, review [runtime architecture](architecture-runtime.md),
 [coding-worker isolation](coding-worker-isolation.md), and the

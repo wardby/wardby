@@ -78,7 +78,7 @@ succeeds and `diff` (with `changedFiles`) is left out.
   compare line by line, shows as one hunk replacing the whole file ("whole file
   changed"), so its diff does not show what you changed. For those, check the
   part you changed another way: read it back with `get_document` or `doc_get`
-  `section` (a Markdown document; see the help article `document-outline`), or
+  `section` (a Markdown document; see [Read a document's outline or one section](document-outline.md), or
   find the new text with `search_document` or `doc_search`.
 
 ## Untrusted text

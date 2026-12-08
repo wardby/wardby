@@ -100,7 +100,7 @@ import { DEFAULT_ASSETS_ROOT, readPageAssets, serveStatic, STATIC_PREFIX } from 
 import { matchWorkRoute } from "./work-routes.js";
 import { recordVisit } from "../core/work/visits.js";
 import { notifyThreadChange } from "../core/documents/dependents.js";
-import { HELP_PAGE, sendHelpPage } from "./help-page.js";
+import { HELP_INDEX, HELP_PAGE, sendHelpIndex, sendHelpPage } from "./help-page.js";
 
 const routesLog = logger.child({ module: "web" });
 
@@ -198,11 +198,13 @@ export async function handleWebRequest(
     return true;
   }
   // The bundled help as pages (#721 D1): the "Help" links on the document page and the review panel.
+  if (method === "GET" && HELP_INDEX.test(path)) {
+    await guardPage(res, () => sendHelpIndex(res, url.searchParams.get("q") ?? "", deps.assetsRoot));
+    return true;
+  }
   if (method === "GET" && (m = HELP_PAGE.exec(path))) {
     const id = m[1];
-    await guardPage(res, async () => {
-      if (!(await sendHelpPage(res, id, deps.assetsRoot))) sendErrorPage(res, 404, "not_found");
-    });
+    await guardPage(res, () => sendHelpPage(res, id, deps.assetsRoot));
     return true;
   }
   if (method === "GET" && path === "/web/login") {

@@ -481,7 +481,7 @@ button.account-button[aria-expanded="true"] {
 :is(.ProseMirror, .doc-preview) [contenteditable="false"] {
   white-space: normal;
 }
-:is(.ProseMirror, .doc-preview) pre {
+:is(.ProseMirror, .doc-preview, .help-article) pre {
   white-space: pre-wrap;
 }
 .ProseMirror-hideselection *::selection {
@@ -523,7 +523,7 @@ img.ProseMirror-separator {
    sideways in its own box. Wide view (.stage.wide) gives the table the window's width before it scrolls. The table element is that box; its tbody (Tiptap draws every row in
    one tbody) lays the rows out at full width. border-box keeps the collapsed outer border inside that width, so a
    table that fits shows no scrollbar. */
-:is(.ProseMirror, .doc-preview) table {
+:is(.ProseMirror, .doc-preview, .help-article) table {
   display: block;
   overflow-x: auto;
   width: 100%;
@@ -552,7 +552,7 @@ img.ProseMirror-separator {
   border-collapse: collapse;
 }
 :is(.ProseMirror, .doc-preview) th,
-:is(.ProseMirror, .doc-preview) td {
+:is(.ProseMirror, .doc-preview, .help-article) td {
   border: 1px solid var(--border);
   padding: 5px 10px;
   text-align: left;
@@ -563,10 +563,10 @@ img.ProseMirror-separator {
 :is(.ProseMirror, .doc-preview) :is(th, td) :is(a, code) {
   overflow-wrap: anywhere;
 }
-:is(.ProseMirror, .doc-preview) th {
+:is(.ProseMirror, .doc-preview, .help-article) th {
   background: color-mix(in srgb, var(--text) 5%, transparent);
 }
-:is(.ProseMirror, .doc-preview) code {
+:is(.ProseMirror, .doc-preview, .help-article) code {
   font:
     0.9em ui-monospace,
     Menlo,
@@ -575,16 +575,16 @@ img.ProseMirror-separator {
   padding: 0 0.25rem;
   border-radius: 4px;
 }
-:is(.ProseMirror, .doc-preview) pre {
+:is(.ProseMirror, .doc-preview, .help-article) pre {
   background: color-mix(in srgb, var(--text) 6%, transparent);
   padding: 0.6rem 0.8rem;
   border-radius: 6px;
 }
-:is(.ProseMirror, .doc-preview) pre code {
+:is(.ProseMirror, .doc-preview, .help-article) pre code {
   background: none;
   padding: 0;
 }
-:is(.ProseMirror, .doc-preview) blockquote {
+:is(.ProseMirror, .doc-preview, .help-article) blockquote {
   margin-left: 0;
   padding-left: 1rem;
   border-left: 3px solid var(--border);
@@ -2656,12 +2656,109 @@ button.ic-chip .icon {
   margin: 0.3rem 0.75rem;
   font-size: 0.78rem;
 }
-/* A help article as a page (/web/help/<id>). */
+/* A help article as a page (/web/help/<id>), and the help index (#721 e1-e6): reading type, 16px at 1.7, about 68
+   characters a line; the page as wide as a document. */
 .help-page {
-  max-width: 46rem;
+  max-width: 860px;
   margin: 0 auto;
   padding: 1.5rem 1.25rem 3rem;
-  line-height: 1.55;
+  font:
+    16px/1.7 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+}
+.help-article,
+.help-page > h1,
+.help-page > .help-search,
+.help-page > .help-group,
+.help-page > .help-list,
+.help-page > p {
+  max-width: 68ch;
+}
+.help-article p,
+.help-article li {
+  text-wrap: pretty;
+}
+.help-page :is(h1, h2, h3) {
+  font-weight: 600;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.help-article h2,
+.help-group h2 {
+  margin: 2em 0 0.5em;
+}
+.help-lead {
+  font-size: 1.1rem;
+  color: var(--muted);
+  margin-top: 0;
+}
+.help-toc {
+  margin: 1rem 0 1.5rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+.help-toc-head {
+  margin: 0 0 0.3rem;
+  font-weight: 600;
+}
+.help-toc ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+/* A wide window: On this page sits in the right margin and stays in view. */
+@media (min-width: 1180px) {
+  .help-page {
+    max-width: 1100px;
+    display: grid;
+    grid-template-columns: minmax(0, 68ch) 15rem;
+    column-gap: 3rem;
+    align-items: start;
+  }
+  .help-page > * {
+    grid-column: 1;
+  }
+  .help-article {
+    display: contents;
+  }
+  .help-article > * {
+    grid-column: 1;
+  }
+  .help-article > .help-toc {
+    grid-column: 2;
+    grid-row: 1 / span 40;
+    position: sticky;
+    top: 1.5rem;
+    margin-top: 3.5rem;
+  }
+}
+.help-table {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.help-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 1rem 0;
+}
+.help-search input {
+  flex: 1 1 14rem;
+  min-height: 2.75rem;
+  font: inherit;
+}
+.help-search button {
+  min-height: 2.75rem;
+}
+.help-list {
+  padding-left: 1.1rem;
+}
+.help-list li {
+  margin: 0.3rem 0;
 }
 .help-page .help-nav {
   font-size: 0.85rem;
@@ -2676,6 +2773,6 @@ button.ic-chip .icon {
 }
 .help-page th,
 .help-page td {
-  padding: 0.25rem 0.5rem;
+  padding: 0.4rem 0.6rem;
   border: 1px solid var(--border);
 }

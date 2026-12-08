@@ -1,6 +1,30 @@
 /** The bundled help as web pages (#721 D1): links between articles, raw HTML shown as text, the route's ids. */
 import { describe, expect, it } from "vitest";
-import { HELP_PAGE, helpArticleHtml, helpLinkHref } from "./help-page.js";
+import type { HelpCatalog, HelpPage } from "../help/catalog.js";
+import {
+  HELP_INDEX,
+  HELP_PAGE,
+  helpArticleBody,
+  helpArticleHtml,
+  helpIndexBody,
+  helpLinkHref,
+  helpNotFoundBody,
+  helpTabTitle,
+} from "./help-page.js";
+
+const page = (over: Partial<HelpPage> = {}): HelpPage => ({
+  id: "document-review",
+  title: "Document review and approval",
+  summary: "Ask people to review a document and approve it.",
+  audience: "all",
+  tags: ["documents", "review"],
+  appliesTo: ">=0.1.0",
+  sourcePath: "document-review.md",
+  markdown: "# Review and approve documents\n\nBody.\n",
+  plainText: "",
+  headings: [{ level: 1, text: "Review and approve documents", slug: "review-and-approve-documents" }],
+  ...over,
+});
 
 describe("help pages", () => {
   it("an article link is that article's page; repository paths are not links", () => {
@@ -38,5 +62,65 @@ describe("help pages", () => {
     expect(HELP_PAGE.exec("/web/help/errors/not_found")?.[1]).toBe("errors/not_found");
     expect(HELP_PAGE.test("/web/help/../secret")).toBe(false);
     expect(HELP_PAGE.test("/web/help/a/b")).toBe(false);
+  });
+
+  it("an article: the summary as its lead under the H1, and On this page for four or more sections (#721 e1, e2)", () => {
+    const sections = ["Start", "Verdicts", "Send back", "Close"];
+    const md = `# Review and approve documents\n\nIntro.\n\n${sections.map((t) => `## ${t}\n\nx\n`).join("\n")}`;
+    const html = helpArticleBody(
+      page({
+        markdown: md,
+        headings: [
+          { level: 1, text: "Review and approve documents", slug: "review-and-approve-documents" },
+          ...sections.map((t) => ({ level: 2, text: t, slug: t.toLowerCase().replace(/ /g, "-") })),
+        ],
+      }),
+    );
+    expect(html.startsWith('<article class="help-article">')).toBe(true);
+    const h1End = html.indexOf("</h1>");
+    expect(html.indexOf('<p class="help-lead">Ask people to review a document and approve it.</p>')).toBe(h1End + 6);
+    const toc = /<nav class="help-toc"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? "";
+    expect([...toc.matchAll(/href="#([^"]+)"/g)].map((m) => m[1])).toEqual(["start", "verdicts", "send-back", "close"]);
+    for (const slug of ["start", "verdicts", "send-back", "close"]) expect(html).toContain(`id="${slug}"`);
+    // Fewer than four sections: no contents list.
+    expect(helpArticleBody(page())).not.toContain("help-toc");
+  });
+
+  it("a wide table scrolls in its own box (#721 e6)", () => {
+    expect(helpArticleHtml("| a | b |\n| - | - |\n| 1 | 2 |\n", "x")).toMatch(/^<div class="help-table"><table>/);
+  });
+
+  it("the tab title is the article's H1, or its title when it has none (#721 e3)", () => {
+    expect(helpTabTitle(page())).toBe("Review and approve documents");
+    expect(helpTabTitle(page({ headings: [] }))).toBe("Document review and approval");
+  });
+
+  it("the index lists articles in groups (group, else the first tag), error codes last, with a search box (#721 e4)", () => {
+    const catalog: HelpCatalog = {
+      schemaVersion: 1,
+      pages: [
+        page({ id: "work-index", title: "The work index", tags: ["work"], group: "Work" }),
+        page({ id: "document-review", title: "Document review", tags: ["documents"] }),
+        page({ id: "errors/not_found", title: "not_found", tags: ["not_found"] }),
+      ],
+    };
+    const html = helpIndexBody(catalog, "");
+    expect([...html.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1])).toEqual(["documents", "Work", "Error codes"]);
+    expect(html).toContain('<a href="/web/help/work-index">The work index</a>');
+    expect(html).toContain('<form class="help-search" method="get" action="/web/help/"');
+    // A query lists what search_help finds, in its order.
+    const found = helpIndexBody(catalog, "work index");
+    expect(found).toContain('<a href="/web/help/work-index">The work index</a>');
+    expect(found).not.toContain("/web/help/errors/not_found");
+    expect(helpIndexBody(catalog, "zzzz")).toContain("No help article matches");
+    expect(HELP_INDEX.test("/web/help/")).toBe(true);
+    expect(HELP_INDEX.test("/web/help")).toBe(true);
+  });
+
+  it("a missing article says so, with the search box and a link to all help (#721 e5)", () => {
+    const html = helpNotFoundBody("nope<x>");
+    expect(html).toContain("No help article called “nope&lt;x&gt;”.");
+    expect(html).toContain('<form class="help-search"');
+    expect(html).toContain('<a href="/web/help/">All help</a>');
   });
 });

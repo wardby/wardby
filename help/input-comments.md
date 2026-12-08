@@ -62,9 +62,9 @@ The section also lists **late verdict notes**: a note a reviewer of an input add
 2. A new thread is started on **this** document, by you, quoting the input's thread:
 
    ```text
-   Ada's comment, sent by Marla, on "Directions" (the text "north"):
+   Ada's comment, sent by <editor>, on "Directions" (the text "north"):
    Ada: Go further north
-   Bo: Agreed, ask @Sam
+   Bo: Agreed, ask @<reviewer>
    Original: [Directions](/d/<input id>)
    ```
 

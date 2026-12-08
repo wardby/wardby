@@ -7,16 +7,19 @@
  */
 import { randomBytes } from "node:crypto";
 import type { ServerResponse } from "node:http";
-import { Marked } from "marked";
+import { Marked, Renderer } from "marked";
 import { escapeHtml } from "../core/html-escape.js";
-import { slugify } from "../help/catalog.js";
+import { slugify, type HelpCatalog, type HelpPage } from "../help/catalog.js";
 import { loadBundledHelpCatalog } from "../help/runtime.js";
-import { findHelpPage } from "../help/search.js";
+import { findHelpPage, searchHelp } from "../help/search.js";
 import { pageHeaders } from "./security.js";
 import { readPageAssets, STATIC_PREFIX } from "./static.js";
 
 /** An article's page: `/web/help/<id>`, the id as get_help_article takes it (`errors/<code>` for an error code). */
 export const HELP_PAGE = /^\/web\/help\/((?:errors\/)?[a-z0-9][a-z0-9_-]{0,80})$/;
+
+/** The help index (#721 e4): every article in groups, and a search box (`?q=`). */
+export const HELP_INDEX = /^\/web\/help\/?$/;
 
 /** The page address of an article. */
 export const helpPageHref = (id: string): string => `/web/help/${id}`;
@@ -54,6 +57,10 @@ export function helpArticleHtml(markdown: string, from: string): string {
       image() {
         return "";
       },
+      // A wide table scrolls in its own box: the page never scrolls sideways (#721 e6).
+      table(token) {
+        return `<div class="help-table">${Renderer.prototype.table.call(this, token)}</div>\n`;
+      },
       // Each heading's id is the slug article links use (#fragment), so a link to a section lands on it.
       heading({ tokens, depth, text }) {
         return `<h${depth} id="${escapeHtml(slugify(text))}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
@@ -72,13 +79,90 @@ export function helpArticleHtml(markdown: string, from: string): string {
   return md.parse(markdown, { async: false });
 }
 
+/** Sections an article needs before it gets an "On this page" list (#721 e2). */
+const TOC_MIN_SECTIONS = 4;
+
+/** The browser tab's title: the article's H1 (the task in the reader's words), else its title (#721 e3). */
+export const helpTabTitle = (page: HelpPage): string => page.headings.find((h) => h.level === 1)?.text ?? page.title;
+
 /**
- * Sends article `id`'s page; false (nothing sent) when this release has no such article. The page uses the document
- * page's stylesheet when the web assets are there (styles.css .help-page), and works without it.
+ * An article's page body (#721 e1, e2): the article, its summary as the lead under the H1, and an "On this page" list
+ * of its sections when it has four or more.
  */
-export async function sendHelpPage(res: ServerResponse, id: string, assetsRoot?: string): Promise<boolean> {
-  const page = findHelpPage(await loadBundledHelpCatalog(), id);
-  if (!page) return false;
+export function helpArticleBody(page: HelpPage): string {
+  const html = helpArticleHtml(page.markdown, page.id);
+  const sections = page.headings.filter((h) => h.level === 2);
+  const toc =
+    sections.length >= TOC_MIN_SECTIONS
+      ? `<nav class="help-toc" aria-label="On this page"><p class="help-toc-head">On this page</p><ul>${sections
+          .map((h) => `<li><a href="#${escapeHtml(h.slug)}">${escapeHtml(h.text.replace(/[`*_]/g, ""))}</a></li>`)
+          .join("")}</ul></nav>`
+      : "";
+  const lead = `<p class="help-lead">${escapeHtml(page.summary)}</p>`;
+  const h1End = html.indexOf("</h1>");
+  const body = h1End >= 0 ? `${html.slice(0, h1End + 5)}\n${lead}${toc}${html.slice(h1End + 5)}` : lead + toc + html;
+  return `<article class="help-article">${body}</article>`;
+}
+
+const searchBox = (query: string): string =>
+  '<form class="help-search" method="get" action="/web/help/" role="search">' +
+  '<label for="help-q">Search help</label>' +
+  `<input id="help-q" type="search" name="q" value="${escapeHtml(query)}" autocomplete="off">` +
+  '<button type="submit">Search</button></form>';
+
+const ERROR_GROUP = "Error codes";
+const pageLink = (p: HelpPage): string =>
+  `<li><a href="${escapeHtml(helpPageHref(p.id))}">${escapeHtml(p.title)}</a> <span class="muted">${escapeHtml(
+    p.summary,
+  )}</span></li>`;
+
+/**
+ * The help index's body (#721 e4): with a query, what search_help finds, in its order; otherwise every article under
+ * its group (the `group` field, else its first tag), groups by name, error codes last.
+ */
+export function helpIndexBody(catalog: HelpCatalog, query: string): string {
+  const q = query.trim();
+  if (q) {
+    const found = searchHelp(catalog, q);
+    const list = found.length
+      ? `<ul class="help-list">${found.map((r) => pageLink(r.page)).join("")}</ul>`
+      : `<p>No help article matches “${escapeHtml(q)}”. <a href="/web/help/">All help</a></p>`;
+    return `<h1>Search help</h1>${searchBox(q)}${list}`;
+  }
+  const groups = new Map<string, HelpPage[]>();
+  for (const p of catalog.pages) {
+    const g = p.id.startsWith("errors/") ? ERROR_GROUP : (p.group ?? p.tags[0] ?? "Other");
+    groups.set(g, [...(groups.get(g) ?? []), p]);
+  }
+  const names = [...groups.keys()]
+    .filter((g) => g !== ERROR_GROUP)
+    .sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }));
+  if (groups.has(ERROR_GROUP)) names.push(ERROR_GROUP);
+  const sections = names
+    .map((g) => {
+      const pages = [...groups.get(g)!].sort((a, b) => a.title.localeCompare(b.title, "en", { sensitivity: "base" }));
+      return `<section class="help-group"><h2>${escapeHtml(g)}</h2><ul class="help-list">${pages
+        .map(pageLink)
+        .join("")}</ul></section>`;
+    })
+    .join("");
+  return `<h1>Help</h1>${searchBox("")}${sections}`;
+}
+
+/** A missing article's body (#721 e5): says so, with the search box and a link to all help. */
+export const helpNotFoundBody = (id: string): string =>
+  `<h1>Help article not found</h1><p>No help article called “${escapeHtml(id)}”.</p>${searchBox(
+    "",
+  )}<p><a href="/web/help/">All help</a></p>`;
+
+/** The help pages' shared frame: the document page's stylesheet when the web assets are there, and the top line. */
+async function sendHelpFrame(
+  res: ServerResponse,
+  status: number,
+  tabTitle: string,
+  body: string,
+  assetsRoot?: string,
+): Promise<void> {
   let css = "";
   try {
     const { manifest, integrity } = await readPageAssets(assetsRoot);
@@ -95,11 +179,32 @@ export async function sendHelpPage(res: ServerResponse, id: string, assetsRoot?:
   const html =
     '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    `<title>${escapeHtml(page.title)} · Wardby help</title>${css}</head>` +
-    `<body class="help-body"><main class="help-page"><p class="help-nav"><a href="/d/">Work</a> · Help</p>` +
-    `${helpArticleHtml(page.markdown, page.id)}</main></body></html>`;
+    `<title>${escapeHtml(tabTitle)} · Wardby help</title>${css}</head>` +
+    `<body class="help-body"><main class="help-page"><p class="help-nav"><a href="/d/">Work</a> · ` +
+    `<a href="/web/help/">Help</a></p>${body}</main></body></html>`;
   res
-    .writeHead(200, { ...pageHeaders(nonce), "content-type": "text/html; charset=utf-8", "cache-control": "no-store" })
+    .writeHead(status, {
+      ...pageHeaders(nonce),
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+    })
     .end(html);
-  return true;
+}
+
+/** Sends article `id`'s page; a missing one gets the help 404 page (#721 e5). */
+export async function sendHelpPage(res: ServerResponse, id: string, assetsRoot?: string): Promise<void> {
+  const page = findHelpPage(await loadBundledHelpCatalog(), id);
+  if (!page) return sendHelpFrame(res, 404, "Not found", helpNotFoundBody(id), assetsRoot);
+  return sendHelpFrame(res, 200, helpTabTitle(page), helpArticleBody(page), assetsRoot);
+}
+
+/** Sends the help index, or search results for `query` (#721 e4). */
+export async function sendHelpIndex(res: ServerResponse, query: string, assetsRoot?: string): Promise<void> {
+  return sendHelpFrame(
+    res,
+    200,
+    query.trim() ? "Search" : "All articles",
+    helpIndexBody(await loadBundledHelpCatalog(), query),
+    assetsRoot,
+  );
 }

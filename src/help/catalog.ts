@@ -17,6 +17,8 @@ export interface HelpPage {
   audience: HelpAudience;
   tags: string[];
   appliesTo: string;
+  /** The help index's group for this article (optional `group` frontmatter); the first tag when absent. */
+  group?: string;
   sourcePath: string;
   markdown: string;
   plainText: string;
@@ -34,7 +36,8 @@ interface ParsedPage {
 }
 
 const REQUIRED_FIELDS = ["id", "title", "summary", "audience", "tags", "appliesTo"] as const;
-const ALLOWED_FIELDS = new Set<string>(REQUIRED_FIELDS);
+/** Optional: `group`, the heading the help index lists the article under (the first tag when absent). */
+const ALLOWED_FIELDS = new Set<string>([...REQUIRED_FIELDS, "group"]);
 const MARKDOWN_LINK = /!?\[[^\]]*\]\(([^)\s]+)(?:\s+[^)]*)?\)/g;
 
 function failure(sourcePath: string, message: string): Error {
@@ -145,6 +148,7 @@ function parsePage(root: string, filePath: string, markdown: string): ParsedPage
       audience,
       tags: parseTags(sourcePath, fields.get("tags")!),
       appliesTo: parseAppliesTo(sourcePath, fields.get("appliesTo")!),
+      ...(fields.get("group") ? { group: fields.get("group")!.replace(/^"(.*)"$/, "$1") } : {}),
       sourcePath,
       markdown: body,
       plainText: plainText(body),
