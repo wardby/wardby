@@ -95,9 +95,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The feature never vanishes before the title (R15-dana-2): it keeps a few words' width, so two chips with the same
+   title still read as different projects. */
 .recent-feature {
   flex: 0 1 auto;
-  min-width: 0;
+  min-width: min(4em, max-content);
   color: var(--muted);
 }
 .recent-sep {
@@ -108,7 +110,7 @@
 /* The title does not shrink; only one wider than the chip less a few letters of the feature is cut. */
 .recent-name {
   flex: none;
-  max-width: calc(100% - 3.5em);
+  max-width: calc(100% - 5.5em);
 }
 .recent-title > .recent-name:only-child {
   max-width: 100%;
@@ -123,7 +125,7 @@
   }
   .recent li {
     flex: none;
-    max-width: 14rem;
+    max-width: 16rem;
   }
 }
 
