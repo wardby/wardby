@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { WORK_STATE_OPEN_TEXT, workStateControlText } from "../../core/work/work-state-wording.js";
+import { REOPEN_PROJECT_TEXT, WORK_STATE_OPEN_TEXT, workStateControlText } from "../../core/work/work-state-wording.js";
 import { describe, expect, it, vi } from "vitest";
 import { agentAcceptedText, CHANGES_REQUESTED_TEXT } from "../../core/documents/review-state.js";
 import { icon } from "./icons.js";
@@ -1228,9 +1228,8 @@ describe("a Done projects row offers Reopen where its project page does (critic 
     const workState = vi.fn(() => Promise.resolve({}));
     const refresh = vi.fn();
     const li = renderProjectRow(project({ canReopen: true }), { ...nav, refresh }, { workState } as unknown as WorkApi);
-    const button = [...li.querySelectorAll("button")].find(
-      (b) => b.textContent === WORK_STATE_OPEN_TEXT.completed.label,
-    );
+    // Reopen project, as on its project page: the one reopen of an ended project (#721 R15 1.4, D7).
+    const button = [...li.querySelectorAll("button")].find((b) => b.textContent === REOPEN_PROJECT_TEXT);
     expect(button).toBeDefined();
     expect(button!.className).toBe("pill");
     // Top right of the row, on the name's line (as on the project page and the Done tab), not a line of its own.
@@ -1243,7 +1242,7 @@ describe("a Done projects row offers Reopen where its project page does (critic 
   });
 
   it("no Reopen on a project still open, or without an api (a share link)", () => {
-    const label = WORK_STATE_OPEN_TEXT.completed.label;
+    const label = REOPEN_PROJECT_TEXT;
     const has = (li: HTMLLIElement) => [...li.querySelectorAll("button")].some((b) => b.textContent === label);
     expect(has(renderProjectRow(project(), nav, {} as WorkApi))).toBe(false);
     expect(has(renderProjectRow(project({ canReopen: true }), nav))).toBe(false);
@@ -1297,5 +1296,37 @@ describe("Park and Stop dialogs (#721 step C)", () => {
     workStateDialog({} as never, { setId: "s" }, "stopped", "gift wrap · Directions", () => undefined);
     expect(document.querySelector("button[type=submit]")?.className).toBe("pill danger");
     document.body.replaceChildren();
+  });
+
+  it("Stop on the last open stage, or an issue, says it ends the project; otherwise it moves to Stopped (#721 R15 1.4, D7)", async () => {
+    const { workStateDialog } = await import("./work-rows.js");
+    const { stopDialogText } = await import("../../core/work/work-state-wording.js");
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+    const said = () => document.querySelector("dialog")?.textContent ?? "";
+    for (const [target, ends, expected] of [
+      [{ setId: "s" }, false, stopDialogText(false)],
+      [{ setId: "s" }, true, stopDialogText(true)],
+      [{ workItemId: "w" }, false, stopDialogText(true)],
+    ] as const) {
+      document.body.replaceChildren();
+      workStateDialog({} as never, target, "stopped", "gift wrap · Critique", () => undefined, ends);
+      expect(said()).toContain(expected);
+      expect(said()).not.toContain("It moves to Done until");
+    }
+    document.body.replaceChildren();
+  });
+});
+
+describe("one reopen on an ended project (#721 R15 1.4, D7)", () => {
+  it("the project page's stage rows offer no Reopen of their own; Unpark stays", () => {
+    const names = (el: HTMLElement) =>
+      [...el.querySelectorAll(".w-actions button")].map((b) => b.getAttribute("aria-label") ?? b.textContent);
+    const stopped = mount(row({ workState: "stopped", workStateReason: "Not needed" }), { projectReopen: true });
+    expect(names(stopped.host)).not.toContain("Reopen");
+    expect(names(stopped.host)).not.toContain("Stop…");
+    const parked = mount(row({ workState: "parked", workStateReason: "Later" }), { projectReopen: true });
+    expect(names(parked.host)).toContain("Unpark");
   });
 });

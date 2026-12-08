@@ -154,7 +154,8 @@ export interface DocumentPayload {
   /** A plan document's relative links to other documents of its set (Markdown documents only). */
   planLinks?: PlanLinksPayload;
   /** The page's trail (Work / project / set / title): the last is the page itself; a guest gets that one. */
-  crumbs?: { label: string; href: string | null }[];
+  /** The trail (core crumbs.ts); `projectHref` on one crumb: the project page ended work links Reopen project to. */
+  crumbs?: { label: string; href: string | null; projectHref?: string }[];
   /** The agent working on the document's set (members only). */
   working?: { agentName: string; startedAt: string; status: "starting" | "working" | "failed" } | null;
   /** The brief its work started from, when the viewer reads it (#721 E2): "Based on: <title>" beside the title. */

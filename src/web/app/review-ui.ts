@@ -25,7 +25,7 @@ import {
   stateBadgeDetail,
 } from "../../core/documents/review-state.js";
 import { DRAFT_PART_OF_NOTE, draftPartOfText } from "../../core/documents/draft-part-of.js";
-import { DISMISS_FLAG_HELP, DISMISS_FLAG_LABEL } from "../../core/work/work-state-wording.js";
+import { DISMISS_FLAG_HELP, DISMISS_FLAG_LABEL, REOPEN_PROJECT_TEXT } from "../../core/work/work-state-wording.js";
 import type { InputChangesView } from "../../core/work/input-changes-view.js";
 import {
   approveAndHandText,
@@ -280,6 +280,8 @@ export interface ReviewHost {
   lockBanner?: HTMLElement;
   /** The linked agent's name the page may show (DocumentPayload.document.agentName), or null. */
   agentName?(): string | null;
+  /** The project page the document is a stage of (its crumbs' project), or null: ended work links Reopen project there. */
+  projectHref?(): string | null;
   /**
    * The Input changed popover's lines (a signed-in member, not on a share link): the flag is then the work index's
    * chip and popover, with Dismiss flag in its footer. Absent: the flag is a line of text.
@@ -437,6 +439,9 @@ export class ReviewPanel {
     el.hidden = b === null;
     if (!b) return;
     el.append(b.text);
+    // Ended work: Reopen project, on the project page (#721 R15 1.4, D7), the one reopen of an ended project.
+    const project = r.workEnded && !r.workRebuilt ? (this.host.projectHref?.() ?? null) : null;
+    if (project) el.append(" ", h("a", { class: "rv-reopen-project", attrs: { href: project } }, REOPEN_PROJECT_TEXT));
     // A stage a redo stopped: its new copy, once written (critic round 12).
     if (r.workRebuilt && r.rebuiltInto)
       el.append(" ", h("a", { attrs: { href: r.rebuiltInto.pagePath } }, openRebuiltText(r.rebuiltInto.title)));

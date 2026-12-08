@@ -214,6 +214,10 @@ export class WorkProject {
       status: this.rowStatus,
       anchors: true,
       stageTitles: true,
+      // An ended project's Reopen project, in the title row, is its one reopen (#721 R15 1.4, D7).
+      projectReopen: p.issue
+        ? !!p.park?.canChange && (p.park.state === "stopped" || p.park.state === "completed")
+        : p.canReopen === true,
       ...(p.issue && p.park
         ? { pin: { workItemId: p.park.workItemId, pinned: new Set(p.pinned.map((x) => x.documentId)) } }
         : {}),

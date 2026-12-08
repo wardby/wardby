@@ -1,11 +1,5 @@
 /** Review wording for the page (spec "Page"): pure, so it is unit-tested without a DOM. */
-import {
-  IN_REVIEW_LEAD,
-  namesText,
-  REVIEW_AS_IS_EVENT_TEXT,
-  REWRITE_EVENT_TEXT,
-  STOPPED_RESUME_TEXT,
-} from "../../core/work/state.js";
+import { IN_REVIEW_LEAD, namesText, REVIEW_AS_IS_EVENT_TEXT, REWRITE_EVENT_TEXT } from "../../core/work/state.js";
 import { optionFamily, optionGroup } from "../../core/documents/option-family.js";
 import { WORK_STATE_LABELS } from "../../core/documents/review-state.js";
 import type { SetKind } from "../../core/documents/choose-candidates.js";
@@ -77,9 +71,12 @@ import { REBUILT_BANNER_TEXT } from "../../core/documents/brief-addition-words.j
 export { REBUILT_BANNER_TEXT };
 export { rebuiltFromText, openEarlierText } from "../../core/documents/brief-addition-words.js";
 
-/** The lock banner of a page whose work ended (#721 critic check G5). */
+/**
+ * The lock banner of a page whose work ended (#721 critic check G5). The page links Reopen project after it, to the
+ * project page, when it has one (#721 R15 1.4, D7): never "Reopen it from Projects" without a link.
+ */
 export const workEndedBannerText = (ended: "stopped" | "completed"): string =>
-  `This work was ${ended === "stopped" ? "stopped" : "marked done"}, so it can't be edited. ${STOPPED_RESUME_TEXT}`;
+  `This work was ${ended === "stopped" ? "stopped" : "marked done"}, so it can't be edited.`;
 
 export const EVENT_LABEL: Record<string, string> = {
   submitted: "submitted for review",

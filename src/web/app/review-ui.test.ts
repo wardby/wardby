@@ -915,19 +915,27 @@ describe("ReviewPanel: review states", () => {
   });
 
   // Critic check G5: nothing is edited in done or stopped work until a person reopens it.
-  it("done or stopped work locks the page, and its banner says to reopen it from Projects", () => {
+  it("done or stopped work locks the page, and its banner links Reopen project (#721 R15 1.4, D7)", () => {
     for (const [ended, word] of [
       ["completed", "marked done"],
       ["stopped", "stopped"],
     ] as const) {
       const lockBanner = document.createElement("div");
       const onLock = vi.fn();
-      mountPanel({ state: "in_review", workEnded: ended }, vi.fn(), { onLock, lockBanner });
+      mountPanel({ state: "in_review", workEnded: ended }, vi.fn(), {
+        onLock,
+        lockBanner,
+        projectHref: () => "/d/work/s1",
+      });
       expect(onLock).toHaveBeenCalledWith(true, "in_review");
       expect(lockBanner.hidden).toBe(false);
-      expect(lockBanner.textContent).toBe(
-        `This work was ${word}, so it can't be edited. Reopen it from Projects to work on it again.`,
-      );
+      expect(lockBanner.textContent).toBe(`This work was ${word}, so it can't be edited. Reopen project`);
+      expect(lockBanner.querySelector("a")?.getAttribute("href")).toBe("/d/work/s1");
+      // Never "Reopen it from Projects" without a link: no project to link, no promise.
+      const bare = document.createElement("div");
+      mountPanel({ state: "in_review", workEnded: ended }, vi.fn(), { lockBanner: bare });
+      expect(bare.textContent).toBe(`This work was ${word}, so it can't be edited.`);
+      expect(bare.querySelector("a")).toBeNull();
     }
     const onLock = vi.fn();
     mountPanel({ state: "in_review" }, vi.fn(), { onLock });

@@ -17,6 +17,7 @@ import { completionBlockers, setWorkState, stageUnfinished, WRAP_UP_STOP_REASON 
 import { runFailed } from "./run-failed.js";
 import { closedReviewText } from "./waiting-summary-text.js";
 import { STOPPED_RESUME_TEXT, WORK_ENDED_REVIEW_SENTENCE } from "./state.js";
+import { stripEndText } from "./strip.js";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import type { McpProviders, McpRequestContext } from "../../mcp/context.js";
@@ -219,6 +220,73 @@ describe.skipIf(!process.env.DATABASE_URL)("Mark project done wraps up (database
     // The run the wrap-up stopped ends as a person's stop does; ended work never reads Run failed.
     await db.run.update({ where: { id: run.id }, data: { status: "cancelled" } });
     expect((await runFailed(db, [open, halted])).get(open)).toBeNull();
+  });
+
+  /** A routed set made by a writer run under a router run that a review action on `fromSet` started: its next stage. */
+  const nextStage = async (fromSet: string, name: string) => {
+    const routerRun = (await db.run.create({ data: { agentId: router, status: "succeeded" } })).id;
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: `wu-origin-${randomUUID()}`,
+        routerAgentId: router,
+        routerRunId: routerRun,
+        outcome: "started",
+        setId: fromSet,
+      },
+    });
+    const child = (await db.run.create({ data: { agentId: writer, status: "succeeded", parentRunId: routerRun } })).id;
+    return (
+      await db.documentSet.create({
+        data: { agentId: writer, ownerId: owner, name: `${name}-${s}`, routerAgentId: router, createdByRunId: child },
+        select: { id: true },
+      })
+    ).id;
+  };
+
+  it("stopping the last stage still open ends the project, says so first, and Reopen project brings it back (#721 R15 1.4, D7)", async () => {
+    const first = await newSet("directions");
+    const accepted = await doc(first, "Directions");
+    await db.document.update({ where: { id: accepted }, data: { reviewState: "approved" } });
+    const second = await nextStage(first, "critique");
+    await doc(second, "Critique draft");
+    const viewer = { principalId: owner, actsFor: [owner] };
+
+    // Before: the open stage's Stop says it ends the project, on the Work index and the project page; the done one has no Stop.
+    const active = (await listWork(db, owner, { tab: "active", cipher })) as WorkList;
+    const listed = [...active.rows, ...(active.quiet ?? [])];
+    expect(listed.find((r) => r.id === second)?.stopEndsProject).toBe(true);
+    expect(listed.find((r) => r.id === first)?.stopEndsProject).toBeUndefined();
+    const page = await getProject(db, owner, { work: first }, cipher, person());
+    expect(page?.sets.find((r) => r.id === second)?.stopEndsProject).toBe(true);
+
+    await setWorkState(db, cipher, {
+      target: { setId: second },
+      state: "stopped",
+      reason: "not needed",
+      viewer: person(),
+    });
+
+    // After: the project has ended, its end says how, and Reopen project is offered on its page and its Done card.
+    const ended = await getProject(db, owner, { work: first }, cipher, person());
+    expect(ended && stripEndText(ended.strip.stages).text).toBe("Ended · 1 done, 1 stopped");
+    expect(ended?.canReopen).toBe(true);
+    expect((await listProjects(db, viewer, { done: true })).rows.find((p) => p.id === first)?.canReopen).toBe(true);
+
+    // Reopen project reopens the stopped stage; the done one stays done.
+    await setWorkState(db, cipher, { target: { work: first }, state: null, viewer: person() });
+    expect(await workState(second)).toBeNull();
+    const reopened = await getProject(db, owner, { work: first }, cipher, person());
+    expect(reopened?.canReopen).toBeUndefined();
+    expect(reopened?.sets.find((r) => r.id === second)?.stopEndsProject).toBe(true);
+  });
+
+  it("a stage with another still open: its Stop does not end the project (#721 R15 1.4)", async () => {
+    const first = await newSet("open-a");
+    await doc(first, "A draft");
+    const second = await nextStage(first, "open-b");
+    await doc(second, "B draft");
+    const page = await getProject(db, owner, { work: first }, cipher, person());
+    expect(page?.sets.every((r) => r.stopEndsProject === undefined)).toBe(true);
   });
 
   it("issue-less work: offered on the Projects row, the project page and the owner's feature card while open", async () => {

@@ -24,7 +24,7 @@ import {
 } from "./api.js";
 import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
-import { renderCrumbs, workingBarHost } from "./crumbs.js";
+import { projectHrefOf, renderCrumbs, workingBarHost } from "./crumbs.js";
 import { pdfExportButton } from "./exports-menu.js";
 import { shareButton } from "./share-ui.js";
 import { pageWidthToggle } from "./page-width.js";
@@ -741,6 +741,7 @@ async function mount(
       onLock: applyLock,
       lockBanner,
       agentName: () => agentName,
+      projectHref: () => projectHrefOf(payload.crumbs),
       // Add to the brief (#721 R6-8): the cursor at the end of the text, where an edit makes the next version.
       editDocument: () => {
         if (!canEditNow()) return;

@@ -359,3 +359,20 @@ describe("stripEndText counts with the stages' own words (#721 step C)", () => {
     });
   });
 });
+
+describe("lastOpenStage: the stage whose Stop ends the project (#721 R15 1.4, D7)", () => {
+  const st = (setId: string | null, mark: StripStage["mark"], label = setId ?? "Brief") => ({ setId, mark, label });
+  it("is the one stage not yet done or stopped, the brief never counted", async () => {
+    const { lastOpenStage } = await import("./strip.js");
+    expect(lastOpenStage([st(null, "done", "Brief"), st("a", "done"), st("b", "progress")])).toBe("b");
+    expect(lastOpenStage([st("a", "stopped"), st("b", "todo")])).toBe("b");
+  });
+  it("is none while two stages are open, a parked one included, or when nothing is open", async () => {
+    const { lastOpenStage } = await import("./strip.js");
+    expect(lastOpenStage([st("a", "progress"), st("b", "todo")])).toBeNull();
+    expect(lastOpenStage([st("a", "parked"), st("b", "progress")])).toBeNull();
+    expect(lastOpenStage([st("a", "done"), st("b", "stopped")])).toBeNull();
+    // The issue's children stage has no set: stopping a set never ends it.
+    expect(lastOpenStage([st("a", "done"), st(null, "progress", "Children")])).toBeNull();
+  });
+});

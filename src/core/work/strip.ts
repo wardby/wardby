@@ -166,6 +166,20 @@ export function stripEndText(
   return { text: `Ended · ${parts.join(", ")}`, ended: true };
 }
 
+/**
+ * The set whose Stop ends its project (#721 R15 1.4, D7): the one stage not yet done or stopped, when it is a set.
+ * Null while another stage is open (a parked one included) or nothing is. The brief is not a stage of the work, as in
+ * stripEndText; an issue's children stage has no set, so a set's Stop never ends an issue that has one open.
+ */
+export function lastOpenStage(
+  all: readonly (Pick<StripStage, "mark" | "setId"> & { label?: string | null })[],
+): string | null {
+  const open = all.filter(
+    (s) => !(s.label === BRIEF_STAGE_LABEL && s.setId === null) && s.mark !== "done" && s.mark !== "stopped",
+  );
+  return open.length === 1 ? open[0].setId : null;
+}
+
 /** A stage a redo stopped, on the strip (critic round 13): being built again, then built again once its copy is written. */
 export const REBUILDING_STAGE_TEXT = "Being built again";
 export const REBUILT_STAGE_TEXT = "Built again";

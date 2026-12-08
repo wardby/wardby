@@ -217,6 +217,11 @@ export interface WorkRow {
   canComplete: boolean;
   /** With canComplete: the agent still writing a next stage this set's router started (#721 I5); Mark done says so. */
   nextStageWriter?: string;
+  /**
+   * Stopping this set ends its project (#721 R15 1.4, D7): it is the project's one stage still open (strip.ts
+   * lastOpenStage). Its Stop dialog says so. Set by the project's assembly (projects.ts withStopEnds); absent otherwise.
+   */
+  stopEndsProject?: true;
   working: WorkingMark | null;
   /** spot_check (#721 §11): an agent's close of one of its documents waits for the viewer's spot check. */
   ask: "review" | "choose" | "spot_check" | null;

@@ -40,7 +40,7 @@ import { drawOutlines } from "./live-board/outlines.js";
 import { startDesignSession, type DesignSession } from "./live-board/session.js";
 import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
-import { renderCrumbs, workingBarHost } from "./crumbs.js";
+import { projectHrefOf, renderCrumbs, workingBarHost } from "./crumbs.js";
 import { helpLink } from "./help-link.js";
 import { basedOnHost, inputsNotOpenedHost, newVersionNote, nextStageHost } from "./page-extras.js";
 import { measureFidelity } from "./fidelity.js";
@@ -1664,6 +1664,7 @@ async function mount(
       onState: (s) => root.querySelector(".app")?.classList.toggle("archived", s === "archived"),
       lockBanner,
       agentName: () => agentName,
+      projectHref: () => projectHrefOf(payload.crumbs),
     },
     payload.review,
     payload.version.number,

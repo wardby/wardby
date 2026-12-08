@@ -90,7 +90,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work crumbs (database)", { timeout: 
     const trail = await crumbsFor(db, second, { kind: "principal", principalId: outsiderId }, null);
     expect(trail).toEqual([
       { label: "Work", href: "/d/" },
-      { label: "Shared second", href: `/d/?work=${unnamed}#stage-${unnamed}` },
+      { label: "Shared second", href: `/d/?work=${unnamed}#stage-${unnamed}`, projectHref: `/d/?work=${unnamed}` },
       { label: "Shared second v1", href: null },
     ]);
     expect(JSON.stringify(trail)).not.toContain("Secret");
@@ -114,7 +114,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work crumbs (database)", { timeout: 
     await db.workIssueLink.create({ data: { workItemId: epic, setId: stories, source: "person" } });
     expect(await crumbsFor(db, id, me(), null)).toEqual([
       { label: "Work", href: "/d/" },
-      { label: `${key(1)} Lead-to-cash`, href: issue(1) },
+      // The project page its stage is on: ended work's Reopen project links it (#721 R15 1.4).
+      { label: `${key(1)} Lead-to-cash`, href: issue(1), projectHref: issue(1) },
       { label: "Stories", href: `${issue(1)}#stage-${stories}` },
       { label: "Story: quote to order v1", href: null },
     ]);
@@ -125,7 +126,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work crumbs (database)", { timeout: 
     await db.workIssueLink.create({ data: { workItemId: child, documentId: story2, source: "created_ticket" } });
     expect(await crumbsFor(db, story2, me(), null)).toEqual([
       { label: "Work", href: "/d/" },
-      { label: `${key(1)} Lead-to-cash`, href: issue(1) },
+      { label: `${key(1)} Lead-to-cash`, href: issue(1), projectHref: issue(1) },
       { label: `${key(2)} Quote to order`, href: issue(2) },
       { label: "Story: invoicing v1", href: null },
     ]);
@@ -173,13 +174,13 @@ describe.skipIf(!process.env.DATABASE_URL)("work crumbs (database)", { timeout: 
     expect(await crumbsFor(db, b, me(), null)).toEqual([
       { label: "Work", href: "/d/" },
       { label: "Lead-to-cash concepts", href: `/d/?work=${first}` },
-      { label: "Concept B round", href: `/d/?work=${first}#stage-${second}` },
+      { label: "Concept B round", href: `/d/?work=${first}#stage-${second}`, projectHref: `/d/?work=${first}` },
       { label: "Concept B v1", href: null },
     ]);
     // The first set itself: the project is the set, so it shows once.
     expect(await crumbsFor(db, concept, me(), null)).toEqual([
       { label: "Work", href: "/d/" },
-      { label: "Lead-to-cash concepts", href: `/d/?work=${first}#stage-${first}` },
+      { label: "Lead-to-cash concepts", href: `/d/?work=${first}#stage-${first}`, projectHref: `/d/?work=${first}` },
       { label: "Concept A v1", href: null },
     ]);
     // Concept A opened from the second set's rail (?set=) shows the second set's trail.

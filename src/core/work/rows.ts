@@ -17,7 +17,7 @@ import {
   workViewer,
 } from "./loader.js";
 import type { WorkingMark } from "./working.js";
-import { movingFeatures } from "./projects.js";
+import { movingFeatures, stopEndingSets } from "./projects.js";
 import { ownBriefs } from "./briefs.js";
 import { lateVerdictAsks } from "./late-verdicts.js";
 import { heldAsks } from "./held.js";
@@ -258,16 +258,24 @@ async function tabList(
     stopped: stopped.length,
   };
   const filters = filtersOf(loaded.rows);
+  // A Stop that ends its project says so (#721 R15 1.4, D7): only rows that offer Stop need the projects walked.
+  const stoppable = (r: WorkRow) => r.kind === "set" && r.canHold && !r.workState && !r.state.done && !r.state.archived;
+  const listed = asks ? waiting : opts.tab === "active" ? [...active, ...quiet] : [];
+  const ending = listed.some(stoppable) ? await stopEndingSets(db, loadedRows) : new Set<string>();
+  const marked = (list: WorkRow[]) =>
+    ending.size
+      ? list.map((r) => (ending.has(r.id) && stoppable(r) ? { ...r, stopEndsProject: true as const } : r))
+      : list;
   if (asks) {
     return {
-      rows: waiting,
+      rows: marked(waiting),
       next: null,
       counts,
       filters,
       summary: await waitingSummary(db, principalId, waiting, shown, asks, opts.cipher),
     };
   }
-  if (opts.tab === "active") return { rows: active, quiet, next: null, counts, filters };
+  if (opts.tab === "active") return { rows: marked(active), quiet: marked(quiet), next: null, counts, filters };
   const { page, next } = pageByTime(
     approved,
     (r) => r.approvedAt as Date,

@@ -14,6 +14,8 @@ import { issueHref, SET_LABEL_PLAN_SELECT, setLabelOf, type LoadedIssue } from "
 export interface Crumb {
   label: string;
   href: string | null;
+  /** The project page the document is a stage of, ended work's Reopen project (#721 R15 1.4): on one crumb at most. */
+  projectHref?: string;
 }
 
 const ISSUE_SELECT = { id: true, provider: true, key: true, title: true, parentKey: true } as const;
@@ -116,7 +118,13 @@ export async function crumbsFor(
   if (issue) {
     const path = (await rootPaths(db, [issue])).get(issue.workItemId) ?? [issue];
     const root = path[path.length - 1];
-    trail.push({ label: issueLabel(root), href: issueHref(root) });
+    // The project the set is a stage of: its own issue (a child ticket's page for a child's set). Not the document's
+    // own issue, nor the rail's set's.
+    trail.push({
+      label: issueLabel(root),
+      href: issueHref(root),
+      ...(set && !ownTrail && !fromContext ? { projectHref: issueHref(issue) } : {}),
+    });
     // The child ticket: the document's own when it has one (and the trail is its own set's), else the set's issue
     // when that is not the root.
     const child =
@@ -138,7 +146,11 @@ export async function crumbsFor(
       const first = await readableSet(db, firstSetId, viewer);
       if (first) trail.push({ label: first.label, href: projectHref });
     }
-    trail.push({ label: feature && set.stage ? set.stage : set.label, href: `${projectHref}#stage-${set.id}` });
+    trail.push({
+      label: feature && set.stage ? set.stage : set.label,
+      href: `${projectHref}#stage-${set.id}`,
+      ...(fromContext ? {} : { projectHref }),
+    });
   }
   trail.push(title);
   return trail;

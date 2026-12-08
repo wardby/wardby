@@ -36,6 +36,7 @@ import { coarseChild, setState, waitingOnText, withWorkState, type SetState, typ
 import {
   buildStrip,
   coarseStrip,
+  lastOpenStage,
   workingOnRebuilt,
   type StripChild,
   type StripInputStage,
@@ -831,11 +832,19 @@ function chainCompletable(p: ProjectDetail, viewerMayAct: boolean): boolean {
     projectOpen(p) && sets.length > 0 && sets.every((r) => r.canHold) && sets.some((r) => !isEndedWork(r.workState))
   );
 }
-/** Whether ended issue-less work can be reopened as a whole: every stage of it stopped or done, each the viewer's to change. */
+/**
+ * Whether ended issue-less work can be reopened as a whole: the project has ended, a person stopped or marked done at
+ * least one stage of it, and each stage is the viewer's to change. A stage its reviewers finished counts as ended too
+ * (#721 R15 1.4, D7): stopping the last open stage after others were done ends the project, and Reopen project brings
+ * it back; reopen_work then reopens the stopped stages and leaves the done ones as they are.
+ */
 function chainReopenable(p: ProjectDetail, viewerMayAct: boolean): boolean {
-  if (p.issue || !viewerMayAct) return false;
+  if (p.issue || !viewerMayAct || projectOpen(p)) return false;
   const sets = p.sets.filter((r) => r.kind === "set" && !r.state.archived);
-  return sets.length > 0 && sets.every((r) => r.canHold && isEndedWork(r.workState));
+  return (
+    sets.some((r) => isEndedWork(r.workState)) &&
+    sets.every((r) => r.canHold && (isEndedWork(r.workState) || r.state.done))
+  );
 }
 const withCompletable = (p: ProjectDetail, viewerMayAct: boolean): ProjectDetail =>
   chainCompletable(p, viewerMayAct)
@@ -846,6 +855,21 @@ const withCompletable = (p: ProjectDetail, viewerMayAct: boolean): ProjectDetail
 
 async function allProjects(db: PrismaClient, rows: LoadedRow[]): Promise<ProjectDetail[]> {
   return assemble(db, await membership(db, rows), rows);
+}
+
+/** Marks the set whose Stop ends the project (#721 R15 1.4, D7): its one stage still open, while the project is. */
+function withStopEnds(p: ProjectDetail): ProjectDetail {
+  const last = projectOpen(p) ? lastOpenStage(p.strip.stages) : null;
+  if (!last) return p;
+  return { ...p, sets: p.sets.map((r) => (r.id === last && r.kind === "set" ? { ...r, stopEndsProject: true } : r)) };
+}
+
+/** The sets of these rows whose Stop ends their project (#721 R15 1.4): the Work index's Stop dialogs say so. */
+export async function stopEndingSets(db: PrismaClient, rows: LoadedRow[]): Promise<Set<string>> {
+  const ids = new Set<string>();
+  for (const p of await allProjects(db, rows))
+    for (const r of withStopEnds(p).sets) if (r.stopEndsProject) ids.add(r.id);
+  return ids;
 }
 
 /** The states of a stage's document that leads it: the one in review (or decided), ahead of its drafts. */
@@ -1020,7 +1044,8 @@ export async function getProject(
     if (!item) return null;
     const focus = { workItemId: item.id, ...item };
     const found = await assemble(db, await membership(db, rows, focus), rows);
-    const project = found.find((p) => p.id === item.id) ?? (await documentProject(db, rows, focus, viewer));
+    const issueProject = found.find((p) => p.id === item.id);
+    const project = issueProject ? withStopEnds(issueProject) : await documentProject(db, rows, focus, viewer);
     return project ? { ...project, ...(await pageExtras(db, project, item.id, viewer, cipher, actor)) } : null;
   }
   const projects = await allProjects(db, rows);
@@ -1030,7 +1055,7 @@ export async function getProject(
     null;
   const mayAct = !actor || (actor.kind === "principal" && !actor.shareLinkId);
   return chain
-    ? { ...withCompletable(chain, mayAct), ...(await pageExtras(db, chain, null, viewer, cipher, actor)) }
+    ? { ...withCompletable(withStopEnds(chain), mayAct), ...(await pageExtras(db, chain, null, viewer, cipher, actor)) }
     : null;
 }
 

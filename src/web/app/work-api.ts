@@ -114,6 +114,8 @@ export interface WorkRowView {
   canComplete?: boolean;
   /** With canComplete: the agent still writing a next stage this set's router started (#721 I5). */
   nextStageWriter?: string;
+  /** Its project's last stage still open: its Stop ends the project, and the dialog says so (#721 R15 1.4, D7). */
+  stopEndsProject?: true;
   workStateReason: string | null;
   /** A stage a redo stopped, once its new copy is written: that copy, linked in place of Reopen (critic round 13). */
   rebuiltInto?: { documentId: string; title: string; pagePath: string };

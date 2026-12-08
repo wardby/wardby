@@ -49,3 +49,24 @@ describe("Park… and Stop… wording", () => {
     expect(WORK_STATE_OPEN_TEXT.stopped.label).toBe("Reopen");
   });
 });
+
+describe("the Stop dialog says whether it ends the project (#721 R15 1.4, D7)", () => {
+  it("on the last open stage, or the whole project: it ends the project, and Reopen project brings it back", async () => {
+    const { stopDialogText, MARK_PROJECT_DONE_DIALOG_TEXT, REOPEN_PROJECT_TEXT } =
+      await import("./work-state-wording.js");
+    expect(stopDialogText(true)).toBe(
+      "Stopped work asks no one and starts no new runs, and the runs still going for it are stopped. This ends the project. Reopen project brings it back.",
+    );
+    expect(stopDialogText(true)).toContain(REOPEN_PROJECT_TEXT);
+    // Mark project done ends it the same way, in the same words.
+    expect(MARK_PROJECT_DONE_DIALOG_TEXT).toMatch(/This ends the project\. Reopen project brings it back\.$/);
+  });
+
+  it("on a stage with others still open: it moves to Stopped, and the project goes on", async () => {
+    const { stopDialogText } = await import("./work-state-wording.js");
+    expect(stopDialogText(false)).toBe(
+      "Stopped work asks no one and starts no new runs, and the runs still going for it are stopped. It moves to Stopped.",
+    );
+    expect(stopDialogText(false)).not.toMatch(/ends the project|Done/);
+  });
+});

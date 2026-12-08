@@ -85,7 +85,7 @@ A project is one issue's work (a Jira ticket or GitHub issue). Work with no issu
 
 ### Park or stop the issue
 
-- The issue has its own **Park…** / **Stop…** buttons and **Reopen**. Parking it parks every set linked to it.
+- The issue has its own **Park…** / **Stop…** buttons and **Reopen project**. Parking it parks every set linked to it. Once the project has ended, **Reopen project** in the title row is its only reopen: its stage rows offer none.
 - They need write access to every set and document linked to the issue, as the server requires.
 - The issue view always shows the issue's reason, redacted against the agent of every set and document linked to it.
 

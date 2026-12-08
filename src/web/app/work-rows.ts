@@ -26,6 +26,7 @@ import { overflowMenu, type OverflowItem } from "./overflow-menu.js";
 import {
   MARK_DONE_DIALOG_TEXT,
   MARK_PROJECT_DONE_DIALOG_TEXT,
+  stopDialogText,
   MARK_DONE_REASON_LABEL,
   MARK_DONE_TEXT,
   WORK_STATE_CONTROL_LINES,
@@ -33,6 +34,7 @@ import {
   workStateControlText,
   type WorkStateScope,
   type MarkDoneScope,
+  REOPEN_PROJECT_TEXT,
 } from "../../core/work/work-state-wording.js";
 import {
   byAgentText,
@@ -338,6 +340,8 @@ export function workStateDialog(
   state: "parked" | "stopped",
   name: string,
   done: () => void,
+  /** The work is its project's last stage still open (row.stopEndsProject): the Stop dialog says it ends the project. */
+  endsProject = false,
 ): void {
   const word = state === "parked" ? "Park" : "Stop";
   const inputId = `reason-${Math.random().toString(36).slice(2, 8)}`;
@@ -354,7 +358,8 @@ export function workStateDialog(
         {},
         state === "parked"
           ? "Parked work asks no one and starts no new runs; runs already going finish. It stays in your active lists until a person unparks it."
-          : "Stopped work asks no one and starts no new runs, and the runs still going for it are stopped. It moves to Done until a person reopens it.",
+          : // An issue's Stop is the whole project's (#721 R15 1.4, D7).
+            stopDialogText(endsProject || "workItemId" in target),
       ),
       h("label", { attrs: { for: inputId } }, "Why (required)"),
       reason,
@@ -727,6 +732,11 @@ export interface RowContext {
   pin?: { workItemId: string; pinned: ReadonlySet<string> };
   /** The issue view: a title without the name prefix the page shows once (shared-prefix.ts). Absent: titles as stored. */
   displayTitle?: (title: string) => string;
+  /**
+   * The project page of an ended project: its title row's Reopen project is the one reopen (#721 R15 1.4, D7), so its
+   * stage rows offer none.
+   */
+  projectReopen?: boolean;
 }
 
 /**
@@ -1363,28 +1373,39 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         ),
       );
     else if (row.kind === "set" && !ctx.quiet && row.canHold) {
-      if (row.workState)
-        append(
-          actions,
-          openWorkButton(
-            row.workState,
-            key("work-reopen").focusKey,
-            () => {
-              showStatus(null);
-              ctx.api.workState({ setId: row.id }, "open").then(
-                () => ctx.nav.refresh(),
-                (err: unknown) => showStatus({ text: workErrorMessage(err) }),
-              );
-            },
-            true,
-          ),
-        );
-      else if (!row.state.done && !row.state.archived)
+      // An ended project's stage: Reopen project in the page's title row is its one reopen (#721 R15 1.4, D7).
+      const projectReopens = ctx.projectReopen === true && row.workState !== "parked";
+      if (row.workState) {
+        if (!projectReopens)
+          append(
+            actions,
+            openWorkButton(
+              row.workState,
+              key("work-reopen").focusKey,
+              () => {
+                showStatus(null);
+                ctx.api.workState({ setId: row.id }, "open").then(
+                  () => ctx.nav.refresh(),
+                  (err: unknown) => showStatus({ text: workErrorMessage(err) }),
+                );
+              },
+              true,
+            ),
+          );
+      } else if (!row.state.done && !row.state.archived)
         append(
           actions,
           ...parkStopButtons(
             (control) => key(control).focusKey,
-            (state) => workStateDialog(ctx.api, { setId: row.id }, state, rowDisplayName(row), () => ctx.nav.refresh()),
+            (state) =>
+              workStateDialog(
+                ctx.api,
+                { setId: row.id },
+                state,
+                rowDisplayName(row),
+                () => ctx.nav.refresh(),
+                row.stopEndsProject === true,
+              ),
           ),
         );
       // Nothing in it waits on anyone: it can be marked done (#721 recovery 4), as Finished.
@@ -1586,6 +1607,8 @@ export function renderProjectRow(p: ProjectRowView, nav: WorkNav, api?: WorkApi)
                 );
               },
               true,
+              // An ended project has one reopen, said by its scope (#721 R15 1.4, D7).
+              REOPEN_PROJECT_TEXT,
             ),
           )
         : null,

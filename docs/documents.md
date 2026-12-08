@@ -811,11 +811,18 @@ document whose review was still open; the documents of a stopped stage read
 Projects to work on it again.". The banner of such a
 document shows no "n of m reviewers approved": it no longer waits on them. The
 page of a document in stopped or done work locks its editor ("This work was
-stopped, so it can't be edited." or "marked done") and offers no **Make this
+stopped, so it can't be edited." or "marked done", then a **Reopen project**
+link to the project page it is a stage of) and offers no **Make this
 set a gate** and no **Mark replaced by…** (`can.gate` and `can.replace` are
-false); **Archive** stays. A project with no issue whose every stage is stopped
-or done has **Reopen** on its project page (`get_project`'s `canReopen`;
-`reopen_work` with `work`). A stage a person stopped before the wrap-up stays **Stopped**, and ended
+false); **Archive** stays. A project with no issue that has ended with a stage a
+person stopped or marked done (every other stage stopped, marked done or
+finished by its reviewers) has **Reopen project** in its project page's title
+row and on its **Done projects** row (`get_project`'s and `list_projects`'
+`canReopen`; `reopen_work` with `work`); its stage rows then offer no **Reopen**
+of their own. Stopping the last stage of a project still open ends the project:
+the Stop dialog says "This ends the project. Reopen project brings it back."
+(otherwise "It moves to Stopped."), and `list_work` and `get_project` rows carry
+`stopEndsProject` on that stage. A stage a person stopped before the wrap-up stays **Stopped**, and ended
 work never shows **Run failed**. `reopen_work` (**Reopen**) undoes it, except for a stage a redo
 stopped once its new copy is written: its row links the new copy (`list_work`'s `rebuiltInto`),
 reopening that set is refused with `work_rebuilt`, and reopening its project leaves it stopped. Work

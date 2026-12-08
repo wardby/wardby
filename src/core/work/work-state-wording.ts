@@ -58,6 +58,19 @@ export const WORK_STATE_OPEN_TEXT: Record<WorkStateControl | "completed", { labe
 /** The project page's Reopen for a whole project (an issue's, or work with no issue): says its scope (#721 4f). */
 export const REOPEN_PROJECT_TEXT = "Reopen project";
 
+/** What stopping ends (#721 R15 1.4, D7): the project when nothing else in it is open, else this stage alone. */
+const ENDS_PROJECT_TEXT = `This ends the project. ${REOPEN_PROJECT_TEXT} brings it back.`;
+
+/**
+ * The Stop dialog's words (#721 R15 1.4, D7): what stopping does, then what it ends. `endsProject` when the work is the
+ * whole project (an issue) or its last stage still open (work-state.ts stopEndsProject): the project ends then.
+ */
+export function stopDialogText(endsProject: boolean): string {
+  return `Stopped work asks no one and starts no new runs, and the runs still going for it are stopped. ${
+    endsProject ? ENDS_PROJECT_TEXT : "It moves to Stopped."
+  }`;
+}
+
 /**
  * Mark done (#721 recovery 4): ends work that is finished, as Done (not Stopped; #721 R7-7). A set's Mark done is
  * offered only while nothing in it waits on a person or a writer and no agent works on it (work-state.ts
@@ -85,7 +98,9 @@ export const MARK_DONE_DIALOG_TEXT =
   "Work marked done asks no one and starts no new runs. It stays in Done until a person reopens it.";
 /** Mark project done's dialog (#721 R6-1): the whole project's wrap-up, whatever is still open in it. */
 export const MARK_PROJECT_DONE_DIALOG_TEXT =
-  "Finishes the whole project: no one is asked any more, nothing new starts, and the runs still going for it are stopped. Stages that were done read Done; a stage still in review or being written reads Stopped. Reviewers still asked are told their review is no longer needed. It moves to Done projects until a person reopens it.";
+  "Finishes the whole project: no one is asked any more, nothing new starts, and the runs still going for it are " +
+  "stopped. Stages that were done read Done; a stage still in review or being written reads Stopped. Reviewers " +
+  `still asked are told their review is no longer needed. ${ENDS_PROJECT_TEXT}`;
 export const MARK_DONE_REASON_LABEL = "Why (optional)";
 
 /** The Input changed flag's chip, on work rows and the document page: "Input changed · 2" (no count: the name alone). */

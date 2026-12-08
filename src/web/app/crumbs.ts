@@ -47,6 +47,10 @@ export function crumbLabels(labels: readonly string[]): string[] {
  * element and version badge, which the page keeps updating. The middle crumbs (between the first and the last) fold
  * into a "…" button at phone width (styles.css), which expands them.
  */
+/** The project page the document is a stage of (core crumbs.ts projectHref), or null (#721 R15 1.4). */
+export const projectHrefOf = (crumbs: readonly { projectHref?: string }[] | undefined): string | null =>
+  crumbs?.find((c) => c.projectHref)?.projectHref ?? null;
+
 export function renderCrumbs(
   crumbs: readonly CrumbView[],
   title: HTMLElement,
