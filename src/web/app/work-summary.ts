@@ -23,7 +23,7 @@ import {
   REVIEWED_HEADING,
   waitingSummaryText,
 } from "../../core/work/waiting-summary-text.js";
-import { shortLinkText } from "../../core/work/stage-title.js";
+import { readableSetName, shortLinkText } from "../../core/work/stage-title.js";
 import {
   handAgainText,
   noRewriteText,
@@ -333,7 +333,7 @@ export function renderSummarySections(
             "div",
             { class: "w-moving-name" },
             h("a", { class: "p-name", attrs: { href: f.href }, onClick: navClick(nav, f.href) }, f.name),
-            f.setName ? h("span", { class: "w-set-name muted" }, f.setName) : null,
+            f.setName ? h("span", { class: "w-set-name muted" }, readableSetName(f.setName)) : null,
           ),
           renderStrip(f.stages, nav.now(), (href, e) => navClick(nav, href)(e)),
           h(
@@ -399,7 +399,7 @@ export function renderSummarySections(
               shortLinkText(r.linkText ?? r.title),
             ),
             r.setName && (r.linkText ?? r.title) === r.title
-              ? h("span", { class: "w-set-name muted" }, r.setName)
+              ? h("span", { class: "w-set-name muted" }, readableSetName(r.setName))
               : null,
           ),
           h(

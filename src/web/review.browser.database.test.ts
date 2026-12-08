@@ -757,6 +757,13 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
             ),
           );
         expect(boxed).toBe(false);
+        // Nor does the open list run under the document: the rail's row holds all of it, the page comes after it,
+        // and the page scrolls down to the list's last row (step 6, Dana).
+        const railBottom = (await o.locator(".plan-rail li").last().boundingBox())!;
+        const stageTop = (await o.locator(".main > .stage").boundingBox())!.y;
+        expect(railBottom.y + railBottom.height).toBeLessThanOrEqual(stageTop + 1);
+        await o.locator(".plan-rail li").last().scrollIntoViewIfNeeded();
+        expect(await o.locator(".plan-rail li").last().isVisible()).toBe(true);
         await phoneToggle.click();
         // A cut title and crumbs keep their whole text on hover.
         const titleEl = o.locator(".topbar .crumbs .title");

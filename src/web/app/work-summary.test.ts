@@ -71,7 +71,7 @@ describe("Waiting for me's summary", () => {
     expect(section.querySelector(".w-quiet-headline .w-quiet-note")?.textContent).toBe("Nothing needed from you");
     const row = section.querySelector("li")!;
     expect(row.querySelector<HTMLAnchorElement>("a.p-name")?.getAttribute("href")).toBe("/d/?work=p1");
-    expect(row.querySelector(".w-set-name")?.textContent).toBe("feature-1");
+    expect(row.querySelector(".w-set-name")?.textContent).toBe("feature 1");
     expect([...row.querySelectorAll(".strip .stage-name")].map((s) => s.textContent)).toEqual(["Brief", "Critique"]);
     const meta = row.querySelector(".w-meta")!.textContent;
     expect(meta).toBe("With loop-critic · changes requested by Lee · Nothing for you to do · Open Critique");
@@ -108,7 +108,7 @@ describe("Waiting for me's summary", () => {
       .querySelector<HTMLAnchorElement>("a.w-title-link")!
       .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
     expect(nav.go).toHaveBeenCalledWith("/d/d1");
-    expect(row.querySelector(".w-set-name")?.textContent).toBe("ux1-order-notes");
+    expect(row.querySelector(".w-set-name")?.textContent).toBe("ux1 order notes");
     expect(row.querySelector(".w-meta")?.textContent).toBe(
       "You approved v2 · Lee Reviewer requested changes · feature-router decides what comes next.",
     );

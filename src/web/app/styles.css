@@ -1347,6 +1347,11 @@ img.ProseMirror-separator {
     max-height: none;
     overflow-y: visible;
   }
+  /* The rail's row holds the whole open list, so it never runs under the document; the page comes after it with room
+     to read, and .main (which scrolls under 900px) scrolls down past both (step 6). */
+  .main:has(> .plan-rail:not([hidden])) {
+    grid-template-rows: max-content minmax(24rem, 1fr) auto;
+  }
   .plan-rail .plan-count {
     display: none;
   }
