@@ -2687,6 +2687,11 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
         const child = await db.run.create({
           data: { agentId: writer.id, status: "succeeded", parentRunId: routerRun.id },
         });
+        // The finish that handed v1 on, before the stage was made: a stage that never links the brief was written from
+        // it (#721 R15 2.4), never "an earlier version" for want of a link.
+        await db.documentReviewEvent.create({
+          data: { documentId: brief, kind: "finished", fromState: "draft", toState: "finished", versionNumber: 1 },
+        });
         const set = await db.documentSet.create({
           data: {
             agentId: writer.id,
@@ -2707,7 +2712,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
         const both = await callOwner("finish_document", { documentId: brief, then: "keep", stopWork: true });
         expect(both.isError).toBe(true);
         // Redo names a stage from finishStages (the stages so far); nothing else takes one.
-        expect(got.json.finishStages).toEqual([{ setId: set.id, label: "Directions", briefVersion: null }]);
+        expect(got.json.finishStages).toEqual([{ setId: set.id, label: "Directions", briefVersion: 1 }]);
         expect((await callOwner("finish_document", { documentId: brief, then: "redo" })).isError).toBe(true);
         const stray = await callOwner("finish_document", { documentId: brief, then: "keep", redoFrom: set.id });
         expect(stray.isError).toBe(true);

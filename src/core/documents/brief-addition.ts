@@ -46,20 +46,8 @@ export async function briefAdditionOf(
     if (!h?.firstAgent) return NONE;
     const stage = await liveStage(db, input.documentId, h);
     if (stage) {
-      // "An earlier version" only when one exists (#721 R15 2.4).
-      const current =
-        stage.from === null
-          ? (
-              await db.document.findUnique({
-                where: { id: input.documentId },
-                select: { currentVersion: { select: { number: true } } },
-              })
-            )?.currentVersion?.number
-          : undefined;
       return {
-        addToBrief: stage.rebuilding
-          ? briefRebuildingText(stage.label)
-          : briefEditHoldText(stage.label, stage.from, current),
+        addToBrief: stage.rebuilding ? briefRebuildingText(stage.label) : briefEditHoldText(stage.label, stage.from),
         handAgainAfterEdit: null,
       };
     }

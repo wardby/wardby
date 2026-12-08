@@ -234,7 +234,10 @@ export async function rebuiltFromOf(
 export interface BriefStage extends StageAfter {
   /** Its set's stage label, else its reviewed document's title. */
   label: string;
-  /** The brief's version its reviewed document's current version was written from, when it links the brief. */
+  /**
+   * The brief's version its reviewed document's current version was written from: the one it links, else the version
+   * the brief's finish handed on before the stage was made. Null only when neither is known.
+   */
   briefVersion: number | null;
 }
 
@@ -254,9 +257,22 @@ export async function briefStages(db: Db, briefId: string): Promise<BriefStage[]
   if (out.length === 0) return [];
   const sets = await db.documentSet.findMany({
     where: { id: { in: out.map((s) => s.setId) } },
-    select: { id: true, stage: true },
+    select: { id: true, stage: true, createdAt: true },
   });
   const label = new Map(sets.map((x) => [x.id, x.stage]));
+  // A stage that never links the brief was still written from the version its finish handed on (#721 R15 2.4): the
+  // newest finish of the brief before the stage's set was made. Never "an earlier version" for want of a link.
+  const finishes = await db.documentReviewEvent.findMany({
+    where: { documentId: briefId, kind: "finished" },
+    orderBy: { createdAt: "asc" },
+    select: { createdAt: true, versionNumber: true },
+  });
+  const made = new Map(sets.map((x) => [x.id, x.createdAt]));
+  const handedOn = (setId: string): number | null => {
+    const at = made.get(setId);
+    const before = at ? finishes.filter((e) => e.createdAt <= at) : [];
+    return before[before.length - 1]?.versionNumber ?? null;
+  };
   const docs = await db.document.findMany({
     where: { id: { in: out.map((s) => s.documentId) } },
     select: { id: true, currentVersion: { select: { inputVersions: true } } },
@@ -268,7 +284,11 @@ export async function briefStages(db: Db, briefId: string): Promise<BriefStage[]
       return [d.id, typeof n === "number" ? n : null];
     }),
   );
-  return out.map((s) => ({ ...s, label: label.get(s.setId) ?? s.title, briefVersion: read.get(s.documentId) ?? null }));
+  return out.map((s) => ({
+    ...s,
+    label: label.get(s.setId) ?? s.title,
+    briefVersion: read.get(s.documentId) ?? handedOn(s.setId),
+  }));
 }
 
 /** The stage after `documentId`, without an access check: for core callers that already decided access. */
