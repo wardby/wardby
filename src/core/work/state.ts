@@ -871,6 +871,15 @@ export function stoppedByText(name: string | null | undefined, reason: string | 
   return `${head}: ${/[.!?]$/.test(why) ? why : `${why}.`}`;
 }
 /**
+ * A stopped Work row's line, the naming table's (#721 D-R16-4): "Stopped by Frank Owner: <reason>. No one is asked any
+ * more.". Null with neither a name nor a reason (the chip alone says Stopped).
+ */
+export function stoppedRowText(name: string | null | undefined, reason: string | null | undefined): string | null {
+  const by = stoppedByText(name, reason);
+  return by ? `${by} ${WORK_ENDED_SENTENCE}` : null;
+}
+
+/**
  * Who marked the work done, and why, in the same shape (#721 D-R16-4): "Marked done by Dana Owner: shipped.". Null
  * with neither. The reason is the person's text, as for stoppedByText.
  */
