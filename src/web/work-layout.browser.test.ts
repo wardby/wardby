@@ -200,6 +200,27 @@ describe.skipIf(!existsSync(chromium.executablePath()))("work row layout (browse
     }
   }, 60_000);
 
+  it("the decision line reads like the meta line: same size, muted, same left edge (#721 D-R16-2)", async () => {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      await page.setContent(
+        `<!doctype html><style>${css}</style><div class="work-page"><main class="work-main"><div class="work-panel">` +
+          `<ul class="w-rows"><li class="w-row"><div class="w-head"><span class="w-title">Critique</span></div>` +
+          `<div class="w-line"><span class="w-meta muted">Waiting on Priya Reviewer · 2m</span></div>` +
+          `<div class="w-decision muted">Moved on: the Critique is written.</div></li></ul></div></main></div>`,
+      );
+      const look = (sel: string) =>
+        page.locator(sel).evaluate((el) => {
+          const cs = el.ownerDocument.defaultView!.getComputedStyle(el);
+          const range = el.ownerDocument.createRange();
+          range.selectNodeContents(el);
+          return { size: cs.fontSize, x: Math.round(range.getBoundingClientRect().x) };
+        });
+      expect(await look(".w-decision"), `at ${width}`).toEqual(await look(".w-meta"));
+      await page.close();
+    }
+  }, 60_000);
+
   it("an empty status row takes no room", async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     await page.setContent(

@@ -287,6 +287,15 @@ a.w-issue:hover {
   padding-left: 1rem;
   font-size: 0.82rem;
 }
+/* What the row's router decided last (work-rows.ts): read as the meta line does, at its size and left edge, so it is
+   never the loudest line in the row (#721 D-R16-2, step A §4). Under 600px both lose the indent. */
+.w-decision {
+  margin-top: 0.3rem;
+  padding-left: 1rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
 .w-meta {
   margin-right: auto;
   min-width: 0;
@@ -681,7 +690,8 @@ a.c-link:hover .c-title {
   .work-tab {
     padding: 0.45rem 0.5rem;
   }
-  .w-line {
+  .w-line,
+  .w-decision {
     padding-left: 0;
   }
 }
