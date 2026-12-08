@@ -688,6 +688,11 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     expect(stopped.stateLine?.sentence).not.toContain("The project is done");
     // And who stopped it and why, as under the project page's strip (#721 R15 1.8).
     expect(stopped.stateLine?.sentence).toMatch(/Stopped by .+: pausing it\.$/u);
+    // The Inputs chip on the stage reads the same end, never "Directions started" (#721 R15 2.3).
+    const rail = (await documentPayload(web, doc, asOwner, false)) as {
+      planSet?: { inputs?: { id: string; stateLabel?: string }[] };
+    };
+    expect(rail.planSet?.inputs?.[0]).toMatchObject({ id: b, stateLabel: stopped.stateLine?.label });
   });
 
   /** get_document over MCP as `principalId`: the JSON result. */

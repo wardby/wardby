@@ -98,6 +98,8 @@ Each stored state and the badge people see:
 
 A loop label is shown after the badge ("Finished by author · QA: Fail"), except on stopped or done work: a draft of a stopped stage reads **Stopped**, never "Stopped · carried into critique".
 
+A finished brief whose project has ended reads the project's end (**Done**, or **Ended · 1 done, 1 stopped**) on its own page and on the Inputs chip of every stage written from it, never "Handed off · _stage_ started".
+
 A document in review whose input changed after it was written is **On hold** until its owner rewrites it or sends it to review as is: see [On hold](hold-and-rerun.md).
 
 Every surface shows one label, written by one function: the page's header
