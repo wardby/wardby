@@ -8,8 +8,10 @@ import { describe, expect, it, vi } from "vitest";
 import { APPROVE_MEANING_TEXT } from "../../core/work/state.js";
 import { ApiError, errorMessage, type Api, type ReviewPayload } from "./api.js";
 import { ARCHIVE_EXPLAIN, FORCE_EXPLAIN, GATE_MAKE_EXPLAIN, ReviewPanel, type ReviewHost } from "./review-ui.js";
+import { foldAllExplanations } from "./explain-fold.js";
 import {
   EDIT_REVIEWERS_EXPLAIN_TEXT,
+  REJECT_MEANING_TEXT,
   forceExplainText,
   MARK_REPLACED_EXPLAIN_TEXT,
   reopenedByText,
@@ -1086,18 +1088,15 @@ describe("ReviewPanel: review states", () => {
     expect(button(other.panel, "Submit for review")).toBeUndefined();
   });
 
-  it("a finished brief whose router started nothing: its state line, See what <router> did, Hand to <router> again (#721 proposal 1)", async () => {
+  it("a finished brief whose router started nothing: amber Nothing started, its reason, Send on again first, See what happened, Routing under the card (#721 R16 4.1)", async () => {
     const review = vi.fn().mockResolvedValue({ review: { ...payload(2), state: "finished", reviewers: [] } });
-    const { panel } = mountPanel(
+    const sentence =
+      "Nothing started: starting the next stage was refused. See the run in Routing details, then send it on again.";
+    const { panel, banner } = mountPanel(
       {
         state: "finished",
         reviewers: [],
-        stateLine: {
-          label: "Sent on",
-          sentence: "Nothing started: no agent was started from it.",
-          super: "closed",
-          outcome: "finished",
-        },
+        stateLine: { label: "Nothing started", sentence, super: "closed", outcome: "finished", tone: "attention" },
         routing: {
           router: { id: "rt", name: "feature-router" },
           jobs: [],
@@ -1108,10 +1107,19 @@ describe("ReviewPanel: review states", () => {
       review,
     );
     const card = panel.querySelector(".rv-card")!;
-    expect(card.textContent).toContain("Sent on");
-    expect(card.querySelector("[role=status]")?.textContent).toBe("Nothing started: no agent was started from it.");
+    expect(card.textContent).toContain("Nothing started");
+    expect(card.querySelector("[role=status]")?.textContent).toBe(sentence);
     expect(card.textContent).not.toContain("Nothing waits on it");
-    expect(button(panel, "See what the team did")).toBeDefined();
+    // The pill and chip read amber from the state line's tone, never from its words.
+    expect(banner.className).toContain("tone-attention");
+    expect(panel.querySelector(".review-chip")?.className).toContain("tone-attention");
+    // The way forward is the one primary; then what happened, and its help article.
+    const buttons = [...card.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    expect(buttons.indexOf("Send on again")).toBeLessThan(buttons.indexOf("See what happened"));
+    expect(card.querySelector("a.rv-help")?.getAttribute("href")).toBe("/web/help/errors/handoff-started-nothing");
+    // Routing right under the card, before History.
+    const headings = [...panel.querySelectorAll("h3.rv-heading")].map((x) => x.textContent);
+    expect(headings[0]).toBe("Routing");
     // Already handed to its router: no "Want it reviewed?" offer (#721 E2); Hand again (or Take it back) instead.
     expect(button(panel, "Submit for review")).toBeUndefined();
     expect(card.textContent).not.toContain("Want it reviewed?");
@@ -1287,7 +1295,8 @@ describe("ReviewPanel: review states", () => {
     expect(mounted.panel.textContent).not.toContain("its run is one you may not stop");
   });
 
-  it("once the first stage is written, the owner is not greeted with Too late unasked (#721 R7-6)", () => {
+  it("once the first stage is written, the owner reads why Take it back went, with Dismiss (#721 R7-6, R16 P8)", () => {
+    localStorage.clear();
     const { panel } = mountPanel({
       ...payload(2),
       state: "finished" as const,
@@ -1314,9 +1323,55 @@ describe("ReviewPanel: review states", () => {
     });
     expect(button(panel, "Take it back")).toBeUndefined();
     expect(button(panel, "Stop the work…")).toBeUndefined();
-    expect(panel.textContent).not.toContain("Too late");
+    // A durable fact (the server says it whenever Take it back is gone), not a line that flashes and vanishes.
+    expect(panel.textContent).toContain("Too late: feature-router already started loop-explorer.");
+    expect(button(panel, "Dismiss")).toBeDefined();
     // The strip and the badge say what happened ("Sent on").
     expect(panel.textContent).toContain("Sent on");
+  });
+
+  it("Too late stays while the server says it, Stop the work… or not; Dismiss holds across a reload (#721 R16 P8)", () => {
+    localStorage.clear();
+    const handoff = {
+      router: "feature-router",
+      routerRunId: "run-1",
+      started: null as { setId: string; stage: string } | null,
+      nothing: false,
+      agent: { name: "loop-explorer" } as { name: string } | null,
+    };
+    const finished = { id: "fin-1", kind: "finished", createdAt: "2026-11-29T11:00:00Z" };
+    const working = {
+      ...payload(2),
+      state: "finished" as const,
+      reviewers: [],
+      events: [{ ...payload(2).events[0], ...finished }, ...payload(2).events],
+      routing: { router: { id: "rt", name: "feature-router" }, jobs: [], handoff },
+      can: { ...payload(2).can, review: false, takeBack: false, stopHandoff: true },
+      takeBackTooLate: "Too late to take back: loop-explorer is already working.",
+    } as ReviewPayload;
+    const { panel, p } = mountPanel(working);
+    expect(panel.textContent).toContain("Too late to take back: loop-explorer is already working.");
+    expect(button(panel, "Stop the work…")).toBeDefined();
+    // The work ended: nothing to stop any more, but the reason the take-back went stays, in the server's words.
+    p.apply({
+      ...working,
+      routing: {
+        ...working.routing!,
+        handoff: { ...handoff, agent: null, started: { setId: "s", stage: "Directions" } },
+      },
+      can: { ...working.can, stopHandoff: false },
+      takeBackTooLate: "Too late: feature-router already started loop-explorer.",
+    });
+    expect(button(panel, "Stop the work…")).toBeUndefined();
+    expect(panel.textContent).toContain("Too late: feature-router already started loop-explorer.");
+    // Dismiss puts it away for this hand-off, and a reload (a new panel) keeps it away.
+    button(panel, "Dismiss")!.click();
+    expect(panel.textContent).not.toContain("Too late");
+    expect(mountPanel(working).panel.textContent).not.toContain("Too late");
+    // A new finish is a new hand-off: its line shows again.
+    const again = { ...working, events: [{ ...working.events[0], id: "fin-2" }, ...working.events.slice(1)] };
+    expect(mountPanel(again).panel.textContent).toContain("Too late to take back");
+    localStorage.clear();
   });
 
   it("too late to take back: Add to the brief says what an edit does and puts the cursor in the brief (#721 R6-8)", () => {
@@ -1492,6 +1547,15 @@ describe("ReviewPanel: review states", () => {
       top.click();
       expect(showReviewTab).toHaveBeenCalled();
       expect(panel.querySelector(".rv-form")?.getAttribute("aria-label")).toBe("Finish and send on");
+      // During the confirm, one Finish button: the step's own; the top bar's comes back on Cancel (#721 R16 P7).
+      expect(banner.querySelector(".rb-finish")).toBeNull();
+      const finishes = () =>
+        [...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Finish and send on");
+      expect(finishes()).toHaveLength(1);
+      [...panel.querySelectorAll<HTMLButtonElement>(".rv-form button")]
+        .find((b) => b.textContent === "Cancel")!
+        .click();
+      expect(banner.querySelector(".rb-finish")).not.toBeNull();
     });
 
     it("no top-bar finish without a router, for an alternative of an open group, or once finished", () => {
@@ -1529,6 +1593,7 @@ describe("ReviewPanel: review states", () => {
           routing: {
             router,
             finishRoutes: false,
+            finishOffered: true,
             finishProject: "Critique",
             ...(o.stages ? { finishStages: o.stages } : {}),
             jobs: [],
@@ -1541,7 +1606,7 @@ describe("ReviewPanel: review states", () => {
     it("a brief whose project still runs: finishing names the stage running now and offers Keep going first", async () => {
       const review = finished();
       const { panel } = runningBrief(review);
-      button(panel, "Mark finished")!.click();
+      button(panel, "Finish v2…")!.click();
       expect(panel.textContent).toContain("The project is at Critique, written from v1 of this brief.");
       expect(panel.textContent).toContain(
         "Keep going: Critique continues as is from v1; stages after it use v2. Reviews already given still count.",
@@ -1551,10 +1616,32 @@ describe("ReviewPanel: review states", () => {
       button(panel, "Keep going")!.click();
       await vi.waitFor(() => expect(review).toHaveBeenCalledWith({ action: "finish", then: "keep" }));
     });
+    it("v2 of a brief whose project still runs: one Finish on the card and the top bar, whose words match the step (#721 R16 4.2, I4)", () => {
+      const { panel, banner } = runningBrief(finished());
+      const lead = button(panel, "Finish v2…")!;
+      expect(lead.className).toBe("primary");
+      const card = panel.querySelector(".rv-card")!.textContent ?? "";
+      expect(card).toContain("Not in review yet");
+      // Keep going (the default) hands nothing on: the card never promises a hand-off.
+      expect(card).not.toContain("hands it to");
+      expect(card).toContain("Finishing v2 asks you first: keep going, redo from a stage, or start over from v2.");
+      expect(button(panel, "Mark finished")).toBeUndefined();
+      expect(button(panel, "Finish and hand to Loop router")).toBeUndefined();
+      expect(banner.querySelector("button.rb-finish")?.textContent?.trim()).toBe("Finish v2…");
+      // It opens the step that asks about the running project; during it, no other Finish shows (P7).
+      lead.click();
+      expect(button(panel, "Keep going")).toBeDefined();
+      expect(banner.querySelector(".rb-finish")).toBeNull();
+      expect(
+        [...document.querySelectorAll("button")].filter((b) =>
+          /^(Finish|Mark finished)/u.test(b.textContent?.trim() ?? ""),
+        ),
+      ).toHaveLength(0);
+    });
     it("redo from the stage running now: keeps the stages before it, and sends then: redo with that stage", async () => {
       const review = finished();
       const { panel } = runningBrief(review);
-      button(panel, "Mark finished")!.click();
+      button(panel, "Finish v2…")!.click();
       const pick = panel.querySelector<HTMLSelectElement>("select.rv-redo-stage")!;
       expect([...pick.options].map((o) => o.textContent)).toEqual(["Directions", "Critique"]);
       expect(pick.value).toBe("set-crit");
@@ -1570,7 +1657,7 @@ describe("ReviewPanel: review states", () => {
       const { panel } = runningBrief(finished(), {
         stages: [...stages, { setId: "set-plan", label: "Plan", briefVersion: null }],
       });
-      button(panel, "Mark finished")!.click();
+      button(panel, "Finish v2…")!.click();
       expect(panel.textContent).toContain("The project is at Plan, written from an earlier version of this brief.");
       const pick = panel.querySelector<HTMLSelectElement>("select.rv-redo-stage")!;
       pick.value = "set-crit";
@@ -1587,7 +1674,7 @@ describe("ReviewPanel: review states", () => {
     it("start over is never the default: styled as dangerous, it says reviews already given no longer count", async () => {
       const review = finished();
       const { panel } = runningBrief(review);
-      button(panel, "Mark finished")!.click();
+      button(panel, "Finish v2…")!.click();
       expect(panel.textContent).toContain(
         "Start over with v2: stops everything, including approved stages, and runs the whole loop again. Reviews already given no longer count.",
       );
@@ -1597,7 +1684,7 @@ describe("ReviewPanel: review states", () => {
     });
     it("with one stage so far there is nothing to keep: no redo, only keep going or start over", () => {
       const { panel } = runningBrief(finished(), { stages: [stages[0]] });
-      button(panel, "Mark finished")!.click();
+      button(panel, "Finish v2…")!.click();
       expect(panel.querySelector("select.rv-redo-stage")).toBeNull();
       expect(button(panel, "Keep going")).toBeTruthy();
       expect(button(panel, "Start over with v2")).toBeTruthy();
@@ -1605,7 +1692,7 @@ describe("ReviewPanel: review states", () => {
     it("Cancel finishes nothing", () => {
       const review = finished();
       const { panel } = runningBrief(review);
-      button(panel, "Mark finished")!.click();
+      button(panel, "Finish v2…")!.click();
       button(panel, "Cancel")!.click();
       expect(review).not.toHaveBeenCalled();
       expect(panel.querySelector("select.rv-redo-stage")).toBeNull();
@@ -1651,6 +1738,28 @@ describe("ReviewPanel: review states", () => {
         "finished v2 and asked for Critique to be built again",
       );
       expect(panel.textContent).not.toContain("Kept the earlier work running");
+    });
+
+    it("a kept finish says so in History and on its card, from the choice recorded with it (#721 R16 4.3)", () => {
+      const { panel } = mountPanel({
+        state: "finished",
+        reviewers: [],
+        events: [
+          {
+            ...payload(2).events[0],
+            id: "ev-keep",
+            kind: "finished",
+            versionNumber: 2,
+            actorName: "Dana",
+            then: "keep",
+            createdAt: new Date().toISOString(),
+          },
+        ],
+        routing: { router, finishRoutes: false, keptFinishes: ["ev-keep"], jobs: [], now: new Date().toISOString() },
+        can: draft,
+      });
+      expect(panel.querySelector(".rv-events")?.textContent).toContain("finished v2 and kept the earlier work running");
+      expect(panel.textContent).toContain("Kept the earlier work running");
     });
 
     it("an alternative whose group is still open: no hand-off promised, and Mark finished stays under Manage", () => {
@@ -2054,14 +2163,16 @@ describe("ReviewPanel: review states", () => {
     expect(labels).toEqual(["Edit reviewers", "Mark replaced by…", "Force approve", "Archive", "Make this set a gate"]);
     // Two tiers (layout check): the everyday ones as one row of buttons, their lines under the row, each named and
     // tied to its button; then the weightier ones, each a button over its line.
-    const row = [...section.querySelectorAll(".rv-manage button")].map((b) => b.textContent?.trim());
+    const row = [...section.querySelectorAll(".rv-manage button:not(.rv-explain-toggle)")].map((b) =>
+      b.textContent?.trim(),
+    );
     expect(row).toEqual(["Edit reviewers", "Mark replaced by…"]);
     const lines = [...section.querySelectorAll(".rv-manage-lines .rv-explain")];
     expect(lines.map((l) => l.textContent)).toEqual([
       `Edit reviewers: ${EDIT_REVIEWERS_EXPLAIN_TEXT}`,
       `Mark replaced by: ${MARK_REPLACED_EXPLAIN_TEXT}`,
     ]);
-    for (const [i, b] of [...section.querySelectorAll(".rv-manage button")].entries())
+    for (const [i, b] of [...section.querySelectorAll(".rv-manage button:not(.rv-explain-toggle)")].entries())
       expect(b.getAttribute("aria-describedby")).toBe(lines[i].id);
     const explained = [...section.querySelectorAll(".rv-explained")].map((e) => [
       e.querySelector("button")?.textContent?.trim(),
@@ -3127,7 +3238,7 @@ describe("the header's role words (#721 CO)", () => {
   });
 });
 
-describe("ReviewPanel: foldable explanations (critic round 14)", () => {
+describe("ReviewPanel: every explanation folds behind its own ⓘ (#721 R16 3.7)", () => {
   const mountPanel = (over: Partial<ReviewPayload>) => {
     document.body.replaceChildren();
     const banner = document.createElement("div");
@@ -3144,63 +3255,126 @@ describe("ReviewPanel: foldable explanations (critic round 14)", () => {
       onLock: vi.fn(),
       onState: vi.fn(),
     };
-    new ReviewPanel(host, { ...base, can: { ...base.can, review: false }, ...over }, 2);
-    return { panel };
+    const p = new ReviewPanel(host, { ...base, can: { ...base.can, review: false }, ...over }, 2);
+    return { panel, p, base: { ...base, can: { ...base.can, review: false }, ...over } };
   };
   const owner = {
     state: "in_review" as const,
     set: { id: "s1", gate: false, gateKind: null, gateTier: null },
-    can: { ...payload(2).can, review: false, submit: true, replace: true, force: true, archive: true, reopen: false },
+    routing: { router: { id: "fr", name: "feature-router" }, jobs: [] },
+    can: {
+      ...payload(2).can,
+      review: false,
+      submit: true,
+      replace: true,
+      force: true,
+      archive: true,
+      reject: true,
+      reopen: false,
+      gate: true,
+    },
   };
-  const visibleText = (el: Element) =>
-    [...el.querySelectorAll<HTMLElement>(".rv-explain")].filter((l) => !l.hidden).map((l) => l.textContent);
+  const shown = (el: Element) =>
+    [...el.querySelectorAll<HTMLElement>(".rv-explain, .rv-help-line")]
+      .filter((l) => !l.hidden)
+      .map((l) => l.textContent);
+  /** Each button with an explanation: its label, and the line its own ⓘ (right after it) opens. */
+  const pairs = (el: Element) =>
+    [...el.querySelectorAll<HTMLButtonElement>("button.rv-explain-toggle")].map((t) => [
+      t.previousElementSibling?.textContent?.trim(),
+      t
+        .getAttribute("aria-controls")!
+        .split(" ")
+        .map((id) => el.querySelector(`#${id}`)?.textContent),
+    ]);
 
-  it("Owner actions start unfolded; the ⓘ folds the everyday lines and Archive's, never Force approve's", () => {
-    localStorage.clear();
+  it("starts with every line folded, weighty ones too; each button has its own ⓘ; no group ⓘ", () => {
+    foldAllExplanations();
     const { panel } = mountPanel(owner);
-    const section = panel.querySelector<HTMLElement>(".rv-owner")!;
-    const toggle = section.querySelector<HTMLButtonElement>('button[data-explain="owner"]')!;
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(toggle.getAttribute("aria-label")).toBe("Explanations for owner actions");
-    expect(visibleText(section)).toHaveLength(4);
-    toggle.click();
-    const after = panel.querySelector<HTMLElement>(".rv-owner")!;
-    const folded = after.querySelector<HTMLButtonElement>('button[data-explain="owner"]')!;
-    expect(folded.getAttribute("aria-expanded")).toBe("false");
-    // Folded, it still says what it is: a visible label, not a bare icon.
-    expect(folded.textContent).toBe("Explanations");
-    expect(visibleText(after)).toEqual([FORCE_EXPLAIN]);
-    // Kept in this browser: the next page opens folded, and the toggle brings the lines back.
-    const again = mountPanel(owner).panel;
-    expect(visibleText(again.querySelector(".rv-owner")!)).toEqual([FORCE_EXPLAIN]);
-    again.querySelector<HTMLButtonElement>('button[data-explain="owner"]')!.click();
-    expect(visibleText(again.querySelector(".rv-owner")!)).toHaveLength(4);
+    expect(shown(panel)).toEqual([]);
+    expect(pairs(panel)).toEqual([
+      ["Reject", [REJECT_MEANING_TEXT]],
+      ["Edit reviewers", [`Edit reviewers: ${EDIT_REVIEWERS_EXPLAIN_TEXT}`]],
+      ["Mark replaced by…", [`Mark replaced by: ${MARK_REPLACED_EXPLAIN_TEXT}`]],
+      ["Force approve", [forceExplainText(true)]],
+      ["Archive", [ARCHIVE_EXPLAIN]],
+      ["Make this set a gate", [GATE_MAKE_EXPLAIN]],
+    ]);
+    for (const t of panel.querySelectorAll("button.rv-explain-toggle")) {
+      expect(t.getAttribute("aria-expanded")).toBe("false");
+      expect(t.getAttribute("aria-label")).toMatch(/^What .+ does?$/);
+    }
+    // The group ⓘ beside Owner actions is gone.
+    expect(panel.querySelector(".rv-owner-head button")).toBeNull();
+    expect(panel.querySelector('button[data-explain="owner"]')).toBeNull();
+  });
+
+  it("an ⓘ opens only its own line, in place; it stays open across a redraw and the next page (this browser)", () => {
+    foldAllExplanations();
+    const { panel, p, base } = mountPanel(owner);
+    const force = [...panel.querySelectorAll<HTMLButtonElement>("button.rv-explain-toggle")].find(
+      (t) => t.previousElementSibling?.textContent?.trim() === "Force approve",
+    )!;
+    force.click();
+    expect(force.getAttribute("aria-expanded")).toBe("true");
+    expect(shown(panel)).toEqual([forceExplainText(true)]);
+    p.apply({ ...base });
+    expect(shown(panel)).toEqual([forceExplainText(true)]);
+    expect(shown(mountPanel(owner).panel)).toEqual([forceExplainText(true)]);
+    expect(localStorage.getItem("wardby.explain.force approve:v2")).toBe("open");
+    foldAllExplanations();
+    // Round 14's v1 choice (a group folded) is not read: still every line folded.
+    localStorage.setItem("wardby.explain.owner:v1", "folded");
+    expect(shown(mountPanel(owner).panel)).toEqual([]);
     localStorage.clear();
   });
 
-  it("the verdict lines fold, except the ones about a router", () => {
-    localStorage.clear();
-    const reviewer = { ...payload(2).can, review: true };
-    const plain = mountPanel({ can: reviewer }).panel;
-    const lines = () => [...plain.querySelectorAll<HTMLElement>(".rv-verdict-help .rv-help-line")];
-    expect(lines().every((l) => !l.hidden)).toBe(true);
-    plain.querySelector<HTMLButtonElement>('button[data-explain="verdict"]')!.click();
-    expect(lines().every((l) => l.hidden)).toBe(true);
-    // With a router (the routed state is never folded): Approve's line folds; the lines naming the router stay.
-    localStorage.setItem("wardby.explain.verdict:v1", "folded");
-    const routed = mountPanel({ can: reviewer, routing: { router: { id: "fr", name: "feature-router" }, jobs: [] } });
-    const routedLines = [...routed.panel.querySelectorAll<HTMLElement>(".rv-verdict-help .rv-help-line")];
-    expect(routedLines.filter((l) => l.hidden).map((l) => l.textContent)).toEqual([APPROVE_MEANING_TEXT]);
-    expect(routedLines.filter((l) => !l.hidden).length).toBe(2);
-    localStorage.clear();
-  });
-
-  it("storage that fails shows every line", () => {
+  it("storage that fails still folds every line, and an ⓘ still opens its line in this view", () => {
     const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("blocked");
     });
+    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
     const { panel } = mountPanel(owner);
-    expect(visibleText(panel.querySelector(".rv-owner")!)).toHaveLength(4);
+    expect(shown(panel)).toEqual([]);
+    panel.querySelector<HTMLButtonElement>("button.rv-explain-toggle")!.click();
+    expect(shown(panel)).toEqual([REJECT_MEANING_TEXT]);
     get.mockRestore();
+    set.mockRestore();
+  });
+
+  it("the verdict row keeps one ⓘ, after its buttons, which folds every verdict line, the router's too", () => {
+    foldAllExplanations();
+    const reviewer = { ...payload(2).can, review: true };
+    const { panel } = mountPanel({
+      can: reviewer,
+      routing: { router: { id: "fr", name: "feature-router" }, jobs: [] },
+    });
+    const toggle = panel.querySelector<HTMLButtonElement>(".rv-verdict button.rv-explain-toggle")!;
+    expect(toggle.getAttribute("aria-label")).toBe("What the verdict buttons do");
+    const lines = () => [...panel.querySelectorAll<HTMLElement>(".rv-verdict-help .rv-help-line")];
+    expect(lines()).toHaveLength(3);
+    expect(lines().every((l) => l.hidden)).toBe(true);
+    toggle.click();
+    expect(lines().every((l) => !l.hidden)).toBe(true);
+    expect(lines()[0].textContent).toBe(APPROVE_MEANING_TEXT);
+  });
+
+  it("weighty steps open with their warning, so a folded line hides nothing at the moment of choice", () => {
+    foldAllExplanations();
+    const { panel } = mountPanel(owner);
+    const open = (label: string) =>
+      [...panel.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === label)!.click();
+    open("Force approve");
+    expect(panel.querySelector(".rv-form p")?.textContent).toBe(forceExplainText(true));
+    const reopen = mountPanel({ ...owner, state: "approved", can: { ...owner.can, reopen: true } }).panel;
+    [...reopen.querySelectorAll<HTMLButtonElement>("button")]
+      .find((b) => b.textContent?.trim() === "Reopen for review")!
+      .click();
+    expect(reopen.querySelector(".rv-form p")?.textContent).toBe("Reopening does this:");
+    const reject = mountPanel(owner).panel;
+    [...reject.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Reject")!.click();
+    expect(reject.querySelector(".rv-form p")?.textContent).toMatch(/^This takes the /);
   });
 });

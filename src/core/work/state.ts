@@ -4,6 +4,7 @@
  * `src/core/documents/option-family.ts`) so this module stays import-light.
  */
 
+import { NOTHING_STARTED_LABEL, nothingStartedText, type NothingReason } from "./started-nothing-words.js";
 import {
   CARRIED_FORWARD_TEXT,
   CARRIED_INTO_TEXT,
@@ -745,6 +746,8 @@ export interface StateFacts {
     router: string;
     started: string | null;
     nothing?: boolean;
+    /** With `nothing`, why (#721 R16 4.1, started-nothing-words.ts). */
+    nothingReason?: NothingReason | null;
     /** An agent the router started that has not written a stage with a label yet. */
     agent?: { name: string; startedAt: Date } | null;
     /** A first stage exists (a set its agents wrote into), labelled or not (#721 R6-2): its project carries it. */
@@ -891,15 +894,13 @@ export const carriedSentence = (into: string | null | undefined): string =>
   `Its points continue in ${into ? `the ${into}` : "a later stage"}. This document will not be revised.`;
 /** A draft reviewed through another document. */
 export const partOfSentence = (title: string): string => `Reviewed through ${title}.`;
-/** A finish handoff whose router run ended having started no agent (#721 proposal 1). */
-export const ranStartedNothingText = (): string => "Nothing started: no agent was started from it.";
 /**
  * What a finished brief's hand-off did (#721 E-3, E5): the one wording on every surface, the page's state sentence and
  * badge tooltip, the Work row's badge (stateDetail), Your projects in progress and MCP. Never "Its author closed it.
  * It didn't go through review.", which reads as a failure. While its router decides: routerDecidingNowText.
  */
 export function handoffDetailText(h: NonNullable<StateFacts["handoff"]>): string {
-  if (h.nothing) return ranStartedNothingText();
+  if (h.nothing) return nothingStartedText(h.nothingReason); // #721 R16 4.1: the reason and a way forward
   if (h.agent) return sentToTeamText();
   if (h.started) return sentToTeamText(h.started);
   return routerDecidingNowText();
@@ -946,16 +947,9 @@ export const YOUR_BRIEF_LEAD = "Your brief: ";
 export const YOUR_FEATURES_HEADING = "Your projects in progress";
 /** Beside YOUR_FEATURES_HEADING, in quieter text: why the section asks nothing (#721 E8). */
 export const NOTHING_NEEDED_FROM_YOU_TEXT = "Nothing needed from you";
-/** A finish whose router started nothing: where to see what it did, and how to hand it again (#721 proposal 1). */
-export const seeWhatDidText = (): string => "See what the team did";
+/** A finish whose router started nothing: how to send it on again (#721 proposal 1). Names no one (D8). */
 export const handAgainText = (): string => "Send on again";
-/**
- * Beside those two, for the owner (#721 R7 fix 7): what a hand-off that started nothing means and what to do, so the
- * retry is never an unexplained button. Names only.
- */
-export const startedNothingNextText = (): string =>
-  `Nothing is being written from this brief. ${seeWhatDidText()} to learn why, then send it on again, or add what it needs to the brief first.`;
-/** Hand to <router> again, done: the brief's new finish is with its router. */
+/** Send on again, done: the brief's new finish is with its router. */
 export const handedAgainText = (): string => "Sent on again.";
 
 /**
@@ -1132,8 +1126,10 @@ export function documentStateLine(f: StateFacts): StateLine {
     const r = f.handoff.redone;
     if (r) return line(redoneStageLabel(r.stage, r.building), redoneStageText(r.stage, r.version, r.building));
     if (f.handoff.started) return line(startedStageLabel(), handoffDetailText(f.handoff));
-    // A hand-off that started nothing waits on its owner: amber, never Finished's green (#721 R15 SC3, 4.1).
-    return line(handedToLabel(), handoffDetailText(f.handoff), f.handoff.nothing ? "attention" : "approved");
+    // A hand-off that started nothing waits on its owner: amber, never Finished's green (#721 R15 SC3, 4.1); its label
+    // says so, with the reason in its sentence (started-nothing-words.ts).
+    if (f.handoff.nothing) return line(NOTHING_STARTED_LABEL, handoffDetailText(f.handoff), "attention");
+    return line(handedToLabel(), handoffDetailText(f.handoff), "approved");
   }
 
   // Someone works on this very document now.

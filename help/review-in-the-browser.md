@@ -121,14 +121,15 @@ This is the reviewer's side, in the browser. What the review states mean, and th
 
 - The page follows new versions live. A version published while it is open is shown in place, and the verdicts move to it.
 - When your last verdict was on an older version vM, the Review tab offers **Show changes since vM**. It opens History on the current version, with what changed since vM. On a design, the boards changed since vM are marked "changed". **Done** returns to the page.
-- **vN is new: show what changed** shows under the banner when someone else (an agent included) published a version since your last visit. **show what changed** opens History with the changes from the version you last saw. Versions you published yourself do not count.
+- **vN is new: show what changed** shows under the banner when someone else (an agent included) published a version since your last visit. **show what changed** opens History with the changes from the version you last saw. It is a link: open it in a new tab or share it, and the page opens on that same compare (`?tab=history&compare=1-3`). Versions you published yourself do not count.
 - After a reopen, reviewers give their verdict again on the new version.
 
 ### Where the page opens
 
 - The page opens on the Review tab for a reviewer whose verdict is live. That is one who still owes a verdict on the current version, or gave one they can still change.
 - "Can still change" means on a document in review or sent back, or on an approved one their **Request changes** unlocks while its router's minute runs.
-- Everyone else lands on Comments. A link that names a tab (`?tab=history`) wins.
+- It also opens on Review after something went wrong or came back, for whoever may act on it: a hand-off that started nothing, a run that failed on it, or a document sent back to its author. A link to its Routing log (`#rv-routing`, from **See what … did** on Work) opens Review there too.
+- Everyone else lands on Comments. A link that names a tab (`?tab=history`) wins. With nothing open on Comments but some resolved threads, it says "Nothing open · 1 resolved" with **Show**.
 
 ### The Review tab
 
@@ -156,8 +157,8 @@ This is the reviewer's side, in the browser. What the review states mean, and th
 - The review state always shows in full ("In review · 0 of 3 verdicts in", "Stopped"), with a grey dot for stopped work; the title gives way first.
 - A requested reviewer with comment access sees **Reviewer** where an editor sees the save state, not **Comment only**, while the document is in review or has changes requested.
 - A locked document reads **Read only: approved** (or rejected, archived) for everyone.
-- **Based on: <brief>** shows beside the title when the document's work started from a brief you can read. The brief is also listed first under **Inputs** in the set rail.
-- **Next: <title>** shows beside the title when its points went on to a later stage you can read. It links the stage right after it (the one it was carried into, else the first written from it), and stays after a Reopen.
+- **Based on: <brief>** shows in the status row under the top bar when the document's work started from a brief you can read. The brief is also listed first under **Inputs** in the set rail.
+- **Next: <title>** shows in the status row under the top bar, in full (a long name wraps, never cut), when its points went on to a later stage you can read. It links the stage right after it (the one it was carried into, else the first written from it), and stays after a Reopen.
 - On a brief, **Next:** links the stage its project is at now (the first stage it started, followed to the newest), and updates live. While an agent is still writing a stage, it names nothing in it until a document goes to review. **Next:** never links a stopped stage, and once the project has ended (done, stopped or both) a brief shows no **Next:**: its state says how the project ended.
 - Your initials at the right end open the account menu: who is signed in, and **Sign out**.
 

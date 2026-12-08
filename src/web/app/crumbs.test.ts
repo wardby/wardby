@@ -35,6 +35,33 @@ describe("renderCrumbs", () => {
     expect(el.textContent).not.toContain("Story v3Story");
   });
 
+  it("marks the stage crumb, which a narrow bar never cuts: the project crumb gives way first (#721 R16 3.5)", () => {
+    const { title, version } = page();
+    const el = renderCrumbs(
+      [
+        { label: "Work", href: "/d/" },
+        { label: "saved searches (smart alerts)", href: "/d/?work=w" },
+        { label: "Critique of gift wrap directions", href: "/d/?work=w#stage-s" },
+        { label: "Story v3", href: null },
+      ],
+      title,
+      version,
+    );
+    const crumbs = [...el.querySelectorAll(".crumb")];
+    expect(crumbs.map((c) => c.classList.contains("crumb-stage"))).toEqual([false, false, true]);
+    expect(crumbs[2].textContent).toBe("Critique of gift wrap directions");
+  });
+
+  it("puts Next, Based on and the working bar in one status row under the top bar (#721 R16 3.5, designer step A)", async () => {
+    const { statusRow } = await import("./crumbs.js");
+    const working = h("div", { class: "working-bar-host" });
+    const next = h("span", { class: "next-stage based-on", hidden: true });
+    const based = h("span", { class: "based-on", hidden: true });
+    const row = statusRow(working, next, based);
+    expect(row.className).toBe("status-row");
+    expect([...row.children]).toEqual([working, next, based]);
+  });
+
   it("cuts the words the crumbs share from the left, so the part that differs shows; never Work (#721)", () => {
     expect(crumbLabels(["Work", "Expense hub first visit", "expense-hub-first-visit-design"])).toEqual([
       "Work",

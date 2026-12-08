@@ -24,7 +24,7 @@ import {
 } from "./api.js";
 import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
-import { projectHrefOf, renderCrumbs, workingBarHost } from "./crumbs.js";
+import { projectHrefOf, renderCrumbs, statusRow, workingBarHost } from "./crumbs.js";
 import { pdfExportButton } from "./exports-menu.js";
 import { shareButton } from "./share-ui.js";
 import { pageWidthToggle } from "./page-width.js";
@@ -41,7 +41,7 @@ import {
   statusConnected,
   versionAction,
 } from "./live.js";
-import { isReopenCopy, lockWord, opensOnReview, viewerRoleText } from "./review-model.js";
+import { isReopenCopy, lockWord, opensOnReview, reviewMovedOnSave, viewerRoleText } from "./review-model.js";
 import { inputLinkTargets, mergeLinkTargets, planLinkTargets } from "./extensions.js";
 import {
   planBarHost,
@@ -54,12 +54,12 @@ import {
   setPlanBarChooser,
   setPlanBarTab,
 } from "./plan-bar.js";
-import { ReviewPanel } from "./review-ui.js";
+import { ReviewPanel, ROUTING_HEADING_ID } from "./review-ui.js";
 import { unresolvedLinksText } from "../../core/plans/page-payload.js";
 import { hasUnkeepableSyntax, isLosslessRoundTrip, LOSSY_NOTICE } from "./roundtrip.js";
 import { TextSurface } from "./text-surface.js";
 import { helpLink } from "./help-link.js";
-import { basedOnHost, inputsNotOpenedHost, newVersionNote, nextStageHost } from "./page-extras.js";
+import { basedOnHost, inputsNotOpenedHost, newVersionNote, nextStageHost, requestedCompare } from "./page-extras.js";
 
 const SAVE_DELAY_MS = 1500;
 
@@ -278,8 +278,6 @@ async function mount(
         "header",
         { class: "topbar" },
         renderCrumbs(payload.crumbs ?? [], title, version),
-        basedOn.el,
-        nextStageEl.el,
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
         newVersionSlot,
@@ -298,7 +296,8 @@ async function mount(
         liveNote,
         account,
       ),
-      workingBar.el,
+      // One status row under the top bar (#721 R16 3.5): the working bar, then Next and Based on, which wrap there.
+      statusRow(workingBar.el, nextStageEl.el, basedOn.el),
       lockBanner,
       closedNote,
       lateNotice,
@@ -395,8 +394,10 @@ async function mount(
     style: "comments",
     settings: "comments",
   });
-  // An address that names a tab wins; otherwise a reviewer who owes a verdict on this version starts on Review.
-  const firstTray = askedTray ?? (opensOnReview(payload.review) ? "review" : "comments");
+  // An address that names a tab wins; otherwise a reviewer who owes a verdict on this version starts on Review, and so
+  // does a link to its Routing log (#rv-routing, from Work's "See what … did": #721 R16 4.5).
+  const askedRouting = location.hash === `#${ROUTING_HEADING_ID}`;
+  const firstTray = askedTray ?? (askedRouting || opensOnReview(payload.review) ? "review" : "comments");
   if (firstTray !== "comments") showTray(firstTray);
   // The step the work index's Choose… asked for (opened once the Review panel exists).
   const askedStep = requestedStep();
@@ -517,8 +518,14 @@ async function mount(
       void edits.viewChanges(from, to);
     }),
   );
+  // Arriving from "show what changed" (#721 R16 P5): that compare, in History.
+  const askedCompare = requestedCompare();
+  if (askedCompare) {
+    showTray("history");
+    void edits.viewChanges(askedCompare.from, askedCompare.to);
+  }
   // History asked for on arrival (or picked while the editor was on its way): load it now.
-  if (!editsPanel.hidden) openHistory();
+  else if (!editsPanel.hidden) openHistory();
   comments.apply(payload);
   void comments.loadMentions();
   // The agent-run poll is a fallback for when live updates are not connected.
@@ -561,6 +568,9 @@ async function mount(
       version.textContent = `v${baseNumber}`;
       showSave(dirty ? "Unsaved changes" : "Saved");
       review.markRead(baseNumber);
+      // The save moved the review state (#721 R16 4.2: a finished brief edited is a draft again): the review is read
+      // again now, also while more edits are unsaved (a refetch would wait for them).
+      if (reviewMovedOnSave(r, reviewNow())) void reloadReview();
       // The server re-anchored the threads against the new version.
       await comments.reload().catch(() => undefined);
       void edits.refresh();
@@ -707,6 +717,18 @@ async function mount(
     }
   });
 
+  /** The review alone, read again after a save that moved its state: never the text, so unsaved edits are kept. */
+  const reloadReview = coalesce(async () => {
+    try {
+      const next = await api.load();
+      review.apply(next.review);
+      renderPlan(next);
+      nextStageEl.set(next.nextStage);
+    } catch {
+      /* the next event or reconnect reads it again */
+    }
+  });
+
   /** Another document of the plan set changed: only the plan bar is refetched. */
   const refreshPlan = coalesce(async () => {
     try {
@@ -756,6 +778,9 @@ async function mount(
   if (askedStep === "choose") openChoiceStep(planBar, boot.documentId, () => review.startChoose());
   // Arriving from the work index's Approve vN… as the last reviewer on a routed document: "You're the last reviewer".
   if (askedStep === "approve") review.startApprove();
+  // Arriving at the Routing log (#721 R16 4.5): the Review tab is open; bring the log into view.
+  if (askedRouting && firstTray === "review")
+    document.getElementById(ROUTING_HEADING_ID)?.scrollIntoView({ block: "start" });
 
   let serverHears = true;
   const showLive = (state: "connecting" | "live" | "offline" | "stopped") => {

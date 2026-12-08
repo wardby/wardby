@@ -708,6 +708,14 @@ export function owesVerdict(r: Pick<ReviewPayload, "state" | "reviewers">): bool
   return r.reviewers.some((x) => x.me && !(x.current && x.verdict !== "none"));
 }
 
+/** A hand-off that started nothing, a failed run, or a send-back, seen by someone who may act on the document. */
+export function failedOrSentBack(r: ReviewPayload): boolean {
+  if (r.routing?.handoff?.nothing === true) return true;
+  const mayAct = r.can.submit || r.can.archive || r.can.force;
+  if (!mayAct) return false;
+  return r.flags?.runFailed != null || r.state === "changes_requested";
+}
+
 /**
  * Whether the page opens on the Review tab (#721 R6-6): the viewer owes a verdict on this version, or gave one they
  * can still change: on a document still open to verdicts, or on an accepted one their Request changes unlocks while
@@ -715,6 +723,9 @@ export function owesVerdict(r: Pick<ReviewPayload, "state" | "reviewers">): bool
  */
 export function opensOnReview(r: ReviewPayload): boolean {
   if (owesVerdict(r)) return true;
+  // After a send-back or a failure (#721 R16 4.5), whoever may act on it opens on Review, where the reason and the way
+  // forward are: a hand-off that started nothing, a run that failed, or a document sent back to its author.
+  if (failedOrSentBack(r)) return true;
   if (!r.can.review || myCurrentVerdict(r) === "none") return false;
   if (r.state === "in_review" || r.state === "changes_requested") return true;
   return reviewerMayUnlock(r) && r.routing?.lastVerdict?.settling === true;
@@ -763,4 +774,13 @@ export function cardToneOf(tone: StateTone): "done" | "out" | "todo" | "wait" {
     default:
       return "wait";
   }
+}
+
+/**
+ * Whether a save moved the document's review state away from the one the page shows (#721 R16 4.2): a finished brief
+ * edited is a draft again on the server, so the page re-reads its review (its pill, card and Finish) at once instead of
+ * reading "Finished" until a reload. An older server that leaves the state out: no.
+ */
+export function reviewMovedOnSave(saved: { reviewState?: string }, shown: Pick<ReviewPayload, "state">): boolean {
+  return saved.reviewState !== undefined && saved.reviewState !== shown.state;
 }

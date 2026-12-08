@@ -5,7 +5,7 @@
  * - An unfinished brief the viewer owns asks them to finish it: "Your brief: <name> · Finish it to start the loop
  *   (next: <stage>)". Never someone else's draft, never a set's draft.
  * - A finished brief whose router's run started no agent asks them too: "<router> ran and started no agent", with
- *   "See what <router> did" and "Hand to <router> again".
+ *   "See what happened" and "Send on again".
  * - A finished brief still with its router (deciding, or an agent it started has not written a stage yet) is one of
  *   the viewer's features already: a feature keyed on the brief, with the brief as its first stage. Once the first
  *   stage's set exists, the project the Projects tab builds takes over (projects.ts names it after the brief).
@@ -129,6 +129,7 @@ export async function ownBriefs(
         pagePath: d.pagePath,
         router: h.router,
         briefAsk: "nothing",
+        ...(h.nothingReason ? { nothingReason: h.nothingReason } : {}),
         nextStageLabel: null,
         routerRunId: h.routerRunId,
         updatedAt: l.row.updatedAt,

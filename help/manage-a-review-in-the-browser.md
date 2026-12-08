@@ -21,6 +21,8 @@ tags:
     unarchive,
     locked banner,
     explanations,
+    info button,
+    what it does,
     browser,
   ]
 appliesTo: ">=0.10.0"
@@ -79,8 +81,8 @@ On a routed document, the Review tab's panel also says in one sentence who is st
 
 ### Owner actions
 
-- The owner's actions are under **Owner actions**. The everyday ones come first, as one row of buttons (Edit reviewers, Mark finished, Mark replaced by…), with a line for each below it.
-- Then come **Reopen for review**, **Force approve**, **Archive** and **Make this set a gate**, each over one line on what it does.
+- The owner's actions are under **Owner actions**. The everyday ones come first, as one row of buttons (Edit reviewers, Mark finished, Mark replaced by…), each with its own **ⓘ**.
+- Then come **Reopen for review**, **Force approve**, **Archive** and **Make this set a gate**, each with its own **ⓘ** for one line on what it does.
 - Choose, Reject, Force approve, editing reviewers, Reopen and Archive each ask you to confirm first. No single click reopens, rejects or archives anything.
 - Parking work, which only sets it aside, is on the Work page's rows.
 
@@ -91,12 +93,12 @@ On a routed document, the Review tab's panel also says in one sentence who is st
 - **Force approve**: "Approves the current version now, over the reviewers who have not approved; needs a note. No one else is asked." On a routed document, "Then the next step is chosen." follows.
 - **Stop the work…**, on a finished brief whose router already started an agent: "Stops the runs <router> started from this brief that are still going and that you may stop, then <router>'s own run. Nothing starts again by itself; the brief stays finished." See the help article _Finish and replace documents_.
 
-### Folding the explanations
+### The ⓘ explanations
 
-- Once you know these lines, the **ⓘ** beside **Owner actions**, and the one on the verdict buttons' row, folds them away.
-- A folded ⓘ reads **Explanations**; pressing it brings them back.
-- The lines start shown, and the choice is kept in your browser only.
-- The lines for Force approve and Reopen, and any line about the router or the document's situation, never fold.
+- Each button on the Review tab that has an explanation has its own **ⓘ** right after it; the verdict buttons' row has one for all its lines. Press it to show the line under the button; press it again to hide it.
+- Every explanation starts folded, the ones for Reject, Force approve, Reopen for review and the router's too. Those weighty actions say their warning as the first line of their confirm step, before anything happens.
+- What you open stays open on the next page, in this browser only.
+- Lines about the document's situation (you are the last reviewer, a hold, late notes, until when Reject stays) are not explanations: they always show.
 
 ### Mark finished and Mark replaced by…
 

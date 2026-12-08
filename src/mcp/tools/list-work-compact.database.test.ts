@@ -123,11 +123,11 @@ describe.skipIf(!process.env.DATABASE_URL)("list_work compact rows (database)", 
     await db.$disconnect();
   });
 
-  it("gives compact rows with each document's state, under 10 KB for twenty rows; detail: true gives the full rows", async () => {
+  it("gives compact rows with each document's state, under 12 KB for twenty rows (each with its sentence); detail: true gives the full rows", async () => {
     const call = await connect(people.viewer);
     const compact = await call("list_work", {});
     expect(compact.isError).toBe(false);
-    expect(compact.text.length).toBeLessThan(10_000);
+    expect(compact.text.length).toBeLessThan(12_000);
     const row = compact.json.rows[0];
     expect(Object.keys(row)).toEqual(expect.arrayContaining(["id", "documentId", "asksYou", "href", "state"]));
     expect(row.state).toMatchObject({ label: "Waiting", super: "waiting", outcome: null });
@@ -239,6 +239,26 @@ describe.skipIf(!process.env.DATABASE_URL)("list_work compact rows (database)", 
     const row = out.json.rows.find((r: { id: string }) => r.id === later);
     expect(row.after).toMatchObject({ documentId: input });
     expect(out.json.titlesText).toContain(`${later}.afterText: ${JSON.stringify("Do this after E3 input.")}`);
+  });
+
+  it("each row is one sentence: title, feature, why it is yours (#721 R16 3.4)", async () => {
+    const out = await (await connect(people.viewer))("list_work", {});
+    const row = out.json.rows[0];
+    expect(row.rowText).toBeUndefined(); // text: lifted
+    expect(out.json.titlesText).toMatch(
+      new RegExp(`${row.id}\\.rowText: "Compact \\d+ [^"]*: your review is asked\\."`),
+    );
+  });
+
+  it("a search with nothing on the tab asked for says which tab its matches are on (#721 R16 3.4)", async () => {
+    // Lee asked for changes on Mixed: it asks Lee nothing, and lists on Active.
+    const call = await connect(people.lee);
+    const out = await call("list_work", { q: "mixed" });
+    expect(out.json.rows).toEqual([]);
+    expect(out.json.matchesElsewhereText).toContain('Nothing on this tab matches "mixed"; 1 on tab: active.');
+    const active = await call("list_work", { tab: "active", q: "mixed" });
+    expect(active.json.rows.map((r: { id: string }) => r.id)).toEqual([mixed]);
+    expect(active.json.matchesElsewhereText).toBeUndefined();
   });
 
   it("takes id for documentId; refuses two different ones and an unknown key by name", async () => {

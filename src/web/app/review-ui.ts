@@ -7,11 +7,12 @@
  * verdict loses the race the page says so inline, keeps the typed note, shows the changes and relabels
  * the buttons.
  */
+import { NOTHING_STARTED_HELP, SEE_WHAT_HAPPENED_TEXT } from "../../core/work/started-nothing-words.js";
 import { ApiError, errorMessage, type Api, type ReviewAction, type ReviewPayload, type ReviewState } from "./api.js";
 import { relativeTime } from "./comments.js";
 import { append, clear, h } from "./dom.js";
 import { detailBadge } from "./detail-badge.js";
-import { timeEl } from "./time.js";
+import { liveSentence, liveTimeEl } from "./time.js";
 import type { PlanSetPayload } from "../../core/plans/page-payload.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { reviewInFlux } from "./settle-watch.js";
@@ -54,7 +55,6 @@ import {
   handAgainText,
   reopenLinesOf,
   handedToLabel,
-  seeWhatDidText,
   verdictChangeLateText,
   noRewriteText,
   REVIEW_AS_IS_TEXT,
@@ -99,6 +99,9 @@ import {
   keepGoingText,
   KEPT_RUNNING_TEXT,
   redoneHistoryText,
+  finishThenHistoryText,
+  finishAsksFirstLabel,
+  finishAsksFirstText,
   redoneText,
   REDO_BUTTON_TEXT,
   REDO_FROM_TEXT,
@@ -108,7 +111,7 @@ import {
 } from "../../core/documents/brief-addition-words.js";
 import { helpLink } from "./help-link.js";
 import { inputChangedFlag } from "./input-changed-popover.js";
-import { explainToggle, type ExplainGroup } from "./explain-fold.js";
+import { explainToggle } from "./explain-fold.js";
 
 /**
  * The state chip: core's badge wording, with an agent's level and tier read after it and shown on hover. It stays on
@@ -190,7 +193,7 @@ import {
 const ROUTING_REFUSAL = ROUTING_REFUSAL_TEXT;
 
 /** The Routing log's heading, which "See what <router> did" brings into view. */
-const ROUTING_HEADING_ID = "rv-routing";
+export const ROUTING_HEADING_ID = "rv-routing";
 
 /** A routed action's outcome, in the Routing log and the finished card alike. */
 export const routingStartedText = (agent: string): string => `Started ${agent}`;
@@ -298,6 +301,25 @@ export interface ReviewHost {
 type Form =
   "none" | "submit" | "force" | "reject" | "choose" | "reopen" | "archive" | "finish" | "replace" | "stop_handoff";
 
+const TOO_LATE_KEY = (finishId: string) => `wardby.tooLate.dismissed:${finishId}`;
+
+/** Whether the too-late line of the hand-off with this finish event was dismissed in this browser (#721 R16 P8). */
+function tooLateDismissed(finishId: string): boolean {
+  try {
+    return localStorage.getItem(TOO_LATE_KEY(finishId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function keepTooLateDismissed(finishId: string): void {
+  try {
+    localStorage.setItem(TOO_LATE_KEY(finishId), "1");
+  } catch {
+    /* not kept: dismissed on this page only */
+  }
+}
+
 export class ReviewPanel {
   private review: ReviewPayload;
   private read: number;
@@ -355,6 +377,8 @@ export class ReviewPanel {
   private settleAsks = 0;
   /** Take it back was pressed on this page: its "too late" reason is then an answer (#721 R7-6). */
   private takeBackTried = false;
+  /** The too-late line was shown on this page (it then stays), or was dismissed (#721 R16 P8). */
+  private tooLateDismissed: string | null = null;
 
   constructor(
     private readonly host: ReviewHost,
@@ -527,7 +551,8 @@ export class ReviewPanel {
   /** The top bar's "Finish and hand to <router>" button, exactly when that action leads the draft card. */
   private topBarFinish(): HTMLElement | null {
     const router = this.finishLeadsCard();
-    if (!router) return null;
+    // During its confirm the step's own button is the one Finish (#721 R16 P7): never two identical buttons at once.
+    if (!router || this.form === "finish") return null;
     return h(
       "button",
       {
@@ -540,8 +565,16 @@ export class ReviewPanel {
         },
       },
       icon("finish"),
-      finishAndHandText(),
+      this.finishLabel(),
     );
+  }
+
+  /**
+   * The draft's finish action (#721 R16 I4): "Finish and send on" where finishing routes now; "Finish v<n>…"
+   * where its step asks about a running project first, since Keep going hands nothing on.
+   */
+  private finishLabel(): string {
+    return this.review.routing?.finishProject ? finishAsksFirstLabel(this.review.currentVersion) : finishAndHandText();
   }
 
   private renderBanner(): void {
@@ -683,7 +716,12 @@ export class ReviewPanel {
         this.stepOpener = null;
       });
     // Reviewers right under the next step (Review tab feedback): who is still to answer is seen without scrolling.
-    panel.append(this.nextStep(), ...this.flagNotes(), ...this.reviewersSection(), ...this.sections());
+    panel.append(this.nextStep());
+    // A hand-off that started nothing (#721 R16 4.1, designer step A): Routing right under the card, so "See what
+    // happened" lands in view; otherwise it comes last.
+    const routingFirst = r.state === "finished" && r.routing?.handoff?.nothing === true;
+    if (routingFirst) this.routingSection(panel);
+    panel.append(...this.flagNotes(), ...this.reviewersSection(), ...this.sections());
     if (keep?.isConnected) keep.focus({ preventScroll: true });
     // The chip was redrawn (its inputs changed): focus that was in the old one goes to the new chip.
     else if (keep && this.inputFlag && !keep.isConnected && this.inputFlag.el.isConnected)
@@ -698,12 +736,12 @@ export class ReviewPanel {
             h(
               "li",
               {},
-              timeEl(e.createdAt, relativeTime(e.createdAt), { class: "rv-when" }),
+              liveTimeEl(e.createdAt, relativeTime, { class: "rv-when" }),
               e.carried
                 ? ` ${e.actorName} ${carriedEventText(e.versionNumber, r.replacedBy?.carried ? r.replacedBy.title : null)}`
                 : e.text
                   ? ` ${e.actorName} ${e.text}`
-                  : ` ${e.actorName} ${eventText(e)} v${e.versionNumber}${redoneSuffix(r.routing?.redoneFinishes, e.id)}`,
+                  : ` ${e.actorName} ${eventText(e)} v${e.versionNumber}${redoneSuffix(r.routing?.redoneFinishes, e.id, e.then)}`,
               e.evidence ? h("div", { class: "rv-note rv-evidence" }, evidenceText(e.evidence)) : null,
               // A long note folds as under Reviewers (layout check): History does not repeat it in full.
               e.note ? this.reviewerNote(`event:${e.id}`, e.note) : null,
@@ -712,7 +750,7 @@ export class ReviewPanel {
         ),
       );
     }
-    this.routingSection(panel);
+    if (!routingFirst) this.routingSection(panel);
   }
 
   /** "See what <router> did": the Routing log, where each run's outcome and started agents are listed. */
@@ -857,7 +895,7 @@ export class ReviewPanel {
           h(
             "li",
             {},
-            timeEl(j.at, relativeTime(j.at), { class: "rv-when" }),
+            liveTimeEl(j.at, relativeTime, { class: "rv-when" }),
             // A redo's ask, on the brief it was redone from (critic round 13): why this router ran.
             j.briefChanged
               ? h(
@@ -1169,30 +1207,25 @@ export class ReviewPanel {
     // Before the viewer's verdict, what each verdict does, one short line each (shared with review_document's
     // description), and the router's part. Reject's line is said once, by the Reject button (sections).
     if (!given && (c.approve || c.changes)) {
-      // Approve's line, and Request changes' when no router is named, fold behind the ⓘ (explain-fold.ts); a line
-      // about the router never does.
-      const router = this.review.routing?.router?.name ?? null;
+      // Every line folds behind the verdict row's one ⓘ, the router's too (#721 R16 3.7, explain-fold.ts).
       const lines = this.verdictHelp().map((line, i) =>
         h("span", { class: "rv-help-line", attrs: { id: `rv-help-verdict-${i}` } }, line),
       );
-      const foldable = lines.filter((_, i) => i === 0 || (i === 1 && !router));
-      // The ⓘ on a line of its own above the lines it folds: its word always fits, and folding moves nothing (#721
-      // step C).
-      const toggle = this.explainToggle("verdict", foldable);
-      if (toggle) box.append(h("div", { class: "rv-explain-row" }, toggle));
+      row.append(explainToggle("verdict", "What the verdict buttons do", lines));
       box.append(h("p", { class: "rv-verdict-help muted" }, ...lines));
     }
     return box;
   }
 
-  /** A group's ⓘ (explain-fold.ts): it folds `lines`; after the redraw, focus stays on it. */
-  private explainToggle(group: ExplainGroup, lines: HTMLElement[]): HTMLButtonElement | null {
-    if (!lines.length) return null;
-    for (const [i, l] of lines.entries()) if (!l.id) l.id = `rv-fold-${group}-${i}`;
-    return explainToggle(group, lines, () => {
-      this.render();
-      this.host.panel.querySelector<HTMLButtonElement>(`button[data-explain="${group}"]`)?.focus();
-    });
+  /**
+   * A button with its own ⓘ right after it (#721 R16 3.7, explain-fold.ts), and its line, folded until opened. The
+   * button is described by the line (aria-describedby), folded or not.
+   */
+  private explained(name: string, button: HTMLElement, what: string): { row: HTMLElement[]; line: HTMLElement } {
+    const line = h("p", { class: "rv-explain muted" }, what);
+    const toggle = explainToggle(name.toLowerCase(), `What ${name} does`, [line]);
+    button.setAttribute("aria-describedby", line.id);
+    return { row: [button, toggle], line };
   }
 
   /** The verdict box's quiet lines (core work/state.ts APPROVE_MEANING_TEXT, changesMeaningText, routerNextText). */
@@ -1283,10 +1316,14 @@ export class ReviewPanel {
             "draft",
             "Not in review yet",
             partOf,
-            text(finishHandoffText()),
+            // One account of what finishing does (#721 R16 I4): with a project still running, the step asks first and
+            // Keep going hands nothing on, so no hand-off is promised.
+            r.routing?.finishProject
+              ? text(r.handAgainAfterEdit ?? finishAsksFirstText(r.currentVersion))
+              : text(finishHandoffText()),
             // Edited after a hand-off that started an agent (#721 R6-8): what finishing it again does.
-            r.handAgainAfterEdit ? text(r.handAgainAfterEdit) : null,
-            this.button(finishAndHandText(), () => this.open("finish"), "primary", "finish"),
+            !r.routing?.finishProject && r.handAgainAfterEdit ? text(r.handAgainAfterEdit) : null,
+            this.button(this.finishLabel(), () => this.open("finish"), "primary", "finish"),
             can.submit ? this.button(PICKER.start, () => void this.openSubmit(), "tonal", "send") : null,
           );
         }
@@ -1312,15 +1349,24 @@ export class ReviewPanel {
         }
         const by = r.events.find((e) => e.kind === "approved" || e.kind === "force_approved");
         const when = by ? relativeTime(by.createdAt) : "";
-        // "12m" reads as "12m ago"; "just now" as is; an older date as "on 2026-11-20".
+        // "12m" reads as "12m ago"; "just now" as is; an older date as "on 2026-11-20". Kept current (#721 R16 P9).
+        const agoOf = (iso: string, now: number) => {
+          const w = relativeTime(iso, now);
+          return /^\d+[mhd]$/.test(w) ? `${w} ago` : w;
+        };
         const relative = /^\d+[mhd]$/.test(when);
-        const ago = relative ? `${when} ago` : when;
         const on = relative || when === "just now" ? "" : "on ";
         const lines = [
           r.forced
             ? text(bannerText(r))
             : by
-              ? h("p", {}, `Accepted v${r.currentVersion} by ${by.actorName}, ${on}`, timeEl(by.createdAt, ago), ".")
+              ? h(
+                  "p",
+                  {},
+                  `Accepted v${r.currentVersion} by ${by.actorName}, ${on}`,
+                  liveTimeEl(by.createdAt, agoOf),
+                  ".",
+                )
               : text(`Accepted v${r.currentVersion}.`),
         ];
         // The last approval on a routed document: its router starts after the settle window (core settle.ts).
@@ -1360,31 +1406,34 @@ export class ReviewPanel {
             text(`Finished v${r.currentVersion}${by ? ` by ${by.actorName}` : ""}, without review.`),
             by?.note ? text(`Note: “${by.note}”`) : null,
             r.stateLine?.sentence
-              ? h("p", { class: "rv-handoff", attrs: { role: "status", "aria-live": "polite" } }, r.stateLine.sentence)
+              ? h(
+                  "p",
+                  { class: "rv-handoff", attrs: { role: "status", "aria-live": "polite" } },
+                  // Its "started …" stays current while the page is open (#721 R16 P9).
+                  ...liveSentence(r.stateLine.sentence),
+                )
               : null,
-            hand.nothing && r.startedNothingNext ? text(r.startedNothingNext) : null,
-            hand.nothing ? this.button(seeWhatDidText(), () => this.showRouting(), "neutral") : null,
+            // Nothing started (#721 R16 4.1): the way forward is the one primary, then what happened, then help.
             hand.nothing && can.handAgain
               ? this.button(handAgainText(), () => void this.act({ action: "hand_again" }), "primary", "send")
               : null,
+            hand.nothing ? this.button(SEE_WHAT_HAPPENED_TEXT, () => this.showRouting(), "neutral") : null,
+            hand.nothing ? helpLink(NOTHING_STARTED_HELP, "a hand-off that started nothing", "rv-help") : null,
             // Take it back (#721 recovery 3): while the hand-off has started no agent (core can.takeBack).
             can.takeBack ? text(takeBackHintText()) : null,
             can.takeBack ? this.button(TAKE_BACK_TEXT, () => void this.takeBack(), "neutral", "undo") : null,
             // Once an agent started: why it can't be taken back (core takeBackTooLate, #721 X3), then Stop the work…
             // (core can.stopHandoff) while that agent still writes.
-            // Said only where it answers something (#721 R7-6): after a Take it back was tried, or beside Stop the work…
-            // while that agent still writes. Never on a brief the owner opens later, unasked.
-            r.takeBackTooLate && (this.takeBackTried || can.stopHandoff) ? text(r.takeBackTooLate) : null,
+            // Shown whenever the server says it (#721 R16 P8: a durable fact, never a flash), until the owner dismisses
+            // it for this hand-off; the dismissal is kept in this browser, so a reload does not bring it back.
+            this.tooLateLine(r.takeBackTooLate ?? null, r.events.find((e) => e.kind === "finished")?.id ?? null),
             // Add to the brief (#721 R6-8): the brief's own new version is the way; the button puts the cursor in it.
             can.addToBrief && r.addToBrief ? text(r.addToBrief) : null,
             can.addToBrief && r.addToBrief && this.host.editDocument
               ? this.button(ADD_TO_BRIEF_TEXT, () => this.host.editDocument?.(), "tonal")
               : null,
-            can.stopHandoff
-              ? this.button(STOP_THE_WORK_TEXT, () => this.open("stop_handoff"), "neutral", "stop")
-              : null,
-            // What it stops (#721 D3), under the button.
-            can.stopHandoff ? h("p", { class: "rv-explain muted" }, stopTheWorkExplainText()) : null,
+            // What it stops (#721 D3), under the button, behind its own ⓘ (#721 R16 3.7).
+            ...(can.stopHandoff ? this.stopWorkExplained() : []),
             // Handed to its router: no "Want it reviewed?" offer (#721 E2: core offersSubmit).
             text(finishedRepublishText(r.set?.report === true)),
           );
@@ -1494,7 +1543,8 @@ export class ReviewPanel {
         // A routed review says it in the one state line's sentence (#721 proposal 2): who owes, what starts.
         // The card's heading is the pill's label (one state function, #721 S-15): "In review · 1 of 3 verdicts in".
         const heading = r.stateLine?.label ?? "Waiting";
-        if (r.stateLine?.sentence && r.routing?.router) return card("wait", heading, text(r.stateLine.sentence));
+        if (r.stateLine?.sentence && r.routing?.router)
+          return card("wait", heading, h("p", {}, ...liveSentence(r.stateLine.sentence)));
         return card("wait", heading, text(waiting.length ? `${lead} Waiting for ${namesText(waiting)}.` : lead));
       }
     }
@@ -1572,8 +1622,10 @@ export class ReviewPanel {
     const router = r.routing?.router ?? null;
     // While a sibling's review round is open (partOfRound) finishing would start the router mid-review: no hand-off
     // here, nor Mark finished (#721 E2: core offersFinish). A draft of a routed group keeps it when finishing routes (finishRoutes).
-    if (this.lastChoice || r.state !== "draft" || !router || r.routing?.finishRoutes === false || r.partOfRound)
-      return null;
+    // Which Finish leads is finishOffered (#721 R16 4.2): a brief whose project still runs keeps the same Finish, whose
+    // step asks about the project; finishRoutes (does it route now) answers it only on an older server.
+    const offered = r.routing?.finishOffered ?? r.routing?.finishRoutes !== false;
+    if (this.lastChoice || r.state !== "draft" || !router || !offered || r.partOfRound) return null;
     return stateControls(r).finish ? router : null;
   }
 
@@ -1726,23 +1778,32 @@ export class ReviewPanel {
     // In review, Choose is the card's primary action; once approved it is one of the plan actions.
     if (can.choose && r.state === "approved" && this.chooseOptions().length > 0)
       plan.push(this.button("Choose this option", () => this.open("choose"), "neutral", "choose"));
-    if (can.reject) plan.push(this.button("Reject", () => this.open("reject"), "neutral", "reject"));
+    // What Reject does, behind its own ⓘ (#721 R16 3.7); its step opens with the warning.
+    const reject = can.reject
+      ? this.explained(
+          "Reject",
+          this.button("Reject", () => this.open("reject"), "neutral", "reject"),
+          REJECT_MEANING_TEXT,
+        )
+      : null;
+    if (reject) {
+      reject.line.classList.add("rv-reject-note");
+      plan.push(...reject.row);
+    }
     section(this.options() ? "Options" : "Plan", plan);
-    // What Reject does, where Reject is (the same words as under the verdict buttons).
-    if (can.reject) out.at(-1)?.append(h("p", { class: "rv-verdict-help rv-reject-note muted" }, REJECT_MEANING_TEXT));
+    if (reject) out.at(-1)?.append(reject.line);
     // On an approved loop document, until when Reject stays (#721 R8-3): it goes once the next stage starts.
     if (can.reject && r.rejectWindow)
       out.at(-1)?.append(h("p", { class: "rv-verdict-help rv-reject-window muted" }, r.rejectWindow));
-    // Two tiers (layout check): the everyday actions as one row of buttons, their lines (each named, and tied to its
-    // button by aria-describedby) under the row; then the weightier ones, each a button over its line.
+    // Two tiers (layout check): the everyday actions as one row of buttons, each with its own ⓘ, their lines (each
+    // named, and tied to its button by aria-describedby) under the row, folded (#721 R16 3.7); then the weightier ones,
+    // each a button and its ⓘ over its folded line.
     const manage: HTMLElement[] = [];
     const manageLines: HTMLElement[] = [];
     const withLine = (button: HTMLElement, name: string, what: string) => {
-      // One review panel per page: the action's name makes its line's id.
-      const id = `rv-explain-${name.toLowerCase().replace(/[^a-z]+/g, "-")}`;
-      button.setAttribute("aria-describedby", id);
-      manage.push(button);
-      manageLines.push(h("p", { class: "rv-explain muted", attrs: { id } }, `${name}: ${what}`));
+      const { row, line } = this.explained(name, button, `${name}: ${what}`);
+      manage.push(...row);
+      manageLines.push(line);
     };
     if (can.submit && !startsReview(r.state))
       withLine(
@@ -1762,8 +1823,10 @@ export class ReviewPanel {
       );
     // The rarer, weightier ones last, each with what it does: Force approve, Archive, the set's gate.
     const weighty: HTMLElement[] = [];
-    const explained = (button: HTMLElement, what: string) =>
-      weighty.push(h("div", { class: "rv-explained" }, button, h("p", { class: "rv-explain muted" }, what)));
+    const explained = (button: HTMLElement, what: string) => {
+      const { row, line } = this.explained(button.textContent?.trim() ?? "", button, what);
+      weighty.push(h("div", { class: "rv-explained" }, h("div", { class: "rv-explained-row" }, ...row), line));
+    };
     // Reopen for review starts a new version and asks reviewers again: a weightier action, with its line.
     if (can.reopen)
       explained(
@@ -1775,14 +1838,11 @@ export class ReviewPanel {
         this.button("Force approve", () => this.open("force"), "neutral", "force"),
         forceExplainText(Boolean(r.routing?.router)),
       );
-    // The lines that fold behind Owner actions' ⓘ: the everyday ones', Archive's and the gate's (explain-fold.ts).
-    const foldable: HTMLElement[] = [];
     if (can.archive)
       explained(
         this.button("Archive", () => this.open("archive"), "neutral", "archive"),
         ARCHIVE_EXPLAIN,
       );
-    if (can.archive) foldable.push(weighty.at(-1)!.querySelector<HTMLElement>(".rv-explain")!);
     if (more.gate && r.set) {
       const on = r.set.gate;
       explained(
@@ -1794,19 +1854,13 @@ export class ReviewPanel {
         ),
         on ? GATE_REMOVE_EXPLAIN : GATE_MAKE_EXPLAIN,
       );
-      foldable.push(weighty.at(-1)!.querySelector<HTMLElement>(".rv-explain")!);
     }
     if (manage.length || weighty.length)
       out.push(
         h(
           "div",
           { class: "rv-section rv-owner" },
-          h(
-            "div",
-            { class: "rv-owner-head" },
-            h("h4", {}, OWNER_ACTIONS),
-            this.explainToggle("owner", [...manageLines, ...foldable]),
-          ),
+          h("h4", {}, OWNER_ACTIONS),
           manage.length ? h("div", { class: "rv-actions rv-manage" }, ...manage) : null,
           manageLines.length ? h("div", { class: "rv-manage-lines" }, ...manageLines) : null,
           ...weighty,
@@ -2177,6 +2231,36 @@ export class ReviewPanel {
     return form;
   }
 
+  /**
+   * Why Take it back is gone (core takeBackTooLate: the owner's finished brief, its hand-off started an agent, its
+   * project not ended), with Dismiss (#721 R16 P8). A dismissal is for that hand-off (its finish event) and is kept in
+   * this browser, so it survives a reload; a new finish shows the line again.
+   */
+  private tooLateLine(line: string | null, finishId: string | null): HTMLElement | null {
+    if (!line || (finishId !== null && (this.tooLateDismissed === finishId || tooLateDismissed(finishId)))) return null;
+    return h(
+      "p",
+      { class: "rv-too-late" },
+      line,
+      " ",
+      h(
+        "button",
+        {
+          type: "button",
+          class: "link",
+          onClick: () => {
+            if (finishId !== null) {
+              this.tooLateDismissed = finishId;
+              keepTooLateDismissed(finishId);
+            }
+            this.render();
+          },
+        },
+        "Dismiss",
+      ),
+    );
+  }
+
   /** Take it back: refused when the hand-off moved on since the page was read (or its run is not theirs to stop). */
   private async takeBack(): Promise<void> {
     this.takeBackTried = true;
@@ -2188,6 +2272,16 @@ export class ReviewPanel {
       this.error = this.review.takeBackTooLate ? "" : TAKE_BACK_REFUSED_TEXT;
       this.render();
     }
+  }
+
+  /** Stop the work… with its ⓘ on one row, and its folded line under it (#721 R16 3.7). */
+  private stopWorkExplained(): HTMLElement[] {
+    const { row, line } = this.explained(
+      "Stop the work",
+      this.button(STOP_THE_WORK_TEXT, () => this.open("stop_handoff"), "neutral", "stop"),
+      stopTheWorkExplainText(),
+    );
+    return [h("div", { class: "rv-explained-row" }, ...row), line];
   }
 
   /** Stop the work… on a brief whose router already started an agent (finish.ts stopHandoff). */
@@ -2509,7 +2603,8 @@ export class ReviewPanel {
 
   private forceForm(): HTMLElement {
     const form = h("div", { class: "rv-form", role: "group", aria: { label: "Force approve" } });
-    form.append(h("h3", {}, "Force approve"));
+    // Its warning first (#721 R16 3.7): the panel's line for it is folded, so the step says it before anything happens.
+    form.append(h("h3", {}, "Force approve"), h("p", {}, forceExplainText(Boolean(this.review.routing?.router))));
     const lines = pendingLines(this.review);
     // The owner's override of a hold (only the owner is offered it then): say what approving now does.
     if (this.review.hold && !this.review.hold.rewriting)
@@ -2751,7 +2846,13 @@ export class ReviewPanel {
 }
 
 /** A finish that redid a stage, in History: " and asked for <stage> to be built again" after "finished v<n>". */
-function redoneSuffix(redone: readonly { eventId: string; stage: string }[] | undefined, eventId: string): string {
+function redoneSuffix(
+  redone: readonly { eventId: string; stage: string }[] | undefined,
+  eventId: string,
+  then?: "keep" | "redo" | "start_over",
+): string {
   const r = redone?.find((x) => x.eventId === eventId);
-  return r ? ` ${redoneHistoryText(r.stage)}` : "";
+  if (r) return ` ${redoneHistoryText(r.stage)}`;
+  // The owner's recorded choice (#721 R16 4.3): History says it from the finish, as the card does.
+  return then ? ` ${finishThenHistoryText(then)}` : "";
 }

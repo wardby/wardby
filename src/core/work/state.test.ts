@@ -373,7 +373,10 @@ describe("list wording added in #721's fix round (E-3, E-5, E6)", () => {
       "Sent to the team.",
     );
     expect(handoffDetailText({ ...h, started: "Directions" })).toBe("Sent to the team · Directions started.");
-    expect(handoffDetailText({ ...h, nothing: true })).toBe("Nothing started: no agent was started from it.");
+    expect(handoffDetailText({ ...h, nothing: true })).toMatch(/^Nothing started: no next stage was chosen\./);
+    expect(handoffDetailText({ ...h, nothing: true, nothingReason: { kind: "start_refused" } })).toBe(
+      "Nothing started: starting the next stage was refused. See the run in Routing details, then send it on again.",
+    );
   });
 
   it("a reopened document: who reopened it, and the version the viewer's approval is on", () => {

@@ -86,7 +86,7 @@ A row offers only what the document's own page would offer you, with the same pe
 - When yours would be the last verdict owed on a routed document, **Approve v`n`** reads **Approve v`n`…**. It opens the document's "You're the last reviewer" step instead, so your note reaches the router with the approval.
 - The **⋯** menu is at the far right of each row. Arrow keys, **Home** and **End** move through it, and **Escape** closes it and returns to the button.
 - A live update of the row leaves an open menu open, with focus where it was. A click outside, Tab or choosing an item also closes it.
-- **Park…**, **Stop…**, **Unpark** and **Reopen** stay on the row.
+- **Park…**, **Stop…**, **Unpark** and **Reopen** stay on the row. **Park…** and **Stop…** sit at the row's right end, just before the **⋯**, in the same place on every row; **Choose…** and **Mark done** come before them.
 
 ### Links and badges inside a row
 
@@ -126,6 +126,7 @@ The line is about the work and the people. Which agent the router started is in 
 - Under a day the age is left out: the row's last-change time (`1m`) is its one time.
 - Hover a state (**In review**, **In review · 2 documents**) to see what it counts, for example "1 in review" or "1 of 2 done · 1 in review".
 - Hover any relative time (`16m`, `1d`, a waiting age) to see the exact date and time, in your own locale and time zone. A waiting age's hover gives the date the wait started.
+- Relative times keep up while the page is open: `just now` becomes `2m` without a reload, on Work and on document pages. So do "started 3 min ago" in lines such as "loop-critic is writing the next stage", and a row's waiting age when the page stays open past midnight.
 
 ### Who has the work
 

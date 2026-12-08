@@ -57,6 +57,8 @@ import {
   inputThreadsCapText,
   NO_OWN_COMMENTS,
   originalLine,
+  nothingOpenText,
+  resolvedThreadText,
 } from "../../core/documents/input-thread-words.js";
 import {
   LATE_NOTE_READ,
@@ -67,7 +69,7 @@ import {
   SEND_TO_AGENT_TEXT,
 } from "../../core/work/state.js";
 import { append, clear, h, placeAt, renderBody, trapFocus } from "./dom.js";
-import { timeEl } from "./time.js";
+import { liveTimeEl } from "./time.js";
 import type { AnchorSurface, DraftStart } from "./surface.js";
 
 /**
@@ -100,6 +102,11 @@ export const commentsByText = (name: string, shown?: number, total?: number): st
 const isMine = (t: ThreadView) => t.startedByMe || liveComments(t).some((c) => c.mine);
 
 type Filter = "open" | "all" | "resolved" | "sent" | "mine";
+
+/** Sent to an agent: here, or brought into another document's send (#721 R16 4.4: an input thread is sent from there). */
+export function isSent(t: Pick<ThreadView, "sentAt" | "broughtInto">): boolean {
+  return !!t.sentAt || !!t.broughtInto?.length;
+}
 const FILTERS: [Filter, string][] = [
   ["open", "Open"],
   ["all", "All"],
@@ -644,7 +651,7 @@ export class CommentsUI {
                 "div",
                 { class: "who" },
                 who,
-                timeEl(c.createdAt, relativeTime(c.createdAt), { class: "t" }),
+                liveTimeEl(c.createdAt, relativeTime, { class: "t" }),
                 c.editedAt ? h("span", { class: "t" }, "(edited)") : null,
               ),
               h("div", { class: "body" }, commentBody(c.body, this.names)),
@@ -680,7 +687,12 @@ export class CommentsUI {
           h(
             "div",
             { class: "actions" },
-            h("span", { class: "kbd grow" }, "This thread is resolved."),
+            // Who resolved it and where it was used (#721 R16 4.4); its agent's name stays in the thread above.
+            h(
+              "span",
+              { class: "kbd grow" },
+              t.resolution ? `${resolvedThreadText(t.resolution)}.` : "This thread is resolved.",
+            ),
             this.canResolve(t)
               ? h("button", { type: "button", onClick: () => void this.menuAction("reopen") }, "Reopen")
               : null,
@@ -1250,7 +1262,7 @@ export class CommentsUI {
     for (const t of this.threads) {
       if (t.status === "resolved") c.resolved++;
       else c.open++;
-      if (t.sentAt) c.sent++;
+      if (isSent(t)) c.sent++;
       if (isMine(t)) c.mine++;
     }
     return c;
@@ -1272,7 +1284,7 @@ export class CommentsUI {
         : this.filter === "resolved"
           ? t.status === "resolved"
           : this.filter === "sent"
-            ? !!t.sentAt
+            ? isSent(t)
             : isMine(t),
     );
   }
@@ -1354,6 +1366,8 @@ export class CommentsUI {
       );
     const filters = h("div", { class: "tp-filters", role: "tablist", aria: { label: "Filter comments" } });
     for (const [k, label] of FILTERS) {
+      // A filter with nothing in it is left out, Open and All aside (#721 R16 4.4): never "Sent to agent 0".
+      if (c[k] === 0 && k !== "open" && k !== "all" && this.filter !== k) continue;
       filters.append(
         h(
           "button",
@@ -1427,7 +1441,29 @@ export class CommentsUI {
     if (this.panelError) panel.append(h("div", { class: "err tp-err", role: "alert" }, this.panelError));
 
     const rows = h("div", { class: "tp-list" });
-    if (list.length === 0) {
+    if (list.length === 0 && this.filter === "open" && this.byAuthor === null && c.resolved > 0 && !fromInputs) {
+      // Nothing open but some resolved (#721 R16 4.5): one line, with a way to them, in place of the empty list.
+      rows.append(
+        h(
+          "div",
+          { class: "tp-empty", role: "status" },
+          nothingOpenText(c.resolved),
+          " ",
+          h(
+            "button",
+            {
+              type: "button",
+              class: "link tp-show-resolved",
+              onClick: () => {
+                this.filter = "resolved";
+                this.renderPanel();
+              },
+            },
+            "Show",
+          ),
+        ),
+      );
+    } else if (list.length === 0) {
       rows.append(
         h(
           "div",
@@ -1489,7 +1525,7 @@ export class CommentsUI {
           "div",
           { class: "m" },
           h("span", {}, `${live.length} message${live.length === 1 ? "" : "s"}`),
-          last ? h("span", {}, "· ", timeEl(last.createdAt, relativeTime(last.createdAt))) : null,
+          last ? h("span", {}, "· ", liveTimeEl(last.createdAt, relativeTime)) : null,
           t.sentAt
             ? h(
                 "span",
@@ -1502,6 +1538,10 @@ export class CommentsUI {
             ? h("span", { class: "chip out" }, "outdated")
             : null,
         ),
+        // Resolved: who and where it was used (#721 R16 4.4), as the thread's footer line.
+        t.status === "resolved" && t.resolution
+          ? h("div", { class: "tp-resolved muted" }, resolvedThreadText(t.resolution))
+          : null,
       );
       const box = row.querySelector<HTMLInputElement>("input[type=checkbox]");
       if (box) box.checked = this.checked.has(t.id);

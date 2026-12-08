@@ -92,6 +92,9 @@ export function renderCrumbs(
     // differs: it keeps it (styles.css .crumb-cut), never shrinking to a bare ellipsis.
     if (i === 0) el.classList.add("crumb-root");
     if (label !== c.label) el.classList.add("crumb-cut");
+    // The stage's crumb (core crumbs.ts: its href names the stage) shows the full stage name (#721 R16 3.5): a narrow
+    // bar cuts the project crumb before it, and it wraps rather than being cut.
+    if (i > 0 && href?.includes("#stage-")) el.classList.add("crumb-stage");
     if (isMiddle) el.classList.add("crumb-mid");
     if (i === 1 && fold) {
       const foldSep = sep();
@@ -160,4 +163,13 @@ export function workingBarHost(initial: WorkingBarMark | null, tickMs = 30_000):
   };
   set(initial);
   return { el, set };
+}
+
+/**
+ * The one status row under the top bar (designer step A, #721 R16 3.5): who is working now, then "Next: <stage>", then
+ * "Based on: <brief>", each on the page's full width so a long stage name wraps instead of being cut in the top bar.
+ * It takes no room while all of them are empty or hidden (styles.css .status-row).
+ */
+export function statusRow(...parts: HTMLElement[]): HTMLElement {
+  return h("div", { class: "status-row" }, ...parts);
 }

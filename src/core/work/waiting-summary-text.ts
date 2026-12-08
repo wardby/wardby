@@ -4,6 +4,7 @@
  * "Waiting for others" (documents the viewer gave a verdict on, with no outcome yet). Shapes and wording only, shared by the web
  * page and list_work, so both say the same. No database access, nothing logged.
  */
+import { nothingStartedText, type NothingReason } from "./started-nothing-words.js";
 import type { StripStage } from "./strip.js";
 import type { WorkingMark } from "./working.js";
 import {
@@ -14,7 +15,6 @@ import {
   lateVerdictAskText,
   namesText,
   nextAgentText,
-  ranStartedNothingText,
   routerDecidingNowText,
   routerStartsSoonText,
   NEXT_IS_CHOSEN_TEXT,
@@ -36,6 +36,8 @@ export interface OwnBrief {
   briefAsk: "finish" | "nothing";
   /** For `finish`: the stage the loop starts with after the brief (the router's declared loop); null when none. */
   nextStageLabel: string | null;
+  /** For `nothing`: why (#721 R16 4.1, started-nothing-words.ts). */
+  nothingReason?: NothingReason;
   /** For `nothing`: the router run that took the finish (MCP get_run shows what it did). */
   routerRunId: string | null;
   updatedAt: Date;
@@ -119,8 +121,9 @@ export function nextStageText(w: NextStageWork, now: Date): string {
  * A brief's row on Waiting for me, after the lead: "Finish it to start the loop (next: Directions)", or for a hand-off
  * that started nothing, "<router> ran and started no agent" (a meta line's part: no full stop).
  */
-export const briefAskText = (b: Pick<OwnBrief, "briefAsk" | "router" | "nextStageLabel">): string =>
-  b.briefAsk === "finish" ? finishToStartText(b.nextStageLabel) : ranStartedNothingText().replace(/\.$/u, "");
+export const briefAskText = (
+  b: Pick<OwnBrief, "briefAsk" | "router" | "nextStageLabel"> & { nothingReason?: NothingReason },
+): string => (b.briefAsk === "finish" ? finishToStartText(b.nextStageLabel) : nothingStartedText(b.nothingReason)); // #721 R16 4.1
 /** The brief row's name: "Your brief: gift messages on orders". */
 export const briefRowName = (name: string): string => `${YOUR_BRIEF_LEAD}${name}`;
 
@@ -197,6 +200,15 @@ export interface HeldAsk {
   canRewrite: boolean;
   /** Its current version (Review as is asks about it). */
   version: number;
+  /**
+   * Its project's Mark project done (#721 R16 4.6), as the feature card offers it: while a stage is on hold the card
+   * gives way to this item, so the wrap-up comes with it. `projectId` and `projectName` name the project; `complete` is
+   * the target complete_work takes (MovingFeature.complete). Left out when it does not apply.
+   */
+  canComplete?: true;
+  complete?: { work: string } | { issue: string };
+  projectId?: string;
+  projectName?: string;
   updatedAt: Date;
 }
 

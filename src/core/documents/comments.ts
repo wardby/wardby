@@ -79,6 +79,11 @@ export interface ThreadView {
   /** Live comments, and a placeholder for each deleted one that has a live comment after it. */
   comments: ThreadCommentView[];
   /**
+   * A resolved thread's who and where (#721 R16 4.4): `by` the person who resolved it (null when its agent resolved it
+   * while answering), `usedIn` the version its agent wrote from it (null when none). Absent while it is open.
+   */
+  resolution?: { by: string | null; usedIn: number | null };
+  /**
    * Where this thread was sent on from (input-threads.ts): the threads brought in from it on documents built on this
    * one, each only when the viewer can read that document (never for a guest). Absent when none is shown.
    */
@@ -391,6 +396,8 @@ export async function listThreads(
       status: true,
       anchor: true,
       sentAt: true,
+      sentRunId: true,
+      resolvedById: true,
       broughtInto: { select: { documentId: true, number: true, sentRunId: true } },
       comments: {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -441,6 +448,37 @@ export async function listThreads(
       } else if (c.authorId) principalIds.push(c.authorId);
     }
   }
+  // Who resolved each resolved thread, and the version its agent wrote from it (#721 R16 4.4): names and numbers only.
+  for (const t of threads) if (t.status === "resolved" && t.resolvedById) principalIds.push(t.resolvedById);
+  const sentOn = await broughtIntoViews(
+    db,
+    threads.flatMap((t) => t.broughtInto),
+    viewer,
+  );
+  // The run that used it, and the document that run wrote: the send's (this document), else the run of its newest
+  // agent reply (an agent resolving it with its own tool), else the newest send of it into another document this
+  // viewer can read (#721 R16 4.4: an input thread is used where it was brought, so its version is that document's).
+  const usedRunOf = (t: (typeof threads)[number]): { runId: string; documentId: string } | null => {
+    const own = t.sentRunId ?? [...t.comments].reverse().find((c) => c.runId !== null)?.runId ?? null;
+    if (own) return { runId: own, documentId: input.documentId };
+    const sent = [...t.broughtInto].reverse().find((b) => b.sentRunId !== null && sentOn.has(b.documentId));
+    return sent?.sentRunId ? { runId: sent.sentRunId, documentId: sent.documentId } : null;
+  };
+  const used = threads.flatMap((t) => {
+    const u = t.status === "resolved" ? usedRunOf(t) : null;
+    return u ? [u] : [];
+  });
+  const usedIn = new Map<string, number>();
+  const usedKey = (u: { runId: string; documentId: string }) => `${u.documentId}:${u.runId}`;
+  if (used.length)
+    for (const v of await db.documentVersion.findMany({
+      where: { OR: used.map((u) => ({ documentId: u.documentId, runId: u.runId })) },
+      select: { documentId: true, runId: true, number: true },
+    }))
+      if (v.runId) {
+        const k = usedKey({ runId: v.runId, documentId: v.documentId });
+        if (v.number > (usedIn.get(k) ?? 0)) usedIn.set(k, v.number);
+      }
   const [names, guests] = await Promise.all([
     principalNames(db, principalIds),
     guestIds.size
@@ -451,11 +489,6 @@ export async function listThreads(
   const isMine = (c: { authorId: string | null; guestId: string | null; runId: string | null }) =>
     viewer.kind === "agent" ? c.runId === viewer.runId : wroteAsSelf(c, viewer);
 
-  const sentOn = await broughtIntoViews(
-    db,
-    threads.flatMap((t) => t.broughtInto),
-    viewer,
-  );
   // Each send's run status (status only, never its error text): shown where the thread was sent from (#721).
   const sendRunIds = [
     ...new Set(threads.flatMap((t) => t.broughtInto.flatMap((b) => (b.sentRunId ? [b.sentRunId] : [])))),
@@ -488,6 +521,14 @@ export async function listThreads(
         status: t.status,
         anchor,
         sentAt: t.sentAt,
+        ...(t.status === "resolved"
+          ? {
+              resolution: {
+                by: t.resolvedById ? (names.get(t.resolvedById) ?? FORMER_MEMBER) : null,
+                usedIn: ((u) => (u ? (usedIn.get(usedKey(u)) ?? null) : null))(usedRunOf(t)),
+              },
+            }
+          : {}),
         ...broughtIntoOf(t.broughtInto, sentOn, sendStatus),
         startedByMe: wroteAsSelf(t.comments[0], viewer),
         comments: t.comments.slice(0, lastLive + 1).map((c): ThreadCommentView => {

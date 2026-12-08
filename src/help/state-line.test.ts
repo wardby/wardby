@@ -71,3 +71,12 @@ describe("recovery help (#721 recovery)", () => {
     expect(top3("document_finish_refused too_late")).toContain("errors/document-finish-refused");
   });
 });
+
+describe("a hand-off that started nothing (#721 R16 4.1, I5)", () => {
+  it.each(["nothing started", "started no agent", "ran and started no agent", "hand to router"])(
+    "finds errors/handoff-started-nothing for %s, the old words included",
+    (query) => {
+      expect(top3(query)).toContain("errors/handoff-started-nothing");
+    },
+  );
+});

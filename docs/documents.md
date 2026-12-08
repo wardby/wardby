@@ -249,11 +249,12 @@ A link to another document or design (`/d/<id>`) opens with a plain click
 while editing too, unless text is selected.
 
 **Based on.** When a set's work started from a brief (the first stage handed to
-a review router), each document of the set shows **Based on: <brief>** beside
-its title and lists the brief first under **Inputs**, for a viewer who can read
+a review router), each document of the set shows **Based on: <brief>** in the
+status row under its top bar and lists the brief first under **Inputs**, for a viewer who can read
 the brief. `get_document` returns it as `basedOn.documentId`, with a
 "Based on:" line in `reviewText`. A document whose points went on to a later
-stage you can read shows **Next: <title>** beside it too, a link to the stage
+stage you can read shows **Next: <title>** in that row too (in full: a long
+stage name wraps, never cut), a link to the stage
 right after it, still there after it is reopened. On a routed document, Next is
 what its router actually started: the stage the router's run (or an agent it
 started) created, read from the routing record and never from links in the text.
@@ -358,15 +359,12 @@ at a time with **Show all (n)**:
   **Your brief: <title without "Brief:"> · Finish it to start the loop (next:
   <stage>)**, its name opening it; the stage is the one after **Brief** in the
   router's `loopStages` (else its first), redacted against the router's secret
-  values, and left out without them. A finished brief whose router's run ended
-  having started no agent reads **<router> ran and started no agent** with
-  **See what the team did** (the brief's Routing log) and **Send on
-  again**, which finishes it again so the router is told again (the person who
+  values, and left out without them. A finished brief that started nothing reads
+  **Nothing started** with one sentence giving the reason and what to do
+  (the reasons are listed in the help article errors/handoff-started-nothing),
+  with **See what happened** (the brief's Routing details) and **Send on again** (earlier **Hand again**), which finishes it again so the router is told again (the person who
   owns it only; `finish_document` with `handAgain: true`, refused with
-  `document_finish_refused` `not_needed` otherwise). Its card, and
-  `get_document`'s `reviewText` for the owner, add "Nothing is being written
-  from this brief. See what the team did to learn why, then send it on again, or
-  add what it needs to the brief first." Other people's drafts and
+  `document_finish_refused` `not_needed` otherwise). Other people's drafts and
   a set's drafts are never listed.
 - **Your projects in progress** (heading), with **Nothing needed from you**
   beside it on the same line in quieter text: the viewer's features (projects,
@@ -398,7 +396,11 @@ at a time with **Show all (n)**:
   if you may stop it (which also stops anything it started that is still
   going, as `stop_run` does), says how many it stopped and how many are still
   going, and leaves the brief finished. Once that agent has written the first
-  stage, the Review tab (and `reviewText`) says "Too late: the next stage is already being written." and the work is stopped from its project.
+  stage, the Review tab (and `reviewText`) says "Too late: the next stage is already being
+  written."; **Stop the work…** stays for as long as the router's run or
+  a run it started is still going, and after that the work is stopped from its
+  project. The too-late line shows whenever Take it back is gone, until you
+  dismiss it; the dismissal is kept in that browser for that finish.
   Once it is too late to take back, the owner is also offered **Add to the
   brief**; the button puts the cursor in the brief. The edit is the brief's own
   new version (a draft again). While the project the brief started is still
@@ -477,14 +479,19 @@ reviewers, so they are empty when nobody else has given a verdict or owes one,
 and `router` is null while a verdict is still owed and once the router has
 acted on the last one. A `moving` or `reviewed` item with an agent at work
 carries `nextStage` (`agentName`, `startedAt`, `kind`: `deciding`, `next` or
-`revising`) and its line as `nextStageText` (in `titlesText`).
+`revising`) and its line as `nextStageText` (in `titlesText`). `summary.closed`
+lists the 10 newest reviews no longer needed, with `summary.closedCount` for
+how many there are. Every row carries `rowText` (in `titlesText`): the row in
+one sentence, its feature, title and why it is on your list. `q` matches
+titles, feature names and issues; when nothing on the tab asked for matches but
+rows on another tab do, `matchesElsewhereText` names that tab.
 
 **Recently opened by you** shows the last 5 documents a person opened. A document of
 work started from a brief reads with its project first ("<project> · <title>"). It is
 private to that person; Wardby keeps their latest 200 and records an open at
 most once a minute per document. The filters are issue, agent and repository;
-the search matches titles and issues, and a search for an issue key opens the
-issue view.
+the search matches titles, feature names and issues, and a search for an issue
+key opens the issue view.
 
 **Issue view.** `/d/?issue=jira:KEY` or `/d/?issue=github:owner/repo#N` shows
 an issue's work, and `/d/?work=<setId>` a set that has no issue. A strip shows
@@ -630,7 +637,10 @@ past the router's `waitingThresholdDays`; any other row names the documents
 the age counts (`1 waiting · 3 days`), and parked or stopped work has none and is never overdue.
 Rows carry `waitingSince` (when that oldest wait started) with `waitingDays`.
 Every relative time on the work and document pages shows the exact date and
-time, in the viewer's locale and time zone, on hover. A
+time, in the viewer's locale and time zone, on hover, and is worded again every
+30 seconds while the page is open, so `just now` becomes `2m`; so are the
+"started 3 min ago" parts of the working and next-stage lines, and a row's
+waiting age. A
 parked or stopped set reads **Parked** or **Stopped** on its row and its
 strip stage. A row's `waitingOn` line (rows, the project page and
 `list_work`) names people first: `Waiting on <reviewers>` (or `Waiting on
@@ -782,7 +792,9 @@ it parked.
 started from a brief with no issue) wraps up a whole project as **Done**,
 whatever is still open in it: it is offered on the project view (beside
 **Stop…**), on an issue-less project's Projects tab row and on the project's
-card under Your projects in progress, to anyone with Stop's write access, while
+card under Your projects in progress (or, while a stage of yours is on hold, on
+that item in Waiting for me: `summary.held` carries `canComplete` and
+`complete`), to anyone with Stop's write access, while
 any stage of it has not ended (an ended project is not offered it again). The runs still going for the project are
 stopped as Stop stops them (`runsStopped`, `runsNotStopped`), reviews still
 open are closed, and each reviewer who still owed a verdict is told on Waiting
@@ -1126,7 +1138,9 @@ on an approved document their Request changes would unlock, while its review
 router's minute runs). Their page opens on Review. On an approved document, the
 lock banner of a reviewer whose Request changes unlocks it carries a **Request
 changes** button that opens the Review tab's Request changes step. A link
-that names a tab (`?tab=history`) opens that tab. The History tab lists every version, newest first, with who made it, how and
+that names a tab (`?tab=history`) opens that tab; one that also names a compare
+(`?tab=history&compare=1-3`, the link **vN is new: show what changed** gives)
+opens History on the changes from v1 to v3. The History tab lists every version, newest first, with who made it, how and
 when:
 
 - Saves from the browser editor by the same person, each within 5 minutes of
@@ -1461,14 +1475,16 @@ what the router will start.
   state: review, choose, or nothing once approved) and, below it, the other
   actions under Plan and **Owner actions**. Owner actions puts the everyday
   ones first as one row of buttons (Edit reviewers, Mark finished, Mark replaced
-  by…), each named in a line below the row; then Reopen for review, Force
-  approve, Archive and **Make this set a gate** (or **Remove the gate**), each a
-  button over its own line on what it does. The ⓘ beside the Owner actions
-  heading, and the one on the verdict buttons' row, folds those lines away for
-  someone who knows them; a folded ⓘ shows the word "Explanations" to bring them
-  back. Lines start shown, the choice is kept in that browser only, and the lines
-  for Force approve and Reopen, and any line about the document's router or its
-  situation, never fold. Each of those
+  by…); then Reopen for review, Force approve, Archive and **Make this set a
+  gate** (or **Remove the gate**). Each button with an explanation (Reject
+  under Plan or Options, and Stop the work… on a brief, included) has its own ⓘ
+  right after it that shows its one line on what it does; the verdict buttons'
+  row has one ⓘ for its lines. Every explanation starts folded, weighty ones and
+  the lines about the router too; what a person opens is kept in that browser
+  only. A weighty action's confirm step opens with its warning (Force approve
+  with what it does, Reject with what rejecting means, Reopen with what
+  reopening does). Lines about the document's situation (last reviewer, holds,
+  late notes, until when Reject stays) always show. Each of those
   (choose, reject, force approve, reviewers, reopen, archive) is a confirm step
   that has the Review tab to itself until it is confirmed or cancelled. A step
   opens with its first field (or its heading) focused, Escape cancels it, and
@@ -1525,8 +1541,8 @@ arrives within about a minute it says "No outcome yet; reload to check." A brief
 set and plan, with a router) reads its hand-off as its state instead, the same
 on every surface: **Sent on** ("<router> is deciding what starts
 next…", then "<router> started <agent>."), **Started <stage>** ("<router>
-started the <stage>.") once the first stage is written, or "<router> ran and started no agent." with
-**See what the team did** and **Send on again**; its card has no
+started the <stage>.") once the first stage is written, or **Nothing started** (amber) with
+"Nothing started: <reason>. <what to do>." and **Send on again** (earlier **Hand again**); its card has no
 "Nothing waits on it" and no Submit once it is handed to its router, even after
 the router started nothing (to have it reviewed, **Take it back** to a draft
 first, while no agent has started; or **Send on again**), and
@@ -1622,7 +1638,7 @@ same function. The naming table:
 | The brief's router started an agent                     | Sent on                                                                 | _router_ started loop-explorer.                                                                                |
 | The brief once its first stage started                  | Started Directions                                                      | _router_ started the Directions.                                                                               |
 | The brief once the project it started has ended         | The project page's end: Done, Stopped, or Ended · _n_ done, _m_ stopped | It started the Directions. The project is done (or was stopped, or has ended): nothing more starts from it.    |
-| The brief's router ran and started no agent             | Sent on                                                                 | _router_ ran and started no agent.                                                                             |
+| The brief's router started nothing                      | **Nothing started** (amber)                                             | "Nothing started: <reason>. <what to do>." (see errors/handoff-started-nothing)                                |
 | Work a person marked done                               | Finished                                                                |                                                                                                                |
 | Nothing happening, the router declares a later stage    | (the state's own label)                                                 | Usually next in this loop: Critique.                                                                           |
 

@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import * as s from "./state.js";
 import { addToBriefText, handAgainAfterEditText } from "../documents/brief-addition-words.js";
+import { NOTHING_STARTED_LABEL, SEE_WHAT_HAPPENED_TEXT, nothingStartedText } from "./started-nothing-words.js";
 
 const AGENT = "fake-agent-q7";
 const ROUTER = "fake-router-q7";
@@ -30,11 +31,17 @@ const rendered: Record<string, string> = {
   startedStageLabel: s.startedStageLabel(),
   nextAgentText: s.nextAgentText({ stage: "Critique", startedAt: ago }, now),
   agentWorkingText: s.agentWorkingText({ startedAt: ago }, now),
-  ranStartedNothingText: s.ranStartedNothingText(),
-  seeWhatDidText: s.seeWhatDidText(),
   handAgainText: s.handAgainText(),
-  startedNothingNextText: s.startedNothingNextText(),
   handedAgainText: s.handedAgainText(),
+  nothingStarted_budget: nothingStartedText({ kind: "budget" }),
+  nothingStarted_run_failed: nothingStartedText({ kind: "run_failed" }),
+  nothingStarted_stopped: nothingStartedText({ kind: "stopped" }),
+  nothingStarted_start_refused: nothingStartedText({ kind: "start_refused" }),
+  nothingStarted_refused: nothingStartedText({ kind: "refused" }),
+  nothingStarted_not_a_router: nothingStartedText({ kind: "not_a_router" }),
+  nothingStarted_chose_nothing: nothingStartedText({ kind: "chose_nothing" }),
+  NOTHING_STARTED_LABEL,
+  SEE_WHAT_HAPPENED_TEXT,
   takeBackHintText: s.takeBackHintText(),
   tooLateToTakeBackText: s.tooLateToTakeBackText(),
   tooLateRouterStartedText: s.tooLateRouterStartedText(),

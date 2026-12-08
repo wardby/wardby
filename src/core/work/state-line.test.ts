@@ -111,8 +111,9 @@ const TABLE: [string, StateFacts, string, string | null][] = [
   [
     "brief, router started nothing",
     { state: "finished", handoff: { router, started: null, nothing: true } },
-    "Sent on",
-    "Nothing started: no agent was started from it.",
+    // #721 R16 4.1: the step, a reason and a way forward; no agent name.
+    "Nothing started",
+    "Nothing started: no next stage was chosen. See the run in Routing details, add what it needs to the brief, then send it on again.",
   ],
   // Unrouted documents keep their states and wording.
   ["unrouted in review", { state: "in_review" }, "Waiting", null],
@@ -424,5 +425,13 @@ describe("is a next stage possible: one fact (#721 R15 SC7), and the change wind
     expect(documentStateLine({ state: "approved", changeWindow: "next_stage", workState: "stopped" }).label).toBe(
       "Stopped",
     );
+  });
+});
+
+describe("the started-nothing words before 4.1 are gone (#721 R16 M1)", () => {
+  it("state.ts no longer exports the router-led texts", async () => {
+    const state: Record<string, unknown> = await import("./state.js");
+    for (const name of ["ranStartedNothingText", "seeWhatDidText", "startedNothingNextText"])
+      expect(name in state).toBe(false);
   });
 });

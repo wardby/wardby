@@ -1,6 +1,6 @@
 /**
  * The brief as the first stage (#721 proposal 1): Waiting for me's own-brief row, the hand-off line from the one state
- * function, "Hand to <router> again", the feature named after the brief with the brief first on its strip, and the
+ * function, "Send on again", the feature named after the brief with the brief first on its strip, and the
  * secrets rule (run and task text never reach a row; the router's declared next stage is redacted against its secret
  * values). Skipped without DATABASE_URL.
  */
@@ -32,6 +32,7 @@ import { setWorkState } from "./work-state.js";
 import { listWork, type WorkList } from "./rows.js";
 import { waitingCount, waitingSummaryText } from "./waiting-summary-text.js";
 import { tooLateRouterStartedText, tooLateToTakeBackText } from "./state.js";
+import { nothingStartedText } from "./started-nothing-words.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (database)", { timeout: 60_000 }, () => {
   const db = createPrismaClient();
@@ -116,7 +117,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     await db.document.update({ where: { id: mine }, data: { reviewState: "archived" } });
   });
 
-  it("finished: handed to its router, then 'ran and started no agent' with Hand again, then the first stage", async () => {
+  it("finished: handed to its router, then Nothing started with Hand again, then the first stage", async () => {
     const id = await brief(owner, `Brief: loyalty ${s}`);
     // No router hook in tests: the finish writes no job, and a fresh finish reads as handed to its router.
     await finishDocument(db, cipher, { documentId: id, viewer: asOwner });
@@ -152,17 +153,62 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
       },
     });
     view = await getReviewView(db, id, asOwner, cipher);
-    expect(view.stateLine).toMatchObject({
-      label: "Sent on",
-      sentence: "Nothing started: no agent was started from it.",
-    });
+    // #721 R16 4.1: amber Nothing started, with a reason and the way forward in one sentence (no agent name).
+    const chose = nothingStartedText({ kind: "chose_nothing" });
+    expect(view.stateLine).toMatchObject({ label: "Nothing started", sentence: chose, tone: "attention" });
     expect(view.can.handAgain).toBe(true);
-    // What that means and what to do, for the owner on the page and over MCP (#721 R7-7).
-    const next =
-      "Nothing is being written from this brief. See what the team did to learn why, then send it on again, or add what it needs to the brief first.";
-    expect(view.startedNothingNext).toBe(next);
-    expect(reviewJson(view).startedNothingNext).toBe(next);
-    expect(reviewPayload(view).reviewText).toContain(next);
+    // #721 R16 I3: no guessed reason. Another brief of the owner's with the same name and started work is never
+    // read as a clash (nothing refuses on a name), and no reader is told such a brief exists.
+    const title = (await db.document.findUniqueOrThrow({ where: { id }, select: { title: true } })).title;
+    const twin = (await createDocument(db, cipher, { ownerId: owner, title, markdown: "# twin" })).id;
+    await db.document.update({ where: { id: twin }, data: { routerAgentId: router } });
+    const twinFinish = await db.documentReviewEvent.create({
+      data: { documentId: twin, kind: "finished", fromState: "draft", toState: "finished", versionNumber: 1 },
+    });
+    const twinRun = await db.run.create({ data: { agentId: router, status: "succeeded" } });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: twinFinish.id,
+        documentId: twin,
+        routerAgentId: router,
+        routerRunId: twinRun.id,
+        outcome: "started",
+      },
+    });
+    const twinChild = await db.run.create({ data: { agentId: router, status: "running", parentRunId: twinRun.id } });
+    view = await getReviewView(db, id, asOwner, cipher);
+    expect(view.stateLine.sentence).toBe(chose);
+    expect(view.stateLine.sentence).not.toContain("already exists");
+    await db.run.delete({ where: { id: twinChild.id } });
+    await db.reviewJob.deleteMany({ where: { documentId: twin } });
+    await db.run.delete({ where: { id: twinRun.id } });
+    await db.document.delete({ where: { id: twin } });
+    // One sentence on the page and over MCP; no second paragraph beside it.
+    expect("startedNothingNext" in reviewJson(view)).toBe(false);
+    expect(reviewPayload(view).reviewText).toContain(`State: Nothing started. ${chose}`);
+    // Its reason, read from facts only: a refused start of another agent (a run step's tool and status, never its
+    // text), then the run's own status.
+    const step = await db.runStep.create({
+      data: {
+        runId: run.id,
+        seq: 1,
+        kind: "tool",
+        tool: "delegate_to_writer",
+        summary: `start it ${TASK_SECRET}`,
+        status: "error",
+        detail: `{"error":"x"} ${TASK_SECRET}`,
+        expiresAt: new Date(Date.now() + 86_400_000),
+      },
+    });
+    view = await getReviewView(db, id, asOwner, cipher);
+    expect(view.stateLine.sentence).toBe(nothingStartedText({ kind: "start_refused" }));
+    expect(JSON.stringify(reviewJson(view))).not.toContain(TASK_SECRET);
+    await db.runStep.delete({ where: { id: step.id } });
+    await db.run.update({ where: { id: run.id }, data: { status: "budget_exhausted" } });
+    view = await getReviewView(db, id, asOwner, cipher);
+    expect(view.stateLine.sentence).toBe(nothingStartedText({ kind: "budget" }));
+    await db.run.update({ where: { id: run.id }, data: { status: "succeeded" } });
+    view = await getReviewView(db, id, asOwner, cipher);
     const payload = reviewPayload(view);
     expect(payload).toMatchObject({ handoff: { routerRunId: run.id, nothing: true, canHandAgain: true } });
     expect(reviewJson(view).routing?.handoff).toMatchObject({ nothing: true, router });
@@ -240,6 +286,27 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
       sub: "",
     });
     expect(project?.strip.stages.some((st) => st.setId === setId)).toBe(true);
+    // The brief's stage links to it like every other stage (#721 R16 P4), for its owner and for a reviewer who reads it.
+    expect(project?.strip.stages[0].href).toBe(`/d/${id}`);
+    const grantRead = (documentId: string) =>
+      db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: documentId,
+          granteeKind: "principal",
+          granteePrincipalId: other,
+          granteeKey: `principal:${other}`,
+          level: "comment",
+        },
+      });
+    await grantRead(overview);
+    const unread = await getProject(db, other, { work: setId }, cipher);
+    // Someone who cannot read the brief: its place and mark, never its link.
+    expect(unread?.strip.stages[0]).toMatchObject({ label: "Brief", href: null });
+    await grantRead(id);
+    const read = await getProject(db, other, { work: setId }, cipher);
+    expect(read?.strip.stages[0]).toMatchObject({ label: "Brief", href: `/d/${id}` });
+    await db.resourceGrant.deleteMany({ where: { granteePrincipalId: other } });
     list = await waiting();
     const moving = list.summary!.moving.find((m) => m.id === setId);
     expect(moving?.name).toBe(`loyalty ${s}`);
@@ -444,7 +511,8 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     view = await getReviewView(db, x, asOwner, cipher);
     expect(view.can.takeBack).toBe(false);
     expect(view.takeBackTooLate).toBe(tooLateToTakeBackText());
-    // It wrote the first stage (a set with a stage label): no button and no Stop the work…, but the reason stays.
+    // It wrote the first stage (a set with a stage label): no button; Stop the work… stays while that agent still
+    // works (#721 R16 P8: it no longer flashes for the few seconds before the first version), and the reason stays.
     const setX = (
       await db.documentSet.create({
         data: {
@@ -468,6 +536,10 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     view = await getReviewView(db, x, asOwner, cipher);
     expect(view.stateLine.label).toBe("Sent on");
     expect(view.can.takeBack).toBe(false);
+    expect(view.can.stopHandoff).toBe(true);
+    // Once the work it started has ended, there is nothing to stop.
+    await db.run.update({ where: { id: childX.id }, data: { status: "succeeded" } });
+    view = await getReviewView(db, x, asOwner, cipher);
     expect(view.can.stopHandoff).toBe(false);
     const line = tooLateRouterStartedText();
     expect(line).toBe("Too late: the next stage is already being written.");

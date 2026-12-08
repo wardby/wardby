@@ -4,6 +4,7 @@
  * no outcome yet). Wording is core's (waiting-summary-text.ts), shared with list_work. A section with no rows is not
  * drawn. Every server string is set as text.
  */
+import { SEE_WHAT_HAPPENED_TEXT } from "../../core/work/started-nothing-words.js";
 import {
   briefAskText,
   briefRowName,
@@ -32,13 +33,13 @@ import {
   REWRITE_CONFIRM_TEXT,
   rewriteConfirmText,
   rewriteWithText,
-  seeWhatDidText,
   SEND_ON_TEXT,
   TAKE_BACK_TEXT,
   unsentDraftsText,
   YOU,
 } from "../../core/work/state.js";
 import { h } from "./dom.js";
+import { liveTimeEl } from "./time.js";
 import type { WaitingSummaryView } from "./work-api.js";
 import { renderStrip } from "./work-strip.js";
 import { navClick, type WorkNav } from "./work-rows.js";
@@ -57,13 +58,13 @@ export function renderSummaryLine(s: WaitingSummaryView, now: number): HTMLEleme
   );
 }
 
-/** The Routing log on a brief's page: where "See what <router> did" leads (review-ui.ts ROUTING_HEADING_ID). */
+/** The Routing log on a brief's page: where "See what happened" leads (review-ui.ts ROUTING_HEADING_ID). */
 const ROUTING_ANCHOR = "#rv-routing";
 
 /**
  * The viewer's own briefs that ask them something (#721 proposal 1), right after the waiting rows (review asks
- * first): "Your brief: <name>", then "Finish it to start the loop (next: <stage>)" and Open, or "<router> ran and
- * started no agent." with "See what <router> did" and "Hand to <router> again".
+ * first): "Your brief: <name>", then "Finish it to start the loop (next: <stage>)" and Open, or "Nothing started: <reason>."
+ * with "See what happened" and "Send on again".
  */
 export function renderBriefRows(
   s: WaitingSummaryView,
@@ -103,7 +104,7 @@ export function renderBriefRows(
                     attrs: { href: `${b.pagePath}${ROUTING_ANCHOR}` },
                     onClick: navClick(nav, `${b.pagePath}${ROUTING_ANCHOR}`),
                   },
-                  seeWhatDidText(),
+                  SEE_WHAT_HAPPENED_TEXT,
                 ),
             b.briefAsk === "nothing" && handAgain
               ? h(
@@ -176,7 +177,13 @@ export interface HeldActions {
  * Rewrite it, or send it to review as is?", with Rewrite with <agent> (when a send is possible now; otherwise the line
  * says so) and Review as is, each confirmed in place before anything happens; its title opens the document.
  */
-export function renderHeldRows(s: WaitingSummaryView, nav: WorkNav, actions: HeldActions | null): HTMLElement | null {
+export function renderHeldRows(
+  s: WaitingSummaryView,
+  nav: WorkNav,
+  actions: HeldActions | null,
+  /** Its project's Mark project done (#721 R16 4.6), as on the feature card it stands in for; null leaves it out. */
+  markProjectDone: ((a: NonNullable<WaitingSummaryView["held"]>[number]) => HTMLElement) | null = null,
+): HTMLElement | null {
   const asks = s.held ?? [];
   if (asks.length === 0) return null;
   return h(
@@ -260,6 +267,9 @@ export function renderHeldRows(s: WaitingSummaryView, nav: WorkNav, actions: Hel
         ),
         meta,
       );
+      // The project's wrap-up stays on Work while a stage is on hold (#721 R16 4.6), as on its feature card.
+      if (a.canComplete && a.complete && markProjectDone)
+        row.append(h("div", { class: "w-actions" }, markProjectDone(a)));
       return row;
     }),
   );
@@ -341,11 +351,7 @@ export function renderSummarySections(
             { class: "w-meta muted" },
             ...dotted(
               // An agent at work now (#721 CG) says so, in place of who it waits on.
-              f.nextStage
-                ? h("span", { class: "w-next-stage" }, nextStageText(f.nextStage, new Date(nav.now())))
-                : f.waitingOn
-                  ? h("span", {}, f.waitingOn)
-                  : null,
+              f.nextStage ? liveNextStage(f.nextStage, nav.now()) : f.waitingOn ? h("span", {}, f.waitingOn) : null,
               // Unsent drafts wait on the viewer (#721 R7-14): never "Nothing for you to do" beside that.
               f.waitingOn === unsentDraftsText(YOU) ? null : h("span", { class: "w-nothing" }, NOTHING_FOR_YOU_TEXT),
               f.open
@@ -409,7 +415,7 @@ export function renderSummarySections(
               h("span", { class: "w-my-verdict" }, myVerdictText(r.verdict, r.version)),
               // An agent at work on its set now (#721 CG): who and since when, in place of the verdict list.
               ...(r.nextStage
-                ? [h("span", { class: "w-next-stage" }, nextStageText(r.nextStage, new Date(nav.now())))]
+                ? [liveNextStage(r.nextStage, nav.now())]
                 : [others ? h("span", {}, others) : null, next ? h("span", {}, next) : null]),
             ),
           ),
@@ -468,4 +474,11 @@ export function renderSummarySections(
     );
   }
   return out;
+}
+
+/** "loop-critic is writing the next stage · started 3 min ago", kept current while the page is open (#721 R16 P9). */
+function liveNextStage(w: Parameters<typeof nextStageText>[0], now: number): HTMLElement {
+  // Over JSON startedAt is always a string; the core type also takes a Date.
+  const iso = typeof w.startedAt === "string" ? w.startedAt : w.startedAt.toISOString();
+  return liveTimeEl(iso, (_iso, at) => nextStageText(w, new Date(at)), { class: "w-next-stage", now });
 }

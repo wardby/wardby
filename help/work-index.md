@@ -153,15 +153,18 @@ A link a person makes wins over the automatic ones. **Detach** (or `detach_issue
 
 ### What `list_work` returns on the waiting tab
 
+`q` searches titles, feature names (the brief's name) and issues. When nothing on the tab you asked for matches but rows on another tab do, the result carries `matchesElsewhereText` naming that tab: a feature you already reviewed is on `active`, not `waiting`.
+
 - `summary.briefs`: your own briefs that ask you something. Each has `documentId`, `name`, `pagePath`, `router`, `briefAsk` (`finish` or `nothing`), `nextStageLabel`, `routerRunId` (for `get_run`) and the row's line as `briefText`. `finish_document` with `handAgain: true` hands a brief to its router again.
 - `summary.lateVerdicts`: late verdict changes that ask you. See [Late verdict notes](late-notes.md#a-verdict-changed-late).
 - `summary.moving` (your features) and `summary.reviewed` (waiting for others): each item carries `nextStage` (`agentName`, `startedAt`, `kind`: `deciding`, `next` or `revising`) and the line as `nextStageText`.
 - A project item you can wrap up is marked `canComplete`, with `complete`, the target `complete_work` takes. See [Mark project done](park-and-stop-work.md#mark-project-done).
-- `summary.closed`: reviews no longer needed (`documentId`, `pagePath`, `workState`, `closedAt`, and `linkText`, `closedBy` and `closedText` in `titlesText`).
+- `summary.closed`: reviews no longer needed, newest first and at most 10 (`summary.closedCount` is how many there are). Each has `documentId`, `pagePath`, `workState`, `closedAt`, and `linkText`, `closedBy` and `closedText` in `titlesText`.
 - `sort` takes `newest` (the default), `oldest` or `others_waiting`, and sorts the same way as the page. Each row carries `othersWaitOnYou`. With `others_waiting` and no such row, the result carries `sortNote` with the page's line.
 
 ### What each `list_work` row carries
 
+- `rowText`, in `titlesText`: the row in one sentence, with its feature, its title and why it is on your list ("gift cards · Directions overview: your review is asked."). A row that asks nothing says who has it instead.
 - `linkText`: each document's link text, led by its feature ("ux1-order-notes · Critique").
 - `carried`: set on a stage the loop closed and carried into a later one (**Carried forward**).
 - `decision`, in `titlesText`: what its router last decided, in the same words as the row's line.

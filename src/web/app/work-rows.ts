@@ -15,8 +15,10 @@ import {
   setNameTooltip,
   shortLinkText,
 } from "../../core/work/stage-title.js";
+import { CURRENT_STAGE_TEXT } from "../../core/work/strip.js";
+import { workingDaysBetween } from "../../core/work/waiting-age.js";
 import { relativeTime } from "./comments.js";
-import { timeEl } from "./time.js";
+import { liveTimeEl } from "./time.js";
 import { append, clear, h, trapFocus } from "./dom.js";
 import { detailBadge } from "./detail-badge.js";
 import { icon } from "./icons.js";
@@ -413,6 +415,15 @@ export function waitingLine(row: Pick<WorkRowView, "waitingOn" | "waitingFor" | 
 }
 
 /** A wait in working days as words: "today", "1 day", "9 days" (null: nothing waits). */
+/**
+ * Working days that passed since the row was read (`readAt`) until `at`, in the viewer's own time zone (#721 R16 P9): a
+ * waiting age keeps counting while the page stays open overnight. The server counts the age itself in the router's
+ * zone; this only adds what passed since.
+ */
+function daysSince(readAt: number, at: number): number {
+  return workingDaysBetween(new Date(readAt), new Date(at), Intl.DateTimeFormat().resolvedOptions().timeZone);
+}
+
 export function waitingDays(days: number | null): string | null {
   if (days === null) return null;
   return days <= 0 ? "today" : `${days} ${days === 1 ? "day" : "days"}`;
@@ -654,7 +665,7 @@ export function markDoneDialog(
 function metaLine(parts: (string | null)[], updatedAt: string, now: number): (string | HTMLElement)[] {
   const out: (string | HTMLElement)[] = [];
   for (const part of parts) if (part) out.push(part, " · ");
-  out.push(timeEl(updatedAt, relativeTime(updatedAt, now)));
+  out.push(liveTimeEl(updatedAt, relativeTime, { now }));
   return out;
 }
 
@@ -706,6 +717,19 @@ export function settleStatuses(status: Map<string, RowStatus>, rows: readonly Wo
   }
 }
 
+/** The strip's Current stage, on its card (#721 R16 P12): an open project's, never a done, stopped or ended stage. */
+function isCurrentStage(row: WorkRowView, ctx: RowContext): boolean {
+  return (
+    row.kind === "set" &&
+    !!ctx.currentStage &&
+    ctx.currentStage === row.id &&
+    ctx.projectReopen !== true &&
+    row.workState !== "stopped" &&
+    row.workState !== "completed" &&
+    !row.state.done
+  );
+}
+
 export interface RowContext {
   api: WorkApi;
   nav: WorkNav;
@@ -737,6 +761,11 @@ export interface RowContext {
    * stage rows offer none.
    */
   projectReopen?: boolean;
+  /**
+   * The project page: the set the strip marks Current (#721 R16 P12). Its card shows the same "Current" pill after its
+   * state chip, unless the project has ended or the stage is done or stopped.
+   */
+  currentStage?: string | null;
 }
 
 /**
@@ -1180,7 +1209,15 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
             ageText ? " · " : null,
             ageText
               ? row.waitingSince
-                ? timeEl(row.waitingSince, ageText, { class: ageCls, titlePrefix: "Waiting since" })
+                ? liveTimeEl(
+                    row.waitingSince,
+                    (_iso, at) => waitingDays(waited! + daysSince(ctx.nav.now(), at)) ?? "",
+                    {
+                      class: ageCls,
+                      titlePrefix: "Waiting since",
+                      now: ctx.nav.now(),
+                    },
+                  )
                 : h("span", { class: ageCls }, ageText)
               : null,
           );
@@ -1346,6 +1383,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   /** The row's own buttons (or, while its Archive confirm is open, the confirm in their place). */
   const drawActions = () => {
     clear(actions);
+    let parkStop = false;
     if (archivable && confirming.has(row.id)) {
       drawConfirm();
       return;
@@ -1403,7 +1441,25 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
               true,
             ),
           );
-      } else if (!row.state.done && !row.state.archived)
+      }
+      // Nothing in it waits on anyone: it can be marked done (#721 recovery 4), as Finished. Before Park… and Stop…,
+      // which are always last before the "⋯", so they sit in the same place on every row (#721 R16 P1).
+      if (!row.workState && row.canComplete && !row.state.archived)
+        append(
+          actions,
+          markDoneButton("set", key("mark-done").focusKey, () =>
+            markDoneDialog(
+              ctx.api,
+              { setId: row.id },
+              rowDisplayName(row),
+              "set",
+              () => ctx.nav.refresh(),
+              row.nextStageWriter,
+            ),
+          ),
+        );
+      if (!row.workState && !row.state.done && !row.state.archived) {
+        parkStop = true;
         append(
           actions,
           ...parkStopButtons(
@@ -1419,21 +1475,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
               ),
           ),
         );
-      // Nothing in it waits on anyone: it can be marked done (#721 recovery 4), as Finished.
-      if (!row.workState && row.canComplete && !row.state.archived)
-        append(
-          actions,
-          markDoneButton("set", key("mark-done").focusKey, () =>
-            markDoneDialog(
-              ctx.api,
-              { setId: row.id },
-              rowDisplayName(row),
-              "set",
-              () => ctx.nav.refresh(),
-              row.nextStageWriter,
-            ),
-          ),
-        );
+      }
     }
     // The rare and destructive actions, in the "⋯" menu at the far right: Attach to issue… or Detach, then Archive.
     const more: OverflowItem[] = [];
@@ -1462,6 +1504,8 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       });
     const menu = overflowMenu({ label: "More actions", focusKey: key("more").focusKey, items: more });
     if (menu) append(actions, menu);
+    // Nothing in the "⋯": its place is kept, so Park… and Stop… line up with the other rows' (#721 R16 P1).
+    else if (parkStop) append(actions, h("span", { class: "w-overflow w-overflow-none", aria: { hidden: "true" } }));
   };
 
   /** "Archive 2 documents? …" with Archive and Cancel, in the row; Escape is Cancel. Never a browser dialog. */
@@ -1537,6 +1581,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         },
         row.state.summary,
       ),
+      isCurrentStage(row, ctx) ? h("span", { class: "here-pill" }, CURRENT_STAGE_TEXT) : null,
       row.gate
         ? h(
             "span",
@@ -1553,10 +1598,12 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       h("span", { class: "w-meta muted" }, ...meta),
       age
         ? row.waitingSince
-          ? timeEl(row.waitingSince, age, {
-              class: `w-age${row.overdue ? " overdue" : ""}`,
-              titlePrefix: "Waiting since",
-            })
+          ? liveTimeEl(
+              row.waitingSince,
+              (_iso, at) =>
+                rowAgeText({ ...row, waitingDays: (row.waitingDays ?? 0) + daysSince(ctx.nav.now(), at) }) ?? age,
+              { class: `w-age${row.overdue ? " overdue" : ""}`, titlePrefix: "Waiting since", now: ctx.nav.now() },
+            )
           : h("span", { class: `w-age${row.overdue ? " overdue" : ""}` }, age)
         : null,
       actions,

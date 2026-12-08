@@ -166,6 +166,8 @@ export async function finishBrief(
 ): Promise<{ view: ReviewView; runsStopped: number; runsNotStopped: number }> {
   let stopped = { runsStopped: 0, runsNotStopped: 0 };
   let then = input.then;
+  // Read before anything is stopped: the finish records the choice only when the project was running (#721 R16 I2).
+  const projectRan = (await briefLiveProject(db, input.documentId)) !== null;
   let redo: { before: BriefStage; stages: BriefStage[] } | null = null;
   if (then === "redo") {
     await requireOwnerDraft(db, input.documentId, input.viewer);
@@ -183,7 +185,8 @@ export async function finishBrief(
   if (redo) stopped = await stopStages(db, cipher, { ...redo, viewer: input.viewer }, deps);
   // Redo keeps the project (its first stages stay): the finish is held as Keep's, and the stage before is asked again.
   const { redoFrom: _, ...finish } = input;
-  const view = await finishDocument(db, cipher, { ...finish, then: redo ? "keep" : (then as "start_over" | "keep") });
+  // Recorded as the owner chose it (#721 R16 4.3): a redo is held as Keep's by the hook, and History says redo.
+  const view = await finishDocument(db, cipher, { ...finish, then: redo ? "redo" : then, projectRan });
   if (redo)
     await askAgain(db, { before: redo.before, stage: redo.stages[0], briefId: input.documentId, viewer: input.viewer });
   return { view, ...stopped };

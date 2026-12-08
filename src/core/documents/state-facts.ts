@@ -185,6 +185,7 @@ export const handoffFacts = (h: BriefHandoff): NonNullable<StateFacts["handoff"]
   router: h.router,
   started: h.started?.stage ?? null,
   nothing: h.nothing,
+  ...(h.nothingReason ? { nothingReason: h.nothingReason } : {}),
   agent: h.agent,
   stageStarted: h.started !== null,
   ...(h.projectDone ? { projectDone: true } : {}),

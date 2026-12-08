@@ -400,6 +400,48 @@ describe("the project page leads with what needs the viewer", () => {
     expect(el.textContent).not.toContain("You are here");
   });
 
+  it("the current stage's card says Current too, after its state chip, like the strip (#721 R16 P12)", async () => {
+    const qa = setRow("qa", "QA", {
+      state: { ...setRow("qa", "QA").state, summary: "In review", tone: "review", done: false },
+    });
+    const open = [setRow("design", "Design"), setRow("build", "Build"), qa];
+    const pills = (el: HTMLElement) =>
+      [...el.querySelectorAll(".rows .here-pill")].map((p) => [
+        p.closest("li")?.id,
+        p.textContent,
+        p.previousElementSibling?.className.includes("w-state") ?? false,
+      ]);
+    const el = await draw(project({ sets: open, strip: { stages, children: [], done: false, here: "qa" } }));
+    expect(pills(el)).toEqual([["stage-qa", "Current", true]]);
+    // Parked or overdue, it is still the current stage.
+    const parked = await draw(
+      project({
+        sets: [open[0], open[1], { ...qa, workState: "parked", overdue: true }],
+        strip: { stages, children: [], done: false, here: "qa" },
+      }),
+    );
+    expect(pills(parked)).toEqual([["stage-qa", "Current", false]].map(([id, t]) => [id, t, expect.any(Boolean)]));
+    // An ended project (its title row's Reopen project) has no current stage, on the strip or on a card.
+    const ended = await draw(
+      project({
+        issue: null,
+        park: null,
+        canReopen: true,
+        sets: open,
+        strip: { stages: stages.map((x) => ({ ...x, here: false })), children: [], done: true, here: null },
+      }),
+    );
+    expect(ended.querySelectorAll(".here-pill")).toHaveLength(0);
+    // A stopped stage is never Current, even if the strip still names it.
+    const stopped = await draw(
+      project({
+        sets: [open[0], open[1], { ...qa, workState: "stopped" }],
+        strip: { stages, children: [], done: false, here: "qa" },
+      }),
+    );
+    expect(pills(stopped)).toEqual([]);
+  });
+
   it("prints a status page's title once: the excerpt drops a first line that repeats it", () => {
     expect(withoutTitleLine("PAY-142 status\n\nBuild in progress", "PAY-142 status")).toBe("Build in progress");
     expect(withoutTitleLine("Round 3\nAll green", "Loop status")).toBe("Round 3\nAll green");

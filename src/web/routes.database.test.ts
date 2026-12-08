@@ -328,9 +328,12 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect(res.status).toBe(404);
       const html = await res.text();
       expect(html).toContain("You can&#39;t open this document");
+      // The reason, the way forward and the account it is signed in as (#721 R16 4.8).
       expect(html).toContain(
-        "It may not exist, or you may not have access to it. Ask whoever shared the link with you.",
+        "Nothing at this address is shared with you: the document may not exist, or its owner has not shared it with you.",
       );
+      expect(html).toContain("Ask the person who sent you the link to share it with you, then open the link again.");
+      expect(html).toContain("You are signed in as ");
       expect(html).toContain('<a href="/d/">Back to Work</a>');
       expect(html).toContain("<small>Error code: <code>document_not_found</code></small>");
       // The app's own stylesheet and a way to read what the code means (#721 4g): never a bare browser page.
@@ -501,6 +504,19 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       const bad = await call(`/d/api/${docId}/content`, { method: "PUT", jar, csrf, body: { markdown: 5 } });
       expect(bad.status).toBe(400);
       expect(await bad.json()).toEqual({ error: "invalid_request" });
+    });
+
+    it("a save answers the review state after it: an owner's edit of a finished document is a draft again (#721 R16 4.2)", async () => {
+      const own = (await createDocument(db, cipher, { ownerId: owner.id, title: "F", markdown: "one" })).id;
+      await db.document.update({ where: { id: own }, data: { reviewState: "finished" } });
+      const { jar, csrf } = await session(owner.id);
+      const saved = await call(`/d/api/${own}/content`, {
+        method: "PUT",
+        jar,
+        csrf,
+        body: { markdown: "two", baseNumber: 1 },
+      });
+      expect(await saved.json()).toMatchObject({ version: { number: 2 }, reviewState: "draft" });
     });
 
     it("lists versions without content, reads one, and restores one as a new version", async () => {

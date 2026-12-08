@@ -6,6 +6,7 @@
  * The shapes mirror src/core/work (rows.ts, projects.ts, strip.ts, visits.ts) as JSON: dates are ISO strings.
  */
 import type { NextStageWork } from "../../core/work/waiting-summary-text.js";
+import type { NothingReason } from "../../core/work/started-nothing-words.js";
 import type { Outcome, SuperState } from "../../core/documents/review-state.js";
 import type { CoarseChild, DocState, HoldFacts, SetState, WaitingOn } from "../../core/work/state.js";
 import type { StageMark } from "../../core/work/strip.js";
@@ -156,6 +157,8 @@ export interface WaitingSummaryView {
     pagePath: string;
     router: string;
     briefAsk: "finish" | "nothing";
+    /** Why nothing started (#721 R16 4.1); absent from an older server. */
+    nothingReason?: NothingReason;
     nextStageLabel: string | null;
     routerRunId: string | null;
     updatedAt: string;
@@ -173,6 +176,11 @@ export interface WaitingSummaryView {
     stage?: true;
     budgetGroup?: string | null;
     version: number;
+    /** Its project's Mark project done (#721 R16 4.6): the feature card gives way to this item while it is on hold. */
+    canComplete?: true;
+    complete?: { work: string } | { issue: string };
+    projectId?: string;
+    projectName?: string;
     updatedAt: string;
   }[];
   lateVerdicts?: {

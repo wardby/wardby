@@ -71,7 +71,6 @@ import {
   type WrittenFrom,
   type VerdictChangeFacts,
   type StageFromFacts,
-  startedNothingNextText,
   rejectWindowText,
   supersededText,
 } from "../work/state.js";
@@ -89,6 +88,7 @@ import { runReviewHooks } from "./review-hooks.js";
 import { loadContent } from "./files.js";
 import { formatFor } from "./formats/index.js";
 import { DOCUMENT_WRITE_ATTEMPTS, MAX_REVIEW_EVENTS, MAX_REVIEW_NOTE_CHARS, MAX_REVIEWERS } from "./limits.js";
+import type { FinishThen } from "./start-over.js";
 import { BRIEF_EDIT_HELD_OUTCOME, briefHandoffs, type BriefHandoff } from "./brief-handoff.js";
 import { briefLiveProject, briefStages, rebuiltCopyOf, rebuiltFromOf, stageAfterUnchecked } from "./next-stage.js";
 import { REDO_REASON } from "./brief-addition-words.js";
@@ -188,6 +188,11 @@ export interface ReviewEventView {
   declinedBy: "person" | "choice" | null;
   /** On an `agent_accepted` event: what the close was decided on (numbers and a gate kind). Null on every other. */
   evidence: GateEvidence | null;
+  /**
+   * On a `finished` event of a brief whose project still ran (#721 R16 4.3): what its owner chose, recorded with the
+   * finish (keep going, redo from a stage, start over). Absent on every other event.
+   */
+  then?: FinishThen;
   /** On a `replaced` event: the loop carried this stage into a later one (a stage close, #721 FR1), not a replacement. */
   carried?: true;
   /**
@@ -292,11 +297,6 @@ export interface ReviewView {
    * (handAgainAfterEditText). Absent otherwise.
    */
   handAgainAfterEdit?: string | null;
-  /**
-   * A finished brief whose router's run started no agent, for its owner (#721 R7 fix 7): what that means and what to do
-   * (state.ts startedNothingNextText). Absent otherwise. The router's name only.
-   */
-  startedNothingNext?: string | null;
   /** On hold (#721 hold and rerun): null when not (and for a share-link visitor). */
   hold?: ReviewHoldView | null;
   currentVersion: number;
@@ -443,6 +443,14 @@ export interface ReviewRoutingView {
    * the review router hook reads it).
    */
   finishRoutes: boolean;
+  /**
+   * Whether Finish and hand to <router> is the draft's finish (#721 R16 4.2): finishing reaches the router now
+   * (finishRoutes), or after its owner's choice in the finish step (a brief whose project still runs, finishProject).
+   * False without a router, and for an alternative whose group is still open (its Mark finished waits on the group).
+   * finishRoutes says only whether it routes now; this says which Finish the page offers, so v2 of a brief has the
+   * same Finish as v1.
+   */
+  finishOffered: boolean;
   /**
    * A draft brief whose project still runs (#721 critic check G4, next-stage.ts briefLiveProject): its first stage's
    * label. Finishing asks its owner first: stop it and start over, or keep it running (finishRoutes is then false).
@@ -733,6 +741,8 @@ export async function record(
     declinedBy?: "person" | "choice" | "stage";
     /** agent_accepted only (accept-gate.ts). */
     evidence?: GateEvidence;
+    /** finished only (#721 R16 4.3): the owner's choice about the brief's running project, stored in evidence. */
+    then?: FinishThen;
     extra?: Prisma.DocumentUpdateInput;
   },
 ): Promise<string> {
@@ -758,7 +768,7 @@ export async function record(
       createdAt: input.at,
       ...(input.overridden ? { overridden: input.overridden } : {}),
       ...(input.declinedBy ? { declinedBy: input.declinedBy } : {}),
-      ...(input.evidence ? { evidence: { ...input.evidence } } : {}),
+      ...(input.evidence ? { evidence: { ...input.evidence } } : input.then ? { evidence: { then: input.then } } : {}),
     },
   });
   return event.id;
@@ -1918,6 +1928,7 @@ async function routingView(
     return {
       router: null,
       finishRoutes: false,
+      finishOffered: false,
       finishJobEventId: null,
       now: new Date(),
       jobs: [],
@@ -2127,21 +2138,32 @@ async function routingView(
           briefVersion: s.briefVersion,
         }))
       : null;
+  // The finishes that kept the running project: recorded on the finish when its owner chose (#721 R16 4.3: keep, or a
+  // redo, which keeps the stages before it), and the hook's held job (an agent's finish, and finishes from before).
   const keptFinishes =
     router !== null && !doc.planSet && !doc.set
-      ? (
-          await db.reviewJob.findMany({
-            where: { documentId, outcome: BRIEF_EDIT_HELD_OUTCOME },
-            select: { reviewEventId: true },
-          })
-        ).map((j) => j.reviewEventId)
+      ? [
+          ...new Set([
+            ...(
+              await db.documentReviewEvent.findMany({
+                where: { documentId, kind: "finished" },
+                select: { id: true, kind: true, evidence: true },
+              })
+            ).flatMap((e) => (["keep", "redo"].includes(finishThenOf(e) ?? "") ? [e.id] : [])),
+            ...(
+              await db.reviewJob.findMany({
+                where: { documentId, outcome: BRIEF_EDIT_HELD_OUTCOME },
+                select: { reviewEventId: true },
+              })
+            ).map((j) => j.reviewEventId),
+          ]),
+        ]
       : [];
   const redoneFinishes = keptFinishes.length ? await redoneFinishesOf(db, documentId, keptFinishes) : [];
   const keptOnly = keptFinishes.filter((id) => !redoneFinishes.some((r) => r.eventId === id));
-  const finishRoutes =
-    router !== null &&
-    finishProject === null &&
-    !(group && (await groupStillOpen(db, { ...group, exceptId: documentId })));
+  const groupOpen = !!group && (await groupStillOpen(db, { ...group, exceptId: documentId }));
+  const finishOffered = router !== null && !groupOpen;
+  const finishRoutes = finishOffered && finishProject === null;
   const finishJobEventId =
     group && doc.reviewState === "finished"
       ? await groupFinishJobEventId(db, {
@@ -2241,6 +2263,7 @@ async function routingView(
     ...(loopStages.length > 0 && ownStage !== null && declaredNext === null ? { lastStage: true as const } : {}),
     handoff,
     finishRoutes,
+    finishOffered,
     ...(finishProject !== null ? { finishProject } : {}),
     ...(finishStages?.length ? { finishStages } : {}),
     ...(keptOnly.length ? { keptFinishes: keptOnly } : {}),
@@ -2330,6 +2353,14 @@ async function siblingRoundsWaiting(
  */
 function eventDeclinedBy(e: { kind: string; declinedBy: string | null } | null): "person" | "choice" | null {
   return e?.kind === "rejected" && (e.declinedBy === "person" || e.declinedBy === "choice") ? e.declinedBy : null;
+}
+
+/** A `finished` event's recorded choice about its brief's running project (#721 R16 4.3); null when none. */
+function finishThenOf(e: { kind: string; evidence: Prisma.JsonValue | null }): FinishThen | null {
+  if (e.kind !== "finished" || typeof e.evidence !== "object" || e.evidence === null || Array.isArray(e.evidence))
+    return null;
+  const then = (e.evidence as Record<string, unknown>).then;
+  return then === "keep" || then === "redo" || then === "start_over" ? then : null;
 }
 
 /** The stored evidence of an `agent_accepted` event (numbers and a gate kind); null for any other event. */
@@ -2815,9 +2846,6 @@ export async function getReviewView(
     // Nothing to add to once its project has ended (#721 R7-3).
     ...(addition.addToBrief && !routing?.handoff?.projectDone ? { addToBrief: addition.addToBrief } : {}),
     ...(addition.handAgainAfterEdit ? { handAgainAfterEdit: addition.handAgainAfterEdit } : {}),
-    ...(viewer.kind === "principal" && access === "owner" && routing?.handoff?.nothing === true
-      ? { startedNothingNext: startedNothingNextText() }
-      : {}),
     currentVersion: rule.currentVersion,
     progress: { approved: approvedCount(rule), total: reviewers.length },
     reviewers: reviewerViews,
@@ -2841,6 +2869,7 @@ export async function getReviewView(
       overridden: (e.overridden as string[] | null) ?? [],
       declinedBy: eventDeclinedBy(e),
       evidence: eventEvidence(e),
+      ...(finishThenOf(e) ? { then: finishThenOf(e)! } : {}),
       ...(e.kind === "replaced" && e.declinedBy === "stage" ? { carried: true as const } : {}),
       ...(holdEventText.has(e.id) ? { text: holdEventText.get(e.id)! } : {}),
       createdAt: e.createdAt,
@@ -2927,7 +2956,9 @@ export async function getReviewView(
         viewer.kind === "principal" &&
         access === "owner" &&
         state === "finished" &&
-        !!routing?.handoff?.agent &&
+        // While the agent the router started has written nothing yet, and after, for as long as that work still goes
+        // on (#721 R16 P8: never a flash of a few seconds).
+        (!!routing?.handoff?.agent || (!!routing?.handoff?.started && routing.handoff.going === true)) &&
         routing.handoff.routerRunId !== null,
       clearInputChange:
         (inputsChanged.length > 0 || holdView?.canReviewAsIs === true) &&

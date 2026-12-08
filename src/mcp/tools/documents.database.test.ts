@@ -328,6 +328,10 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect(denied.isError).toBe(true);
       expect(denied.text).toContain("document_not_found");
       expect(denied.text).toBe((await stranger("get_document", { documentId: docId })).text);
+      // The reason and a way forward (#721 R16 4.8), and the same for an id that does not exist.
+      expect(denied.text).toContain("nothing with this id is shared with you");
+      expect(denied.text).toContain("ask them to share it with you");
+      expect((await stranger("get_document", { documentId: "cmissingmissingmissing00" })).text).toBe(denied.text);
     });
 
     const storedFiles = async (documentId: string, number: number) =>

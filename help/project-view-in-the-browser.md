@@ -32,7 +32,7 @@ A project is one issue's work (a Jira ticket or GitHub issue). Work with no issu
 
 1. On the Work page, open the **Projects** tab and click a project. Or search for an issue key, such as `PROJ-123` or `owner/repo#12`.
 2. Read the **Needs you** bar at the top, if there is one. Each line links to its set.
-3. Read the **progress strip**: one stage per set, with **Current** on the stage the work is at now.
+3. Read the **progress strip**: one stage per set, with **Current** on the stage the work is at now. That stage's card below says **Current** too, after its state, so the strip and the list match.
 4. Click a stage to scroll to its set and open it.
 5. Read the **Status** cards and the **Pinned** documents.
 6. To set the whole issue aside, use its **Park…** or **Stop…** button.
@@ -48,6 +48,8 @@ A project is one issue's work (a Jira ticket or GitHub issue). Work with no issu
 | `‖`          | Parked                       |
 | `■`          | Stopped                      |
 | **Current**  | The stage the work is at now |
+
+**Current** shows only while the project is open. A done or stopped stage is never Current; a parked or overdue one still is. Once the project has ended, no stage is Current.
 
 ## If it doesn't work
 
@@ -108,8 +110,11 @@ A project is one issue's work (a Jira ticket or GitHub issue). Work with no issu
 ### Breadcrumbs on a document
 
 - On a document or design page, breadcrumbs link back to the project and set. A guest sees only the title. On a phone the crumbs fold into one line.
+- The crumbs always name the document's own stage, even when you open it from a later stage's Inputs (an overview reached back from its Critique reads "… / Directions", not "… / Critique"). A document in no stage, such as a brief, takes the trail of the stage you opened it from.
 - When the crumbs start with the same words, those words are cut from the left of the later crumbs ("…design" under "Expense hub first visit"). So the part that differs shows, and the trail looks the same on every document of the project.
 - A cut crumb keeps that part even when the bar is narrow (never just "…"). **Work** is never shortened, and each crumb's tooltip is its whole name.
+- The stage's crumb always shows the full stage name: on a narrow bar the project crumb before it gives way first, and the stage name wraps rather than being cut.
+- Under the top bar, one status row holds who is working now, **Next:** and **Based on:**. They wrap there in full instead of being cut beside the title.
 
 ## Related
 

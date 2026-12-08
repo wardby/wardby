@@ -69,6 +69,8 @@ export interface ThreadView {
   comments: ThreadCommentView[];
   /** Where it was sent on as a comment on an input: documents the viewer can read only (server side). */
   broughtInto?: { documentId: string; title: string; number: number; agentName: string | null; sendText?: string }[];
+  /** A resolved thread's who and where (#721 R16 4.4); absent while open or from an older server. */
+  resolution?: { by: string | null; usedIn: number | null };
 }
 
 /** A thread's live comments (no placeholders). */
@@ -212,6 +214,8 @@ export interface ReviewEventPayload {
   carried?: true;
   /** A hold's Review as is or rewrite ask: History's words after the actor's name (core state.ts). */
   text?: string;
+  /** On a brief's `finished` event: its owner's choice about the running project (#721 R16 4.3). Older servers leave it out. */
+  then?: "keep" | "redo" | "start_over";
   createdAt: string;
 }
 
@@ -235,8 +239,6 @@ export interface ReviewPayload {
   addToBrief?: string | null;
   /** A brief edited after its hand-off started an agent: what finishing it again does (#721 R6-8); absent otherwise. */
   handAgainAfterEdit?: string | null;
-  /** A finished brief whose router started no agent: what that means and what to do (#721 R7-7); absent otherwise. */
-  startedNothingNext?: string | null;
   /** Who declined it (while rejected): "Declined" for a person, "Not chosen" for a choice. Older servers leave it out. */
   declinedBy?: "person" | "choice" | null;
   /** The newer document that replaced this one (while replaced). */
@@ -348,6 +350,8 @@ export interface ReviewPayload {
     router: { id: string; name: string } | null;
     /** False when marking it finished now would not reach the router (an alternative whose group is still open). */
     finishRoutes?: boolean;
+    /** Finish and hand to <router> is the draft's finish, also when it asks about a running project first (#721 R16 4.2). Older servers leave it out. */
+    finishOffered?: boolean;
     /** A draft brief whose project still runs (#721 critic check G4): its first stage; finishing asks first. */
     finishProject?: string;
     /** With finishProject: its stages so far, first to current, each with the brief version it was written from. */
@@ -571,7 +575,8 @@ export class Api {
     return this.request("POST", this.doc("/live-ticket"), {});
   }
 
-  saveContent(markdown: string, baseNumber: number): Promise<{ version: { number: number } }> {
+  /** reviewState: the document's review state after the save (#721 R16 4.2); older servers leave it out. */
+  saveContent(markdown: string, baseNumber: number): Promise<{ version: { number: number }; reviewState?: string }> {
     return this.request("PUT", this.doc("/content"), { markdown, baseNumber });
   }
 

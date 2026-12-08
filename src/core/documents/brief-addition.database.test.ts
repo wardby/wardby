@@ -201,6 +201,25 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
     view = await getReviewView(db, id, asOwner, cipher);
     expect(view.can.takeBack).toBe(false);
     expect(view.addToBrief).toBe(briefEditHoldText("Directions", 1));
+    // #721 R16 4.3: the choice is recorded on the finish event when it is made, so History and the panel agree, also
+    // without the hook's job (a later step that found no job read it as a finish handed to nobody).
+    const kept = view.events.find((e) => e.kind === "finished" && e.versionNumber === 2)!;
+    expect(kept.then).toBe("keep");
+    expect(view.routing!.keptFinishes).toContain(kept.id);
+    await db.reviewJob.deleteMany({ where: { reviewEventId: kept.id } });
+    view = await getReviewView(db, id, asOwner, cipher);
+    expect(view.events.find((e) => e.id === kept.id)?.then).toBe("keep");
+    expect(view.routing!.keptFinishes).toContain(kept.id);
+  });
+
+  it("a then with no project running records nothing: History never says it kept work running (#721 R16 I2)", async () => {
+    const id = await brief(`Brief: no project ${s}`);
+    await finishDocument(db, cipher, { documentId: id, viewer: asOwner, then: "keep" });
+    const view = await getReviewView(db, id, asOwner, cipher);
+    const event = view.events.find((e) => e.kind === "finished")!;
+    expect(event.then).toBeUndefined();
+    expect(view.routing?.keptFinishes ?? []).not.toContain(event.id);
+    expect((await newestFinish(id)).evidence).toBeNull();
   });
 
   it("the agent still writing before any stage: finishing an edit asks first, never handed on again", async () => {

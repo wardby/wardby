@@ -854,8 +854,20 @@ const withCompletable = (p: ProjectDetail, viewerMayAct: boolean): ProjectDetail
       ? { ...p, canReopen: true }
       : p;
 
+/**
+ * Every project of a load's rows, assembled once per rows list (#721 R16 SC4): the feature card, the held ask's
+ * Mark project done and the counts name a project from the same assembly, never a second walk that could differ.
+ */
+const projectsOfRows = new WeakMap<LoadedRow[], Promise<ProjectDetail[]>>();
 async function allProjects(db: PrismaClient, rows: LoadedRow[]): Promise<ProjectDetail[]> {
-  return assemble(db, await membership(db, rows), rows);
+  let made = projectsOfRows.get(rows);
+  if (!made) {
+    made = (async () => assemble(db, await membership(db, rows), rows))();
+    projectsOfRows.set(rows, made);
+    // A failed assembly is not kept: the next caller tries again.
+    made.catch(() => projectsOfRows.delete(rows));
+  }
+  return made;
 }
 
 /** Marks the set whose Stop ends the project (#721 R15 1.4, D7): its one stage still open, while the project is. */
@@ -959,6 +971,36 @@ export async function movingFeatures(
     });
   }
   return out.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id));
+}
+
+/**
+ * Mark project done on a document on hold (#721 R16 4.6): its feature's card gives way to the hold item on Waiting for
+ * me (movingFeatures leaves a project with a held document of the viewer's out), so the item carries the wrap-up, the
+ * same as the card would (wrapUpOf). By held document id; only those with a wrap-up to offer.
+ */
+export async function heldWrapUps(
+  db: PrismaClient,
+  rows: LoadedRow[],
+  principalId: string,
+  held: readonly { documentId: string }[],
+): Promise<
+  Map<string, { projectId: string; projectName: string; canComplete: true; complete: MovingFeature["complete"] }>
+> {
+  const out = new Map<
+    string,
+    { projectId: string; projectName: string; canComplete: true; complete: MovingFeature["complete"] }
+  >();
+  if (held.length === 0) return out;
+  const wanted = new Set(held.map((a) => a.documentId));
+  for (const p of await allProjects(db, rows)) {
+    const ids = p.sets.flatMap((r) => r.documents.filter((d) => wanted.has(d.id)).map((d) => d.id));
+    if (ids.length === 0) continue;
+    const wrap = await wrapUpOf(db, p, principalId);
+    if (!wrap.canComplete || !wrap.complete) continue;
+    for (const id of ids)
+      out.set(id, { projectId: p.id, projectName: p.name, canComplete: true, complete: wrap.complete });
+  }
+  return out;
 }
 
 /**

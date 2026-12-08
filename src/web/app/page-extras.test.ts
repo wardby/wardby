@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { inputsNotOpenedHost, nextStageHost } from "./page-extras.js";
 
 describe("the inputs-not-opened banner (#721 R6-7)", () => {
@@ -35,5 +35,39 @@ describe("the next-stage link (#721 R7-9)", () => {
     host.set(null);
     expect(host.el.hidden).toBe(true);
     expect(host.el.textContent).toBe("");
+  });
+});
+
+describe("v<n> is new: show what changed (#721 R16 P5)", () => {
+  it("is a real link to the compare, which opens in place on a plain click", async () => {
+    const { newVersionNote } = await import("./page-extras.js");
+    history.replaceState(null, "", "/d/doc1?set=s1#thread-2");
+    const show = vi.fn();
+    const el = newVersionNote(1, 3, show);
+    const link = el.querySelector("a")!;
+    expect(el.textContent).toBe("v3 is new: show what changed");
+    expect(link.getAttribute("href")).toBe("/d/doc1?set=s1&tab=history&compare=1-3");
+    // A plain click shows it here; the address is a link a person can open in a new tab or share.
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    link.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(show).toHaveBeenCalledWith(1, 3);
+    expect(el.hidden).toBe(true);
+    // A click meant for a new tab is left to the browser.
+    const newTab = new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true });
+    newVersionNote(1, 3, show).querySelector("a")!.dispatchEvent(newTab);
+    expect(newTab.defaultPrevented).toBe(false);
+    expect(show).toHaveBeenCalledTimes(1);
+  });
+
+  it("an address naming a compare opens it on arrival, then drops it from the address", async () => {
+    const { requestedCompare } = await import("./page-extras.js");
+    history.replaceState(null, "", "/d/doc1?set=s1&tab=history&compare=1-3");
+    expect(requestedCompare()).toEqual({ from: 1, to: 3 });
+    expect(location.search).toBe("?set=s1&tab=history");
+    for (const bad of ["3-1", "x-2", "1", "0-0"]) {
+      history.replaceState(null, "", `/d/doc1?compare=${bad}`);
+      expect(requestedCompare()).toBeUndefined();
+    }
   });
 });
