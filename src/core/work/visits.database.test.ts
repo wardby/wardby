@@ -72,6 +72,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work visits (database)", { timeout: 
     expect(recent.map((r) => r.documentId)).toEqual([inSet, mine[4], mine[3], mine[2], mine[1]]);
     expect(recent[0]).toMatchObject({ setId, title: "In set", kind: "document", issueKey: `${project}-1` });
     expect(recent[1].issueKey).toBeNull();
+    // No brief behind this set: no project name (#721 R15 3.3), never the set's slug.
+    expect(recent[0].feature).toBeNull();
     // Another person never sees these visits.
     expect(await recentFor(db, other)).toEqual([]);
   });

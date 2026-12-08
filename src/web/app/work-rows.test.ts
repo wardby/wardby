@@ -134,6 +134,16 @@ describe("stage titles on the work index", () => {
     expect(el.querySelector(".w-toggle")?.getAttribute("aria-label")).toBe("card-on-file-checkout-build");
     expect(el.querySelector(".w-stage-chip")).toBeNull();
   });
+  it("work started from a brief: the screen reader and the tooltip name the project, never the set's slug (#721 R15 3.3)", () => {
+    const el = renderRow(
+      row({ title: "gift-msg-critique", stage: "Critique", feature: "Gift messages", documents: [docView("c")] }),
+      ctx(),
+    );
+    const link = el.querySelector<HTMLAnchorElement>("a.w-title-link")!;
+    expect(link.textContent).toBe("Gift messages· Critique");
+    expect(link.querySelector(".w-title")?.getAttribute("title")).toBe("Stage: Critique · Project: Gift messages");
+    expect(link.textContent).not.toContain("gift-msg-critique");
+  });
   it("shows the stage alone when the name only repeats it, and leaves an unstaged set as it was", () => {
     const only = renderRow(row({ title: "build", stage: "Build" }), ctx());
     expect(only.querySelector(".w-title")?.textContent).toBe("Build");

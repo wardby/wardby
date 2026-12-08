@@ -786,15 +786,23 @@ function issueTag(issue: IssueView, nav: WorkNav): HTMLElement {
  * when the name only repeats it. The tooltip gives the stage and the full set name; a screen reader hears the full set
  * name after the visible text, and the search still matches it (the row's title is unchanged).
  */
-function indexTitle(t: { stage: string; setName: string | null }, fullName: string): HTMLElement[] {
+function indexTitle(
+  t: { stage: string; setName: string | null },
+  fullName: string,
+  feature: string | null = null,
+): HTMLElement[] {
   return [
     h(
       "span",
-      { class: "w-title", title: indexStageTooltip(t.stage, fullName) },
+      {
+        class: "w-title",
+        // Work started from a brief is named by its project (#721 R15 3.3): the slug is never read out or shown.
+        title: feature ? `Stage: ${t.stage} · Project: ${feature}` : indexStageTooltip(t.stage, fullName),
+      },
       t.setName ? readableSetName(t.setName) : t.stage,
     ),
     ...(t.setName ? [h("span", { class: "w-set-name muted" }, `· ${t.stage}`)] : []),
-    h("span", { class: "sr-only" }, `, Set: ${fullName}`),
+    ...(feature ? [] : [h("span", { class: "sr-only" }, `, Set: ${fullName}`)]),
   ];
 }
 
@@ -1123,7 +1131,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   // The title is a link to the row's document: a lone document's own page, a set's first document asking the viewer,
   // else its first document. The toggle beside it shows the set's documents.
   const target = own[0] ?? row.documents.find((d) => !d.statusPage) ?? row.documents[0];
-  const titleParts = indexed ? indexTitle(indexed, row.title) : issueTitle();
+  const titleParts = indexed ? indexTitle(indexed, row.title, row.feature ?? null) : issueTitle();
   const titleLink = target?.pagePath
     ? h(
         "a",

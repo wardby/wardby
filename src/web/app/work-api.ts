@@ -371,6 +371,8 @@ export interface RecentView {
   kind: string;
   issueKey: string | null;
   visitedAt: string;
+  /** The project its work started from (core feature-names.ts), named as the Work rows do. Older servers leave it out. */
+  feature?: string | null;
 }
 
 export interface WorkBootstrap {

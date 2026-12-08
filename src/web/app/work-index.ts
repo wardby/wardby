@@ -9,6 +9,7 @@
  */
 import { append, clear, h } from "./dom.js";
 import { kindIcon, kindTitle } from "./kind-icon.js";
+import { docLinkText } from "../../core/work/stage-title.js";
 import {
   workErrorMessage,
   type ProjectRowView,
@@ -728,7 +729,7 @@ export class WorkIndex {
                   data: { focusKey: `recent:${r.documentId}` },
                 },
                 kindIcon(r.kind),
-                h("span", { class: "recent-title" }, r.title),
+                h("span", { class: "recent-title" }, docLinkText(r.feature ?? null, r.title)),
                 r.issueKey ? h("span", { class: "badge" }, r.issueKey) : null,
               ),
             ),

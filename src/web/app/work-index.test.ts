@@ -371,3 +371,40 @@ describe("the search box", () => {
     expect(quiet).not.toHaveBeenCalled();
   });
 });
+
+describe("Recently opened names the project (#721 R15 3.3)", () => {
+  it("a chip of work started from a brief reads '<feature> · <title>', as the Work rows do", async () => {
+    const api = {
+      list: () => Promise.resolve(list("Row", 0)),
+      recent: () =>
+        Promise.resolve({
+          rows: [
+            {
+              documentId: "d1",
+              setId: "s1",
+              title: "Critique",
+              kind: "document",
+              issueKey: null,
+              visitedAt: new Date().toISOString(),
+              feature: "Gift messages",
+            },
+            {
+              documentId: "d2",
+              setId: null,
+              title: "Loose notes",
+              kind: "document",
+              issueKey: null,
+              visitedAt: new Date().toISOString(),
+              feature: null,
+            },
+          ],
+        }),
+    } as unknown as WorkApi;
+    const index = new WorkIndex(api, { go: () => undefined, refresh: () => undefined, now: () => Date.now() });
+    document.body.append(index.el);
+    await index.show("active", NO_QUERY);
+    await flush();
+    const titles = [...index.el.querySelectorAll(".recent-title")].map((e) => e.textContent);
+    expect(titles).toEqual(["Gift messages · Critique", "Loose notes"]);
+  });
+});
