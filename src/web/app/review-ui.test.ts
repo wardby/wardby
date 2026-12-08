@@ -1637,7 +1637,7 @@ describe("ReviewPanel: review states", () => {
         [...panel.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Finish and send on")!.click();
         return panel.querySelector(".rv-form p")?.textContent ?? "";
       };
-      expect(step({ usuallyNext: "Critique" })).toContain("Usually next: Critique.");
+      expect(step({ usuallyNext: "Critique" })).toContain("Usually next in this loop: Critique.");
       expect(step({ usuallyNext: "Critique", lastStage: true })).not.toContain("Usually next");
       expect(step({ usuallyNext: "Critique" }, { workEnded: "stopped" })).not.toContain("Usually next");
     });

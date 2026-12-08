@@ -164,7 +164,7 @@ const TABLE: [string, StateFacts, string, string | null][] = [
     "with a next stage declared, nothing happening",
     { state: "draft", usuallyNext: "Critique" },
     "Working",
-    "Usually next: Critique.",
+    "Usually next in this loop: Critique.",
   ],
 ];
 

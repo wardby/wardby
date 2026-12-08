@@ -1025,7 +1025,7 @@ export const handoffStoppedText = (stopped: number, notStopped: number): string 
  * What usually follows in the router's declared loop (#721 change 7 item 7). Never a promise: the router may send it
  * back, which its decision line then says.
  */
-export const usuallyNextText = (stage: string): string => `Usually next: ${stage}.`;
+export const usuallyNextText = (stage: string): string => `Usually next in this loop: ${stage}.`;
 
 /**
  * Whether a next stage can still follow this document (#721 R15 SC7): the one fact every "next stage" phrase and
