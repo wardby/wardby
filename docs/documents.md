@@ -479,7 +479,8 @@ acted on the last one. A `moving` or `reviewed` item with an agent at work
 carries `nextStage` (`agentName`, `startedAt`, `kind`: `deciding`, `next` or
 `revising`) and its line as `nextStageText` (in `titlesText`).
 
-**Recently opened by you** shows the last 5 documents a person opened. It is
+**Recently opened by you** shows the last 5 documents a person opened. A document of
+work started from a brief reads with its project first ("<project> · <title>"). It is
 private to that person; Wardby keeps their latest 200 and records an open at
 most once a minute per document. The filters are issue, agent and repository;
 the search matches titles and issues, and a search for an issue key opens the

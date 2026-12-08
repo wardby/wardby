@@ -196,7 +196,7 @@ On a row under Your projects in progress, the row says so in place of who it is 
 
 - The index remembers your tab, search and filters while the browser tab is open. The **Work** crumb or **Back** returns you there. A link that names a tab or search shows what it names.
 - Each list (every tab) and each project view also remembers its own open rows, folded sections and scroll position, so it looks as you left it whenever you come back.
-- **Recently opened by you** lists the last 5 documents you opened. It is private to you: nobody else sees it, and Wardby keeps your latest 200.
+- **Recently opened by you** lists the last 5 documents you opened. A document of work started from a brief reads with its project first (**Gift messages · Critique**), as the Work rows name it. It is private to you: nobody else sees it, and Wardby keeps your latest 200.
 - While something is waiting for you, the page's browser-tab icon carries a gold dot.
 
 ### Teams and deleted agents
