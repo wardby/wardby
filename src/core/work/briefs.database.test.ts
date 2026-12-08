@@ -686,6 +686,8 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     const stoppedProject = await getProject(db, owner, { work: setId });
     expect(stopped.stateLine?.label).toBe(stripEndText(stoppedProject!.strip.stages).text);
     expect(stopped.stateLine?.sentence).not.toContain("The project is done");
+    // And who stopped it and why, as under the project page's strip (#721 R15 1.8).
+    expect(stopped.stateLine?.sentence).toMatch(/Stopped by .+: pausing it\.$/u);
   });
 
   /** get_document over MCP as `principalId`: the JSON result. */

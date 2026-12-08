@@ -17,7 +17,7 @@ import {
   submitForReview,
 } from "./review.js";
 import { createDocument } from "./service.js";
-import { rejectWindowText, STOPPED_RESUME_TEXT } from "../work/state.js";
+import { rejectWindowText, stoppedByText } from "../work/state.js";
 import { reviewJson } from "../../web/api.js";
 import { reviewPayload } from "../../mcp/tools/documents.js";
 
@@ -76,31 +76,40 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await submitForReview(db, cipher, { documentId: id, viewer: asOwner, reviewers: [reviewer] });
       return { id, setId };
     };
-    const stop = (setId: string) => db.documentSet.update({ where: { id: setId }, data: { workState: "stopped" } });
+    const stop = (setId: string) =>
+      db.documentSet.update({
+        where: { id: setId },
+        data: { workState: "stopped", workStateById: owner, workStateReason: "not needed now" },
+      });
 
-    it("stopped work: the view has no force, no submit (Edit reviewers), no reject, and says how to resume", async () => {
+    it("stopped work: the view has no force, no submit (Edit reviewers), no reject, and says who stopped it and why", async () => {
       const d = await inReview();
       await stop(d.setId);
       const view = await getReviewView(db, d.id, asOwner, cipher);
       expect([view.can.force, view.can.submit, view.can.reject]).toEqual([false, false, false]);
-      expect(view.stateLine.sentence).toContain(STOPPED_RESUME_TEXT);
+      // Who stopped it and why, on every page of the project (#721 R15 1.8, D7).
+      const by = /^Stopped by \S+: not needed now\. No one is asked any more/u;
+      expect(view.stateLine.sentence).toMatch(by);
+      expect(stoppedByText("Frank Owner", "not needed now")).toBe("Stopped by Frank Owner: not needed now.");
       // The page and MCP get_document say the same: no promise of a verdict to come.
       const page = reviewJson(view);
       expect(page.reviewers.every((r) => "ended" in r && r.ended === true)).toBe(true);
       const text = String(reviewPayload(view).reviewText);
       expect(text).toContain(": no verdict");
       expect(text).not.toContain("no verdict yet");
-      expect(text).toContain(STOPPED_RESUME_TEXT);
+      expect(text).toContain(view.stateLine.sentence!);
+      // Without a cipher no reason is shown: a reason is never read unredacted.
+      expect((await getReviewView(db, d.id, asOwner)).stateLine.sentence).toMatch(/^Stopped by \S+\. No one/u);
     });
 
     // Critic check G5: done or stopped work offers only what works there: no gate, no Mark replaced, no editing.
-    it("done or stopped work offers no gate toggle and no Mark replaced, says how to resume, and the page locks", async () => {
+    it("done or stopped work offers no gate toggle and no Mark replaced, says no one is asked, and the page locks", async () => {
       for (const state of ["stopped", "completed"] as const) {
         const d = await inReview();
         await db.documentSet.update({ where: { id: d.setId }, data: { workState: state } });
         const view = await getReviewView(db, d.id, asOwner, cipher);
         expect([view.can.gate, view.can.replace]).toEqual([false, false]);
-        expect(view.stateLine.sentence).toContain(STOPPED_RESUME_TEXT);
+        expect(view.stateLine.sentence).toContain("No one is asked any more");
         expect(reviewJson(view).workEnded).toBe(state);
       }
       const open = await inReview();

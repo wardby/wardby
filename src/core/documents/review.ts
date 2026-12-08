@@ -75,6 +75,7 @@ import {
   type StageFromFacts,
   startedNothingNextText,
   rejectWindowText,
+  stoppedByText,
 } from "../work/state.js";
 import { stageFromOf } from "./stage-from.js";
 import { handoffFacts, listedStateFacts } from "./state-facts.js";
@@ -122,6 +123,7 @@ import {
 } from "./review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { changesWaitingDocs } from "./review-round.js";
+import { agentsOfSets, redactReasons } from "../work/park-reason.js";
 
 export type Cipher = Parameters<typeof loadAgentSecretValues>[1];
 type Tx = Prisma.TransactionClient;
@@ -259,6 +261,11 @@ export interface ReviewView {
   state: ReviewState;
   /** Its set's work was stopped or marked done (#721 recovery 4): the state line says so. Absent otherwise. */
   workState?: "stopped" | "completed" | null;
+  /**
+   * Who stopped it or marked it done, and a stop's reason (redacted on read; text, never structure on MCP), for a
+   * member's view (#721 R15 1.8). Absent for a visitor, a redo, and open work.
+   */
+  workEndedBy?: { name: string | null; reason: string | null };
   /** Stopped by a redo (start-over.ts): its stage is being built again from a new version of its brief. */
   workRebuilt?: boolean;
   /**
@@ -2175,11 +2182,18 @@ async function routingView(
   if (handoff?.started && viewer.kind === "principal" && viewer.shareLinkId === undefined) {
     // Loaded here, not at the top: projects.ts reaches this module through the work loader.
     const { getProject, projectOpen } = await import("../work/projects.js");
-    const project = await getProject(db, viewer.principalId, { work: handoff.started.setId });
+    const project = await getProject(db, viewer.principalId, { work: handoff.started.setId }, cipher);
     if (project && !projectOpen(project)) {
       handoff.projectDone = true;
       // The project page's own end words, so the brief says the same end (#721 R15 1.3).
       handoff.projectEnd = stripEndText(project.strip.stages).text;
+      // Who stopped it and why, as under the project page's strip (#721 R15 1.8): its newest stop. The reason was
+      // redacted on read (park-reason.ts); without a cipher it is left out.
+      const stop = project.sets
+        .filter((r) => r.kind === "set" && r.workState === "stopped" && r.workStateReason !== REDO_REASON)
+        .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())[0];
+      const said = stop ? stoppedByText(stop.workStateBy, stop.workStateReason) : null;
+      if (said) handoff.projectStop = said;
     }
   }
   return {
@@ -2653,10 +2667,34 @@ export async function getReviewView(
   const written = await writtenFrom(db, documentId, viewer);
   // Its set's work, when a person ended it (#721 recovery 4).
   const setWork = doc.set
-    ? await db.documentSet.findUnique({ where: { id: doc.set.id }, select: { workState: true, workStateReason: true } })
+    ? await db.documentSet.findUnique({
+        where: { id: doc.set.id },
+        select: { workState: true, workStateReason: true, workStateById: true },
+      })
     : null;
   const endedWork = isEndedWork(setWork?.workState) ? setWork.workState : null;
   const workRebuilt = endedWork === "stopped" && setWork?.workStateReason === REDO_REASON;
+  // Who stopped it and why, on every page of the project (#721 R15 1.8, D7): a member's view only. The reason is
+  // redacted again on read against the set's agents now (park-reason.ts); without a cipher there is none.
+  const workEndedBy =
+    endedWork && !workRebuilt && doc.set && !visitor
+      ? {
+          name: setWork?.workStateById
+            ? ((await principalNames(db, [setWork.workStateById])).get(setWork.workStateById) ?? null)
+            : null,
+          reason:
+            endedWork === "stopped"
+              ? ((
+                  await redactReasons(db, cipher, [
+                    {
+                      text: setWork?.workStateReason ?? null,
+                      agentIds: (await agentsOfSets(db, [doc.set.id])).get(doc.set.id) ?? [],
+                    },
+                  ])
+                )[0] ?? null)
+              : null,
+        }
+      : null;
   const copy = workRebuilt && doc.set ? await rebuiltCopyOf(db, doc.set.id) : null;
   const rebuiltInto =
     copy && (await documentAccess(db, copy.documentId, viewer)) !== "none"
@@ -2811,6 +2849,7 @@ export async function getReviewView(
     myChange,
     stageFrom: !visitor && reviewerViews.some((r) => r.me) ? await stageFromOf(db, documentId, viewer) : null,
     workState: endedWork,
+    ...(workEndedBy ? { workEndedBy } : {}),
     ...(workRebuilt ? { workRebuilt } : {}),
     ...(rebuiltFrom ? { rebuiltFrom } : {}),
     ...(rebuiltInto ? { rebuiltInto } : {}),
@@ -2958,7 +2997,9 @@ export function reviewStateFacts(
     handoff: live?.handoff ?? (view.routing?.handoff ? handoffFacts(view.routing.handoff) : null),
     workState: view.workState ?? null,
     workStateBy:
-      view.workState === "completed" ? (view.events.find((e) => e.kind === "completed")?.actorName ?? null) : null,
+      view.workEndedBy?.name ??
+      (view.workState === "completed" ? (view.events.find((e) => e.kind === "completed")?.actorName ?? null) : null),
+    workStateReason: view.workEndedBy?.reason ?? null,
     rebuilt: view.workRebuilt && view.set?.stage ? { stage: view.set.stage } : null,
     hold: view.hold?.facts ?? null,
     now: view.routing?.now,

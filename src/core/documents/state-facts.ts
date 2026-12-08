@@ -118,6 +118,7 @@ export const handoffFacts = (h: BriefHandoff): NonNullable<StateFacts["handoff"]
   stageStarted: h.started !== null,
   ...(h.projectDone ? { projectDone: true } : {}),
   ...(h.projectDone && h.projectEnd ? { projectEnd: h.projectEnd } : {}),
+  ...(h.projectDone && h.projectStop ? { projectStop: h.projectStop } : {}),
   ...(h.redone ? { redone: h.redone } : {}),
 });
 

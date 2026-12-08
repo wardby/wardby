@@ -11,6 +11,7 @@
 import { markdownToPlainText } from "../../core/documents/plain-text.js";
 import { issueViewTitle, readableSetName } from "../../core/work/stage-title.js";
 import { stripEndText } from "../../core/work/strip.js";
+import { stoppedByText } from "../../core/work/state.js";
 import { REOPEN_PROJECT_TEXT } from "../../core/work/work-state-wording.js";
 import { relativeTime } from "./comments.js";
 import { append, clear, h } from "./dom.js";
@@ -266,6 +267,7 @@ export class WorkProject {
               return h("p", { class: end.ended ? "p-ended muted" : "p-done" }, end.text);
             })()
           : null,
+        p.strip.done ? this.stopLine(p) : null,
       ),
       h("h2", {}, "Work"),
       // Not when the shared words are the page's own title: the heading already says them.
@@ -406,6 +408,19 @@ export class WorkProject {
         : null,
       actions: h("div", { class: "w-actions p-head-actions" }, ...actions),
     };
+  }
+
+  /**
+   * Who stopped the project and why, once, under its strip (#721 R15 1.8, D7): the newest stop of its stages (a redo's
+   * stop is not one). An issue's own stop says it in the issue's flag under the title instead.
+   */
+  private stopLine(p: ProjectDetailView): HTMLElement | null {
+    if (p.issue && p.park?.state) return null;
+    const stops = p.sets
+      .filter((r) => r.kind === "set" && r.workState === "stopped" && !r.rebuiltInto)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const text = stops[0] ? stoppedByText(stops[0].workStateBy, stops[0].workStateReason) : null;
+    return text ? h("p", { class: "muted p-stopped" }, text) : null;
   }
 
   /** An action on the project: a refusal shows in the page's error line, success refetches. */

@@ -734,7 +734,8 @@ round on a pull request linked to it, which the check, reply or skipped round
 says, and a plan ticket build, which posts "did not start (`work_parked`)");
 `resume_stage`; a person's `force_approve_document`, `reject_document` and
 `submit_for_review` (the page offers none of them on such work, and a stopped
-document says "Reopen it from Projects to work on it again."); and a native agent's
+document says who stopped it and why, "Stopped by <name>: <reason>. No one is
+asked any more.", and its banner links **Reopen project**); and a native agent's
 `doc_create`, `doc_publish_version`, `doc_finish`, `doc_set_label`,
 `doc_submit_for_review`, `doc_reply_to_thread`, `doc_resolve_thread`,
 `doc_pin`, `doc_recommend_gate`, `doc_set_gate_tier` and `doc_accept_gate` on
@@ -804,11 +805,13 @@ the target to pass to `complete_work`. Finished work is held like stopped work
 (left out of Waiting for me and Active, listed on the Done tab, new work
 refused with `work_parked`, the router told once per set with a `completed`
 event); its strip marks the stage done, and its documents' state reads
-**Done** with "Wrapped up by <name>. No one is being asked any more." ("…
-No one is being asked any more: open reviews are no longer needed." for a
+**Done** with "Wrapped up by <name>. No one is asked any more." ("…
+No one is asked any more: open reviews are no longer needed." for a
 document whose review was still open; the documents of a stopped stage read
-**Stopped** with the same sentences, without who), followed by "Reopen it from
-Projects to work on it again.". The banner of such a
+**Stopped**, led by who stopped it and why: "Stopped by <name>: <reason>.", the
+reason redacted again on read and left out for a share-link visitor). The
+project page says who stopped it once, under its strip, and a brief whose
+project was stopped ends its line with the same words. The banner of such a
 document shows no "n of m reviewers approved": it no longer waits on them. The
 page of a document in stopped or done work locks its editor ("This work was
 stopped, so it can't be edited." or "marked done", then a **Reopen project**

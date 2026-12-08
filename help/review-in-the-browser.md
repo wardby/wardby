@@ -57,7 +57,7 @@ This is the reviewer's side, in the browser. What the review states mean, and th
 - **Your verdict was refused because a newer version came first**: [document_version_conflict](errors/document-version-conflict.md). The page says so, keeps your typed note, shows what changed and names the new version on the buttons.
 - **No verdict buttons on a force-approved document**: a force approval is final. A writer reopens the document for review. See [document_review_state_invalid](errors/document-review-state-invalid.md).
 - **You can't act as a reviewer**: you need live access, either comment access or a comment share link that is not revoked or expired. See [document_review_forbidden](errors/document-review-forbidden.md).
-- **No buttons on parked, stopped or done work**: nothing is waiting on a verdict (error `work_parked`). A stopped document says "Reopen it from Projects to work on it again."
+- **No buttons on parked, stopped or done work**: nothing is waiting on a verdict (error `work_parked`). A stopped document says who stopped it and why ("Stopped by _name_: _reason_. No one is asked any more.") and its banner links **Reopen project**.
 - **The document is locked**: see [document_locked](errors/document-locked.md) and "Request changes on an approved document" below.
 - **A line in place of the verdict buttons, about an input that changed**: the document is on hold, and its owner decides first. See the help article _On hold_.
 

@@ -110,7 +110,7 @@ On a document with a [review router](route-work-from-reviews.md), the router sta
 
 While the document is in review or has changes requested, the owner or the final approver approves the current version over missing verdicts and requested changes. A note is required, and the history records who was overridden.
 
-**Parked, stopped or done work** offers no Force approve, no **Start review** or reviewer edits, and no Reject: nothing is waiting on a verdict. `force_approve_document`, `submit_for_review` and `reject_document` are refused with `work_parked`. A stopped document says "Reopen it from Projects to work on it again."
+**Parked, stopped or done work** offers no Force approve, no **Start review** or reviewer edits, and no Reject: nothing is waiting on a verdict. `force_approve_document`, `submit_for_review` and `reject_document` are refused with `work_parked`. A stopped document says who stopped it and why ("Stopped by _name_: _reason_. No one is asked any more.") and its banner links **Reopen project**.
 
 ### Change my verdict
 

@@ -238,6 +238,11 @@ export interface WorkRow {
   /** The person's reason, as written (stored redacted): text, so MCP lifts it out of the structure. */
   workStateReason: string | null;
   /**
+   * Who stopped it or marked it done (a name, "you" for the viewer): text, lifted on MCP. "Stopped by <name>: <reason>."
+   * on its project page (#721 R15 1.8). Null while open or parked.
+   */
+  workStateBy: string | null;
+  /**
    * Parked or stopped through its issue: the issue, and the reason as the set stored it (redacted against the set's
    * own agents when the issue was parked; null for a set linked to the issue later, or for a document outside a set,
    * whose agents the issue's reason was never redacted against). Null when parked on its own, or active.
@@ -1351,6 +1356,7 @@ export async function loadWork(
       spotChecks: rowSpotChecks.map((c) => ({ id: c.id, documentId: c.documentId })),
       workState,
       workStateReason: workState ? setReason(set?.id) : null,
+      workStateBy: isEndedWork(workState) && set?.workStateById ? nameOf(set.workStateById) : null,
       ...(redone ? await rebuiltRow(db, set.id, accessViewer(viewer)) : {}),
       parkedWith: parkingIssue
         ? {

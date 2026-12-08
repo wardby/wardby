@@ -1196,7 +1196,10 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         { class: `w-flag w-flag-${row.workState}`, data: { workState: row.workState ?? "" } },
         icon(row.workState === "stopped" ? "stop" : row.workState === "completed" ? "finish" : "park"),
         h("b", {}, parked.head),
-        parked.reason ? h("span", { class: "w-reason" }, ` — ${parked.reason}`) : null,
+        // An ended project's page says the stop reason once, under its strip (#721 R15 1.8): not again on each row.
+        parked.reason && !(ctx.projectReopen && row.workState !== "parked")
+          ? h("span", { class: "w-reason" }, ` — ${parked.reason}`)
+          : null,
       ),
     );
   // Review order (#721 E3): its document was written from another waiting row's, listed first: "Do this after <it>.".

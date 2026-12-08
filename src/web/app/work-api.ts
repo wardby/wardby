@@ -114,6 +114,8 @@ export interface WorkRowView {
   canComplete?: boolean;
   /** With canComplete: the agent still writing a next stage this set's router started (#721 I5). */
   nextStageWriter?: string;
+  /** Who stopped it or marked it done (a name; "you" for the viewer); null while open or parked (#721 R15 1.8). */
+  workStateBy?: string | null;
   /** Its project's last stage still open: its Stop ends the project, and the dialog says so (#721 R15 1.4, D7). */
   stopEndsProject?: true;
   workStateReason: string | null;

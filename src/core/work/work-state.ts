@@ -10,6 +10,7 @@
  * transaction, and the review hooks run once per set with that set's event ids, so the router hears once.
  * Errors are codes. Nothing here logs.
  */
+import { WRAP_UP_STOP_REASON } from "./state.js";
 import type { Prisma, PrismaClient } from "#prisma";
 import { requireWorkWrite, type WorkTarget } from "./issue-links.js";
 import { agentsOfSets, issueAgentIds } from "./park-reason.js";
@@ -481,7 +482,7 @@ export async function rebuiltSetIds(db: PrismaClient, setIds: string[]): Promise
 }
 
 /** The reason a stage stopped by its project's wrap-up records when the person gave none (critic round 10). */
-export const WRAP_UP_STOP_REASON = "Stopped when the project was marked done";
+export { WRAP_UP_STOP_REASON };
 
 /** Document states that still wait on someone: a person's verdict, or a writer (a person or an agent). */
 const OPEN_STATES = ["draft", "in_review", "changes_requested"];

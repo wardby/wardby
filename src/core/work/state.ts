@@ -731,6 +731,8 @@ export interface StateFacts {
      * done, 1 stopped"), so the brief and the project page say one end (#721 R15 1.3).
      */
     projectEnd?: string;
+    /** Who stopped the project and why (stoppedByText), said after the end (#721 R15 1.8). Text only. */
+    projectStop?: string;
     /** Its newest finish redid a stage: that stage, the version it is built from, and whether it is still being built. */
     redone?: { stage: string; version: number; building: boolean };
   } | null;
@@ -738,6 +740,8 @@ export interface StateFacts {
   workState?: "parked" | "stopped" | "completed" | null;
   /** Who marked the work done or stopped it (its newest such event's actor), for "Wrapped up by <name>." (#721 R7-1). */
   workStateBy?: string | null;
+  /** The stop's reason, redacted on read (park-reason.ts): "Stopped by <name>: <reason>." (#721 R15 1.8). Text only. */
+  workStateReason?: string | null;
   /** Stopped so its stage is built again from a new version of its brief (a redo): that stage, whose new copy to use. */
   rebuilt?: { stage: string } | null;
   /** On hold (#721 hold and rerun, documents/hold.ts): an input changed after it was written. In review only. */
@@ -788,9 +792,7 @@ export const projectDoneText = (started: string | null, end: string = "Done"): s
 /** Work a person marked done (#721 recovery 4): distinct from Stopped; Done, the one word for ended work (#721 R7-7). */
 export const COMPLETED_LABEL = WORK_STATE_LABELS.completed;
 /** The sentence of a document whose work was stopped or marked done (#721 recovery 4). */
-export const WORK_ENDED_SENTENCE = "No one is being asked any more.";
-/** How stopped work goes on (#721 R8-3): said on its documents, which offer no review actions while it is stopped. */
-export const STOPPED_RESUME_TEXT = "Reopen it from Projects to work on it again.";
+export const WORK_ENDED_SENTENCE = "No one is asked any more.";
 /** A stage a redo stopped is not reopened: its new copy is the one to work on (critic round 14). */
 export const rebuiltStoppedText = (stage: string): string =>
   `It is being built again from a new version of its brief: work on the new ${stage} instead.`;
@@ -801,11 +803,27 @@ export const rebuiltStoppedText = (stage: string): string =>
 export const rejectWindowText = (nextStage: string): string => `Reject is available until ${nextStage} starts.`;
 /** Work a person marked done (#721 R7-1): who, before WORK_ENDED_SENTENCE. Names only; the reason stays on the event. */
 export const wrappedUpByText = (name: string): string => `Wrapped up by ${name}.`;
+/** The reason a stage stopped by its project's wrap-up records when the person gave none (critic round 10). */
+export const WRAP_UP_STOP_REASON = "Stopped when the project was marked done";
+/**
+ * Who stopped the work, and why (#721 R15 1.8, D7): "Stopped by Frank Owner: not needed now." on every page of the
+ * project. The reason is the person's text, stored redacted and redacted again on read (park-reason.ts): text only,
+ * never structure. Null with neither.
+ */
+export function stoppedByText(name: string | null | undefined, reason: string | null | undefined): string | null {
+  const why = reason?.trim() || null;
+  // The wrap-up's own words when the person gave none: who, after them, never "Stopped by …: Stopped when …".
+  if (why === WRAP_UP_STOP_REASON) return `${WRAP_UP_STOP_REASON}${name ? ` by ${name}` : ""}.`;
+  if (!name && !why) return null;
+  const head = name ? `Stopped by ${name}` : "Stopped";
+  if (!why) return `${head}.`;
+  return `${head}: ${/[.!?]$/.test(why) ? why : `${why}.`}`;
+}
 /**
  * The same, for a document whose review was still open when its work ended (#721 R6-4): its reviewers read on the
  * document that their review is no longer needed.
  */
-export const WORK_ENDED_REVIEW_SENTENCE = "No one is being asked any more: open reviews are no longer needed.";
+export const WORK_ENDED_REVIEW_SENTENCE = "No one is asked any more: open reviews are no longer needed.";
 
 /** "started 2 min ago" / "started just now" / "started 3 h ago". */
 export function startedAgoText(startedAt: Date, now: Date = new Date()): string {
@@ -977,15 +995,13 @@ export function documentStateLine(f: StateFacts): StateLine {
     f.state === "in_review" || f.state === "changes_requested" ? WORK_ENDED_REVIEW_SENTENCE : WORK_ENDED_SENTENCE;
   // Said how it ended (#721 R7-1): who wrapped it up, never a count of approvals it no longer waits for.
   if (f.workState === "completed")
-    return line(
-      COMPLETED_LABEL,
-      `${f.workStateBy ? `${wrappedUpByText(f.workStateBy)} ` : ""}${ended} ${STOPPED_RESUME_TEXT}`,
-    );
-  if (f.workState === "stopped")
-    return line(
-      WORK_STATE_LABELS.stopped,
-      `${ended} ${f.rebuilt ? rebuiltStoppedText(f.rebuilt.stage) : STOPPED_RESUME_TEXT}`,
-    );
+    return line(COMPLETED_LABEL, `${f.workStateBy ? `${wrappedUpByText(f.workStateBy)} ` : ""}${ended}`);
+  // Who stopped it and why, then that no one is asked (#721 R15 1.8): the page's notice links Reopen project.
+  if (f.workState === "stopped") {
+    if (f.rebuilt) return line(WORK_STATE_LABELS.stopped, `${ended} ${rebuiltStoppedText(f.rebuilt.stage)}`);
+    const by = stoppedByText(f.workStateBy, f.workStateReason);
+    return line(WORK_STATE_LABELS.stopped, `${by ? `${by} ` : ""}${ended}`);
+  }
   if (f.workState) return line(WORK_STATE_LABELS[f.workState], null);
 
   // On hold: its owner decides (rewrite, or review as is); while its agent rewrites it, that is what happens now. The
@@ -1003,7 +1019,8 @@ export function documentStateLine(f: StateFacts): StateLine {
   if (f.state === "finished" && f.handoff) {
     if (f.handoff.projectDone) {
       const end = f.handoff.projectEnd ?? "Done";
-      return line(end, projectDoneText(f.handoff.started, end));
+      const stop = f.handoff.projectStop ? ` ${f.handoff.projectStop}` : "";
+      return line(end, `${projectDoneText(f.handoff.started, end)}${stop}`);
     }
     const r = f.handoff.redone;
     if (r) return line(redoneStageLabel(r.stage, r.building), redoneStageText(r.stage, r.version, r.building));

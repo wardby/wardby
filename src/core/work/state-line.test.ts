@@ -133,23 +133,31 @@ const TABLE: [string, StateFacts, string, string | null][] = [
   ["real replacement", { state: "replaced", replacedByTitle: "v2 doc" }, "Done · Replaced by v2 doc", null],
   ["accepted", { state: "approved" }, "Done · Accepted", null],
   ["parked", { state: "in_review", workState: "parked" }, "Parked", null],
+  ["completed", { state: "approved", workState: "completed" }, "Done", "No one is asked any more."],
+  ["stopped", { state: "approved", workState: "stopped" }, "Stopped", "No one is asked any more."],
   [
-    "completed",
-    { state: "approved", workState: "completed" },
-    "Done",
-    "No one is being asked any more. Reopen it from Projects to work on it again.",
+    "stopped by a person, with their reason (#721 R15 1.8, D7)",
+    { state: "approved", workState: "stopped", workStateBy: "Frank Owner", workStateReason: "not needed now" },
+    "Stopped",
+    "Stopped by Frank Owner: not needed now. No one is asked any more.",
   ],
   [
-    "stopped",
-    { state: "approved", workState: "stopped" },
+    "stopped while its review was open, the reason ending in its own full stop",
+    { state: "in_review", workState: "stopped", workStateBy: "Frank Owner", workStateReason: "Scope changed." },
     "Stopped",
-    "No one is being asked any more. Reopen it from Projects to work on it again.",
+    "Stopped by Frank Owner: Scope changed. No one is asked any more: open reviews are no longer needed.",
+  ],
+  [
+    "wrapped up by a person",
+    { state: "approved", workState: "completed", workStateBy: "Frank Owner" },
+    "Done",
+    "Wrapped up by Frank Owner. No one is asked any more.",
   ],
   [
     "stopped so the stage is built again from a new version of its brief (critic round 14)",
     { state: "in_review", workState: "stopped", rebuilt: { stage: "Critique" } },
     "Stopped",
-    "No one is being asked any more: open reviews are no longer needed. It is being built again from a new version of its brief: work on the new Critique instead.",
+    "No one is asked any more: open reviews are no longer needed. It is being built again from a new version of its brief: work on the new Critique instead.",
   ],
   [
     "with a next stage declared, nothing happening",
@@ -283,5 +291,36 @@ describe("a brief whose project ended reads the project's own end (#721 R15 1.3)
       label: "Stopped",
       sentence: "It started the Directions. The project was stopped: nothing more starts from it.",
     });
+  });
+
+  it("then says who stopped it and why, as the project page does (#721 R15 1.8)", () => {
+    const line = documentStateLine({
+      state: "finished",
+      handoff: {
+        router: "feature-router",
+        started: "Directions",
+        stageStarted: true,
+        projectDone: true,
+        projectEnd: "Stopped",
+        projectStop: "Stopped by Frank Owner: not needed now.",
+      },
+    });
+    expect(line.sentence).toBe(
+      "It started the Directions. The project was stopped: nothing more starts from it. Stopped by Frank Owner: not needed now.",
+    );
+  });
+});
+
+describe("who stopped the work, and why (#721 R15 1.8)", () => {
+  it("names the person and the reason; the wrap-up's own reason reads as one sentence", async () => {
+    const { stoppedByText, WRAP_UP_STOP_REASON } = await import("./state.js");
+    expect(stoppedByText("Frank Owner", "not needed")).toBe("Stopped by Frank Owner: not needed.");
+    expect(stoppedByText("Frank Owner", "Why now?")).toBe("Stopped by Frank Owner: Why now?");
+    expect(stoppedByText("Frank Owner", null)).toBe("Stopped by Frank Owner.");
+    expect(stoppedByText(null, "not needed")).toBe("Stopped: not needed.");
+    expect(stoppedByText(null, null)).toBeNull();
+    expect(stoppedByText("Frank Owner", WRAP_UP_STOP_REASON)).toBe(
+      "Stopped when the project was marked done by Frank Owner.",
+    );
   });
 });

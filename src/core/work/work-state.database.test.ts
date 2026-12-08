@@ -12,6 +12,8 @@ import { handleDocumentTool } from "../document-tools.js";
 import type { Viewer } from "../documents/access.js";
 import { setReviewActionHook } from "../documents/review-hooks.js";
 import { getReviewView, submitForReview } from "../documents/review.js";
+import { reviewPayload } from "../../mcp/tools/documents.js";
+import { createShareLink, registerGuest } from "../documents/share-links.js";
 import { finishDocument } from "../documents/finish.js";
 import { listedStateLabels } from "../documents/state-facts.js";
 import { createDocument } from "../documents/service.js";
@@ -584,6 +586,29 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     await db.agent.deleteMany({ where: { id: { in: extraAgents } } });
   });
 
+  it("a stop's reason on its documents is redacted again on read, and never reaches a share link (#721 R15 1.8)", async () => {
+    const holder = await agentWithSecret("stopreason");
+    const setId = await nativeSet();
+    const id = await doc(setId);
+    // A document of an agent holding a secret joins the set after the stop was written: the stored reason was never
+    // redacted against it, so the read must redact it.
+    await db.document.update({ where: { id }, data: { agentId: holder.id } });
+    await db.documentSet.update({
+      where: { id: setId },
+      data: { workState: "stopped", workStateById: owner.id, workStateReason: `wrong key ${holder.value} used` },
+    });
+    const view = await getReviewView(db, id, person(), cipher);
+    expect(view.stateLine.sentence).toMatch(/^Stopped by .+: wrong key .+ used\. No one is asked any more\.$/u);
+    expect(JSON.stringify(view)).not.toContain(holder.value);
+    expect(String(reviewPayload(view).reviewText)).not.toContain(holder.value);
+    // A share-link visitor reads that it was stopped, never who stopped it or why.
+    const link = await createShareLink(db, { documentId: id, viewer: person(), permission: "view" });
+    const { guestId } = await registerGuest(db, { shareLinkId: link.id, name: "Gwen" });
+    const guest: Viewer = { kind: "guest", guestId, shareLinkId: link.id, permission: "view" };
+    const asGuest = await getReviewView(db, id, guest, cipher);
+    expect(asGuest.stateLine.sentence).toBe("No one is asked any more.");
+  });
+
   it("combined queue jobs: park and stop are never combined with other actions", async () => {
     const started: Parameters<StartRouter>[0][] = [];
     const startRouter: StartRouter = async (input) => {
@@ -1075,9 +1100,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     // Who wrapped it up (#721 R7-1), then that no one is asked.
     expect(view.stateLine).toMatchObject({
       label: "Done",
-      sentence: expect.stringMatching(
-        /^Wrapped up by .+\. No one is being asked any more\. Reopen it from Projects to work on it again\.$/u,
-      ),
+      sentence: expect.stringMatching(/^Wrapped up by .+\. No one is asked any more\.$/u),
     });
     expect((await listedStateLabels(db, [{ id, setId, state: "finished" }])).get(id)).toBe("Done");
     // Out of Active and Waiting for me.
@@ -1168,9 +1191,10 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     // Its review was open: its reviewers read that their review is no longer needed (#721 R6-4).
     expect(view.stateLine).toMatchObject({
       label: "Stopped",
-      // Stopped, not done (#721 R8-3): it says how to resume.
-      sentence:
-        "No one is being asked any more: open reviews are no longer needed. Reopen it from Projects to work on it again.",
+      // Stopped, not done (#721 R8-3): who stopped it and why, on every page of the project (#721 R15 1.8).
+      sentence: expect.stringMatching(
+        /^Stopped by .+: wrong brief\. No one is asked any more: open reviews are no longer needed\.$/u,
+      ),
     });
     expect((await listedStateLabels(db, [{ id, setId, state: "in_review" }])).get(id)).toBe("Stopped");
   });

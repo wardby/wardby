@@ -16,7 +16,7 @@ import { listWork, type WorkList } from "./rows.js";
 import { completionBlockers, setWorkState, stageUnfinished, WRAP_UP_STOP_REASON } from "./work-state.js";
 import { runFailed } from "./run-failed.js";
 import { closedReviewText } from "./waiting-summary-text.js";
-import { STOPPED_RESUME_TEXT, WORK_ENDED_REVIEW_SENTENCE } from "./state.js";
+import { WORK_ENDED_REVIEW_SENTENCE } from "./state.js";
 import { stripEndText } from "./strip.js";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
@@ -163,9 +163,10 @@ describe.skipIf(!process.env.DATABASE_URL)("Mark project done wraps up (database
     expect(await workState(done)).toBe("completed");
     expect(await workState(open)).toBe("stopped");
     const view = await getReviewView(db, critique, person(), cipher);
-    // A document still in review says its open reviews are no longer needed (#721 R6-4), and how to resume.
+    // A document still in review says who ended it (#721 R15 1.8) and that its open reviews are no longer needed (R6-4).
     expect(view.stateLine?.label).toBe("Stopped");
-    expect(view.stateLine?.sentence?.endsWith(`${WORK_ENDED_REVIEW_SENTENCE} ${STOPPED_RESUME_TEXT}`)).toBe(true);
+    expect(view.stateLine?.sentence).toMatch(/^Stopped when the project was marked done by .+\. /u);
+    expect(view.stateLine?.sentence?.endsWith(WORK_ENDED_REVIEW_SENTENCE)).toBe(true);
     expect((await db.documentSet.findUniqueOrThrow({ where: { id: open } })).workStateReason).toBe(WRAP_UP_STOP_REASON);
     const after = (await listWork(db, riley, { tab: "waiting", cipher })) as WorkList;
     expect(after.rows.some((r) => r.id === open)).toBe(false);

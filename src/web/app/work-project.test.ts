@@ -196,6 +196,39 @@ describe("the project page's Status and Pinned sections", () => {
     expect(await line(["done", "stopped", "stopped"])).toBe("Ended · 1 done, 2 stopped");
   });
 
+  it("an ended project says who stopped it and why once, under its strip; its rows don't repeat it (#721 R15 1.8)", async () => {
+    const stage = (label: string, mark: "done" | "stopped") => ({
+      label,
+      mark,
+      sub: "",
+      here: false,
+      href: null,
+      setId: label,
+      working: null,
+    });
+    const el = await draw(
+      project({
+        issue: null,
+        park: null,
+        canReopen: true,
+        strip: { stages: [stage("a", "done"), stage("b", "stopped")], children: [], done: true, here: null },
+        sets: [
+          setRow("a", "Directions"),
+          setRow("b", "Critique", {
+            workState: "stopped",
+            workStateReason: "not needed now",
+            workStateBy: "Frank Owner",
+          }),
+        ],
+      }),
+    );
+    expect(el.querySelector(".p-strip .p-stopped")?.textContent).toBe("Stopped by Frank Owner: not needed now.");
+    expect(el.querySelector(".w-flag-stopped")?.textContent).toBe("Stopped");
+    // One reopen: the title row's Reopen project, none on the stage row.
+    expect(el.querySelector('[data-focus-key="chain-reopen"]')?.textContent).toBe("Reopen project");
+    expect([...el.querySelectorAll(".rows button")].map((b) => b.textContent)).not.toContain("Reopen");
+  });
+
   it("shows the issue's Park, Stop and Unpark only to someone who may use them (#721)", async () => {
     const open = await draw(project({ park: { workItemId: "w1", state: null, reason: null, canChange: false } }));
     expect(open.querySelector('[data-focus-key^="issue-"]')).toBeNull();

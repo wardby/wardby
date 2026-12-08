@@ -744,6 +744,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
     })(),
     workState: r.row.workState,
     workStateReason: r.row.workStateReason,
+    workStateBy: r.row.workStateBy,
     parkedWith: r.row.parkedWith,
     gate: false,
     gateTier: null,
