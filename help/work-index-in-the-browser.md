@@ -162,7 +162,7 @@ On a row under Your projects in progress, the row says so in place of who it is 
 - Each row shows the document, its set, **You approved vN** or **You requested changes on vN**, and the other reviewers (**_reviewer C_ requested changes · waiting for _reviewer B_**).
 - Reviewers who still owe a verdict are named, share-link guests included (**Gwen (guest)**).
 - Once every verdict is in on a routed document, and until its router has acted on the last one, it adds **<router> decides what comes next.** In the minute after the last verdict, before the router starts: **<router> starts in about a minute.**
-- Then **Usually next in this loop: Critique.** when its router declares a later stage.
+- Then **Usually next in this loop: Critique.** when its router declares a later stage, never on a row that was sent back (a request for changes always brings it back for a new version).
 - While an agent is at work on its set (its router deciding, or the agent it started), the row says that instead of the other reviewers' verdicts, in the same words as Your projects in progress.
 - It leaves when the document gets an outcome. What the router starts next arrives in your list as usual.
 

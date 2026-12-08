@@ -50,6 +50,7 @@ The banner and the badge read one of these, then any loop label (`Finished by au
 | **Working**                             | A draft: not in review. Publishing a new version of a finished document puts it back here.                     |
 | **Waiting**                             | In review: waiting for the reviewers' verdicts.                                                                |
 | **In review · 1 of 3 verdicts in**      | In review, on a document with a review router. It counts verdicts, then reads **In review · all verdicts in**. |
+| **Approved**                            | Approved; its reviewers can still change their verdicts until the next stage starts.                           |
 | **Done · Accepted**                     | Approved, and locked.                                                                                          |
 | **Done · Declined** (or **Not chosen**) | Rejected, and out of its set. **Not chosen** when another option was chosen.                                   |
 | **Finished by author**                  | You marked it finished. Nothing waits on it.                                                                   |

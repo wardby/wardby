@@ -34,7 +34,6 @@ import {
   reviewedApproved,
   reviewerMayUnlock,
   changeWindowOpen,
-  APPROVED_CHANGE_WINDOW_TEXT,
   lockBannerText,
   lockWord,
   badgeText,
@@ -621,12 +620,12 @@ describe("lockBannerText", () => {
     expect(
       changeWindowOpen({ ...base, routing: { lastVerdict: { settling: false, mine: true } } } as typeof base),
     ).toBe(false);
+    // The last stage too: its verdicts can change for that minute (SC7).
     expect(
       changeWindowOpen({ ...base, routing: { lastStage: true, lastVerdict: { settling: true } } } as typeof base),
-    ).toBe(false);
+    ).toBe(true);
     expect(changeWindowOpen({ ...base, forced: {} } as typeof base)).toBe(false);
     expect(changeWindowOpen({ ...base, can: { review: false, reopen: false } } as typeof base)).toBe(false);
-    expect(APPROVED_CHANGE_WINDOW_TEXT).toBe("Approved · you can change this until the next stage starts.");
     const b = lockBannerText({
       state: "approved",
       version: 5,

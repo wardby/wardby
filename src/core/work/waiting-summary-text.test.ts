@@ -9,6 +9,7 @@ import {
   othersStateText,
   waitingSummaryText,
 } from "./waiting-summary-text.js";
+import { usuallyNextText } from "./state.js";
 
 const now = new Date("2026-12-05T12:00:00Z");
 const ago = (ms: number) => new Date(now.getTime() - ms);
@@ -100,6 +101,16 @@ describe("Waiting for others' rows", () => {
     expect(othersNextText(row({ router: "feature-router" }))).toBe("feature-router decides what comes next.");
     expect(othersNextText(row({ router: "feature-router", waitingFor: ["Priya"] }))).toBe("");
     expect(othersNextText(row())).toBe("");
+  });
+
+  it("never says what usually comes next on a row that was sent back (P2, SC7)", () => {
+    expect(othersNextText(row({ usuallyNext: "Critique" }))).toContain(usuallyNextText("Critique"));
+    expect(othersNextText(row({ usuallyNext: "Critique", requestedBy: ["Lee Reviewer"] }))).not.toContain(
+      "Usually next",
+    );
+    expect(othersNextText(row({ usuallyNext: "Critique", verdict: "changes_requested" }))).not.toContain(
+      "Usually next",
+    );
   });
 });
 

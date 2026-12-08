@@ -21,6 +21,7 @@ import { carriedInto } from "./carried.js";
 import { draftPartOf, partOfTitle } from "./draft-part-of.js";
 import { changesWaitingDocs } from "./review-round.js";
 import { isEndedWork, isReviewState, reviewerCounts } from "./review-state.js";
+import { SETTLING } from "../review-routing/settle.js";
 import { documentRouter } from "../review-routing/lineage.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { workingOnSets, type WorkingMark } from "../work/working.js";
@@ -81,6 +82,12 @@ export async function listedStateFacts(
           .map((x) => [x.id, x.workState as "stopped" | "completed"])
       : [],
   );
+  // The change window (#721 R15 2.2): an approved document whose last verdict's router waits out its settle minute
+  // reads Approved on every list, as on its page (review.ts reviewStateFacts).
+  const windowOf = await changeWindows(
+    db,
+    docs.filter((d) => d.state === "approved"),
+  );
   // On hold (#721 hold and rerun, hold.ts): lists know no viewer, so the facts carry no titles or names.
   const holds = await documentHolds(
     db,
@@ -90,6 +97,8 @@ export async function listedStateFacts(
     const f = out.get(d.id)!;
     const hold = holds.get(d.id);
     if (hold) f.hold = await holdFacts(db, hold, null);
+    const window = windowOf.get(d.id);
+    if (window) f.changeWindow = window;
     if (changesWaiting.has(d.id)) f.changesWaiting = true;
     if (carried.has(d.id)) {
       f.carried = true;
@@ -112,6 +121,61 @@ export async function listedStateFacts(
         f.withAgent = named;
       if (kind === "next") f.nextAgent = { ...named, stage: null };
     }
+  }
+  return out;
+}
+
+/**
+ * The approved documents among `docs` in their change window (#721 R15 2.2): a settling job of the document or its set
+ * (settle.ts), not force- or agent-approved. "last_stage" when the set's stage is its router's declared last.
+ */
+async function changeWindows(
+  db: PrismaClient,
+  docs: readonly Doc[],
+): Promise<Map<string, "next_stage" | "last_stage">> {
+  const out = new Map<string, "next_stage" | "last_stage">();
+  if (docs.length === 0) return out;
+  const setIds = [...new Set(docs.flatMap((d) => (d.setId ? [d.setId] : [])))];
+  const jobs = await db.reviewJob.findMany({
+    where: {
+      outcome: SETTLING,
+      OR: [{ documentId: { in: docs.map((d) => d.id) } }, ...(setIds.length ? [{ setId: { in: setIds } }] : [])],
+    },
+    select: { documentId: true, setId: true },
+  });
+  if (jobs.length === 0) return out;
+  // Force- or agent-approved: its newest closing event is not a reviewers' approval, so nothing can change it.
+  const closes = await db.documentReviewEvent.findMany({
+    where: {
+      documentId: { in: docs.map((d) => d.id) },
+      kind: { in: ["approved", "force_approved", "agent_accepted"] },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { documentId: true, kind: true },
+  });
+  const newestClose = new Map<string, string>();
+  for (const e of closes) if (!newestClose.has(e.documentId)) newestClose.set(e.documentId, e.kind);
+  const forced = new Set([...newestClose].filter(([, k]) => k !== "approved").map(([id]) => id));
+  const sets = setIds.length
+    ? await db.documentSet.findMany({
+        where: { id: { in: setIds } },
+        select: { id: true, stage: true, routerAgent: { select: { loopStages: true } } },
+      })
+    : [];
+  const last = new Set(
+    sets
+      .filter((x) => {
+        const loop = Array.isArray(x.routerAgent?.loopStages)
+          ? (x.routerAgent.loopStages as unknown[]).filter((y): y is string => typeof y === "string")
+          : [];
+        return loop.length > 0 && x.stage !== null && nextLoopStage(loop, x.stage) === null;
+      })
+      .map((x) => x.id),
+  );
+  for (const d of docs) {
+    if (forced.has(d.id)) continue;
+    if (!jobs.some((j) => j.documentId === d.id || (d.setId !== null && j.setId === d.setId))) continue;
+    out.set(d.id, d.setId && last.has(d.setId) ? "last_stage" : "next_stage");
   }
   return out;
 }

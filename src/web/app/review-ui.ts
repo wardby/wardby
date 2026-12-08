@@ -82,6 +82,7 @@ import {
   dependentHoldText,
   routerDecidingNowText,
   stateTone,
+  CHANGE_WINDOW_LABEL,
 } from "../../core/work/state.js";
 import {
   ADD_TO_BRIEF_TEXT,
@@ -144,7 +145,7 @@ import {
   showAllReviewersText,
   redoAskedText,
   ASK_TO_UNLOCK_BELOW,
-  APPROVED_CHANGE_WINDOW_TEXT,
+  approvedChangeWindowText,
   changeWindowOpen,
   reviewerMayUnlock,
   askToReopen,
@@ -437,6 +438,7 @@ export class ReviewPanel {
       acceptedByAgent: r.acceptedByAgent ?? null,
       reviewerMayUnlock: reviewerMayUnlock(r),
       changeWindowOpen: changeWindowOpen(r),
+      lastStage: r.routing?.lastStage === true,
       replacedBy: r.state === "replaced" ? (r.replacedBy ?? null) : null,
       ...(r.workEnded ? { workEnded: r.workEnded } : {}),
       ...(r.workRebuilt ? { rebuilt: true } : {}),
@@ -1337,7 +1339,7 @@ export class ReviewPanel {
           text(
             // While the change window is open (#721 R15 2.2): changeable, never "locked" beside "You can change this".
             changeWindowOpen(r)
-              ? APPROVED_CHANGE_WINDOW_TEXT
+              ? approvedChangeWindowText(r)
               : can.reopen
                 ? "Nothing to do here."
                 : reviewerMayUnlock(r)
@@ -1345,7 +1347,8 @@ export class ReviewPanel {
                   : ASK_TO_REOPEN,
           ),
         );
-        return card("done", "Accepted", ...lines);
+        // While its verdicts can still change, the card's title says Approved, as the pill does (#721 R15 2.2).
+        return card("done", changeWindowOpen(r) ? CHANGE_WINDOW_LABEL : "Accepted", ...lines);
       }
       case "finished": {
         const by = r.events.find((e) => e.kind === "finished");

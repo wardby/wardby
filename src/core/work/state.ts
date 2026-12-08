@@ -713,6 +713,11 @@ export interface StateFacts {
   /** The router's declared stage after this document's own (loopStages): "Usually next in this loop: <stage>." */
   usuallyNext?: string | null;
   /**
+   * An approved document whose last verdict's router has not started yet (the settle minute): its reviewers can still
+   * change their verdicts (#721 R15 2.2). "last_stage": the loop's last stage, with no next stage to wait for.
+   */
+  changeWindow?: "next_stage" | "last_stage" | null;
+  /**
    * A finished brief handed to its router (#721 proposal 1): `started` is the first stage's label once a stage was
    * started from it; `nothing` when the router ran and started no agent.
    */
@@ -990,6 +995,25 @@ export const handoffStoppedText = (stopped: number, notStopped: number): string 
  */
 export const usuallyNextText = (stage: string): string => `Usually next in this loop: ${stage}.`;
 
+/**
+ * Whether a next stage can still follow this document (#721 R15 SC7): the one fact every "next stage" phrase and
+ * "Usually next" is gated on. Not on the loop's last stage, not after a request for changes (it is always sent back for
+ * a new version, R8-5), not once its work or its project ended.
+ */
+export function nextStageExpected(i: {
+  lastStage?: boolean;
+  changesRequested?: boolean;
+  workState?: string | null;
+  projectEnded?: boolean;
+}): boolean {
+  return !i.lastStage && !i.changesRequested && !i.workState && !i.projectEnded;
+}
+
+/** The change window's line (#721 R15 2.2): approved, and until when its verdicts can still change. */
+export const changeWindowText = (lastStage: boolean): string =>
+  `Approved · you can change this ${lastStage ? "for about a minute" : "until the next stage starts"}.`;
+export const CHANGE_WINDOW_LABEL = "Approved";
+
 /** A state line's colour from its stored state and outcome (the branches below override it where the facts say more). */
 function baseTone(f: StateFacts, out: StateLine["outcome"]): StateTone {
   if (out === "carried") return "approved";
@@ -1032,7 +1056,11 @@ export function documentStateLine(f: StateFacts): StateLine {
     super: sup,
     outcome: out,
   });
-  const next = f.usuallyNext ? usuallyNextText(f.usuallyNext) : null;
+  // "Usually next" only while a next stage can follow (SC7): never on a send-back (P2) or ended work.
+  const next =
+    f.usuallyNext && nextStageExpected({ changesRequested: f.state === "changes_requested", workState: f.workState })
+      ? usuallyNextText(f.usuallyNext)
+      : null;
 
   // Ended work (#721 recovery 4): its documents say so, and that no one is asked any more. The loop's label is left off
   // (#721 R15 1.9): a draft of a stopped stage never reads "Stopped · carried into critique".
@@ -1053,6 +1081,13 @@ export function documentStateLine(f: StateFacts): StateLine {
     return endedLine(WORK_STATE_LABELS.stopped, `${by ? `${by} ` : ""}${ended}`);
   }
   if (f.workState) return line(WORK_STATE_LABELS[f.workState], null, "ended");
+
+  // The change window (#721 R15 2.2): approved, its verdicts can still change; the pill never reads locked meanwhile.
+  if (f.state === "approved" && f.changeWindow)
+    return {
+      ...line(CHANGE_WINDOW_LABEL, changeWindowText(f.changeWindow === "last_stage"), "approved"),
+      label: CHANGE_WINDOW_LABEL,
+    };
 
   // On hold: its owner decides (rewrite, or review as is); while its agent rewrites it, that is what happens now. The
   // hold is only computed for a document in review, or a routed send-back whose round is open (hold.ts).
@@ -1646,7 +1681,9 @@ export function verdictChangeText(i: {
   lastStage?: boolean;
 }): string | null {
   if (i.forced) return VERDICT_FINAL_TEXT;
-  if (i.started || i.lastStage) return null;
+  if (i.started) return null;
+  // The last stage has no next stage: its verdicts change only in the minute before its router starts (#721 R15 SC7).
+  if (i.lastStage) return "You can change this for about a minute.";
   if (!i.router && i.inLoop === false) return VERDICT_CHANGE_ANY_TIME_TEXT;
   return verdictChangeUntilText(i.router);
 }

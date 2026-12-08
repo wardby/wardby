@@ -351,7 +351,9 @@ describe("the loop's last stage promises no window to the next stage (#721 R15 1
   it("says no 'until the next stage starts' under a verdict on the last stage", async () => {
     const { verdictChangeText } = await import("./state.js");
     expect(verdictChangeText({ router, started: false, forced: false, inLoop: true })).toContain("next stage");
-    expect(verdictChangeText({ router, started: false, forced: false, inLoop: true, lastStage: true })).toBeNull();
+    expect(verdictChangeText({ router, started: false, forced: false, inLoop: true, lastStage: true })).toBe(
+      "You can change this for about a minute.",
+    );
   });
 });
 
@@ -391,5 +393,36 @@ describe("the state line carries its tone, from the facts, never from its words 
     expect(ended("ended", "Ended · 1 done, 1 stopped").tone).toBe("ended");
     // The sentence follows the kind, not the words: a renamed end keeps its meaning.
     expect(ended("stopped", "Halted").sentence).toContain("The project was stopped");
+  });
+});
+
+describe("is a next stage possible: one fact (#721 R15 SC7), and the change window on the pill (2.2)", () => {
+  it("no next stage on the last stage, a send-back, ended work or an ended project", async () => {
+    const { nextStageExpected } = await import("./state.js");
+    expect(nextStageExpected({})).toBe(true);
+    expect(nextStageExpected({ lastStage: true })).toBe(false);
+    expect(nextStageExpected({ changesRequested: true })).toBe(false);
+    expect(nextStageExpected({ workState: "stopped" })).toBe(false);
+    expect(nextStageExpected({ projectEnded: true })).toBe(false);
+  });
+  it("a sent-back document never says what usually comes next (P2)", () => {
+    const line = documentStateLine({ state: "changes_requested", usuallyNext: "Critique" });
+    expect(line.sentence ?? "").not.toMatch(/Usually next/u);
+    expect(documentStateLine({ state: "draft", usuallyNext: "Critique" }).sentence).toMatch(/Usually next/u);
+  });
+  it("while the change window is open the pill reads Approved and says until when, never locked", async () => {
+    const { changeWindowText } = await import("./state.js");
+    const open = documentStateLine({ state: "approved", changeWindow: "next_stage" });
+    expect(open).toMatchObject({ label: "Approved", tone: "approved" });
+    expect(open.sentence).toBe(changeWindowText(false));
+    expect(changeWindowText(false)).toBe("Approved · you can change this until the next stage starts.");
+    // The last stage has no next stage: the verdict can still change for the minute before its router starts.
+    expect(documentStateLine({ state: "approved", changeWindow: "last_stage" }).sentence).toBe(
+      "Approved · you can change this for about a minute.",
+    );
+    // Ended work outranks it.
+    expect(documentStateLine({ state: "approved", changeWindow: "next_stage", workState: "stopped" }).label).toBe(
+      "Stopped",
+    );
   });
 });

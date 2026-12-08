@@ -18,6 +18,7 @@ import {
   routerDecidingNowText,
   routerStartsSoonText,
   usuallyNextText,
+  nextStageExpected,
   NOTHING_NEEDED_FROM_YOU_TEXT,
   YOUR_BRIEF_LEAD,
   YOUR_FEATURES_HEADING,
@@ -379,7 +380,8 @@ export const myVerdictText = (verdict: ReviewedByMe["verdict"], version: number)
 type Others = Pick<
   ReviewedByMe,
   "approvedBy" | "requestedBy" | "waitingFor" | "router" | "routerStartsSoon" | "usuallyNext"
->;
+> &
+  Partial<Pick<ReviewedByMe, "verdict">>;
 
 export function othersStateText(r: Others): string {
   return [
@@ -401,7 +403,11 @@ export const othersNextText = (r: Others): string =>
         : `${r.router} decides what comes next.`
       : "",
     // The same line as the review panel and review_document's result (#721 change 7 item 7).
-    r.usuallyNext ? usuallyNextText(r.usuallyNext) : "",
+    // Only while a next stage can follow (SC7): never on a row that was sent back (P2).
+    r.usuallyNext &&
+    nextStageExpected({ changesRequested: r.requestedBy.length > 0 || r.verdict === "changes_requested" })
+      ? usuallyNextText(r.usuallyNext)
+      : "",
   ]
     .filter(Boolean)
     .join(" ");

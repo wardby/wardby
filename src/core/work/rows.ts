@@ -23,6 +23,7 @@ import { lateVerdictAsks } from "./late-verdicts.js";
 import { heldAsks } from "./held.js";
 import { documentHolds } from "../documents/hold.js";
 import { usuallyNextOfSets } from "../documents/state-facts.js";
+import { nextStageExpected } from "./state.js";
 import {
   type HeldAsk,
   landsOnWaiting,
@@ -318,7 +319,12 @@ async function waitingSummary(
   const reviewed = reviewedRows
     .flatMap((l) => {
       const next = l.setId ? (usuallyNext.get(l.setId) ?? null) : null;
-      return l.reviewedByMe.map((r) => (next ? { ...r, usuallyNext: next } : r));
+      // Only while a next stage can follow (SC7): never on a row that was sent back (P2).
+      return l.reviewedByMe.map((r) =>
+        next && nextStageExpected({ changesRequested: r.requestedBy.length > 0 || r.verdict === "changes_requested" })
+          ? { ...r, usuallyNext: next }
+          : r,
+      );
     })
     .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.documentId.localeCompare(b.documentId));
   return {

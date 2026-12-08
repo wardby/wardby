@@ -2979,6 +2979,12 @@ export function reviewStateFacts(
     nextAgent: live?.nextAgent ? { ...live.nextAgent, stage: live.nextAgent.stage ?? null } : null,
     decision: live?.decision ?? view.routing?.jobs.find((j) => j.decision)?.decision ?? null,
     usuallyNext: live?.usuallyNext ?? view.routing?.usuallyNext ?? null,
+    changeWindow:
+      view.state === "approved" && !view.forced && !view.acceptedByAgent && view.routing?.lastVerdict?.settling === true
+        ? view.routing.lastStage
+          ? "last_stage"
+          : "next_stage"
+        : null,
     handoff: live?.handoff ?? (view.routing?.handoff ? handoffFacts(view.routing.handoff) : null),
     workState: view.workState ?? null,
     workStateBy:

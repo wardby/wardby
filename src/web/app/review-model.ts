@@ -4,7 +4,7 @@ import {
   namesText,
   REVIEW_AS_IS_EVENT_TEXT,
   REWRITE_EVENT_TEXT,
-  verdictWord,
+  changeWindowText,
 } from "../../core/work/state.js";
 import { NO_VERDICT_ENDED_TEXT } from "../../core/documents/reviewer-chip.js";
 import { optionFamily, optionGroup } from "../../core/documents/option-family.js";
@@ -460,18 +460,18 @@ const UNLOCK_TAIL = "or ask someone who can edit it to reopen it.";
 export const ASK_TO_UNLOCK_BELOW = `${stateText("approved", null)} and locked. Request changes below to unlock it, ${UNLOCK_TAIL}`;
 /**
  * The change window (#721 R15 2.2), read from the server: an approved document whose router has not started yet
- * (routing.lastVerdict.settling), not the loop's last stage, not force- or agent-approved, seen by one of its reviewers.
- * While it is open the page says the verdict can change, never "locked".
+ * (routing.lastVerdict.settling), not force- or agent-approved, seen by one of its reviewers. On the loop's last stage
+ * too (SC7): its verdicts can still change for that minute. While it is open the page says the verdict can change,
+ * never "locked".
  */
 export const changeWindowOpen = (r: ReviewPayload): boolean =>
   r.state === "approved" &&
   r.can.review &&
   r.forced === null &&
   !r.acceptedByAgent &&
-  r.routing?.lastVerdict?.settling === true &&
-  r.routing?.lastStage !== true;
-const CHANGE_WINDOW_TAIL = "you can change this until the next stage starts.";
-export const APPROVED_CHANGE_WINDOW_TEXT = `${verdictWord("approved")} · ${CHANGE_WINDOW_TAIL}`;
+  r.routing?.lastVerdict?.settling === true;
+/** The window's line (core changeWindowText): until the next stage starts, or for the minute on the last stage. */
+export const approvedChangeWindowText = (r: ReviewPayload): string => changeWindowText(r.routing?.lastStage === true);
 export const reviewerMayUnlock = (r: ReviewPayload): boolean =>
   r.state === "approved" &&
   r.can.review &&
@@ -508,10 +508,12 @@ export function lockBannerText(i: {
   rebuilt?: boolean;
   /** The change window is open (changeWindowOpen): it reads changeable, never locked (#721 R15 2.2). */
   changeWindowOpen?: boolean;
+  /** The window is the last stage's minute (SC7): no next stage to wait for. */
+  lastStage?: boolean;
 }): { text: string; action: { kind: "reopen" | "unarchive" | "changes"; label: string; after: string } | null } | null {
   if (i.changeWindowOpen && i.state === "approved" && !i.workEnded)
     return {
-      text: `${verdictWord("approved")} (v${i.version}) · ${CHANGE_WINDOW_TAIL}`,
+      text: changeWindowText(i.lastStage === true).replace(/^Approved/u, `Approved (v${i.version})`),
       action: i.canAct ? { kind: "reopen", label: "Reopen for review", after: " to make changes." } : null,
     };
   if (i.workEnded && i.state !== "archived")
