@@ -95,17 +95,28 @@ describe("help pages", () => {
     expect(helpTabTitle(page({ headings: [] }))).toBe("Document review and approval");
   });
 
-  it("the index lists articles in groups (group, else the first tag), error codes last, with a search box (#721 e4)", () => {
+  it("the index lists articles in the fixed groups' order, Other then Error codes (folded) last, with a search box (#721 e4)", () => {
     const catalog: HelpCatalog = {
       schemaVersion: 1,
       pages: [
-        page({ id: "work-index", title: "The work index", tags: ["work"], group: "Work" }),
+        page({ id: "work-index", title: "The work index", tags: ["work"], group: "Work and projects" }),
+        page({ id: "getting-started", title: "Get started", tags: ["start"], group: "Getting started" }),
         page({ id: "document-review", title: "Document review", tags: ["documents"] }),
         page({ id: "errors/not_found", title: "not_found", tags: ["not_found"] }),
       ],
     };
     const html = helpIndexBody(catalog, "");
-    expect([...html.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1])).toEqual(["documents", "Work", "Error codes"]);
+    expect([...html.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1])).toEqual([
+      "Getting started",
+      "Work and projects",
+      "Other",
+    ]);
+    // Error codes are many: a closed fold with their count, last.
+    expect(html).toMatch(
+      /<details class="help-group help-errors"><summary><h2 class="help-fold">Error codes<\/h2> <span class="count">1<\/span><\/summary>/,
+    );
+    // The summary sits on its own line under the title.
+    expect(html).toContain('<span class="help-sum muted">');
     expect(html).toContain('<a href="/web/help/work-index">The work index</a>');
     expect(html).toContain('<form class="help-search" method="get" action="/web/help/"');
     // A query lists what search_help finds, in its order.

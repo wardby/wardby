@@ -5,6 +5,7 @@ summary: Diagnose why Wardby refused repository work or could not verify the age
 audience: operator
 tags: [github, repositories, authorization, refusals]
 appliesTo: >=0.2.1
+group: Troubleshooting
 ---
 
 # Troubleshoot repository access

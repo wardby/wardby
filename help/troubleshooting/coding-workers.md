@@ -5,6 +5,7 @@ summary: Investigate coding-worker setup, isolation preflight, and safe failure 
 audience: operator
 tags: [coding-agents, command_too_large, run_command, get_run, request, requestUnavailable, quota, coding_queue_timeout, docker, kubernetes, isolation, services, debug-trace, debugTraceMinutes, debugTraceMaxMb, maxOutputTokens, output-tokens, claude-code, codex, memory, CODING_MEMORY_MB, CODING_CPUS, memoryMb, cpus, coding_failure_out_of_memory, out-of-memory, command-timeout, timeout_ms, exit-code-124, CODING_BASH_DEFAULT_TIMEOUT_MS, CODING_BASH_MAX_TIMEOUT_MS, package-registry, coding-proxy, wardby_package_limit, wardby_plan_in_progress, wardby_package_not_allowed, proxy-restart]
 appliesTo: >=0.2.1
+group: Troubleshooting
 ---
 
 # Troubleshoot coding workers

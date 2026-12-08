@@ -5,6 +5,7 @@ summary: Read-only, deployment-wide live view of runs, sub-agent trees, triggers
 audience: operator
 tags: [viewer, admin, runs, desktop, infrastructure, kubernetes, download, openapi, api contract, sign-in, request]
 appliesTo: ">=0.4.0"
+group: Deploy and operate
 ---
 
 # Watch live runs with the admin viewer API

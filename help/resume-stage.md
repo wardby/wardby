@@ -20,6 +20,7 @@ tags:
     work index,
   ]
 appliesTo: ">=0.12.0"
+group: Work and projects
 ---
 
 # Flags and Resume stage

@@ -19,6 +19,7 @@ tags:
     restore_agent_prompt_version,
   ]
 appliesTo: ">=0.10.2"
+group: Agents
 ---
 
 # Agent prompt history and rollback

@@ -25,6 +25,7 @@ tags:
     late verdict change,
   ]
 appliesTo: ">=0.12.0"
+group: Work and projects
 ---
 
 # Close a stage the loop moved past

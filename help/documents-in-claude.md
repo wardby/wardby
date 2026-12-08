@@ -24,6 +24,7 @@ tags:
     documents,
   ]
 appliesTo: ">=0.12.0"
+group: Getting started
 ---
 
 # Documents in Claude

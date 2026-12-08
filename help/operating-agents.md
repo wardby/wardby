@@ -5,6 +5,7 @@ summary: Understand the identity, budget, capabilities, triggers, and result of 
 audience: operator
 tags: [agents, budgets, schedules, runs, delete_agent, delete]
 appliesTo: >=0.2.1
+group: Agents
 ---
 
 # Operate managed agents

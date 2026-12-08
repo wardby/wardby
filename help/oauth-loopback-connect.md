@@ -5,6 +5,7 @@ summary: For providers that accept only 127.0.0.1 callbacks, such as BrowserStac
 audience: operator
 tags: [oauth, loopback, secret connect, browserstack, invalid_redirect_uri, callback loopback]
 appliesTo: ">=0.9.12"
+group: Security and access
 ---
 
 # Connect an OAuth secret through the Wardby CLI

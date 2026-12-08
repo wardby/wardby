@@ -24,6 +24,7 @@ tags:
     browser,
   ]
 appliesTo: ">=0.10.0"
+group: Documents and review
 ---
 
 # Run a review of your document

@@ -5,6 +5,7 @@ summary: A coding run can push its branch and open no pull request, by answering
 audience: operator
 tags: [branch only, no pull request, pullRequest, branch_pushed, coding-agents, claude-code, codex, workflow]
 appliesTo: ">=0.10.2"
+group: Coding runs
 ---
 
 # Push a coding run's branch without opening a pull request

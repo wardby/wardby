@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import semver from "semver";
-import { buildHelpCatalog } from "./catalog.js";
+import { buildHelpCatalog, HELP_GROUPS } from "./catalog.js";
 import { searchHelp } from "./search.js";
 import { SERVICE_REFUSAL_CODES, SERVICE_UNREADY_CATEGORY } from "../coding/services/wording.js";
 import { PROTECTED_PATH_CATEGORY } from "../coding/protected-path-wording.js";
@@ -464,6 +464,14 @@ describe("buildHelpCatalog", () => {
           shouldLink.push(`${page.sourcePath}: ${m[1]}`);
       }
     expect(shouldLink).toEqual([]);
+  });
+
+  it("every article outside errors/ names one of the help index's groups (#721 step B)", async () => {
+    const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
+    const wrong = catalog.pages
+      .filter((p) => !p.id.startsWith("errors/") && !(HELP_GROUPS as readonly string[]).includes(p.group ?? ""))
+      .map((p) => `${p.id}: ${p.group ?? "(none)"}`);
+    expect(wrong).toEqual([]);
   });
 
   it("help uses roles, never the test personas' names (#721 e8)", async () => {

@@ -5,6 +5,7 @@ summary: Mark a set a gate so a person decides it, and mark a document a status 
 audience: operator
 tags: [gate, gates, status page, statusPage, set_gate, set_status_page, project page, jira block, pinned, router]
 appliesTo: ">=0.12.0"
+group: Work and projects
 ---
 
 # Gates and status pages

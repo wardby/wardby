@@ -20,6 +20,7 @@ tags:
     coding_failure_native_tool_duplicate_names,
   ]
 appliesTo: ">=0.10.2"
+group: Coding runs
 ---
 
 # Native tools on Claude Code coding agents

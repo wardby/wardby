@@ -994,6 +994,14 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       return { page, context, seen, documentId };
     }
 
+    it("on a phone the design page's avatar stays at the right end of the top bar (#721 step B)", async () => {
+      const { page, context } = await open(server);
+      await page.setViewportSize({ width: 390, height: 800 });
+      const avatar = (await page.locator(".topbar .account").boundingBox())!;
+      expect(avatar.x + avatar.width).toBeGreaterThan(390 - 40);
+      await context.close();
+    }, 60_000);
+
     it("Overview and Play sit at the canvas toolbar's right end; the page never scrolls sideways at 1000 to 1440 (#721 a4)", async () => {
       const { page, context } = await open(server);
       expect(await page.locator(".design-toolbar [data-action=overview]").count()).toBe(1);
@@ -1044,6 +1052,12 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         .poll(() => page.frameLocator("iframe.play-frame").locator("h1").first().textContent())
         .toContain("Good coffee");
       await page.frameLocator("iframe.play-frame").locator("h1").first().click();
+      // While the pointer is over the board, focus stays in it (a board's field can be typed into).
+      await page.waitForTimeout(100);
+      expect(await page.evaluate<string>("document.activeElement?.tagName ?? ''")).toBe("IFRAME");
+      // Back on the page, focus returns to the layer, so Escape closes Play.
+      await page.mouse.move(5, 5);
+      await page.mouse.move(8, 8);
       await expect
         .poll(() => page.evaluate<boolean>("!!document.activeElement?.classList.contains('overlay')"))
         .toBe(true);

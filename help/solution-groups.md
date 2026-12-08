@@ -16,6 +16,7 @@ tags:
     delete_solution_group,
   ]
 appliesTo: ">=0.10.2"
+group: Agents
 ---
 
 A solution group is a label and a view. It changes no behaviour: no budget, permission or run

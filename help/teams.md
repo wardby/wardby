@@ -17,6 +17,7 @@ tags:
     principalId,
   ]
 appliesTo: ">=0.10.2"
+group: Security and access
 ---
 
 # Manage teams and their roles

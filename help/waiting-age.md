@@ -5,6 +5,7 @@ summary: A Waiting document shows how many working days it has waited, in the ro
 audience: operator
 tags: [waiting age, waiting, overdue, waitingThresholdDays, working days, timezone, router, list_work, work index]
 appliesTo: ">=0.12.0"
+group: Documents and review
 ---
 
 # Waiting age and overdue documents

@@ -26,6 +26,7 @@ tags:
     out of date,
   ]
 appliesTo: ">=0.12.0"
+group: Documents and review
 ---
 
 # On hold: a document whose input changed after it was written

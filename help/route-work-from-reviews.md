@@ -21,6 +21,7 @@ tags:
     close stage,
   ]
 appliesTo: ">=0.11.0"
+group: Work and projects
 ---
 
 # Route work from reviews (review routers)

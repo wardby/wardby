@@ -21,6 +21,7 @@ tags:
     compact rows,
   ]
 appliesTo: >=0.2.1
+group: Getting started
 ---
 
 # Connect a client to Wardby

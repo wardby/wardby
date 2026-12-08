@@ -17,6 +17,7 @@ tags:
     doc_create stage,
   ]
 appliesTo: ">=0.12.0"
+group: Work and projects
 ---
 
 # Stage labels for sets

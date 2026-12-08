@@ -26,6 +26,7 @@ tags:
     what changed,
   ]
 appliesTo: ">=0.10.0"
+group: Documents and review
 ---
 
 # Write and comment on a document

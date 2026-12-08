@@ -1236,9 +1236,12 @@ img.ProseMirror-separator {
   margin-left: auto;
 }
 /* With page actions, they take the free space: the avatar sits right beside them, no hole (#721 a1). The Work index
-   bar has no page actions, so its avatar keeps its own auto margin. */
-.topbar .page-actions ~ .account {
-  margin-left: 0;
+   bar has no page actions, so its avatar keeps its own auto margin. Only on a wide bar: when the bar wraps, the avatar
+   keeps its auto margin so it stays at the right end of its line (#721 step B). */
+@media (min-width: 901px) {
+  .topbar .page-actions ~ .account {
+    margin-left: 0;
+  }
 }
 /* A label and its icon or ▾ stay on one line when the bar is narrow (the button keeps its width). */
 .topbar .page-actions button {
@@ -2683,12 +2686,15 @@ button.ic-chip .icon {
 .help-page > .help-search,
 .help-page > .help-group,
 .help-page > .help-list,
+.help-page > .help-errors,
 .help-page > p {
   max-width: 68ch;
 }
 .help-article p,
 .help-article li {
   text-wrap: pretty;
+  /* The page's 16px, not a shared smaller paragraph size (#721 step B). */
+  font-size: 1em;
 }
 .help-page :is(h1, h2, h3) {
   font-weight: 600;
@@ -2699,8 +2705,8 @@ button.ic-chip .icon {
 .help-group h2 {
   margin: 2em 0 0.5em;
 }
-.help-lead {
-  font-size: 1.1rem;
+.help-article .help-lead {
+  font-size: 1.15em;
   color: var(--muted);
   margin-top: 0;
 }
@@ -2768,7 +2774,31 @@ button.ic-chip .icon {
   padding-left: 1.1rem;
 }
 .help-list li {
-  margin: 0.3rem 0;
+  margin: 0.45rem 0;
+}
+/* Each entry's summary on its own line under its title, cut at two lines (#721 step B). */
+.help-list .help-sum {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+/* Error codes: a closed fold with their count, last on the index. */
+.help-errors > summary {
+  cursor: pointer;
+  list-style-position: outside;
+}
+.help-errors > summary .help-fold {
+  display: inline;
+  margin: 0;
+}
+.help-errors {
+  margin-top: 2em;
+}
+.help-errors > summary .count {
+  color: var(--muted);
 }
 .help-page .help-nav {
   font-size: 0.85rem;

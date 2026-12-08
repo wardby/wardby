@@ -21,6 +21,7 @@ tags:
     browser,
   ]
 appliesTo: ">=0.10.0"
+group: Documents and review
 ---
 
 # Approve or request changes on a document

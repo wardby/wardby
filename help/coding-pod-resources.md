@@ -22,6 +22,7 @@ tags:
     get_run,
   ]
 appliesTo: ">=0.12.0"
+group: Coding runs
 ---
 
 # Memory and CPUs for a coding agent's runs

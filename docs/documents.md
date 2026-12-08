@@ -3038,8 +3038,9 @@ article is shown as text, images are left out, and only links to other
 articles, `http(s)` and `mailto` stay links. It is served with the same headers
 as document pages. An article opens with its summary and, when it has four or
 more sections, an **On this page** list; wide tables scroll in their own box.
-`GET /web/help/` lists every article, grouped by the article's optional `group`
-frontmatter field (its first tag when it has none), with error codes last, and
+`GET /web/help/` lists every article, under fixed groups (Getting started,
+Documents and review, Work and projects, and so on) from each article's `group`
+frontmatter field, with the error codes last in a closed fold with their count, and
 has a search box: `/web/help/?q=<words>` lists what `search_help` finds for the
 same words. An unknown article id answers 404 with that search box and a link
 to all help.

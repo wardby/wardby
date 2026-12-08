@@ -21,6 +21,7 @@ tags:
     browser,
   ]
 appliesTo: ">=0.12.0"
+group: Work and projects
 ---
 
 # Follow a project's progress

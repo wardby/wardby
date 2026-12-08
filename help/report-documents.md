@@ -16,6 +16,7 @@ tags:
     pin,
   ]
 appliesTo: ">=0.12.0"
+group: Documents and review
 ---
 
 # Report documents

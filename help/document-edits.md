@@ -5,6 +5,7 @@ summary: The History tab lists a document's versions with who made them and how,
 audience: operator
 tags: [documents, edits, versions, history, diff, restore, list_document_versions, restore_document_version]
 appliesTo: ">=0.10.0"
+group: Documents and review
 ---
 
 # Document edits and restore

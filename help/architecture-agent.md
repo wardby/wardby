@@ -5,6 +5,7 @@ summary: Create a scheduled coding agent that verifies and extends a repository'
 audience: operator
 tags: [knowledge, architecture, scheduling, coding-agents, drift, push, merge-watcher]
 appliesTo: >=0.4.0
+group: Agents
 ---
 
 # Set up an architecture agent

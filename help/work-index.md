@@ -61,6 +61,7 @@ tags:
     gate,
   ]
 appliesTo: ">=0.12.0"
+group: Work and projects
 ---
 
 # The work index

@@ -17,6 +17,7 @@ tags:
     mcp server health,
   ]
 appliesTo: ">=0.8.0"
+group: Tools and integrations
 ---
 
 # Remote MCP server tools for native and coding agents

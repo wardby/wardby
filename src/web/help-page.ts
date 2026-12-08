@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import { Marked, Renderer } from "marked";
 import { escapeHtml } from "../core/html-escape.js";
-import { slugify, type HelpCatalog, type HelpPage } from "../help/catalog.js";
+import { HELP_GROUPS, slugify, type HelpCatalog, type HelpPage } from "../help/catalog.js";
 import { loadBundledHelpCatalog } from "../help/runtime.js";
 import { findHelpPage, searchHelp } from "../help/search.js";
 import { pageHeaders } from "./security.js";
@@ -111,14 +111,16 @@ const searchBox = (query: string): string =>
   '<button type="submit">Search</button></form>';
 
 const ERROR_GROUP = "Error codes";
+const OTHER_GROUP = "Other";
 const pageLink = (p: HelpPage): string =>
-  `<li><a href="${escapeHtml(helpPageHref(p.id))}">${escapeHtml(p.title)}</a> <span class="muted">${escapeHtml(
+  `<li><a href="${escapeHtml(helpPageHref(p.id))}">${escapeHtml(p.title)}</a><span class="help-sum muted">${escapeHtml(
     p.summary,
   )}</span></li>`;
+const byTitle = (a: HelpPage, b: HelpPage): number => a.title.localeCompare(b.title, "en", { sensitivity: "base" });
 
 /**
  * The help index's body (#721 e4): with a query, what search_help finds, in its order; otherwise every article under
- * its group (the `group` field, else its first tag), groups by name, error codes last.
+ * its group (HELP_GROUPS, in that order, then Other), and the error codes last, folded with their count.
  */
 export function helpIndexBody(catalog: HelpCatalog, query: string): string {
   const q = query.trim();
@@ -131,22 +133,24 @@ export function helpIndexBody(catalog: HelpCatalog, query: string): string {
   }
   const groups = new Map<string, HelpPage[]>();
   for (const p of catalog.pages) {
-    const g = p.id.startsWith("errors/") ? ERROR_GROUP : (p.group ?? p.tags[0] ?? "Other");
+    const g = p.id.startsWith("errors/")
+      ? ERROR_GROUP
+      : p.group && (HELP_GROUPS as readonly string[]).includes(p.group)
+        ? p.group
+        : OTHER_GROUP;
     groups.set(g, [...(groups.get(g) ?? []), p]);
   }
-  const names = [...groups.keys()]
-    .filter((g) => g !== ERROR_GROUP)
-    .sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }));
-  if (groups.has(ERROR_GROUP)) names.push(ERROR_GROUP);
-  const sections = names
-    .map((g) => {
-      const pages = [...groups.get(g)!].sort((a, b) => a.title.localeCompare(b.title, "en", { sensitivity: "base" }));
-      return `<section class="help-group"><h2>${escapeHtml(g)}</h2><ul class="help-list">${pages
-        .map(pageLink)
-        .join("")}</ul></section>`;
-    })
+  const list = (g: string) => `<ul class="help-list">${[...groups.get(g)!].sort(byTitle).map(pageLink).join("")}</ul>`;
+  const sections = [...HELP_GROUPS, OTHER_GROUP]
+    .filter((g) => groups.has(g))
+    .map((g) => `<section class="help-group"><h2>${escapeHtml(g)}</h2>${list(g)}</section>`)
     .join("");
-  return `<h1>Help</h1>${searchBox("")}${sections}`;
+  const errors = groups.has(ERROR_GROUP)
+    ? `<details class="help-group help-errors"><summary><h2 class="help-fold">${ERROR_GROUP}</h2> <span class="count">${
+        groups.get(ERROR_GROUP)!.length
+      }</span></summary>${list(ERROR_GROUP)}</details>`
+    : "";
+  return `<h1>Help</h1>${searchBox("")}${sections}${errors}`;
 }
 
 /** A missing article's body (#721 e5): says so, with the search box and a link to all help. */

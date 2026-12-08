@@ -17,7 +17,7 @@ export interface HelpPage {
   audience: HelpAudience;
   tags: string[];
   appliesTo: string;
-  /** The help index's group for this article (optional `group` frontmatter); the first tag when absent. */
+  /** The help index's group for this article (optional `group` frontmatter, one of HELP_GROUPS); "Other" when absent. */
   group?: string;
   sourcePath: string;
   markdown: string;
@@ -36,7 +36,23 @@ interface ParsedPage {
 }
 
 const REQUIRED_FIELDS = ["id", "title", "summary", "audience", "tags", "appliesTo"] as const;
-/** Optional: `group`, the heading the help index lists the article under (the first tag when absent). */
+/**
+ * The help index's groups, in the order it lists them (#721 step B). Every article outside errors/ names one in its
+ * `group` field (a lint test holds it); one that does not is listed under "Other".
+ */
+export const HELP_GROUPS = [
+  "Getting started",
+  "Documents and review",
+  "Work and projects",
+  "Agents",
+  "Coding runs",
+  "Tools and integrations",
+  "Security and access",
+  "Deploy and operate",
+  "Troubleshooting",
+] as const;
+
+/** Optional: `group`, the heading the help index lists the article under (one of HELP_GROUPS). */
 const ALLOWED_FIELDS = new Set<string>([...REQUIRED_FIELDS, "group"]);
 const MARKDOWN_LINK = /!?\[[^\]]*\]\(([^)\s]+)(?:\s+[^)]*)?\)/g;
 

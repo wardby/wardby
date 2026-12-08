@@ -19,6 +19,7 @@ tags:
     restore_tool_version,
   ]
 appliesTo: ">=0.12.0"
+group: Tools and integrations
 ---
 
 # Tool version history and rollback

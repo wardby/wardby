@@ -5,6 +5,7 @@ summary: Diagnose run refusals caused by an exhausted agent, shared budget group
 audience: operator
 tags: [budgets, reservations, refusals, scheduling]
 appliesTo: >=0.2.1
+group: Troubleshooting
 ---
 
 # Troubleshoot budgets and reservations

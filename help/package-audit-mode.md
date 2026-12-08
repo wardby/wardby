@@ -5,6 +5,7 @@ summary: Let a coding agent install packages outside its allowlist for a limited
 audience: operator
 tags: [coding-agents, packages, allowlist, package audit, package audit mode, audit mode, packageAuditMode, packageAuditMinutes, approve_audited_packages, packages_audited, npm, pypi, supply-chain]
 appliesTo: >=0.7.0
+group: Coding runs
 ---
 
 # Package audit mode

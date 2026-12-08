@@ -18,6 +18,7 @@ tags:
     issue documents block,
   ]
 appliesTo: ">=0.12.0"
+group: Documents and review
 ---
 
 # Pinned documents and status pages

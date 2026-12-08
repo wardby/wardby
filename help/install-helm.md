@@ -5,6 +5,7 @@ summary: Install and upgrade the Wardby Kubernetes workloads with the Helm chart
 audience: operator
 tags: [deployment, helm, install, upgrade, kubernetes, gke, chart, oci, metrics, prometheus, podAnnotations]
 appliesTo: ">=0.10.2"
+group: Deploy and operate
 ---
 
 # Install Wardby with Helm

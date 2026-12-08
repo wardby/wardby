@@ -25,6 +25,7 @@ tags:
     browser,
   ]
 appliesTo: ">=0.10.2"
+group: Coding runs
 ---
 
 # CONNECT tunnel for coding runs

@@ -27,6 +27,7 @@ tags:
     browser,
   ]
 appliesTo: ">=0.12.0"
+group: Work and projects
 ---
 
 # Read a row on the Work page

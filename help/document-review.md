@@ -32,6 +32,7 @@ tags:
     publish_version,
   ]
 appliesTo: ">=0.10.0"
+group: Documents and review
 ---
 
 # Review and approve documents

@@ -35,6 +35,7 @@ tags:
     did my change count,
   ]
 appliesTo: ">=0.12.0"
+group: Documents and review
 ---
 
 # Late verdict notes

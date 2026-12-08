@@ -31,6 +31,7 @@ tags:
     router,
   ]
 appliesTo: ">=0.12.0"
+group: Work and projects
 ---
 
 # Park, stop and complete work

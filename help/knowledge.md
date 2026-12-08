@@ -5,6 +5,7 @@ summary: Keep cited, non-obvious architecture knowledge in docs/knowledge/ (or a
 audience: operator
 tags: [knowledge, architecture, coding-agents, okf, cli, drift, push, knowledge.yaml, bundle-path]
 appliesTo: >=0.4.0
+group: Agents
 ---
 
 # Architecture knowledge bundles

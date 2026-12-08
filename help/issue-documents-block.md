@@ -18,6 +18,7 @@ tags:
     Show on issue,
   ]
 appliesTo: ">=0.12.0"
+group: Work and projects
 ---
 
 # Wardby documents block on issues

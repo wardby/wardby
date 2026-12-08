@@ -16,6 +16,7 @@ tags:
     review none,
   ]
 appliesTo: ">=0.10.0"
+group: Documents and review
 ---
 
 # Plan documents

@@ -5,6 +5,7 @@ summary: A procedure an MCP assistant follows to build a custom image for a Clau
 audience: operator
 tags: [claude-code, custom-image, workerImageRef, tool-runner, worker-image, other-language, ruby, toolchain, substrate]
 appliesTo: ">=0.6.0"
+group: Coding runs
 ---
 
 # Build a tool runner image for a Claude Code agent

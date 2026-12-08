@@ -21,6 +21,7 @@ tags:
     resolve,
   ]
 appliesTo: ">=0.10.0"
+group: Coding runs
 ---
 
 # Send comment threads to a coding agent

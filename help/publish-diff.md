@@ -18,6 +18,7 @@ tags:
     edits,
   ]
 appliesTo: ">=0.12.0"
+group: Documents and review
 ---
 
 # See what a publish changes

@@ -5,6 +5,7 @@ summary: Set up a local Wardby control plane, verify it, and choose the next gui
 audience: operator
 tags: [setup, quickstart, operator]
 appliesTo: >=0.2.1
+group: Getting started
 ---
 
 # Get started with Wardby

@@ -5,6 +5,7 @@ summary: Two copyable agent setups, an architecture keeper and a per-language bu
 audience: operator
 tags: [recipes, examples, coding-agents, architecture, builder, router, mention, push, getting-started, fan-out, parallel-delegations, parallelDelegations, maxDelegationsPerRun, planner, planDocument, report, research]
 appliesTo: >=0.4.0
+group: Agents
 ---
 
 # Agent recipes

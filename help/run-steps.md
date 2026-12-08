@@ -5,6 +5,7 @@ summary: Wardby records each run's steps, one line per tool call or model messag
 audience: operator
 tags: [run steps, claude code run steps, get_run_steps, what is my run doing, WARDBY_RUN_STEPS, viewer step event]
 appliesTo: >=0.9.0
+group: Agents
 ---
 
 # See what a run is doing

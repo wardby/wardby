@@ -5,6 +5,7 @@ summary: A per-pull-request `wardby merge order` check that tracks whether the p
 audience: operator
 tags: [github, checks, branch protection, merge order, delegation, mergeOrder, pull-requests, related-pull-requests]
 appliesTo: ">=0.6.0"
+group: Coding runs
 ---
 
 # The wardby merge order check

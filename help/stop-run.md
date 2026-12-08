@@ -5,6 +5,7 @@ summary: Use stop_run to stop a pending, queued, or running run and its in-fligh
 audience: operator
 tags: [runs, stop run, cancel run, stop_run, cancelled, schedules, coding-agents, native-agents, sandbox]
 appliesTo: ">=0.7.0"
+group: Agents
 ---
 
 # Stop or cancel a run

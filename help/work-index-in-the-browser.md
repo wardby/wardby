@@ -26,6 +26,7 @@ tags:
     browser,
   ]
 appliesTo: ">=0.12.0"
+group: Work and projects
 ---
 
 # Find work that is waiting for you

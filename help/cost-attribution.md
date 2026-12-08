@@ -5,6 +5,7 @@ summary: See what agent work on a Jira card, epic, or project, or on a GitHub is
 audience: operator
 tags: [cost, spend, attribution, jira, github, github-issues, epic, reporting, cost_report, tokens]
 appliesTo: >=0.2.1
+group: Work and projects
 ---
 
 # Attribute agent spend to issues

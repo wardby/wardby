@@ -18,6 +18,7 @@ tags:
     .claude/workflows,
   ]
 appliesTo: ">=0.6.0"
+group: Coding runs
 ---
 
 # Repository instructions and skills in coding runs

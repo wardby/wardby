@@ -19,6 +19,7 @@ tags:
     phases,
   ]
 appliesTo: ">=0.10.2"
+group: Coding runs
 ---
 
 # Run a Claude Code workflow script in a coding run

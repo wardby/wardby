@@ -53,10 +53,19 @@ export function openOverlay(
   for (const c of behind) c.setAttribute("inert", "");
   root.append(el);
   if (!region) el.tabIndex = -1;
+  // Focus in a frame inside the layer (a board) stays there while the pointer is over it, so a click into a board's
+  // field can be typed into. Once the pointer is back on the page (the page sees pointer moves only outside a frame),
+  // focus returns to the layer and Escape closes it again.
+  const backToLayer = () => {
+    document.removeEventListener("pointermove", backToLayer, true);
+    const active = document.activeElement;
+    if (open && active instanceof HTMLIFrameElement && el.contains(active)) el.focus({ preventScroll: true });
+  };
   const onBlur = () =>
     setTimeout(() => {
       const active = document.activeElement;
-      if (open && active instanceof HTMLIFrameElement && el.contains(active)) el.focus({ preventScroll: true });
+      if (open && active instanceof HTMLIFrameElement && el.contains(active))
+        document.addEventListener("pointermove", backToLayer, true);
     }, 0);
   if (!region) {
     window.addEventListener("blur", onBlur);
@@ -76,6 +85,7 @@ export function openOverlay(
       open = false;
       document.removeEventListener("keydown", trap, true);
       window.removeEventListener("blur", onBlur);
+      document.removeEventListener("pointermove", backToLayer, true);
       const hadFocus = el.contains(document.activeElement);
       el.remove();
       for (const c of behind) c.removeAttribute("inert");

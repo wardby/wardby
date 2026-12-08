@@ -5,6 +5,7 @@ summary: Protect remote MCP access with an OAuth/OIDC provider and restrict sens
 audience: operator
 tags: [identity, oauth, oidc, access-control, mcp]
 appliesTo: >=0.2.1
+group: Security and access
 ---
 
 # Configure identity and privileged access

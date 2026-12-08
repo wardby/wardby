@@ -26,6 +26,7 @@ tags:
     closed document comments,
   ]
 appliesTo: ">=0.12.0"
+group: Documents and review
 ---
 
 # Comments on a document's inputs

@@ -27,6 +27,7 @@ tags:
     gate,
   ]
 appliesTo: ">=0.12.0"
+group: Agents
 ---
 
 # Agent levels and gate tiers

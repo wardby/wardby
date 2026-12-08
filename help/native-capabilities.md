@@ -5,6 +5,7 @@ summary: Attach scoped tools, secrets, datastores, memory, schedules, and sub-ag
 audience: developer
 tags: [agents, tools, secrets, datastores, memory, schedules, subagents, zod, create_tool, dry_run_tool, timeoutMs, mcp]
 appliesTo: >=0.2.1
+group: Agents
 ---
 
 # Use native agents, tools, and data

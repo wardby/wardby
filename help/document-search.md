@@ -5,6 +5,7 @@ summary: search_document (MCP) and doc_search (native agents) find plain text in
 audience: all
 tags: [documents, designs, search, find, find text, search document, search_document, doc_search, edits]
 appliesTo: ">=0.12.0"
+group: Documents and review
 ---
 
 # Search inside a document or design

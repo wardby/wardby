@@ -5,6 +5,7 @@ summary: Let coding workers install vetted npm (also with pnpm or yarn) and PyPI
 audience: operator
 tags: [coding-agents, packages, npm, pnpm, yarn, ERR_PNPM_FETCH_401, pypi, uv, poetry, supply-chain, refusals, lockfile, extras, pip-extras, malware, security placeholder, 0.0.1-security, acceptedAdvisories]
 appliesTo: >=0.2.1
+group: Coding runs
 ---
 
 # Approve packages for coding agents

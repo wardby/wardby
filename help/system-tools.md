@@ -5,6 +5,7 @@ summary: An admin makes a tool public (make_tool_public) and grants it the serve
 audience: operator
 tags: [system tool, public tool, make_tool_public, grant_tool_connection, slack.post]
 appliesTo: ">=0.9.12"
+group: Tools and integrations
 ---
 
 # System tools

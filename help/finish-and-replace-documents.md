@@ -34,6 +34,7 @@ tags:
     comments on a replaced document,
   ]
 appliesTo: ">=0.12.0"
+group: Documents and review
 ---
 
 # Finish and replace documents

@@ -18,6 +18,7 @@ tags:
     export_document,
   ]
 appliesTo: ">=0.10.0"
+group: Documents and review
 ---
 
 # Edit and comment on a design

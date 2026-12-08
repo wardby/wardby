@@ -220,6 +220,14 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           .evaluate((el) => el.ownerDocument.defaultView!.getComputedStyle(el).fontSize),
       ).toBe("16px");
       expect(await page.locator(".help-lead").count()).toBe(1);
+      const px = (sel: string) =>
+        page
+          .locator(sel)
+          .first()
+          .evaluate((el) => parseFloat(el.ownerDocument.defaultView!.getComputedStyle(el).fontSize));
+      // List items read at the same 16px, and the lead stands apart by size (#721 step B).
+      expect(await px(".help-article > :is(ul, ol) > li")).toBe(16);
+      expect(await px(".help-lead")).toBeGreaterThan(16);
       expect(await page.locator(".help-toc a").count()).toBeGreaterThanOrEqual(4);
       expect(await page.title()).toBe("Review and approve documents · Wardby help");
       // A phone never scrolls sideways: wide tables scroll in their own box (#721 e6).
@@ -231,6 +239,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       // Help in the top line opens the index: groups and a search box; a search lists what search_help finds (e4).
       await page.locator(".help-nav").getByRole("link", { name: "Help" }).click();
       await expect.poll(() => page.locator("h2").count()).toBeGreaterThan(2);
+      // The fixed groups lead; error codes are last and folded (#721 step B).
+      expect(await page.locator("main .help-group > h2").first().textContent()).toBe("Getting started");
+      expect(await page.locator("details.help-errors").evaluate((d) => (d as unknown as { open: boolean }).open)).toBe(
+        false,
+      );
       await page.getByRole("searchbox", { name: "Search help" }).fill("park");
       await page.getByRole("button", { name: "Search" }).click();
       await expect.poll(() => page.url()).toContain("q=park");

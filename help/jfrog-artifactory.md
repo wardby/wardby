@@ -5,6 +5,7 @@ summary: Let Claude Code runs install private npm and PyPI packages from a JFrog
 audience: operator
 tags: [packages, artifactory, jfrog, private-packages, npm, pypi, scopes, credentials]
 appliesTo: ">=0.10.2"
+group: Coding runs
 ---
 
 # Private packages from JFrog Artifactory

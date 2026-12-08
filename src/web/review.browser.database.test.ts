@@ -87,6 +87,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const avatar = (await o.locator(".topbar .account").boundingBox())!;
       expect(save.x - (lastAction.x + lastAction.width)).toBeLessThanOrEqual(16);
       expect(avatar.x - (save.x + save.width)).toBeLessThanOrEqual(16);
+      // On a phone the avatar stays at the right end of its line, not on a line of its own at the left (#721 step B).
+      await o.setViewportSize({ width: 390, height: 800 });
+      const phoneAvatar = (await o.locator(".topbar .account").boundingBox())!;
+      expect(phoneAvatar.x + phoneAvatar.width).toBeGreaterThan(390 - 40);
       await o.setViewportSize({ width: 1280, height: 800 });
       expect(await o.locator(".rv-reviewers li").allTextContents()).toEqual([
         expect.stringContaining("No verdict yet"),

@@ -24,6 +24,7 @@ tags:
     viewer api,
   ]
 appliesTo: ">=0.12.0"
+group: Documents and review
 ---
 
 # Document states and outcomes

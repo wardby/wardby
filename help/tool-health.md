@@ -23,6 +23,7 @@ tags:
     tool_probe_args_invalid,
   ]
 appliesTo: ">=0.11.4"
+group: Tools and integrations
 ---
 
 # Custom tool health

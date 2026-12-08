@@ -18,6 +18,7 @@ tags:
     native agents,
   ]
 appliesTo: ">=0.11.0"
+group: Agents
 ---
 
 # Join a running run

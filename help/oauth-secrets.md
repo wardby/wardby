@@ -16,6 +16,7 @@ tags:
     secret_reauth_required,
   ]
 appliesTo: ">=0.9.11"
+group: Security and access
 ---
 
 # OAuth secrets

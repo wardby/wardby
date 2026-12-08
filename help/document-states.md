@@ -42,6 +42,7 @@ tags:
     No one is being asked any more,
   ]
 appliesTo: ">=0.12.0"
+group: Documents and review
 ---
 
 # Document review states and transitions

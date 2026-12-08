@@ -5,6 +5,7 @@ summary: Turn on sandbox mode so a native agent's turn loop and tools run in a s
 audience: operator
 tags: [native-agents, sandbox, isolation, docker, kubernetes, substrate, native-gateway, security, warm-pool]
 appliesTo: ">=0.6.0"
+group: Agents
 ---
 
 # Run native agents in a sandbox

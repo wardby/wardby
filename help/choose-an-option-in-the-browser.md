@@ -20,6 +20,7 @@ tags:
     browser,
   ]
 appliesTo: ">=0.10.0"
+group: Documents and review
 ---
 
 # Choose between options in a set

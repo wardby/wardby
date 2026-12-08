@@ -17,6 +17,7 @@ tags:
     list_work,
   ]
 appliesTo: ">=0.12.0"
+group: Work and projects
 ---
 
 # Loop labels

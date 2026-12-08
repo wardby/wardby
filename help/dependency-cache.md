@@ -5,6 +5,7 @@ summary: Restore npm node_modules from a verified snapshot before a coding agent
 audience: operator
 tags: [coding-agents, packages, npm, node_modules, dependency-cache, cache, npm-ci, lockfile, snapshot, restore, blob-store, workspaces, tool_unavailable, budget_too_small, snapshot_skipped, timeout, CODING_CPUS, CODING_MEMORY_MB, disk, sha_mismatch, unsafe_archive, dependencyCache, worker_input_failed, workerImageRef, substrate, reused_workspace, digest_mismatch, warm rounds]
 appliesTo: >=0.7.0
+group: Coding runs
 ---
 
 # Dependency cache for coding runs

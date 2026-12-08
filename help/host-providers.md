@@ -5,6 +5,7 @@ summary: Register a code host implemented by custom tools, approve changes to th
 audience: operator
 tags: [host provider, register_host_provider, approve_host_provider_tools, hosts:admin, host-manager]
 appliesTo: >=0.8.0
+group: Tools and integrations
 ---
 
 # Host providers

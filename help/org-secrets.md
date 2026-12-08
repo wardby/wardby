@@ -17,6 +17,7 @@ tags:
     owner:all,
   ]
 appliesTo: ">=0.10.2"
+group: Security and access
 ---
 
 # Org secrets shared with every owner

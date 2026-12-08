@@ -63,16 +63,16 @@
   gap: 0.4rem;
 }
 /* A chip never pushes the page sideways on a phone (Impeccable d3): the list item may shrink, and a long title is cut
-   at 16rem everywhere. */
+   at 16rem everywhere. The cap is on the item, so the item is as wide as its chip: even gaps (#721 step B). */
 .recent li {
   min-width: 0;
-  max-width: 100%;
+  max-width: min(16rem, 100%);
 }
 .recent-item {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  max-width: min(16rem, 100%);
+  max-width: 100%;
   padding: 0.3rem 0.6rem;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -884,7 +884,8 @@ button.w-labeled-btn {
   gap: 4px;
   padding: 0 6px;
   font: inherit;
-  font-size: 0.85em;
+  /* The row's own size: never smaller than the note under it (#721 step B). */
+  font-size: 1em;
   white-space: nowrap;
 }
 button.w-labeled-btn .icon {
@@ -926,6 +927,8 @@ button.w-labeled-btn .icon {
    rest of the line, so the menu's auto margin reaches the end while the buttons stay where they are. */
 .w-line > .w-actions {
   flex: 1 1 auto;
+  /* Without this the actions grow to a long pill's full width and push the row past a phone screen (#721 step B). */
+  min-width: 0;
 }
 button.w-more {
   display: inline-flex;
