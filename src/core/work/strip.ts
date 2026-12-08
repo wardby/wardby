@@ -3,7 +3,7 @@
  * router still declares first, in the order of its loopStages (#721), when the viewer can read them; then the rest in the order they link (Inputs,
  * then creation time). Once the work splits into child tickets a final Children stage follows.
  */
-import { coarseLabel, type CoarseChild, type SetState } from "./state.js";
+import { BRIEF_STAGE_LABEL, coarseLabel, type CoarseChild, type SetState } from "./state.js";
 import type { WorkingMark } from "./working.js";
 
 /** A stage's mark; "parked" and "stopped" are a set a person holds (#721), whatever its documents' progress. */
@@ -146,7 +146,11 @@ export function buildStrip(input: { stages: StripInputStage[]; children: StripCh
  * How a finished strip ended (#721 4f): "Done" only when every stage is done; "Stopped" when every stage was stopped;
  * otherwise "Ended · 1 done, 2 stopped". `ended` is true unless every stage is done (shown muted, never green).
  */
-export function stripEndText(stages: Pick<StripStage, "mark" | "sub">[]): { text: string; ended: boolean } {
+export function stripEndText(
+  all: (Pick<StripStage, "mark" | "sub"> & { label?: string | null; setId?: string | null })[],
+): { text: string; ended: boolean } {
+  // Stages only: the brief leads the strip but is not a stage of the work, so it is never counted as done (R15-known-3).
+  const stages = all.filter((s) => !(s.label === BRIEF_STAGE_LABEL && (s.setId ?? null) === null));
   // A stage built again reads "Built again" on its chip: counted under those words, never as "stopped" (#721 step C).
   const rebuilt = (s: Pick<StripStage, "sub">) => s.sub === REBUILT_STAGE_TEXT || s.sub === REBUILDING_STAGE_TEXT;
   const done = stages.filter((s) => s.mark === "done").length;

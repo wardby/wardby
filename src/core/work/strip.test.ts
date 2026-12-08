@@ -340,4 +340,22 @@ describe("stripEndText counts with the stages' own words (#721 step C)", () => {
       ]).text,
     ).toBe("Ended · 1 done, 1 stopped");
   });
+
+  it("counts stages only: the brief on the strip is never a done stage (#721 R15-known-3)", async () => {
+    const { stripEndText } = await import("./strip.js");
+    const { briefStage } = await import("./briefs.js");
+    const brief = briefStage("/d/brief", "Handed off");
+    expect(
+      stripEndText([
+        brief,
+        { label: "Directions", mark: "done", sub: "Done" },
+        { label: "Critique", mark: "stopped", sub: "Stopped" },
+      ]).text,
+    ).toBe("Ended · 1 done, 1 stopped");
+    // Every stage after the brief stopped: Stopped, not "Ended · 1 done, 1 stopped".
+    expect(stripEndText([brief, { label: "Directions", mark: "stopped", sub: "Stopped" }])).toEqual({
+      text: "Stopped",
+      ended: true,
+    });
+  });
 });
