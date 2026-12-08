@@ -717,6 +717,8 @@ export function reviewJson(view: ReviewView) {
           finishJobEventId: view.routing.finishJobEventId,
           now: view.routing.now.toISOString(),
           lastVerdict: view.routing.lastVerdict,
+          // The one newest decision (#721 R16 review-2 I1'): the Approved card reads it, as the state line and MCP do.
+          newestDecision: view.routing.newestDecision,
           // A finished brief's hand-off (#721 proposal 1): names, ids and a stage label only.
           handoff: view.routing.handoff
             ? {

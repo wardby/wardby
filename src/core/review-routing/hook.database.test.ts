@@ -30,6 +30,7 @@ import { loadWork, workViewerOf } from "../work/loader.js";
 import { listProjects } from "../work/projects.js";
 import { REBUILDING_STAGE_TEXT, REBUILT_STAGE_TEXT } from "../work/strip.js";
 import { ROUTING_SUPERSEDED } from "../work/state.js";
+import { reviewJson } from "../../web/api.js";
 import { briefRebuildingText } from "../documents/brief-addition-words.js";
 import { groupFinishJobEventId } from "../documents/alternative-group.js";
 import { replaceDocuments } from "../documents/replace.js";
@@ -437,6 +438,10 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       });
       const entry = (await getReviewView(db, id, as(owner))).routing?.jobs.find((j) => j.outcome === "superseded");
       expect(entry?.decision).toBe(ROUTING_SUPERSEDED);
+      // The page reads the one newest decision from its JSON (#721 R16 review-2 I1'): never the superseded entry's.
+      const json = reviewJson(await getReviewView(db, id, as(owner)));
+      expect("newestDecision" in (json.routing ?? {})).toBe(true);
+      expect(json.routing?.newestDecision ?? null).not.toBe(ROUTING_SUPERSEDED);
     });
 
     it("survives a restart: the settling job is a row the next leader's tick starts; a taken one is leased", async () => {
