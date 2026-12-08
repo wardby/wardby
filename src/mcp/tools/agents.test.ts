@@ -1835,6 +1835,17 @@ describe("agent CRUD tools", () => {
   });
 
   describe("warm rounds: an agent's retained coding sandboxes", () => {
+    // The sizes below must fit the deployment caps whatever the local env files set (e.g. CODING_DISK_MB=512).
+    beforeEach(() => {
+      vi.stubEnv("CODING_DISK_MB", "2048");
+      vi.stubEnv("CODING_MAX_DISK_MB", "2048");
+      vi.stubEnv("CODING_MEMORY_MB", "2048");
+      vi.stubEnv("CODING_MAX_MEMORY_MB", "4096");
+      vi.stubEnv("CODING_CPUS", "1");
+      vi.stubEnv("CODING_MAX_CPUS", "4");
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
     async function withExecutor(fail = false) {
       const removed: string[] = [];
       const seed = codingAgentSeed();
