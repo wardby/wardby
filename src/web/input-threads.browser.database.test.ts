@@ -18,6 +18,7 @@ import {
   REWRITE_CONFIRM_TEXT,
   rewriteWithText,
   rewritingLabel,
+  SEND_TO_AGENT_TEXT,
 } from "../core/work/state.js";
 import type { Executor } from "../providers/executor/types.js";
 import { startTestWebServer, TEST_CIPHER, type TestWebServer } from "./test-server.test-support.js";
@@ -119,7 +120,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         `/d/${input.documentId}#thread-1`,
       );
 
-      await entry.getByRole("button", { name: `✦ Send to ${agent.name}` }).click();
+      await entry.getByRole("button", { name: SEND_TO_AGENT_TEXT }).click();
       await expect.poll(() => section(page).count(), { timeout: 20_000 }).toBe(0);
       const own = page.locator(".tp-list .tp-row").first();
       await expect.poll(() => own.textContent(), { timeout: 20_000 }).toContain("Ada Member's comment");
@@ -198,7 +199,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         "Send starts this document's agent on it with that comment or note.",
       );
 
-      await entry.getByRole("button", { name: `✦ Send to ${agent.name}` }).click();
+      await entry.getByRole("button", { name: SEND_TO_AGENT_TEXT }).click();
       await expect.poll(() => section(page).count(), { timeout: 20_000 }).toBe(0);
       const own = page.locator(".tp-list .tp-row").first();
       await expect
@@ -327,7 +328,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         .poll(() => card.textContent(), { timeout: 20_000 })
         .toContain("Rewrite it, or send it to review as is?");
       await card.getByRole("button", { name: rewriteWithText() }).click();
-      await expect.poll(() => card.textContent()).toContain(`${agent.name} writes a new version of this document from`);
+      await expect.poll(() => card.textContent()).toContain("A new version of this document is written from");
       await card.getByRole("button", { name: REWRITE_CONFIRM_TEXT, exact: true }).click();
       await expect.poll(() => o.locator(".rv-panel").textContent(), { timeout: 20_000 }).toContain(rewritingLabel());
       expect(
