@@ -717,23 +717,33 @@ export class WorkIndex {
         h(
           "ul",
           {},
-          ...this.recent.map((r) =>
-            h(
+          ...this.recent.map((r) => {
+            const text = docLinkText(r.feature ?? null, r.title);
+            // The feature and the title are separate parts: a narrow chip cuts the feature, never the title, so chips
+            // of one project tell apart; the tooltip names both (#721 D-R16-3).
+            const feature = text === r.title ? null : (r.feature ?? null);
+            return h(
               "li",
               {},
               h(
                 "a",
                 {
                   class: "recent-item",
-                  attrs: { href: `/d/${encodeURIComponent(r.documentId)}`, title: kindTitle(r.kind, r.title) },
+                  attrs: { href: `/d/${encodeURIComponent(r.documentId)}`, title: kindTitle(r.kind, text) },
                   data: { focusKey: `recent:${r.documentId}` },
                 },
                 kindIcon(r.kind),
-                h("span", { class: "recent-title" }, docLinkText(r.feature ?? null, r.title)),
+                h(
+                  "span",
+                  { class: "recent-title" },
+                  feature ? h("span", { class: "recent-feature" }, feature) : null,
+                  feature ? h("span", { class: "recent-sep" }, " · ") : null,
+                  h("span", { class: "recent-name" }, r.title),
+                ),
                 r.issueKey ? h("span", { class: "badge" }, r.issueKey) : null,
               ),
-            ),
-          ),
+            );
+          }),
         ),
       ),
     );

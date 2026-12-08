@@ -341,6 +341,40 @@ describe.skipIf(!existsSync(chromium.executablePath()))("work row layout (browse
     await page.close();
   }, 60_000);
 
+  it("a Recently opened chip cuts the feature, never the title; on a phone the chips are one row (#721 D-R16-3)", async () => {
+    const chip = (title: string) =>
+      `<li><a class="recent-item" href="#"><span class="recent-title"><span class="recent-feature">pickup slots (smooth)` +
+      ` and the rest of a long feature</span><span class="recent-sep"> · </span><span class="recent-name">${title}</span>` +
+      `</span></a></li>`;
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      await page.setContent(
+        `<!doctype html><style>${css}</style><div class="work-page"><main class="work-main"><section class="recent"><ul>` +
+          ["Directions overview", "Direction A", "Direction B", "Critique", "Brief"].map(chip).join("") +
+          `</ul></section></main></div>`,
+      );
+      const names = await page
+        .locator(".recent-name")
+        .evaluateAll((els) => els.map((e) => e.scrollWidth <= e.clientWidth && e.clientWidth > 0));
+      expect(names, `titles whole at ${width}`).toEqual([true, true, true, true, true]);
+      const features = await page
+        .locator(".recent-feature")
+        .evaluateAll((els) => els.map((e) => e.ownerDocument.defaultView!.getComputedStyle(e).textOverflow));
+      expect(new Set(features)).toEqual(new Set(["ellipsis"]));
+      const sideways = await page
+        .locator("html")
+        .evaluate((root) => root.scrollWidth - root.ownerDocument.defaultView!.innerWidth);
+      expect(sideways, `sideways at ${width}`).toBeLessThanOrEqual(0);
+      if (width === 390) {
+        const tops = await page
+          .locator(".recent li")
+          .evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size);
+        expect(tops, "one row on a phone").toBe(1);
+      }
+      await page.close();
+    }
+  }, 60_000);
+
   it("an empty status row takes no room", async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     await page.setContent(

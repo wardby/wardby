@@ -83,11 +83,48 @@
 .recent-item:hover {
   border-color: var(--accent);
 }
+/* "<feature> · <title>" (#721 D-R16-3): the feature takes the cut, the title keeps its words; a title wider than the
+   whole chip is cut last. */
 .recent-title {
+  display: inline-flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+.recent-feature,
+.recent-name {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+.recent-feature {
+  flex: 0 1 auto;
   min-width: 0;
+  color: var(--muted);
+}
+.recent-sep {
+  flex: none;
+  white-space: pre;
+  color: var(--muted);
+}
+/* The title does not shrink; only one wider than the chip less a few letters of the feature is cut. */
+.recent-name {
+  flex: none;
+  max-width: calc(100% - 3.5em);
+}
+.recent-title > .recent-name:only-child {
+  max-width: 100%;
+}
+/* On a phone the chips are one row that scrolls sideways, not a stack of rows before the search box. */
+@media (max-width: 600px) {
+  .recent ul {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding-bottom: 0.2rem;
+  }
+  .recent li {
+    flex: none;
+    max-width: 14rem;
+  }
 }
 
 /* ---- search and tabs ---- */
