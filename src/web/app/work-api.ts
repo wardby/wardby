@@ -6,6 +6,7 @@
  * The shapes mirror src/core/work (rows.ts, projects.ts, strip.ts, visits.ts) as JSON: dates are ISO strings.
  */
 import type { NextStageWork } from "../../core/work/waiting-summary-text.js";
+import type { NothingReason } from "../../core/work/started-nothing-words.js";
 import type { Outcome, SuperState } from "../../core/documents/review-state.js";
 import type { CoarseChild, DocState, HoldFacts, SetState, WaitingOn } from "../../core/work/state.js";
 import type { StageMark } from "../../core/work/strip.js";
@@ -157,7 +158,7 @@ export interface WaitingSummaryView {
     router: string;
     briefAsk: "finish" | "nothing";
     /** Why nothing started (#721 R16 4.1); absent from an older server. */
-    nothingReason?: import("../../core/work/started-nothing-words.js").NothingReason;
+    nothingReason?: NothingReason;
     nextStageLabel: string | null;
     routerRunId: string | null;
     updatedAt: string;
