@@ -209,6 +209,16 @@ describe.skipIf(!process.env.DATABASE_URL)("adding to a finished brief (database
     expect(view.routing!.keptFinishes).toContain(kept.id);
   });
 
+  it("a then with no project running records nothing: History never says it kept work running (#721 R16 I2)", async () => {
+    const id = await brief(`Brief: no project ${s}`);
+    await finishDocument(db, cipher, { documentId: id, viewer: asOwner, then: "keep" });
+    const view = await getReviewView(db, id, asOwner, cipher);
+    const event = view.events.find((e) => e.kind === "finished")!;
+    expect(event.then).toBeUndefined();
+    expect(view.routing?.keptFinishes ?? []).not.toContain(event.id);
+    expect((await newestFinish(id)).evidence).toBeNull();
+  });
+
   it("the agent still writing before any stage: finishing an edit asks first, never handed on again", async () => {
     const id = await brief(`Brief: still writing ${s}`);
     await finishDocument(db, cipher, { documentId: id, viewer: asOwner });

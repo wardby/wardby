@@ -93,7 +93,17 @@ export async function recordFinished(
 export async function finishDocument(
   db: PrismaClient,
   cipher: Cipher,
-  input: { documentId: string; viewer: Viewer; note?: string; then?: FinishThen },
+  input: {
+    documentId: string;
+    viewer: Viewer;
+    note?: string;
+    then?: FinishThen;
+    /**
+     * Whether the brief's project was running when its owner chose (start-over.ts, which may have stopped it since).
+     * Absent: read now. `then` is recorded only when it was (#721 R16 I2).
+     */
+    projectRan?: boolean;
+  },
 ): Promise<ReviewView> {
   const { viewer } = input;
   // No access at all is document_not_found, as everywhere: a refusal never confirms a document exists.
@@ -108,6 +118,16 @@ export async function finishDocument(
     (await briefLiveProject(db, doc.id)) !== null
   )
     throw new Error("document_finish_refused", { cause: "project_running" });
+  // The choice is recorded only where it was one (#721 R16 I2): a person's finish of a brief draft whose project ran.
+  // A then sent with nothing running (it ended, or never started) finishes as a plain finish and says nothing of it.
+  const recordThen =
+    input.then !== undefined &&
+    viewer.kind === "principal" &&
+    doc.reviewState === "draft" &&
+    isBriefShape(doc) &&
+    (input.projectRan ?? (await briefLiveProject(db, doc.id)) !== null)
+      ? input.then
+      : undefined;
   const note = await storedNote(db, cipher, doc.agentId, input.note);
   const eventIds: string[] = [];
   await inReviewTx(
@@ -132,8 +152,7 @@ export async function finishDocument(
         documentId: row.id,
         viewer,
         note,
-        // Recorded only where it was a choice: a person's finish of a brief whose project runs (asked above).
-        ...(input.then && viewer.kind === "principal" ? { then: input.then } : {}),
+        ...(recordThen ? { then: recordThen } : {}),
       });
       if (eventId) eventIds.push(eventId);
     },
