@@ -327,12 +327,15 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       const res = await call(`/d/${docId}`, { jar });
       expect(res.status).toBe(404);
       const html = await res.text();
-      expect(html).toContain("You can't open this document");
+      expect(html).toContain("You can&#39;t open this document");
       expect(html).toContain(
         "It may not exist, or you may not have access to it. Ask whoever shared the link with you.",
       );
       expect(html).toContain('<a href="/d/">Back to Work</a>');
       expect(html).toContain("<small>Error code: <code>document_not_found</code></small>");
+      // The app's own stylesheet and a way to read what the code means (#721 4g): never a bare browser page.
+      expect(html).toContain(`<link rel="stylesheet" href="/web/static/${CSS}"`);
+      expect(html).toContain('<a href="/web/help/errors/document-not-found">What this means</a>');
       expect(html).not.toContain(OWNER_EMAIL);
       const missing = await call(`/d/cmissingmissingmissing00`, { jar });
       expect(missing.status).toBe(404);

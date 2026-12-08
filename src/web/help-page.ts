@@ -13,7 +13,7 @@ import { slugify, type HelpCatalog, type HelpPage } from "../help/catalog.js";
 import { loadBundledHelpCatalog } from "../help/runtime.js";
 import { findHelpPage, searchHelp } from "../help/search.js";
 import { pageHeaders } from "./security.js";
-import { readPageAssets, STATIC_PREFIX } from "./static.js";
+import { pageStylesheet } from "./page.js";
 
 /** An article's page: `/web/help/<id>`, the id as get_help_article takes it (`errors/<code>` for an error code). */
 export const HELP_PAGE = /^\/web\/help\/((?:errors\/)?[a-z0-9][a-z0-9_-]{0,80})$/;
@@ -163,18 +163,7 @@ async function sendHelpFrame(
   body: string,
   assetsRoot?: string,
 ): Promise<void> {
-  let css = "";
-  try {
-    const { manifest, integrity } = await readPageAssets(assetsRoot);
-    const file = manifest["documents.css"];
-    const digest = integrity?.["documents.css"];
-    if (file)
-      css = `<link rel="stylesheet" href="${STATIC_PREFIX}${escapeHtml(file)}"${
-        digest ? ` integrity="${escapeHtml(digest)}" crossorigin="anonymous"` : ""
-      }>`;
-  } catch {
-    // No web assets (a bare API server): the page is shown unstyled.
-  }
+  const css = await pageStylesheet(assetsRoot);
   const nonce = randomBytes(18).toString("base64");
   const html =
     '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +

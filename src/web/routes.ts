@@ -168,7 +168,7 @@ export async function handleWebRequest(
   // The work index (/d, /d/, /web/api/work…): handlers in work-routes.ts.
   const work = matchWorkRoute(req, res, url, method, body, deps);
   if (work) {
-    await (work.page ? guardPage(res, work.run) : guardJson(res, work.run));
+    await (work.page ? guardPage(res, work.run, undefined, undefined, deps.assetsRoot) : guardJson(res, work.run));
     return true;
   }
   if (!WEB_PREFIXES.test(path)) return false;
@@ -186,11 +186,17 @@ export async function handleWebRequest(
     return true;
   }
   if (method === "GET" && (m = DOC_PAGE.exec(path))) {
-    await guardPage(res, () => documentPage(req, res, m![1], deps, contextSet(url)), undefined, "document");
+    await guardPage(
+      res,
+      () => documentPage(req, res, m![1], deps, contextSet(url)),
+      undefined,
+      "document",
+      deps.assetsRoot,
+    );
     return true;
   }
   if (method === "GET" && (m = SHARE_PAGE.exec(path))) {
-    await guardPage(res, () => sharePage(req, res, m![1], deps));
+    await guardPage(res, () => sharePage(req, res, m![1], deps), undefined, undefined, deps.assetsRoot);
     return true;
   }
   if (method === "POST" && (m = SHARE_GUEST.exec(path))) {
@@ -199,16 +205,22 @@ export async function handleWebRequest(
   }
   // The bundled help as pages (#721 D1): the "Help" links on the document page and the review panel.
   if (method === "GET" && HELP_INDEX.test(path)) {
-    await guardPage(res, () => sendHelpIndex(res, url.searchParams.get("q") ?? "", deps.assetsRoot));
+    await guardPage(
+      res,
+      () => sendHelpIndex(res, url.searchParams.get("q") ?? "", deps.assetsRoot),
+      undefined,
+      undefined,
+      deps.assetsRoot,
+    );
     return true;
   }
   if (method === "GET" && (m = HELP_PAGE.exec(path))) {
     const id = m[1];
-    await guardPage(res, () => sendHelpPage(res, id, deps.assetsRoot));
+    await guardPage(res, () => sendHelpPage(res, id, deps.assetsRoot), undefined, undefined, deps.assetsRoot);
     return true;
   }
   if (method === "GET" && path === "/web/login") {
-    await guardPage(res, () => login(req, res, url, deps), "web_login_failed");
+    await guardPage(res, () => login(req, res, url, deps), "web_login_failed", undefined, deps.assetsRoot);
     return true;
   }
   if (method === "GET" && path === "/web/callback" && deps.authMode === "delegating") {
@@ -249,6 +261,8 @@ async function guardPage(
   run: () => Promise<void>,
   fallback?: "web_login_failed",
   page?: "document",
+  /** Where the web assets are: an error page links their stylesheet (#721 4g). */
+  assetsRoot?: string,
 ): Promise<void> {
   try {
     await run();
@@ -259,8 +273,9 @@ async function guardPage(
     }
     const { code, status } = errorCode(err, fallback);
     // A document page that can't be opened reads the same whether the document is missing or not yours to read.
-    if (page === "document" && code === "document_not_found") sendDocumentUnavailablePage(res, status, code);
-    else sendErrorPage(res, status, code);
+    if (page === "document" && code === "document_not_found")
+      await sendDocumentUnavailablePage(res, status, code, assetsRoot);
+    else await sendErrorPage(res, status, code, {}, assetsRoot);
   }
 }
 
@@ -498,6 +513,8 @@ async function callback(req: IncomingMessage, res: ServerResponse, deps: WebDeps
       sendRedirect(res, done.returnTo);
     },
     "web_login_failed",
+    undefined,
+    deps.assetsRoot,
   );
 }
 

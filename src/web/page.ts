@@ -3,8 +3,10 @@ import { randomBytes } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import { escapeHtml, scriptJson } from "../core/html-escape.js";
 import { logger } from "../core/logger.js";
+import { loadBundledHelpCatalog } from "../help/runtime.js";
+import { findHelpPage } from "../help/search.js";
 import { pageHeaders } from "./security.js";
-import { STATIC_PREFIX, type AssetManifest } from "./static.js";
+import { readPageAssets, STATIC_PREFIX, type AssetManifest } from "./static.js";
 
 /** Who the page is for, as the browser app sees it. Names only: never an email. */
 export interface PageViewer {
@@ -144,31 +146,101 @@ export const DOCUMENT_UNAVAILABLE_TEXT =
   "It may not exist, or you may not have access to it. Ask whoever shared the link with you.";
 
 /**
+ * The document page's stylesheet as a `<link>` (with its integrity digest), for the plain pages: help and error pages
+ * (#721 4g). Empty without web assets (a bare API server): the page is shown unstyled.
+ */
+export async function pageStylesheet(assetsRoot?: string): Promise<string> {
+  try {
+    const { manifest, integrity } = await readPageAssets(assetsRoot);
+    const file = manifest["documents.css"];
+    const digest = integrity?.["documents.css"];
+    return file
+      ? `<link rel="stylesheet" href="${STATIC_PREFIX}${escapeHtml(file)}"${
+          digest ? ` integrity="${escapeHtml(digest)}" crossorigin="anonymous"` : ""
+        }>`
+      : "";
+  } catch {
+    return "";
+  }
+}
+
+/** The help article's page for an error code (`errors/<code>`), or null when this release has none. */
+async function errorHelpHref(code: string): Promise<string | null> {
+  try {
+    const page = findHelpPage(await loadBundledHelpCatalog(), `errors/${code}`);
+    return page ? `/web/help/${page.id}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A plain page that can't be shown (#721 4g): the app's stylesheet, what happened, the way back to Work, the code's
+ * help article when there is one, and the code small at the bottom. Fixed text only: never a message from an error.
+ */
+export function errorPageHtml(opts: {
+  title: string;
+  text: string;
+  code: string;
+  css: string;
+  helpHref: string | null;
+}): string {
+  const links = [
+    '<a href="/d/">Back to Work</a>',
+    opts.helpHref ? `<a href="${escapeHtml(opts.helpHref)}">What this means</a>` : null,
+  ].filter(Boolean);
+  return (
+    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+    `<title>Wardby</title>${opts.css}</head><body class="help-body"><main class="help-page error-page">` +
+    `<h1>${escapeHtml(opts.title)}</h1><p>${escapeHtml(opts.text)}</p>` +
+    `<p class="error-links">${links.join(" · ")}</p>` +
+    `<footer><p><small>Error code: <code>${escapeHtml(opts.code)}</code></small></p></footer></main></body></html>`
+  );
+}
+
+/**
  * A document page that can't be opened (document_not_found): a plain page with a way back to Work and the code small
  * at the bottom. It never says which of "missing" or "no access" it is, so it never confirms a document exists.
  */
-export function sendDocumentUnavailablePage(res: ServerResponse, status: number, code: string): void {
+export async function sendDocumentUnavailablePage(
+  res: ServerResponse,
+  status: number,
+  code: string,
+  assetsRoot?: string,
+): Promise<void> {
   const nonce = newNonce();
-  const html =
-    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
-    '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    // Fixed text, no markup characters: written as is.
-    `<title>Wardby</title></head><body><main><h1>${DOCUMENT_UNAVAILABLE_TITLE}</h1>` +
-    `<p>${DOCUMENT_UNAVAILABLE_TEXT}</p>` +
-    `<p><a href="/d/">Back to Work</a></p>` +
-    `<footer><p><small>Error code: <code>${escapeHtml(code)}</code></small></p></footer></main></body></html>`;
+  const html = errorPageHtml({
+    title: DOCUMENT_UNAVAILABLE_TITLE,
+    text: DOCUMENT_UNAVAILABLE_TEXT,
+    code,
+    css: await pageStylesheet(assetsRoot),
+    helpHref: await errorHelpHref(code),
+  });
   res.writeHead(status, { ...pageHeaders(nonce), "content-type": "text/html; charset=utf-8" }).end(html);
 }
 
+/** What a page that can't be shown says, whatever went wrong: what to do, never the error's own message. */
+export const PAGE_UNAVAILABLE_TITLE = "This page can't be shown";
+export const PAGE_UNAVAILABLE_TEXT =
+  "Something went wrong opening this page. Try again, or go back to Work. The code below says what happened.";
+
 /** A plain error page carrying only a fixed error code (never a message). */
-export function sendErrorPage(res: ServerResponse, status: number, code: string, extraHeaders = {}): void {
+export async function sendErrorPage(
+  res: ServerResponse,
+  status: number,
+  code: string,
+  extraHeaders = {},
+  assetsRoot?: string,
+): Promise<void> {
   const nonce = newNonce();
-  const safe = escapeHtml(code);
-  const html =
-    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
-    '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    `<title>Wardby</title></head><body><main><h1>This page can't be shown</h1>` +
-    `<p>Error code: <code>${safe}</code></p></main></body></html>`;
+  const html = errorPageHtml({
+    title: PAGE_UNAVAILABLE_TITLE,
+    text: PAGE_UNAVAILABLE_TEXT,
+    code,
+    css: await pageStylesheet(assetsRoot),
+    helpHref: await errorHelpHref(code),
+  });
   res
     .writeHead(status, { ...pageHeaders(nonce), "content-type": "text/html; charset=utf-8", ...extraHeaders })
     .end(html);

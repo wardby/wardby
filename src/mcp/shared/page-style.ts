@@ -1,49 +1,38 @@
 /**
  * Shared CSS for wardby's server-rendered pages: the self-hosted OAuth
- * browser flow (auth/self-hosted/browser.ts) and the secret-entry form
- * (tools/secret-elicitation-form.ts). Both are publicly reachable,
- * dependency-free surfaces — no CDN fonts, no external stylesheets, no
- * external images — so this module is the one inline stylesheet each page
- * embeds in its own `<style>` tag rather than a `<link>`.
+ * browser flow (auth/self-hosted/browser.ts), the secret-entry form
+ * (tools/secret-elicitation-form.ts) and the OAuth callback page. They are
+ * publicly reachable, dependency-free surfaces — no CDN fonts, no external
+ * stylesheets, no external images — so this module is the one inline
+ * stylesheet each page embeds in its own `<style>` tag rather than a `<link>`.
  *
- * Tokens follow the naming used by wardby's marketing/dashboard page so this
- * corner of the product reads as the same system: --cream --gold --ink
- * --line --mint --mint-deep --muted --paper --red --shadow --sky --white.
- * Dark mode redefines the same token names under `prefers-color-scheme` —
- * the source page itself has no dark mode, but these pages already did
- * (the secret form's previous inline styles supported it), so it's kept.
+ * The tokens are the web app's own (src/web/app/styles.css, DESIGN.md): its
+ * background, surface, border, text and muted greys, one blue accent, and the
+ * system font, in light and dark (#721 4g). A sign-in page reads as the app
+ * the person is signing in to, not as a second product.
  */
 export const PAGE_STYLE = `
 :root {
   color-scheme: light dark;
-  --cream: #fffaf0;
-  --paper: #f7f4ec;
-  --white: #ffffff;
-  --ink: #12243c;
-  --muted: #657287;
-  --line: #dce3e8;
-  --mint: #43e6b1;
-  --mint-deep: #15b982;
-  --gold: #c9aa70;
-  --red: #e33d37;
-  --sky: #75d4ff;
-  --shadow: 0 24px 70px rgba(6, 23, 47, 0.12);
-  /* The primary button: its own pair, so its text never matches its fill when --ink flips in dark mode. */
-  --button: #12243c;
-  --button-text: #fffaf0;
-  --button-hover: #15b982;
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --border: #d6dae1;
+  --text: #1b1f27;
+  --muted: #5d6675;
+  --accent: #2f6fed;
+  --accent-text: #ffffff;
+  --bad: #c62828;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #0b1524;
-    --white: #142238;
-    --ink: #f2f6fa;
-    --muted: #9fb0c2;
-    --line: #263a52;
-    --shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
-    --button: #43e6b1;
-    --button-text: #06172f;
-    --button-hover: #75efc6;
+    --bg: #14171c;
+    --surface: #1c2027;
+    --border: #2f3541;
+    --text: #e6e9ef;
+    --muted: #9aa3b2;
+    --accent: #6c9bff;
+    --accent-text: #0c1018;
+    --bad: #ff8a80;
   }
 }
 * { box-sizing: border-box; }
@@ -54,83 +43,73 @@ body {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  color: var(--ink);
-  background:
-    radial-gradient(circle at 12% 0%, rgba(67, 230, 177, 0.14), transparent 26rem),
-    radial-gradient(circle at 100% 20%, rgba(117, 212, 255, 0.12), transparent 30rem),
-    var(--paper);
-  font-family: "Avenir Next", Avenir, "Trebuchet MS", sans-serif;
-  -webkit-font-smoothing: antialiased;
+  color: var(--text);
+  background: var(--bg);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 14px;
 }
 .card {
   width: 100%;
   max-width: 420px;
-  padding: 38px 34px;
-  border: 1px solid var(--line);
-  border-radius: 20px;
-  background: var(--white);
-  box-shadow: var(--shadow);
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
 }
 .kicker {
-  margin: 0 0 12px;
-  color: var(--mint-deep);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
 }
 h1 {
   margin: 0 0 10px;
-  font-family: Futura, "Avenir Next", Avenir, sans-serif;
-  font-size: 23px;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.25;
 }
-p { margin: 0 0 22px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+p { margin: 0 0 18px; color: var(--muted); font-size: 14px; line-height: 1.55; }
 p:last-child { margin-bottom: 0; }
-p strong { color: var(--ink); }
-label { display: block; margin-bottom: 18px; font-size: 13px; font-weight: 700; color: var(--muted); }
+p strong { color: var(--text); }
+label { display: block; margin-bottom: 16px; font-size: 13px; font-weight: 600; color: var(--text); }
 input[type="password"] {
   display: block;
   width: 100%;
-  margin-top: 8px;
-  padding: 14px 16px;
+  margin-top: 6px;
+  padding: 10px 12px;
   font-size: 16px;
-  letter-spacing: 0.02em;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  color: var(--ink);
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
-input[type="password"]:focus {
-  outline: none;
-  border-color: var(--mint-deep);
-  box-shadow: 0 0 0 3px rgba(21, 185, 130, 0.18);
+input[type="password"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 button {
   width: 100%;
+  min-height: 40px;
   margin-top: 4px;
-  padding: 15px;
+  padding: 0 16px;
   font: inherit;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--button-text);
-  background: var(--button);
-  border: none;
-  border-radius: 10px;
+  font-weight: 600;
+  color: var(--accent-text);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
   cursor: pointer;
-  transition: background 140ms ease;
 }
-button:hover { background: var(--button-hover); }
-button:focus-visible { outline: 3px solid var(--mint-deep); outline-offset: 2px; }
+button:hover { background: color-mix(in srgb, var(--accent) 88%, black); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .actions { display: flex; gap: 10px; margin-top: 4px; }
 .actions button { margin-top: 0; }
 .actions button[value="deny"] {
-  color: var(--ink);
-  background: var(--paper);
-  border: 1px solid var(--line);
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-color: transparent;
 }
-.actions button[value="deny"]:hover { background: var(--line); }
-#auth-error { margin: 16px 0 0; color: var(--red); font-size: 13px; min-height: 1em; }
+.actions button[value="deny"]:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
+#auth-error { margin: 16px 0 0; color: var(--bad); font-size: 13px; min-height: 1em; }
 `;
