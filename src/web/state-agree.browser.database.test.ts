@@ -38,7 +38,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const text = async (p: Page, selector: string) =>
       ((await p.locator(selector).first().textContent({ timeout: 20_000 })) ?? "").trim();
 
-    it("pill, banner, rail and Work row agree: in review, a send-back owed, all verdicts in, on hold, carried", async () => {
+    it("pill, banner, rail and Work row agree: in review, a send-back owed, all verdicts in, its stage closed, on hold", async () => {
       const s = Math.random().toString(36).slice(2, 8);
       const owner = await server.member(`Sol Owner ${s}`);
       const sam = await server.member(`Sam Reviewer ${s}`);
@@ -142,6 +142,15 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         versionNumber: 1,
       });
       await agree();
+      // A request for changes always sends the document back (#721 R8-5), so a stage is only carried forward once
+      // Lee changes his mind and approves.
+      await reviewDocument(server.db, TEST_CIPHER, {
+        documentId: overview,
+        viewer: { kind: "principal", principalId: lee.principalId },
+        verdict: "approve",
+        versionNumber: 1,
+      });
+      await agree();
 
       // Carried: the router closes the stage into the next one.
       const critiqueSet = (
@@ -171,7 +180,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         byDocumentId: critique,
         viewer: { kind: "agent", agentId: router, runId: routerRun },
       });
-      expect(await agree()).toBe("Carried into Critique");
+      // An accepted document stays Done · Accepted on every surface when the router closes its stage; "Carried into"
+      // is for open work the close carries on (close-stage and state-line database tests).
+      expect(await agree()).toBe("Done · Accepted");
 
       // On hold: a document of the next stage in review whose input changed after it was written.
       const input = (
