@@ -20,18 +20,23 @@ describe.skipIf(!process.env.DATABASE_URL)("a draft whose set has moved on (data
   const owner = `dpo-owner-${s}`;
   const other = `dpo-other-${s}`;
   const writer = `dpo-writer-${s}`;
+  const nextWriter = `dpo-next-${s}`;
 
   beforeAll(async () => {
     for (const id of [owner, other]) await db.principal.create({ data: { id, subject: id } });
     await db.agent.create({
       data: { id: writer, name: writer, systemPrompt: "p", model: "m", budgetUsd: 1, ownerId: owner, router: true },
     });
+    await db.agent.create({
+      data: { id: nextWriter, name: nextWriter, systemPrompt: "p", model: "m", budgetUsd: 1, ownerId: owner },
+    });
   });
   afterAll(async () => {
     await db.reviewJob.deleteMany({ where: { routerAgentId: writer } });
     await db.document.deleteMany({ where: { ownerId: owner } });
     await db.documentSet.deleteMany({ where: { agentId: writer } });
-    await db.agent.deleteMany({ where: { id: writer } });
+    await db.run.deleteMany({ where: { agentId: nextWriter } });
+    await db.agent.deleteMany({ where: { id: { in: [writer, nextWriter] } } });
     await db.principal.deleteMany({ where: { id: { in: [owner, other] } } });
     await db.$disconnect();
   });
@@ -234,6 +239,13 @@ describe.skipIf(!process.env.DATABASE_URL)("a draft whose set has moved on (data
       const child = await db.run.create({ data: { agentId: writer, status: "running", parentRunId: routerRun.id } });
       expect((await draftPartOf(db, [a])).has(a)).toBe(false);
       await db.run.delete({ where: { id: child.id } });
+      // An agent writing the next stage (not this set's writer) is not work on this draft either: it stays part of
+      // its round until the stage is carried (#721 R15 1.6, kind "next").
+      const elsewhere = await db.run.create({
+        data: { agentId: nextWriter, status: "running", parentRunId: routerRun.id },
+      });
+      expect((await draftPartOf(db, [a])).get(a)?.documentId).toBe(overview);
+      await db.run.delete({ where: { id: elsewhere.id } });
     } finally {
       await db.reviewJob.deleteMany({ where: { reviewEventId: event.id } });
       await db.run.deleteMany({ where: { id: routerRun.id } });

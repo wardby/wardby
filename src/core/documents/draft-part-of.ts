@@ -84,10 +84,11 @@ export async function draftPartOf(db: Db, ids: readonly string[]): Promise<Map<s
   // Real runs only (#721 R6-2): a router still about to decide keeps the draft part of its round, not "in hand".
   const marks = await liveOnSets(db, [...new Set(unwritten.map((d) => d.setId!))]);
   // The router's own run, deciding what starts next with no agent started yet, is not work on the draft (#721 R15
-  // 1.6): the draft stays part of its round, never "Working" while the router decides.
+  // 1.6), and nor is an agent it started to write the next stage (kind "next"): the draft stays part of its round,
+  // never "Working". Only the set's own writer revising ("revising") is work in hand.
   const busy = (setId: string) => {
     const mark = marks.get(setId);
-    if (mark?.stage?.kind === "deciding") return false;
+    if (mark?.stage?.kind === "deciding" || mark?.stage?.kind === "next") return false;
     return mark?.status === "starting" || mark?.status === "working";
   };
   const drafts = unwritten.filter((d) => !busy(d.setId!));
