@@ -96,7 +96,7 @@ describe.skipIf(!process.env.DATABASE_URL)("list state between stages (database)
     const row = active.rows.find((r) => r.id === setId);
     expect(row).toBeDefined();
     // Its router decides what starts next: said on the row, and no Mark done in the gap.
-    expect(row!.decision).toBe(routerDecidingNowText(router));
+    expect(row!.decision).toBe(routerDecidingNowText());
     expect(row!.canComplete).toBe(false);
     expect((await list("approved")).rows.some((r) => r.id === setId)).toBe(false);
     // Your projects in progress: the feature is moving, its router deciding.
@@ -160,7 +160,7 @@ describe.skipIf(!process.env.DATABASE_URL)("list state between stages (database)
       const run = await db.run.create({ data: { agentId: router, status: "running" } });
       await job(docId, setId, "started", run.id);
       const before = (await list("active")).rows.find((r) => r.id === setId);
-      expect(before?.decision).toBe(routerDecidingNowText(router));
+      expect(before?.decision).toBe(routerDecidingNowText());
 
       await db.documentSet.update({ where: { id: setId }, data: { workState: ended, workStateReason: null } });
       const done = await list("approved");

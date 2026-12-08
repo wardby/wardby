@@ -800,7 +800,7 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
     });
     const row = async () =>
       ((await listWork(db, owner.id, { tab: "active", cipher })) as WorkList).rows.find((r) => r.id === setId);
-    expect((await row())?.decision).toMatch(/is deciding what starts next…$/u);
+    expect((await row())?.decision).toBe("Choosing what starts next…");
     // The input changes: the Critique is on hold. Its owner decides, so no surface says the router is deciding.
     await newVersion(x, "Go south.\n\nThen west.");
     expect(await documentHold(db, d)).not.toBeNull();

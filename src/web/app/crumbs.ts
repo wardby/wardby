@@ -103,7 +103,7 @@ export function workingBarText(mark: WorkingBarMark, now: number = Date.now()): 
   if (mark.status === "failed") return "the last run failed";
   // One wording with Work and the state line (#721 R7-4): the router deciding, or the agent it started writing the next
   // stage, named once, the same from start to finish.
-  if (mark.stage?.kind === "deciding") return routerDecidingNowText(mark.stage.agentName);
+  if (mark.stage?.kind === "deciding") return routerDecidingNowText();
   if (mark.stage?.kind === "next")
     return nextAgentText(
       { name: mark.stage.agentName, stage: null, startedAt: new Date(mark.stage.startedAt) },

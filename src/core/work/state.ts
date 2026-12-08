@@ -835,7 +835,7 @@ export function handoffDetailText(h: NonNullable<StateFacts["handoff"]>): string
   if (h.nothing) return ranStartedNothingText(h.router);
   if (h.agent) return `${h.router} started ${h.agent.name}.`;
   if (h.started) return `${h.router} started the ${h.started}.`;
-  return routerDecidingNowText(h.router);
+  return routerDecidingNowText();
 }
 /**
  * A document back in a reviewer's list because a person reopened it (#721 E-5), on Work rows and in list_work:
@@ -1026,10 +1026,9 @@ export function documentStateLine(f: StateFacts): StateLine {
     // which hid the request. Still in review (the lead), so counts and badges treat it as before.
     const full = r.changesBy?.length ? changesInLabel(r.changesBy) : label;
     if (f.nextAgent) return line(full, nextAgentText(f.nextAgent, f.now));
-    if (full !== label)
-      return line(full, r.settling ? routerStartsSoonText(r.router) : routerDecidingNowText(r.router));
+    if (full !== label) return line(full, r.settling ? routerStartsSoonText(r.router) : routerDecidingNowText());
     // The router deciding: the same words as Work, Your features and list_work (#721 E5, routerDecidingNowText).
-    return line(label, r.settling ? routerStartsSoonText(r.router) : routerDecidingNowText(r.router));
+    return line(label, r.settling ? routerStartsSoonText(r.router) : routerDecidingNowText());
   }
 
   const label = stateBadge(f.state, {
@@ -1094,43 +1093,74 @@ export const CHANGES_MOVED_ON_TEXT = "Changes requested · moved on";
  * started and what they wrote (this document or its set: sent back; another set: moved on), or who it waited for.
  */
 export type RouterDecision =
-  | { kind: "moved_on"; agent: string; stage: string | null }
+  /** `written`: the agent it started has finished writing the next stage (past tense from then on, #721 R15 1.1). */
+  | { kind: "moved_on"; agent: string; stage: string | null; written?: boolean }
   | { kind: "sent_back"; agent: string }
   /** It started an agent that has written nothing yet, and not the one that writes this stage: only what it did. */
   | { kind: "started"; agent: string }
   | { kind: "waiting"; who: readonly string[] }
   /** Its run is still going and has started nothing yet (#721 E5): never "started nothing" before the run ends. */
   | { kind: "deciding" }
-  | { kind: "nothing" };
+  /**
+   * Nothing started. `end`: why nothing will (#721 R15 1.1, 1.2): this was the loop's last stage, or a person stopped
+   * the work (never "the router decided" then).
+   */
+  | { kind: "nothing"; end?: { kind: "last" } | { kind: "stopped"; by: string | null } };
 
 /**
- * The decision in one line, outcome first (the critique: reviewers read the outcome, not the router):
- * "Moved on: loop-critic is writing the Critique (feature-router decided).", "Sent back: loop-explorer is revising
- * it (feature-router decided).", "feature-router is waiting for Sam and Priya.", "Nothing started after this (feature-router decided).".
+ * The decision in one line, outcome first and about the work and its people, never the agents (#721 D8: agent names
+ * only in the Routing details, decisionDetailText): "Moved on: the Critique is being written.", "Sent back: a new
+ * version is being written.", "Waiting for Sam and Priya.", "Last stage: the project is done. Nothing else will ask
+ * you.", "Stopped by Frank Owner.". The tense follows what has happened (#721 R15 1.1): "is written" once it is.
  */
-export function decisionText(router: string, d: RouterDecision): string {
+export function decisionText(_router: string, d: RouterDecision): string {
+  switch (d.kind) {
+    case "moved_on": {
+      const what = d.stage ? `the ${d.stage}` : "the next stage";
+      return `${MOVED_ON_LEAD}${what} ${d.written ? "is written" : "is being written"}.`;
+    }
+    case "sent_back":
+      return "Sent back: a new version is being written.";
+    case "waiting":
+      return `Waiting for ${namesText(d.who)}.`;
+    case "nothing":
+      if (d.end?.kind === "last") return LAST_STAGE_TEXT;
+      if (d.end?.kind === "stopped") return d.end.by ? `Stopped by ${d.end.by}.` : "Stopped.";
+      // Said as an outcome (#721 R7-1): nothing comes after this stage. The project's own surfaces then read Done.
+      return "Nothing started after this.";
+    case "started":
+      return SENT_TO_TEAM_TEXT;
+    case "deciding":
+      return routerDecidingNowText();
+  }
+}
+
+/** The last stage of a project's loop, once it is done: no next stage, and nothing will ask anyone (#721 R15 1.2). */
+export const LAST_STAGE_TEXT = "Last stage: the project is done. Nothing else will ask you.";
+/** A hand-off that started the team's work (#721 D8): "the team" is the agents this project's router starts. */
+export const SENT_TO_TEAM_TEXT = "Sent to the team.";
+
+/** The agents behind a decision, for the Routing details only (#721 D8): "feature-router started loop-critic.". */
+export function decisionDetailText(router: string, d: RouterDecision): string {
   switch (d.kind) {
     case "moved_on":
-      return `${MOVED_ON_LEAD}${d.agent} is writing ${d.stage ? `the ${d.stage}` : "the next stage"} (${router} decided).`;
     case "sent_back":
-      return `Sent back: ${d.agent} is revising it (${router} decided).`;
-    case "waiting":
-      return `${router} is waiting for ${namesText(d.who)}.`;
-    case "nothing":
-      // Said as an outcome (#721 R7-1): nothing comes after this stage. The project's own surfaces then read Done.
-      return `Nothing started after this (${router} decided).`;
     case "started":
       return `${router} started ${d.agent}.`;
+    case "waiting":
+      return `${router} is waiting.`;
     case "deciding":
-      return routerDecidingNowText(router);
+      return `${router} is deciding.`;
+    case "nothing":
+      return `${router} started no agent.`;
   }
 }
 
 /**
- * While a router's run is going and has started nothing yet (#721 E5): one wording on the document, Work and Projects.
- * "Nothing started after this (<router> decided)." only once that run has ended.
+ * While a router's run is going and has started nothing yet (#721 E5): one wording on the document, Work and Projects,
+ * the strip and the panel alike. "Nothing started after this." only once that run has ended.
  */
-export const routerDecidingNowText = (router: string): string => `${router} is deciding what starts next…`;
+export const routerDecidingNowText = (): string => "Choosing what starts next…";
 
 /**
  * What one router run decided (#721 change 7 item 6), from what it did, for the document's Routing log and the Work

@@ -47,7 +47,7 @@ const TABLE: [string, StateFacts, string, string | null][] = [
     "routed, all in, router deciding",
     { state: "changes_requested", changesWaiting: true, review: { router, given: 3, total: 3 } },
     "In review · all verdicts in",
-    "feature-router is deciding what starts next…",
+    "Choosing what starts next…",
   ],
   [
     "routed, all in, next stage's agent writing (the reviewed document keeps its label)",
@@ -100,7 +100,7 @@ const TABLE: [string, StateFacts, string, string | null][] = [
     "brief handed to its router",
     { state: "finished", handoff: { router, started: null } },
     "Handed to feature-router",
-    "feature-router is deciding what starts next…",
+    "Choosing what starts next…",
   ],
   [
     "brief, first stage started",
@@ -191,18 +191,49 @@ describe("documentStateLine: the naming table (#721 proposal 2)", () => {
 });
 
 describe("what the router decided, the next stage, and the state in structure (#721 change 7)", () => {
-  it("says each decision outcome first", async () => {
+  it("says each decision outcome first, about the work and the people, never the agents (#721 D8)", async () => {
     const { decisionText } = await import("./state.js");
     expect(decisionText(router, { kind: "moved_on", agent: "loop-critic", stage: "Critique" })).toBe(
-      "Moved on: loop-critic is writing the Critique (feature-router decided).",
+      "Moved on: the Critique is being written.",
     );
     expect(decisionText(router, { kind: "sent_back", agent: "loop-explorer" })).toBe(
-      "Sent back: loop-explorer is revising it (feature-router decided).",
+      "Sent back: a new version is being written.",
     );
-    expect(decisionText(router, { kind: "waiting", who: ["Sam", "Priya"] })).toBe(
-      "feature-router is waiting for Sam and Priya.",
+    expect(decisionText(router, { kind: "waiting", who: ["Sam", "Priya"] })).toBe("Waiting for Sam and Priya.");
+    expect(decisionText(router, { kind: "nothing" })).toBe("Nothing started after this.");
+    expect(decisionText(router, { kind: "deciding" })).toBe("Choosing what starts next…");
+    expect(decisionText(router, { kind: "started", agent: "loop-critic" })).toBe("Sent to the team.");
+  });
+
+  it("speaks in the past once the work is written, the project is over, or a person stopped it (#721 R15 1.1, 1.2)", async () => {
+    const { decisionText } = await import("./state.js");
+    // The next stage's agent has finished: past tense, never "is writing" on a Done page.
+    expect(decisionText(router, { kind: "moved_on", agent: "loop-critic", stage: "Critique", written: true })).toBe(
+      "Moved on: the Critique is written.",
     );
-    expect(decisionText(router, { kind: "nothing" })).toBe("Nothing started after this (feature-router decided).");
+    // The last stage of the loop: the project is done, and nothing else will ask anyone.
+    expect(decisionText(router, { kind: "nothing", end: { kind: "last" } })).toBe(
+      "Last stage: the project is done. Nothing else will ask you.",
+    );
+    // A person stopped it: never "(router decided)".
+    expect(decisionText(router, { kind: "nothing", end: { kind: "stopped", by: "Frank Owner" } })).toBe(
+      "Stopped by Frank Owner.",
+    );
+    for (const d of [
+      { kind: "moved_on", agent: "loop-critic", stage: "Critique", written: true },
+      { kind: "nothing", end: { kind: "stopped", by: "Frank Owner" } },
+      { kind: "sent_back", agent: "loop-explorer" },
+    ] as const)
+      expect(decisionText(router, d)).not.toMatch(/feature-router|loop-critic|loop-explorer|decided/);
+  });
+
+  it("keeps the agents' names for the Routing details (#721 D8)", async () => {
+    const { decisionDetailText } = await import("./state.js");
+    expect(decisionDetailText(router, { kind: "moved_on", agent: "loop-critic", stage: "Critique" })).toBe(
+      "feature-router started loop-critic.",
+    );
+    expect(decisionDetailText(router, { kind: "deciding" })).toBe("feature-router is deciding.");
+    expect(decisionDetailText(router, { kind: "nothing" })).toBe("feature-router started no agent.");
   });
 
   it("names the stage after this one, the first for a brief, and none after the last", async () => {

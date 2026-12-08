@@ -1818,7 +1818,15 @@ async function routingView(
   // A share-link guest (named or anonymous) is outside the instance: no router or agent names, as the lock banner.
   if (viewer.kind === "guest") return null;
   const setSelect = {
-    select: { id: true, agentId: true, ownerId: true, routerAgentId: true, createdByRunId: true, workState: true },
+    select: {
+      id: true,
+      agentId: true,
+      ownerId: true,
+      routerAgentId: true,
+      createdByRunId: true,
+      workState: true,
+      workStateById: true,
+    },
   } as const;
   const doc = await db.document.findUnique({
     where: { id: documentId },
@@ -1958,13 +1966,20 @@ async function routingView(
   // every job: a router run starts at most maxDelegationsPerRun (at most 20) agents, over at most MAX_ROUTING_JOBS.
   const childrenOf = new Map<
     string,
-    { id: string; agentId: string; taskOverride: string | null; agent: { name: string } }[]
+    { id: string; agentId: string; taskOverride: string | null; status: string; agent: { name: string } }[]
   >();
   if (runIds.length > 0) {
     const children = await db.run.findMany({
       where: { parentRunId: { in: runIds } },
       orderBy: [{ startedAt: "desc" }, { id: "desc" }],
-      select: { id: true, parentRunId: true, agentId: true, taskOverride: true, agent: { select: { name: true } } },
+      select: {
+        id: true,
+        parentRunId: true,
+        agentId: true,
+        taskOverride: true,
+        status: true,
+        agent: { select: { name: true } },
+      },
     });
     for (const { parentRunId, ...child } of children) {
       if (!parentRunId) continue;
@@ -2107,6 +2122,11 @@ async function routingView(
         : (await db.document.findUnique({ where: { id }, select: { title: true } }))?.title;
     if (t) heldTitles.set(id, t);
   }
+  // Who stopped this stage's work, named on its decision line ("Stopped by Frank Owner.", #721 R15 1.1).
+  const stoppedBy =
+    set?.workState === "stopped" && set.workStateById
+      ? ((await principalNames(db, [set.workStateById])).get(set.workStateById) ?? null)
+      : null;
   const decide = (j: (typeof jobs)[number], waitingFor: string[]): string | null => {
     const name = routers.get(j.routerAgentId)?.name ?? "The router";
     if (j.outcome === DOCUMENT_ON_HOLD_OUTCOME)
@@ -2116,23 +2136,28 @@ async function routingView(
     const k = kids[0];
     const own = k ? wrote.filter((w) => w.runId && topOf.get(w.runId) === k.id) : [];
     const elsewhere = own.find((w) => w.document.setId !== (set?.id ?? null));
-    return decisionText(
-      name,
-      routerDecisionOf({
-        running: j.routerRunId !== null && RUN_GOING.has(runStatus.get(j.routerRunId) ?? ""),
-        // Stopped or finished work (#721 R6-2): its run still ending is never "deciding".
-        ended: set?.workState === "stopped" || set?.workState === "completed",
-        started: k
-          ? {
-              agent: k.agent.name,
-              writesThis: k.agentId === doc.agentId || (set !== null && k.agentId === set.agentId),
-              wroteHere: own.some((w) => w.document.id === documentId || (set !== null && w.document.setId === set.id)),
-              wroteStage: elsewhere ? (elsewhere.document.set?.stage ?? null) : undefined,
-            }
-          : null,
-        waitingFor,
-      }),
-    );
+    const decision = routerDecisionOf({
+      running: j.routerRunId !== null && RUN_GOING.has(runStatus.get(j.routerRunId) ?? ""),
+      // Stopped or finished work (#721 R6-2): its run still ending is never "deciding".
+      ended: set?.workState === "stopped" || set?.workState === "completed",
+      started: k
+        ? {
+            agent: k.agent.name,
+            writesThis: k.agentId === doc.agentId || (set !== null && k.agentId === set.agentId),
+            wroteHere: own.some((w) => w.document.id === documentId || (set !== null && w.document.setId === set.id)),
+            wroteStage: elsewhere ? (elsewhere.document.set?.stage ?? null) : undefined,
+          }
+        : null,
+      waitingFor,
+    });
+    // The tense follows what has happened (#721 R15 1.1, 1.2): written once the started agent has finished; a stop is
+    // said as the person's, and the loop's last stage as the end of the project.
+    if (decision.kind === "moved_on" && k && !RUN_GOING.has(k.status)) decision.written = true;
+    if (decision.kind === "nothing") {
+      if (set?.workState === "stopped") decision.end = { kind: "stopped", by: stoppedBy };
+      else if (loopStages.length > 0 && declaredNext === null) decision.end = { kind: "last" };
+    }
+    return decisionText(name, decision);
   };
   // A finished brief (outside any set and plan): what its hand-off did, by the one rule (brief-handoff.ts).
   const handoff =

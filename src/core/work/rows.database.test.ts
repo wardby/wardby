@@ -1151,7 +1151,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       const deciding = (await list(danaId, { tab: "waiting" })).summary!.moving.find((m) => m.id === d1);
       expect(deciding?.nextStage).toMatchObject({ agentName: router, kind: "deciding" });
       expect(deciding?.stages.map((st) => [st.label, st.mark])).toEqual([["Brief", "done"]]);
-      expect(nextStageText(deciding!.nextStage!, new Date())).toBe(`${router} is deciding what starts next…`);
+      expect(nextStageText(deciding!.nextStage!, new Date())).toBe("Choosing what starts next…");
       // K1 (#721): while that router run is live the feature is in progress: on Active, never on Done, and an open
       // project (never under Finished projects).
       expect((await list(danaId, { tab: "active" })).rows.some((r) => r.id === d1)).toBe(true);

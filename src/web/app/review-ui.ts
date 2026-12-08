@@ -80,6 +80,7 @@ import {
   stageFromText,
   doThisAfterText,
   dependentHoldText,
+  routerDecidingNowText,
 } from "../../core/work/state.js";
 import {
   ADD_TO_BRIEF_TEXT,
@@ -231,7 +232,6 @@ function fitToText(el: HTMLTextAreaElement): void {
 export const handedToText = (router: string): string => `Handed to ${router}.`;
 /** A finished alternative whose group went to the router as one, on another member's finish. */
 export const handedWithGroupText = (router: string): string => `Handed to ${router} with the rest of its group.`;
-export const routingDecidingText = (router: string): string => `${router} is deciding what starts next…`;
 /** The finished card once its hand-off has been asked for ROUTING_POLLS times without an outcome. */
 export const ROUTING_NO_OUTCOME = "No outcome yet; reload to check.";
 /** One alternative finished while another of its group is still open: the group goes to the router as one. */
@@ -1587,7 +1587,7 @@ export class ReviewPanel {
         job.outcome in ROUTING_WAIT
       ) {
         const now = job.outcome === "queued" || job.outcome === "combined" ? ROUTING_WAIT[job.outcome] : null;
-        const lines = [handed(name), now ?? routingDecidingText(name)];
+        const lines = [handed(name), now ?? routerDecidingNowText()];
         if (exhausted) lines.push(ROUTING_NO_OUTCOME);
         return { lines, pending: job.outcome !== "combined" && !exhausted };
       }
@@ -1618,7 +1618,7 @@ export class ReviewPanel {
     const fresh = now - Date.parse(event.createdAt) < ROUTING_FRESH_MS;
     if (!fresh && watch === null) return { lines: [], pending: false };
     if (exhausted) return { lines: [handedToText(name), ROUTING_NO_OUTCOME], pending: false };
-    return { lines: [handedToText(name), routingDecidingText(name)], pending: true };
+    return { lines: [handedToText(name), routerDecidingNowText()], pending: true };
   }
 
   /** The finished card's hand-off lines, announced as they change; asks again while the outcome is pending. */

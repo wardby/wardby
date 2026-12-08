@@ -185,31 +185,31 @@ describe.skipIf(!process.env.DATABASE_URL)("one state line on every surface (dat
     const rowDecision = async () =>
       (await loadWork(db, owner)).rows.find((r) => r.row.id === directions)?.row.decision ?? null;
     // Nothing started, nobody owed: "started nothing".
-    expect(await decision()).toBe(`Nothing started after this (${router} decided).`);
-    expect(await rowDecision()).toBe(`Nothing started after this (${router} decided).`);
+    expect(await decision()).toBe("Nothing started after this.");
+    expect(await rowDecision()).toBe("Nothing started after this.");
     expect(await canMark()).toBe(false);
     // While its run is still going: deciding, never "started nothing" (E5).
     await db.run.update({ where: { id: run }, data: { status: "running" } });
-    expect(await decision()).toBe(`${router} is deciding what starts next…`);
-    expect(await rowDecision()).toBe(`${router} is deciding what starts next…`);
+    expect(await decision()).toBe("Choosing what starts next…");
+    expect(await rowDecision()).toBe("Choosing what starts next…");
     await db.run.update({ where: { id: run }, data: { status: "succeeded" } });
     // Its child wrote the next stage's document: moved on, named by that stage.
     const child = (await db.run.create({ data: { agentId: writer, parentRunId: run, status: "running" } })).id;
     const next = await doc(critiqueSet, "Critique written by the child");
     await db.documentVersion.updateMany({ where: { documentId: next }, data: { runId: child } });
-    expect(await decision()).toBe(`Moved on: ${writer} is writing the Critique (${router} decided).`);
-    expect(await rowDecision()).toBe(`Moved on: ${writer} is writing the Critique (${router} decided).`);
+    expect(await decision()).toBe("Moved on: the Critique is being written.");
+    expect(await rowDecision()).toBe("Moved on: the Critique is being written.");
     expect(await canMark()).toBe(false);
     // The Critique exists, so no one works on the Directions any more: no working bar on its page (#721 R7-4).
     const web = { db, cipher } as unknown as WebDeps;
     expect((await documentPayload(web, overview, asOwner, false)).working ?? null).toBeNull();
     const view = await getReviewView(db, overview, asOwner, cipher);
-    expect(reviewPayload(view).reviewText).toContain(`Routing: Moved on: ${writer} is writing the Critique`);
+    expect(reviewPayload(view).reviewText).toContain("Routing: Moved on: the Critique is being written");
     // Had it written this document instead: sent back.
     await db.documentVersion.updateMany({ where: { documentId: next }, data: { runId: null } });
     await db.documentVersion.updateMany({ where: { documentId: overview }, data: { runId: child } });
-    expect(await decision()).toBe(`Sent back: ${writer} is revising it (${router} decided).`);
-    expect(await rowDecision()).toBe(`Sent back: ${writer} is revising it (${router} decided).`);
+    expect(await decision()).toBe("Sent back: a new version is being written.");
+    expect(await rowDecision()).toBe("Sent back: a new version is being written.");
     // The next stage in the router's declared loop, never a promise.
     expect(view.routing?.usuallyNext).toBe("Critique");
     expect(reviewPayload(view).usuallyNext).toEqual({ stageLabel: "Critique" });

@@ -259,7 +259,7 @@ export interface WorkRow {
   feature?: string | null;
   /**
    * What the newest router run on the set's work decided, in the document Routing log's words (router-decisions.ts,
-   * #721 change 7 item 7): "Moved on: … (feature-router decided).", "feature-router is deciding what starts next…".
+   * #721 change 7 item 7): "Moved on: … (feature-router decided).", "Choosing what starts next…".
    * Names and stage labels only. Absent when no router acted on it, or it waits for reviewers the row names.
    */
   decision?: string;

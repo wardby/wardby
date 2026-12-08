@@ -123,11 +123,11 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     let view = await getReviewView(db, id, asOwner, cipher);
     expect(view.stateLine).toMatchObject({
       label: `Handed to ${router}`,
-      sentence: `${router} is deciding what starts next…`,
+      sentence: "Choosing what starts next…",
     });
     let list = await waiting();
     const feature = list.summary!.moving.find((m) => m.id === id)!;
-    expect(feature).toMatchObject({ name: `loyalty ${s}`, waitingOn: `${router} is deciding what starts next…` });
+    expect(feature).toMatchObject({ name: `loyalty ${s}`, waitingOn: "Choosing what starts next…" });
     expect(feature.stages.map((st) => st.label)).toEqual(["Brief"]);
     expect(list.summary!.briefs.some((b) => b.documentId === id)).toBe(false);
     // K1 (#721): while its router decides, the brief's work is in progress: on Active, never on Done.
@@ -178,7 +178,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the brief as the first stage (databa
     // Hand again: a new finish, with its router again.
     view = await handToRouterAgain(db, cipher, { documentId: id, viewer: asOwner });
     expect(view.stateLine.label).toBe(`Handed to ${router}`);
-    expect(view.stateLine.sentence).toBe(`${router} is deciding what starts next…`);
+    expect(view.stateLine.sentence).toBe("Choosing what starts next…");
     expect(await db.documentReviewEvent.count({ where: { documentId: id, kind: "finished" } })).toBe(2);
     // Not again while it is with the router.
     await expect(handToRouterAgain(db, cipher, { documentId: id, viewer: asOwner })).rejects.toMatchObject({

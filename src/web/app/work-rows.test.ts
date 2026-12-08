@@ -555,11 +555,11 @@ describe("Waiting for me: the row leads with the viewer's task", () => {
       state: "finished",
       superState: "closed",
       stateLabel: "Handed to feature-router",
-      stateDetail: "feature-router is deciding what starts next…",
+      stateDetail: "Choosing what starts next…",
     });
     const { host } = mount(row({ kind: "document", documents: [brief] }), { expanded: new Set(["Row"]) });
     const badge = host.querySelector<HTMLElement>(".w-doc-state")!;
-    expect(badge.dataset.tip).toBe("feature-router is deciding what starts next…");
+    expect(badge.dataset.tip).toBe("Choosing what starts next…");
     expect(badge.textContent).not.toContain("didn't go through review");
   });
 

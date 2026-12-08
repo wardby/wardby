@@ -97,7 +97,7 @@ export function nextStageOf(mark: WorkingMark | null | undefined): NextStageWork
 
 /**
  * The live line, in the state line's own sentences (#721 critique: one author, state.ts), without the full stop:
- * "feature-router is deciding what starts next…", "loop-critic is writing the next stage · started 3 min ago", or, for
+ * "Choosing what starts next…", "loop-critic is writing the next stage · started 3 min ago", or, for
  * the set's own writer, "pm-writer is working · started 3 min ago". Shared by the page and list_work.
  */
 export function nextStageText(w: NextStageWork, now: Date): string {
@@ -105,7 +105,7 @@ export function nextStageText(w: NextStageWork, now: Date): string {
   const sentence =
     w.kind === "deciding"
       ? // E5's one wording while a router's run is going (#721 K1), on the document, Work and Projects alike.
-        routerDecidingNowText(w.agentName)
+        routerDecidingNowText()
       : w.kind === "next"
         ? nextAgentText({ ...at, stage: null }, now)
         : agentWorkingText(at, now);

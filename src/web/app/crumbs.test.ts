@@ -151,7 +151,7 @@ describe("the working bar", () => {
     // "<agent> is working" (#721 R7-4).
     const deciding = { kind: "deciding" as const, agentName: "feature-router", startedAt: at(1) };
     expect(bar({ agentName: "feature-router", startedAt: at(1), status: "working", stage: deciding })).toBe(
-      "feature-router is deciding what starts next…",
+      "Choosing what starts next…",
     );
     const next = { kind: "next" as const, agentName: "loop-critic", startedAt: at(3) };
     expect(bar({ agentName: "loop-critic", startedAt: at(3), status: "working", stage: next })).toBe(

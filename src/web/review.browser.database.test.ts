@@ -241,7 +241,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await a.reload();
         await a.getByRole("tab", { name: "Review" }).click();
         // Once its run has decided, the panel says what it decided, never "decides what comes next" (#721 R7-3).
-        await expect.poll(() => panel.textContent()).toContain(`(${router.name} decided).`);
+        await expect
+          .poll(() => panel.textContent())
+          .toMatch(/Moved on: |Sent back: |Nothing started after this|Waiting for /u);
         expect(await panel.textContent()).not.toContain("decides what comes next");
         await a.context().close();
       } finally {
@@ -637,7 +639,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await expect.poll(() => card.textContent()).toContain(`Handed to Loop router ${tag}`);
         expect(await card.textContent()).not.toContain("Nothing waits on it");
         // Announced as it changes: the hand-off line is one polite status region.
-        expect(await card.getByRole("status").textContent()).toBe(`Loop router ${tag} is deciding what starts next…`);
+        expect(await card.getByRole("status").textContent()).toBe("Choosing what starts next…");
         // No Submit while the hand-off is in progress.
         expect(await card.textContent()).not.toContain("Want it reviewed?");
         // Take it back is offered until the router starts an agent (#721 recovery 3).

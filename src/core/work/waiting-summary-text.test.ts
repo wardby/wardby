@@ -142,9 +142,7 @@ describe("an agent at work on the next stage (#721 CG)", () => {
     stage: { kind, agentName, startedAt: over.startedAt ?? ago(3 * 60_000), published: over.published ?? false },
   });
   it("names the router deciding, the agent it started (with when), or the writer revising, from the run tree", () => {
-    expect(nextStageText(nextStageOf(mark("deciding", "feature-router"))!, now)).toBe(
-      "feature-router is deciding what starts next…",
-    );
+    expect(nextStageText(nextStageOf(mark("deciding", "feature-router"))!, now)).toBe("Choosing what starts next…");
     expect(nextStageText(nextStageOf(mark("next", "loop-critic", { status: "starting" }))!, now)).toBe(
       "loop-critic is writing the next stage · started 3 min ago",
     );

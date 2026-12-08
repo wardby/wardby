@@ -1115,7 +1115,7 @@ describe("ReviewPanel: review states", () => {
       reviewers: [],
       stateLine: {
         label: "Handed to feature-router",
-        sentence: "feature-router is deciding what starts next…",
+        sentence: "Choosing what starts next…",
         super: "closed",
         outcome: "finished",
       },
@@ -1126,9 +1126,7 @@ describe("ReviewPanel: review states", () => {
       },
       can: { ...payload(2).can, review: false, submit: true, handAgain: false },
     });
-    expect(panel.querySelector(".rv-card [role=status]")?.textContent).toBe(
-      "feature-router is deciding what starts next…",
-    );
+    expect(panel.querySelector(".rv-card [role=status]")?.textContent).toBe("Choosing what starts next…");
     expect(button(panel, "Hand to feature-router again")).toBeUndefined();
     expect(button(panel, "See what feature-router did")).toBeUndefined();
     expect(button(panel, "Submit for review")).toBeUndefined();
@@ -1164,7 +1162,7 @@ describe("ReviewPanel: review states", () => {
       reviewers: [],
       stateLine: {
         label: "Handed to feature-router",
-        sentence: "feature-router is deciding what starts next…",
+        sentence: "Choosing what starts next…",
         super: "closed" as const,
         outcome: "finished" as const,
       },
@@ -1211,7 +1209,7 @@ describe("ReviewPanel: review states", () => {
       reviewers: [],
       stateLine: {
         label: "Handed to feature-router",
-        sentence: "feature-router is deciding what starts next…",
+        sentence: "Choosing what starts next…",
         super: "closed" as const,
         outcome: "finished" as const,
       },
@@ -1564,7 +1562,7 @@ describe("ReviewPanel: review states", () => {
         can: draft,
       });
       expect(panel.textContent).toContain("Kept the earlier work running: nothing new started from this version.");
-      expect(panel.textContent).not.toContain("deciding");
+      expect(panel.textContent).not.toContain("Choosing what starts next…");
     });
 
     it("a redone finish's card names the stage being built again, never that the earlier work kept running", () => {
@@ -1622,7 +1620,7 @@ describe("ReviewPanel: review states", () => {
         const { panel } = mountPanel(finishedOver([], { finishRoutes: false }), vi.fn(), { loadLatest });
         const card = panel.querySelector(".rv-card")!.textContent;
         expect(card).not.toContain("Handed to");
-        expect(card).not.toContain("deciding");
+        expect(card).not.toContain("Choosing what starts next…");
         expect(card).toContain("Loop router gets it with the rest of its group");
         vi.advanceTimersByTime(10_000);
         expect(loadLatest).not.toHaveBeenCalled();
@@ -1636,7 +1634,7 @@ describe("ReviewPanel: review states", () => {
       try {
         const loadLatest = vi.fn(() => Promise.resolve());
         const { panel } = mountPanel(finishedOver([]), vi.fn(), { loadLatest });
-        expect(panel.querySelector(".rv-card")!.textContent).toContain("deciding");
+        expect(panel.querySelector(".rv-card")!.textContent).toContain("Choosing what starts next…");
         panel.remove();
         vi.advanceTimersByTime(60_000);
         expect(loadLatest).not.toHaveBeenCalled();
@@ -1653,7 +1651,7 @@ describe("ReviewPanel: review states", () => {
         const { panel } = mountPanel(finishedOver([], { at: old }), vi.fn(), { loadLatest });
         const card = panel.querySelector(".rv-card")!;
         expect(card.textContent).not.toContain("Handed to");
-        expect(card.textContent).not.toContain("deciding");
+        expect(card.textContent).not.toContain("Choosing what starts next…");
         expect(card.querySelector(".rv-handoff")).toBeNull();
         vi.advanceTimersByTime(10_000);
         expect(loadLatest).not.toHaveBeenCalled();
@@ -1671,7 +1669,7 @@ describe("ReviewPanel: review states", () => {
         const card = panel.querySelector(".rv-card")!.textContent;
         expect(card).toContain("Handed to Loop router with the rest of its group.");
         expect(card).toContain("Loop router started Critic.");
-        expect(card).not.toContain("deciding");
+        expect(card).not.toContain("Choosing what starts next…");
         vi.advanceTimersByTime(10_000);
         expect(loadLatest).not.toHaveBeenCalled();
       } finally {
@@ -1692,7 +1690,7 @@ describe("ReviewPanel: review states", () => {
         // And the other way: an old finish by the browser's clock, fresh by the server's, is still awaited.
         const old = new Date(Date.now() - 5 * 60_000).toISOString();
         const fresh = mountPanel(finishedOver([], { at: old, now: old }), vi.fn(), { loadLatest });
-        expect(fresh.panel.querySelector(".rv-card")!.textContent).toContain("Loop router is deciding");
+        expect(fresh.panel.querySelector(".rv-card")!.textContent).toContain("Choosing what starts next…");
       } finally {
         vi.useRealTimers();
       }
@@ -1717,7 +1715,7 @@ describe("ReviewPanel: review states", () => {
         expect(loadLatest).toHaveBeenCalledTimes(2);
         await vi.advanceTimersByTimeAsync(3000);
         expect(loadLatest).toHaveBeenCalledTimes(3);
-        expect(panel.querySelector(".rv-card")!.textContent).toContain("Loop router is deciding");
+        expect(panel.querySelector(".rv-card")!.textContent).toContain("Choosing what starts next…");
 
         // And a finish made again while the old ask's timer has not fired yet: the old timer stops, the new one asks.
         const again = vi.fn(() => Promise.resolve());
@@ -1756,7 +1754,7 @@ describe("ReviewPanel: review states", () => {
       try {
         const loadLatest = vi.fn(() => Promise.resolve());
         const { panel } = mountPanel(finishedOver([]), vi.fn(), { loadLatest });
-        expect(panel.querySelector(".rv-card")!.textContent).toContain("Loop router is deciding what starts next…");
+        expect(panel.querySelector(".rv-card")!.textContent).toContain("Choosing what starts next…");
         const status = panel.querySelector(".rv-handoff")!;
         expect(status.getAttribute("role")).toBe("status");
         expect(status.getAttribute("aria-live")).toBe("polite");
@@ -1784,7 +1782,7 @@ describe("ReviewPanel: review states", () => {
         expect(loadLatest).toHaveBeenCalledTimes(20);
         const card = panel.querySelector(".rv-card")!.textContent;
         expect(card).toContain("No outcome yet; reload to check.");
-        expect(card).not.toContain("deciding");
+        expect(card).not.toContain("Choosing what starts next…");
       } finally {
         vi.useRealTimers();
       }

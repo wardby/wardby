@@ -18,7 +18,7 @@ describe("reviewInFlux (#721 R7-8)", () => {
     expect(reviewInFlux(review([], { settling: true, mine: true }))).toBe(true);
     expect(reviewInFlux(review([job(null)]))).toBe(true);
     expect(reviewInFlux(review([job("settling")]))).toBe(true);
-    expect(reviewInFlux(review([job("started", "feature-router is deciding what starts next…")]))).toBe(true);
+    expect(reviewInFlux(review([job("started", "Choosing what starts next…")]))).toBe(true);
   });
   it("a decision made, a refusal, or no routing is settled", () => {
     expect(

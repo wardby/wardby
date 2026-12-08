@@ -4,7 +4,7 @@
  * what the run did (its run status, the agents it started, what they wrote), never from its text.
  *
  * Ids, names and stage labels only. A run that has started nothing while it is still going reads
- * "<router> is deciding what starts next…" (#721 E5), never "started nothing".
+ * "Choosing what starts next…" (#721 E5), never "started nothing".
  */
 import type { PrismaClient } from "#prisma";
 import { liveAgentWhere } from "../live-agent.js";
@@ -54,7 +54,7 @@ export async function setDecisions(
     ),
     setOfDoc,
   );
-  for (const [setId, mark] of pending) if (!held.has(setId)) out.set(setId, routerDecidingNowText(mark.agentName));
+  for (const [setId] of pending) if (!held.has(setId)) out.set(setId, routerDecidingNowText());
   const jobs = await db.reviewJob.findMany({
     where: {
       outcome: { in: DECIDED },
