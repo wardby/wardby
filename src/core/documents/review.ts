@@ -2159,13 +2159,13 @@ async function routingView(
             writesThis: k.agentId === doc.agentId || (set !== null && k.agentId === set.agentId),
             wroteHere: own.some((w) => w.document.id === documentId || (set !== null && w.document.setId === set.id)),
             wroteStage: elsewhere ? (elsewhere.document.set?.stage ?? null) : undefined,
+            finished: !RUN_GOING.has(k.status),
           }
         : null,
       waitingFor,
     });
     // The tense follows what has happened (#721 R15 1.1, 1.2): written once the started agent has finished; a stop is
     // said as the person's, and the loop's last stage as the end of the project.
-    if (decision.kind === "moved_on" && k && !RUN_GOING.has(k.status)) decision.written = true;
     if (decision.kind === "nothing") {
       if (set?.workState === "stopped") decision.end = { kind: "stopped", by: stoppedBy };
       else if (loopStages.length > 0 && declaredNext === null) decision.end = { kind: "last" };

@@ -1205,7 +1205,14 @@ export function routerDecisionOf(input: {
    */
   ended?: boolean;
   /** The newest agent it started, if any: its name, whether it writes this stage, and what it wrote. */
-  started: { agent: string; writesThis: boolean; wroteHere: boolean; wroteStage: string | null | undefined } | null;
+  started: {
+    agent: string;
+    writesThis: boolean;
+    wroteHere: boolean;
+    wroteStage: string | null | undefined;
+    /** Its run has ended: what it moved on to is written, said in the past tense (#721 R15 1.1, 1.7). */
+    finished?: boolean;
+  } | null;
   /** Reviewers the action that ran it was still waiting for. */
   waitingFor: readonly string[];
 }): RouterDecision {
@@ -1215,7 +1222,8 @@ export function routerDecisionOf(input: {
     return input.waitingFor.length ? { kind: "waiting", who: input.waitingFor } : { kind: "nothing" };
   }
   if (k.wroteHere) return { kind: "sent_back", agent: k.agent };
-  if (k.wroteStage !== undefined) return { kind: "moved_on", agent: k.agent, stage: k.wroteStage };
+  if (k.wroteStage !== undefined)
+    return { kind: "moved_on", agent: k.agent, stage: k.wroteStage, ...(k.finished ? { written: true } : {}) };
   // Nothing written yet: the agent that writes this stage revises it; any other agent is only named as started.
   return k.writesThis ? { kind: "sent_back", agent: k.agent } : { kind: "started", agent: k.agent };
 }

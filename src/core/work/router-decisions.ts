@@ -93,7 +93,7 @@ export async function setDecisions(
       ? db.run.findMany({
           where: { parentRunId: { in: runIds } },
           orderBy: [{ startedAt: "desc" }, { id: "desc" }],
-          select: { id: true, parentRunId: true, agentId: true, agent: { select: { name: true } } },
+          select: { id: true, parentRunId: true, agentId: true, status: true, agent: { select: { name: true } } },
         })
       : [],
     db.agent.findMany({
@@ -143,6 +143,8 @@ export async function setDecisions(
             writesThis: x.agentIds.includes(k.agentId),
             wroteHere: own.some((w) => w.document.setId === x.id),
             wroteStage: elsewhere ? (elsewhere.document.set?.stage ?? null) : undefined,
+            // The same tense as the document's Routing log (#721 R15 1.7): written once its agent has finished.
+            finished: !GOING.has(k.status),
           }
         : null,
       waitingFor: [],
