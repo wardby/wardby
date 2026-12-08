@@ -124,9 +124,10 @@ describe.skipIf(!process.env.DATABASE_URL)("stage written from another version (
       from: 1,
       status: "writing",
     });
-    expect(reviewPayload(view).reviewText).toContain(
-      `${critic.name} is writing the next stage from v1, not this v2: it does not wait for your review.`,
-    );
+    // The step phrase names the work, not the agent (#721 D8).
+    const text = reviewPayload(view).reviewText;
+    expect(text).toContain("The next stage is being written from v1, not this v2: it does not wait for your review.");
+    expect(text).not.toContain(critic.name);
     // Once that run ends, nothing is being written from v1.
     await db.run.updateMany({ where: { agentId: critic.id }, data: { status: "succeeded" } });
     expect((await getReviewView(db, x, as(priya), cipher)).stageFrom ?? null).toBeNull();
