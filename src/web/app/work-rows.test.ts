@@ -1038,7 +1038,35 @@ describe("review states on a row", () => {
         parkedWith: { workItemId: "w1", provider: "jira", key: "PROJ-9", reason: "Waiting on legal" },
       }),
     );
-    expect(host.querySelector(".w-flag-parked")?.textContent).toBe("Parked with PROJ-9 — Waiting on legal");
+    expect(host.querySelector(".w-flag-parked")?.textContent).toBe("Parked with PROJ-9: Waiting on legal");
+  });
+
+  it("a done or stopped row says its end once: the chip, then one line with who and why (#721 D-R16-4)", () => {
+    const done = mount(
+      row({
+        workState: "completed",
+        workStateBy: "Dana Owner",
+        workStateReason: "Happy path: shipped",
+        decision: "Marked done by Dana Owner.",
+      }),
+    ).host;
+    expect(done.querySelector(".w-flag-completed")).toBeNull();
+    expect([...done.querySelectorAll(".w-decision")].map((e) => e.textContent)).toEqual([
+      "Marked done by Dana Owner: Happy path: shipped.",
+    ]);
+    const stopped = mount(
+      row({ workState: "stopped", workStateBy: "Frank Owner", workStateReason: "Wrong brief", decision: "Stopped." }),
+    ).host;
+    expect(stopped.querySelector(".w-flag-stopped")).toBeNull();
+    expect([...stopped.querySelectorAll(".w-decision")].map((e) => e.textContent)).toEqual([
+      "Stopped by Frank Owner: Wrong brief.",
+    ]);
+    // Nothing to add to the chip: no line at all.
+    const bare = mount(row({ workState: "stopped", workStateBy: null, workStateReason: null })).host;
+    expect(bare.querySelector(".w-decision")).toBeNull();
+    // Parked keeps its flag, with ":" before the reason, never " — ".
+    const parked = mount(row({ workState: "parked", workStateReason: "Waiting on legal" })).host;
+    expect(parked.querySelector(".w-flag-parked")?.textContent).toBe("Parked: Waiting on legal");
   });
 
   it("sets reasons, labels and titles as text, never as markup", () => {
@@ -1051,7 +1079,7 @@ describe("review states on a row", () => {
       }),
     );
     expect(host.querySelector("img")).toBeNull();
-    expect(host.querySelector(".w-reason")?.textContent).toBe(` — ${evil}`);
+    expect(host.querySelector(".w-decision")?.textContent).toBe(`Stopped: ${evil}.`);
     // The badge's text, then its detail for screen readers (detailBadge's sr-only span).
     expect(host.querySelector(".w-doc-state")?.textContent).toBe(
       `Finished by author · ${evil}, Its author finished it without asking for review.`,

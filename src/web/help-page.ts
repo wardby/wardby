@@ -21,6 +21,12 @@ export const HELP_PAGE = /^\/web\/help\/((?:errors\/)?[a-z0-9][a-z0-9_-]{0,80})$
 /** The help index (#721 e4): every article in groups, and a search box (`?q=`). */
 export const HELP_INDEX = /^\/web\/help\/?$/;
 
+/** The error codes' list (#721 D-R16-9): the address people try after seeing "Error codes". */
+export const HELP_ERRORS = /^\/web\/help\/errors\/?$/;
+
+/** Any other address under the help: the help 404 page, never the raw JSON 404 (#721 D-R16-9). */
+export const HELP_ANY = /^\/web\/help\/(.*)$/;
+
 /** The page address of an article. */
 export const helpPageHref = (id: string): string => `/web/help/${id}`;
 
@@ -153,6 +159,12 @@ export function helpIndexBody(catalog: HelpCatalog, query: string): string {
   return `<h1>Help</h1>${searchBox("")}${sections}${errors}`;
 }
 
+/** The error codes' page (#721 D-R16-9): every error article, open, with the search box. */
+export function helpErrorsBody(catalog: HelpCatalog): string {
+  const pages = catalog.pages.filter((p) => p.id.startsWith("errors/")).sort(byTitle);
+  return `<h1>${ERROR_GROUP}</h1>${searchBox("")}<ul class="help-list">${pages.map(pageLink).join("")}</ul>`;
+}
+
 /** A missing article's body (#721 e5): says so, with the search box and a link to all help. */
 export const helpNotFoundBody = (id: string): string =>
   `<h1>Help article not found</h1><p>No help article called “${escapeHtml(id)}”.</p>${searchBox(
@@ -189,6 +201,16 @@ export async function sendHelpPage(res: ServerResponse, id: string, assetsRoot?:
   const page = findHelpPage(await loadBundledHelpCatalog(), id);
   if (!page) return sendHelpFrame(res, 404, "Not found", helpNotFoundBody(id), assetsRoot);
   return sendHelpFrame(res, 200, helpTabTitle(page), helpArticleBody(page), assetsRoot);
+}
+
+/** Sends the error codes' list (#721 D-R16-9). */
+export async function sendHelpErrors(res: ServerResponse, assetsRoot?: string): Promise<void> {
+  return sendHelpFrame(res, 200, ERROR_GROUP, helpErrorsBody(await loadBundledHelpCatalog()), assetsRoot);
+}
+
+/** Sends the help 404 page for an address that is no article (#721 D-R16-9). */
+export async function sendHelpNotFound(res: ServerResponse, rest: string, assetsRoot?: string): Promise<void> {
+  return sendHelpFrame(res, 404, "Not found", helpNotFoundBody(rest), assetsRoot);
 }
 
 /** Sends the help index, or search results for `query` (#721 e4). */

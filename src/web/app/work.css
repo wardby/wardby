@@ -83,11 +83,48 @@
 .recent-item:hover {
   border-color: var(--accent);
 }
+/* "<feature> · <title>" (#721 D-R16-3): the feature takes the cut, the title keeps its words; a title wider than the
+   whole chip is cut last. */
 .recent-title {
+  display: inline-flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+.recent-feature,
+.recent-name {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+.recent-feature {
+  flex: 0 1 auto;
   min-width: 0;
+  color: var(--muted);
+}
+.recent-sep {
+  flex: none;
+  white-space: pre;
+  color: var(--muted);
+}
+/* The title does not shrink; only one wider than the chip less a few letters of the feature is cut. */
+.recent-name {
+  flex: none;
+  max-width: calc(100% - 3.5em);
+}
+.recent-title > .recent-name:only-child {
+  max-width: 100%;
+}
+/* On a phone the chips are one row that scrolls sideways, not a stack of rows before the search box. */
+@media (max-width: 600px) {
+  .recent ul {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding-bottom: 0.2rem;
+  }
+  .recent li {
+    flex: none;
+    max-width: 14rem;
+  }
 }
 
 /* ---- search and tabs ---- */
@@ -286,6 +323,15 @@ a.w-issue:hover {
   margin-top: 0.3rem;
   padding-left: 1rem;
   font-size: 0.82rem;
+}
+/* What the row's router decided last (work-rows.ts): read as the meta line does, at its size and left edge, so it is
+   never the loudest line in the row (#721 D-R16-2, step A §4). Under 600px both lose the indent. */
+.w-decision {
+  margin-top: 0.3rem;
+  padding-left: 1rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 .w-meta {
   margin-right: auto;
@@ -681,7 +727,8 @@ a.c-link:hover .c-title {
   .work-tab {
     padding: 0.45rem 0.5rem;
   }
-  .w-line {
+  .w-line,
+  .w-decision {
     padding-left: 0;
   }
 }
@@ -937,6 +984,23 @@ button.w-labeled-btn .icon {
   /* Park… and Stop… keep one place on every row (#721 R16 P1): the actions sit at the row's right end, Park… and
      Stop… last before the "⋯" (work-rows.ts), so a longer meta line or another button never moves them. */
   justify-content: flex-end;
+}
+/* A row with Park… and Stop… keeps one shape whatever its meta line's length (#721 D-R16-12): the meta line takes a
+   fixed share of the line (its own text no longer decides whether it fits beside the actions) and wraps inside it,
+   and both start at the top, level with the buttons, so a two-line meta does not move Park… or Stop… down. */
+.w-line:has(> .w-actions > .w-work-control) {
+  align-items: flex-start;
+}
+.w-line:has(> .w-actions > .w-work-control) > .w-meta {
+  flex: 1 1 14rem;
+}
+.w-line:has(> .w-actions > .w-work-control) > .w-actions {
+  flex-grow: 0;
+}
+/* Centred on the 26px buttons' first line. */
+.w-line:has(> .w-actions > .w-work-control) > .w-meta,
+.w-line:has(> .w-actions > .w-work-control) > .w-age {
+  padding-top: 5px;
 }
 .w-line > .w-actions > .w-overflow {
   margin-left: 0;

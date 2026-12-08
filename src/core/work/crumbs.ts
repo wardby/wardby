@@ -143,13 +143,17 @@ export async function crumbsFor(
     // Work started from a brief the viewer reads is named after it (#721 proposal 1), and its sets by their stage:
     // never the set's slug.
     const feature = await briefFeatureNameOf(db, set.id, viewer);
+    let named = feature !== null;
     if (feature) trail.push({ label: feature, href: projectHref });
     else if (firstSetId !== set.id) {
       const first = await readableSet(db, firstSetId, viewer);
       if (first) trail.push({ label: first.label, href: projectHref });
+      named = first !== null;
     }
+    // With the work named by a crumb before it, the stage crumb is the stage's name ("Critique"): two set names that
+    // share their words would be cut to "…" and "…critique" (#721 D-R16-6).
     trail.push({
-      label: feature && set.stage ? set.stage : set.label,
+      label: named && set.stage ? set.stage : set.label,
       href: `${projectHref}#stage-${set.id}`,
       ...(fromContext ? {} : { projectHref }),
     });

@@ -404,7 +404,7 @@ export class WorkProject {
               { class: `w-flag w-flag-${park.state}`, data: { workState: park.state ?? "" } },
               icon(park.state === "stopped" ? "stop" : park.state === "completed" ? "finish" : "park"),
               h("b", {}, state.head),
-              state.reason ? h("span", { class: "w-reason" }, ` — ${state.reason}`) : null,
+              state.reason ? h("span", { class: "w-reason" }, `: ${state.reason}`) : null,
             ),
           )
         : null,

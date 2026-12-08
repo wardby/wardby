@@ -406,5 +406,13 @@ describe("Recently opened names the project (#721 R15 3.3)", () => {
     await flush();
     const titles = [...index.el.querySelectorAll(".recent-title")].map((e) => e.textContent);
     expect(titles).toEqual(["Gift messages · Critique", "Loose notes"]);
+    // The feature and the title are their own parts, so the feature takes the cut and the title never does; the
+    // tooltip names both, so chips of one project tell apart on hover (#721 D-R16-3).
+    const [chip, loose] = [...index.el.querySelectorAll<HTMLElement>(".recent-item")];
+    expect(chip.querySelector(".recent-feature")?.textContent).toBe("Gift messages");
+    expect(chip.querySelector(".recent-name")?.textContent).toBe("Critique");
+    expect(chip.title).toBe("Gift messages · Critique (document)");
+    expect(loose.querySelector(".recent-feature")).toBeNull();
+    expect(loose.querySelector(".recent-name")?.textContent).toBe("Loose notes");
   });
 });
