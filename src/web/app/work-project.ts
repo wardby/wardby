@@ -15,7 +15,7 @@ import { stoppedByText } from "../../core/work/state.js";
 import { REOPEN_PROJECT_TEXT } from "../../core/work/work-state-wording.js";
 import { relativeTime } from "./comments.js";
 import { append, clear, h } from "./dom.js";
-import { timeEl } from "./time.js";
+import { liveTimeEl } from "./time.js";
 import { SHARED_NAME_LABEL, samePrefixWords, sharedPrefix, stripPrefix } from "./shared-prefix.js";
 import { icon } from "./icons.js";
 import { kindIcon, kindTitle } from "./kind-icon.js";
@@ -219,6 +219,8 @@ export class WorkProject {
       projectReopen: p.issue
         ? !!p.park?.canChange && (p.park.state === "stopped" || p.park.state === "completed")
         : p.canReopen === true,
+      // The strip's Current, on its stage's card too (#721 R16 P12): while the project is open only.
+      currentStage: p.strip.stages.find((s) => s.here)?.setId ?? null,
       ...(p.issue && p.park
         ? { pin: { workItemId: p.park.workItemId, pinned: new Set(p.pinned.map((x) => x.documentId)) } }
         : {}),
@@ -468,7 +470,7 @@ export class WorkProject {
             "p",
             { class: "status-meta muted" },
             `${s.by} · v${s.version} · updated `,
-            timeEl(s.updatedAt, relativeTime(s.updatedAt, now)),
+            liveTimeEl(s.updatedAt, relativeTime, { now }),
             " · ",
             h("a", { class: "status-open", attrs: { href: s.pagePath } }, "Open"),
           ),

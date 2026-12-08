@@ -30,7 +30,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))("work row layout (browse
 
   it("at 390 a long rebuilt pill is cut in the row and the page does not scroll sideways", async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
-    await page.setContent(`<!doctype html><style>${css}</style><main class="main">${ROW}</main>`);
+    await page.setContent(
+      `<!doctype html><style>${css}</style><div class="work-page"><main class="work-main">${ROW}</main></div>`,
+    );
     const sideways = await page
       .locator("html")
       .evaluate((root) => root.scrollWidth - root.ownerDocument.defaultView!.innerWidth);
@@ -108,10 +110,103 @@ describe.skipIf(!existsSync(chromium.executablePath()))("work row layout (browse
 
   it("Park… reads no smaller than its note", async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    await page.setContent(`<!doctype html><style>${css}</style><main class="main">${ROW}</main>`);
+    await page.setContent(
+      `<!doctype html><style>${css}</style><div class="work-page"><main class="work-main">${ROW}</main></div>`,
+    );
     const size = (sel: string) =>
       page.locator(sel).evaluate((el) => parseFloat(el.ownerDocument.defaultView!.getComputedStyle(el).fontSize));
     expect(await size(".w-park")).toBeGreaterThanOrEqual(await size(".w-control-note"));
+    await page.close();
+  }, 60_000);
+  it("Park… and Stop… sit in the same place on every Active row, whatever else the row has (#721 R16 P1)", async () => {
+    const control = (c: "park" | "stop", label: string, note: string) =>
+      `<span class="w-work-control w-work-control-${c}"><button class="w-icon-btn w-labeled-btn w-${c}">` +
+      `<span class="w-btn-label">${label}</span></button><span class="w-control-note muted">${note}</span></span>`;
+    const parkStop =
+      control("park", "Park…", "Pauses it; Unpark resumes it.") +
+      control("stop", "Stop…", "Ends it here; Reopen brings it back.");
+    const more = `<span class="w-overflow"><button class="icon-only w-icon-btn w-more">⋯</button></span>`;
+    const row = (meta: string, before: string, after = more) =>
+      `<li class="w-row"><div class="w-line"><span class="w-meta muted">${meta}</span>` +
+      `<div class="w-actions">${before}${parkStop}${after}</div></div></li>`;
+    for (const width of [1280, 900]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      await page.setContent(
+        `<!doctype html><style>${css}</style><div class="work-page"><main class="work-main"><div class="work-panel"><ul class="w-rows">` +
+          row("Waiting on Priya Reviewer · 2m", "") +
+          row(
+            "With frank-writer · changes requested by Priya Reviewer and Frankie Reviewer · 3 h",
+            `<button class="pill w-mark-done">Mark done</button>`,
+          ) +
+          row("1 in review · 1d", `<a class="pill primary" href="#">Choose…</a>`) +
+          // A row with no "⋯" keeps its place too.
+          row(
+            "Waiting on Priya Reviewer · 2m",
+            "",
+            `<span class="w-overflow w-overflow-none" aria-hidden="true"></span>`,
+          ) +
+          `</ul></div></main></div>`,
+      );
+      for (const sel of [".w-park", ".w-stop"]) {
+        const xs = await page
+          .locator(sel)
+          .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().x)));
+        expect(new Set(xs).size, `${sel} at ${width}: ${xs.join(", ")}`).toBe(1);
+      }
+      await page.close();
+    }
+  }, 60_000);
+  it("the top bar never cuts the stage crumb, and Next wraps in the status row under it (#721 R16 3.5)", async () => {
+    const stage = "Critique of gift wrap directions";
+    const next = "Next: Proposal: email alerts for saved searches and the rest of a long stage title";
+    for (const width of [1280, 1000, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      await page.setContent(
+        `<!doctype html><style>${css}</style><div class="app"><header class="topbar">` +
+          `<div class="crumbs"><a class="crumb muted crumb-root" href="#">Work</a><span class="crumb-sep">/</span>` +
+          `<a class="crumb muted crumb-mid" href="#">saved searches (smart alerts) for every customer segment</a>` +
+          `<span class="crumb-sep">/</span><a class="crumb muted crumb-stage" href="#">${stage}</a>` +
+          `<span class="crumb-sep">/</span><b class="title">Critique: gift wrap directions, the long one</b>` +
+          `<span class="badge">v1</span></div>` +
+          `<div class="review-banner state-in_review" style="--status-ch:9"><button class="rb-status"><span class="rb-text">` +
+          `<span class="rb-part">In review</span></span></button></div>` +
+          `<div class="group page-actions"><button>Wide view</button><button>Share</button><button>Comment</button></div>` +
+          `<span class="save">Saved</span></header>` +
+          `<div class="status-row"><div class="working-bar-host"></div>` +
+          `<span class="next-stage based-on"><a href="#">${next}</a></span><span class="based-on" hidden></span></div>` +
+          `</div>`,
+      );
+      // The stage crumb is whole (at phone width it may wrap, never an ellipsis).
+      const stageCut = await page
+        .locator(".crumb-stage")
+        .evaluate(
+          (el) =>
+            el.scrollWidth > el.clientWidth + 1 ||
+            el.ownerDocument.defaultView!.getComputedStyle(el).textOverflow === "ellipsis",
+        );
+      expect(stageCut, `stage crumb at ${width}`).toBe(false);
+      // Next is whole too: under the top bar, wrapping.
+      const nextEl = page.locator(".status-row .next-stage");
+      expect(await nextEl.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `next at ${width}`).toBe(true);
+      expect(await nextEl.textContent()).toBe(next);
+      const bar = (await page.locator(".topbar").boundingBox())!;
+      const row = (await page.locator(".status-row").boundingBox())!;
+      expect(row.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
+      const sideways = await page
+        .locator("html")
+        .evaluate((root) => root.scrollWidth - root.ownerDocument.defaultView!.innerWidth);
+      expect(sideways, `sideways at ${width}`).toBeLessThanOrEqual(0);
+      await page.close();
+    }
+  }, 60_000);
+
+  it("an empty status row takes no room", async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.setContent(
+      `<!doctype html><style>${css}</style><div class="app"><div class="status-row"><div class="working-bar-host"></div>` +
+        `<span class="next-stage based-on" hidden></span><span class="based-on" hidden></span></div></div>`,
+    );
+    expect((await page.locator(".status-row").boundingBox())?.height ?? 0).toBe(0);
     await page.close();
   }, 60_000);
 });

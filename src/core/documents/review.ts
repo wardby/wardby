@@ -2879,7 +2879,9 @@ export async function getReviewView(
         viewer.kind === "principal" &&
         access === "owner" &&
         state === "finished" &&
-        !!routing?.handoff?.agent &&
+        // While the agent the router started has written nothing yet, and after, for as long as that work still goes
+        // on (#721 R16 P8: never a flash of a few seconds).
+        (!!routing?.handoff?.agent || (!!routing?.handoff?.started && routing.handoff.going === true)) &&
         routing.handoff.routerRunId !== null,
       clearInputChange:
         (inputsChanged.length > 0 || holdView?.canReviewAsIs === true) &&

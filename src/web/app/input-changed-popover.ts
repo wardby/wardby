@@ -22,7 +22,7 @@ import {
   inputChangedChipText,
   SET_DISMISS_FLAG_NOTE,
 } from "../../core/work/work-state-wording.js";
-import { timeEl } from "./time.js";
+import { liveTimeEl } from "./time.js";
 import type { InputChangeLine, InputChangesView } from "./work-api.js";
 
 /** The most lines the popover shows before "and N more". */
@@ -85,7 +85,7 @@ function lineEl(line: InputChangeLine, now: number): HTMLElement {
     h("span", { class: "ic-step" }, versionStepText(line.from, line.to)),
     line.by ? ` · ${line.by}` : "",
     " · ",
-    timeEl(line.at, relativeTime(line.at, now)),
+    liveTimeEl(line.at, relativeTime, { now }),
   );
 }
 

@@ -68,7 +68,7 @@ import {
   lateVerdictNoticeText,
 } from "../../core/work/state.js";
 import { append, clear, h, placeAt, renderBody, trapFocus } from "./dom.js";
-import { timeEl } from "./time.js";
+import { liveTimeEl } from "./time.js";
 import type { AnchorSurface, DraftStart } from "./surface.js";
 
 /**
@@ -650,7 +650,7 @@ export class CommentsUI {
                 "div",
                 { class: "who" },
                 who,
-                timeEl(c.createdAt, relativeTime(c.createdAt), { class: "t" }),
+                liveTimeEl(c.createdAt, relativeTime, { class: "t" }),
                 c.editedAt ? h("span", { class: "t" }, "(edited)") : null,
               ),
               h("div", { class: "body" }, commentBody(c.body, this.names)),
@@ -1524,7 +1524,7 @@ export class CommentsUI {
           "div",
           { class: "m" },
           h("span", {}, `${live.length} message${live.length === 1 ? "" : "s"}`),
-          last ? h("span", {}, "· ", timeEl(last.createdAt, relativeTime(last.createdAt))) : null,
+          last ? h("span", {}, "· ", liveTimeEl(last.createdAt, relativeTime)) : null,
           t.sentAt
             ? h(
                 "span",

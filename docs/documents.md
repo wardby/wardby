@@ -249,11 +249,12 @@ A link to another document or design (`/d/<id>`) opens with a plain click
 while editing too, unless text is selected.
 
 **Based on.** When a set's work started from a brief (the first stage handed to
-a review router), each document of the set shows **Based on: <brief>** beside
-its title and lists the brief first under **Inputs**, for a viewer who can read
+a review router), each document of the set shows **Based on: <brief>** in the
+status row under its top bar and lists the brief first under **Inputs**, for a viewer who can read
 the brief. `get_document` returns it as `basedOn.documentId`, with a
 "Based on:" line in `reviewText`. A document whose points went on to a later
-stage you can read shows **Next: <title>** beside it too, a link to the stage
+stage you can read shows **Next: <title>** in that row too (in full: a long
+stage name wraps, never cut), a link to the stage
 right after it, still there after it is reopened. On a routed document, Next is
 what its router actually started: the stage the router's run (or an agent it
 started) created, read from the routing record and never from links in the text.
@@ -396,7 +397,10 @@ at a time with **Show all (n)**:
   going, as `stop_run` does), says how many it stopped and how many are still
   going, and leaves the brief finished. Once that agent has written the first
   stage, the Review tab (and `reviewText`) says "Too late: <router> already
-  started <agent>." and the work is stopped from its project.
+  started <agent>."; **Stop the work…** stays for as long as the router's run or
+  a run it started is still going, and after that the work is stopped from its
+  project. The too-late line shows whenever Take it back is gone, until you
+  dismiss it; the dismissal is kept in that browser for that finish.
   Once it is too late to take back, the owner is also offered **Add to the
   brief**; the button puts the cursor in the brief. The edit is the brief's own
   new version (a draft again). While the project the brief started is still
@@ -632,7 +636,10 @@ past the router's `waitingThresholdDays`; any other row names the documents
 the age counts (`1 waiting · 3 days`), and parked or stopped work has none and is never overdue.
 Rows carry `waitingSince` (when that oldest wait started) with `waitingDays`.
 Every relative time on the work and document pages shows the exact date and
-time, in the viewer's locale and time zone, on hover. A
+time, in the viewer's locale and time zone, on hover, and is worded again every
+30 seconds while the page is open, so `just now` becomes `2m`; so are the
+"started 3 min ago" parts of the working and next-stage lines, and a row's
+waiting age. A
 parked or stopped set reads **Parked** or **Stopped** on its row and its
 strip stage. A row's `waitingOn` line (rows, the project page and
 `list_work`) names people first: `Waiting on <reviewers>` (or `Waiting on
@@ -1131,7 +1138,9 @@ on an approved document their Request changes would unlock, while its review
 router's minute runs). Their page opens on Review. On an approved document, the
 lock banner of a reviewer whose Request changes unlocks it carries a **Request
 changes** button that opens the Review tab's Request changes step. A link
-that names a tab (`?tab=history`) opens that tab. The History tab lists every version, newest first, with who made it, how and
+that names a tab (`?tab=history`) opens that tab; one that also names a compare
+(`?tab=history&compare=1-3`, the link **vN is new: show what changed** gives)
+opens History on the changes from v1 to v3. The History tab lists every version, newest first, with who made it, how and
 when:
 
 - Saves from the browser editor by the same person, each within 5 minutes of
@@ -1472,14 +1481,16 @@ what the router will start.
   state: review, choose, or nothing once approved) and, below it, the other
   actions under Plan and **Owner actions**. Owner actions puts the everyday
   ones first as one row of buttons (Edit reviewers, Mark finished, Mark replaced
-  by…), each named in a line below the row; then Reopen for review, Force
-  approve, Archive and **Make this set a gate** (or **Remove the gate**), each a
-  button over its own line on what it does. The ⓘ beside the Owner actions
-  heading, and the one on the verdict buttons' row, folds those lines away for
-  someone who knows them; a folded ⓘ shows the word "Explanations" to bring them
-  back. Lines start shown, the choice is kept in that browser only, and the lines
-  for Force approve and Reopen, and any line about the document's router or its
-  situation, never fold. Each of those
+  by…); then Reopen for review, Force approve, Archive and **Make this set a
+  gate** (or **Remove the gate**). Each button with an explanation (Reject
+  under Plan or Options, and Stop the work… on a brief, included) has its own ⓘ
+  right after it that shows its one line on what it does; the verdict buttons'
+  row has one ⓘ for its lines. Every explanation starts folded, weighty ones and
+  the lines about the router too; what a person opens is kept in that browser
+  only. A weighty action's confirm step opens with its warning (Force approve
+  with what it does, Reject with what rejecting means, Reopen with what
+  reopening does). Lines about the document's situation (last reviewer, holds,
+  late notes, until when Reject stays) always show. Each of those
   (choose, reject, force approve, reviewers, reopen, archive) is a confirm step
   that has the Review tab to itself until it is confirmed or cancelled. A step
   opens with its first field (or its heading) focused, Escape cancels it, and

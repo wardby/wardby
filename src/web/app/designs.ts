@@ -40,9 +40,9 @@ import { drawOutlines } from "./live-board/outlines.js";
 import { startDesignSession, type DesignSession } from "./live-board/session.js";
 import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
-import { projectHrefOf, renderCrumbs, workingBarHost } from "./crumbs.js";
+import { projectHrefOf, renderCrumbs, statusRow, workingBarHost } from "./crumbs.js";
 import { helpLink } from "./help-link.js";
-import { basedOnHost, inputsNotOpenedHost, newVersionNote, nextStageHost } from "./page-extras.js";
+import { basedOnHost, inputsNotOpenedHost, newVersionNote, nextStageHost, requestedCompare } from "./page-extras.js";
 import { measureFidelity } from "./fidelity.js";
 import { DesignSurface } from "./design-surface.js";
 import { DesignHistory } from "./design-history.js";
@@ -601,8 +601,6 @@ async function mount(
         "header",
         { class: "topbar" },
         renderCrumbs(payload.crumbs ?? [], title, version),
-        basedOn.el,
-        nextStageEl.el,
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
         newVersionSlot,
@@ -619,7 +617,8 @@ async function mount(
         liveNote,
         account,
       ),
-      workingBar.el,
+      // One status row under the top bar (#721 R16 3.5): the working bar, then Next and Based on, which wrap there.
+      statusRow(workingBar.el, nextStageEl.el, basedOn.el),
       // The editing row: what the canvas shows (device width, for everyone) and, for editors, undo and redo.
       h(
         "div",
@@ -1023,6 +1022,13 @@ async function mount(
       void designHistory.view(to, from);
     }),
   );
+  // Arriving from "show what changed" (#721 R16 P5): that compare, in History.
+  const askedCompare = requestedCompare();
+  if (askedCompare) {
+    showTab("history");
+    void designHistory.open();
+    void designHistory.view(askedCompare.to, askedCompare.from);
+  }
   /**
    * The canvas, its comment pins and others' outlines take input only when the canvas shows the board the list marks:
    * not under the preview, during a fidelity pass, or under an older version (#692).

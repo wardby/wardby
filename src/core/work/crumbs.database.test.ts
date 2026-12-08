@@ -166,7 +166,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work crumbs (database)", { timeout: 
     ]);
   });
 
-  it("no issue yet: Work / first set / set / title; an input opened from a set's rail uses that set's trail", async () => {
+  it("no issue yet: Work / first set / set / title; an input in no set opened from a set's rail uses that set's trail", async () => {
     const first = await newSet("Lead-to-cash concepts", true);
     const concept = await doc("Concept A", first);
     const second = await newSet("Concept B round", true);
@@ -183,12 +183,16 @@ describe.skipIf(!process.env.DATABASE_URL)("work crumbs (database)", { timeout: 
       { label: "Lead-to-cash concepts", href: `/d/?work=${first}#stage-${first}`, projectHref: `/d/?work=${first}` },
       { label: "Concept A v1", href: null },
     ]);
-    // Concept A opened from the second set's rail (?set=) shows the second set's trail.
-    expect((await crumbsFor(db, concept, me(), second)).map((c) => c.label)).toEqual([
+    // Concept A opened from the second set's rail (?set=) still shows its own stage, as its rail does (#721 R16 P10):
+    // never the stage the reader came from.
+    expect(await crumbsFor(db, concept, me(), second)).toEqual(await crumbsFor(db, concept, me(), null));
+    // A document in no set (a brief, a plain input) opened from a set's rail takes that set's trail.
+    const brief = await doc("Plain input");
+    expect((await crumbsFor(db, brief, me(), second)).map((c) => c.label)).toEqual([
       "Work",
       "Lead-to-cash concepts",
       "Concept B round",
-      "Concept A v1",
+      "Plain input v1",
     ]);
     // A ?set= the viewer cannot read is ignored.
     const foreign = (

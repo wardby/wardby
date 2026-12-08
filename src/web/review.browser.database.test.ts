@@ -121,7 +121,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await commentClass()).not.toContain("primary");
       // Reopening starts v2, a copy of the approved v1, in review: the page moves to it, unlocked.
       // Reopen is a confirm step: the first click only opens it.
-      await o.locator(".rv-panel").getByRole("button", { name: "Reopen for review" }).click();
+      await o.locator(".rv-panel").getByRole("button", { name: "Reopen for review", exact: true }).click();
       await o.getByRole("button", { name: "Reopen", exact: true }).click();
       await expect.poll(() => banner(o)).toContain("Waiting · v2 · 0 of 2 reviewers approved");
       await expect.poll(() => shownVersion(o)).toBe("v2");
@@ -350,7 +350,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           (await reopenLine(d.documentId, d.principalIds)),
       );
       // The button opens the Review tab's confirm step; nothing is reopened yet.
-      await lock(o).getByRole("button", { name: "Reopen for review" }).click();
+      await lock(o).getByRole("button", { name: "Reopen for review", exact: true }).click();
       await expect.poll(() => o.getByRole("group", { name: "Reopen for review" }).isVisible()).toBe(true);
       // The confirm step lists what reopening does (#721 recovery 1), naming the reviewer asked again.
       const preview = o.locator("ul.rv-reopen-preview li");
@@ -384,7 +384,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await lock(o).getByRole("button", { name: "Unarchive" }).click();
       await expect.poll(() => lock(o).textContent()).toContain("Done · Accepted (v1). It's locked");
       // Confirming the reopen: the banner goes, and the page is editable.
-      await lock(o).getByRole("button", { name: "Reopen for review" }).click();
+      await lock(o).getByRole("button", { name: "Reopen for review", exact: true }).click();
       await o.getByRole("button", { name: "Reopen", exact: true }).click();
       await expect.poll(() => lock(o).isVisible()).toBe(false);
       await expect.poll(() => editable(o)).toBe("true");
@@ -1061,7 +1061,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const o = await open(d.ownerCookie, d.documentId);
       await o.getByRole("tab", { name: "Review" }).click();
       // A step takes focus on open, Escape cancels it, and focus goes back to the button that opened it (#721 4f).
-      await o.getByRole("button", { name: "Force approve" }).click();
+      await o.getByRole("button", { name: "Force approve", exact: true }).click();
       const focusedLabel = () =>
         o.locator("body").evaluate((b) => {
           const a = b.ownerDocument.activeElement;
@@ -1071,12 +1071,12 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await o.keyboard.press("Escape");
       await expect.poll(() => o.locator(".rv-form").count()).toBe(0);
       await expect.poll(focusedLabel).toBe("Force approve");
-      await o.getByRole("button", { name: "Force approve" }).click();
+      await o.getByRole("button", { name: "Force approve", exact: true }).click();
       expect(await o.locator(".rv-pending li").allTextContents()).toEqual([
         "Ada Member has requested changes on v1",
         "Bo Member has not reviewed v1",
       ]);
-      const confirm = o.locator(".rv-form").getByRole("button", { name: "Force approve" });
+      const confirm = o.locator(".rv-form").getByRole("button", { name: "Force approve", exact: true });
       expect(await confirm.isDisabled()).toBe(true);
       await o.getByRole("textbox", { name: "Force approve note" }).fill("Deadline");
       await confirm.click();
@@ -1102,18 +1102,18 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const a = await open(d.cookie, d.documentId);
       await a.getByRole("tab", { name: "Review" }).click();
       const verdicts = a.locator(".rv-panel .rv-verdict");
-      // The verdict card's ⓘ is 26px tall, and folding it never moves it (#721 4f, step C).
-      const toggle = a.getByRole("button", { name: "Explanations for the verdict buttons" });
+      // The verdict row's ⓘ is 26px tall and starts folded; opening it never moves it (#721 4f, step C, R16 3.7).
+      const toggle = a.getByRole("button", { name: "What the verdict buttons do" });
       await toggle.waitFor();
       const tBox = (await toggle.boundingBox())!;
       expect(Math.round(tBox.height)).toBeLessThanOrEqual(26);
+      expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(await verdicts.locator(".rv-help-line").first().isVisible()).toBe(false);
       await toggle.click();
-      const folded = a.getByRole("button", { name: "Explanations for the verdict buttons" });
-      await expect.poll(() => folded.getAttribute("aria-expanded")).toBe("false");
-      expect(Math.abs((await folded.boundingBox())!.y - tBox.y)).toBeLessThanOrEqual(1);
-      // Folded, it still says what it is in words, like the owner's ⓘ: never a bare icon (#721 step C).
-      expect((await folded.innerText()).trim()).toBe("Explanations");
-      await folded.click();
+      await expect.poll(() => toggle.getAttribute("aria-expanded")).toBe("true");
+      expect(await verdicts.locator(".rv-help-line").first().isVisible()).toBe(true);
+      expect(Math.abs((await toggle.boundingBox())!.y - tBox.y)).toBeLessThanOrEqual(1);
+      await toggle.click();
       // A reason typed in the labelled note box is sent at once with Request changes (#721 RQ).
       await verdicts.getByLabel("Your note (optional): sent with your verdict").fill("Say why");
       await verdicts.getByRole("button", { name: "Request changes on v1" }).click();
@@ -2021,7 +2021,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       }
     }, 90_000);
 
-    it("a share-link guest sees only the title; ?set= shows the context set's trail; a phone folds the middle", async () => {
+    it("a share-link guest sees only the title; ?set= never replaces a document's own stage; a phone folds the middle", async () => {
       const x = await linked("Story: ctx");
       try {
         const shared = await server.design({
@@ -2039,7 +2039,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         expect(await g.locator(".working-bar").count()).toBe(0);
         await guestCtx.close();
 
-        // An input opened from another set's rail shows that set's trail (a set the viewer can read, same issue).
+        // Opened from another set's rail, a document in a set of its own still names its own stage (#721 R16 P10).
         const other = await server.db.documentSet.create({
           data: { agentId: x.agentId, ownerId: x.d.principalIds.owner, name: "Elsewhere" },
           select: { id: true },
@@ -2062,8 +2062,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await p.locator(".topbar .crumbs .title").waitFor({ timeout: 20_000 });
         await expect
           .poll(async () => (await trail(p)).map((t) => t[0]), { timeout: 15_000 })
-          .toEqual(["Work", `${x.key}-1 Lead-to-cash`, "Elsewhere"]);
-        expect((await trail(p))[2][1]).toBe(`/d/?issue=jira:${x.key}-1#stage-${other.id}`);
+          .toEqual(["Work", `${x.key}-1 Lead-to-cash`, "Stories"]);
+        expect((await trail(p))[2][1]).not.toContain(other.id);
         // Phone: the project folds behind "…"; the button expands it.
         const fold = p.locator(".crumb-fold");
         expect(await fold.isVisible()).toBe(true);

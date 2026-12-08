@@ -101,7 +101,7 @@ A design is edited [live](live-editing.md), like a document, and the save state 
 
 - The page actions end with **Help** (this article, in a new tab).
 - Your initials at its right end open the account menu: who is signed in, and **Sign out**.
-- As on a document page, a design whose work started from a brief you can read shows **Based on: _brief_** beside its title.
+- As on a document page, a design whose work started from a brief you can read shows **Based on: _brief_** in the status row under its top bar.
 - **vN is new: show what changed** appears when someone else published since your last visit (see [Documents](documents.md)).
 
 ### Approved and reopened designs
