@@ -1028,6 +1028,31 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.close();
     }, 60_000);
 
+    it("Overview and Play are modal: the page behind is inert, Escape works after a click in the board, focus goes back to the opener (#721 4g)", async () => {
+      const { page, context } = await open(server);
+      await page.locator("[data-action=overview]").click();
+      await expect.poll(() => page.locator(".overlay.overview").count()).toBe(1);
+      for (let i = 0; i < 6; i++) await page.keyboard.press("Tab");
+      expect(await page.evaluate<boolean>("!!document.activeElement?.closest('.overlay')")).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect.poll(() => page.locator(".overlay").count()).toBe(0);
+      expect(await page.evaluate<string | null>("document.activeElement?.getAttribute('data-action')")).toBe(
+        "overview",
+      );
+      await page.locator("[data-action=play]").click();
+      await expect
+        .poll(() => page.frameLocator("iframe.play-frame").locator("h1").first().textContent())
+        .toContain("Good coffee");
+      await page.frameLocator("iframe.play-frame").locator("h1").first().click();
+      await expect
+        .poll(() => page.evaluate<boolean>("!!document.activeElement?.classList.contains('overlay')"))
+        .toBe(true);
+      await page.keyboard.press("Escape");
+      await expect.poll(() => page.locator(".overlay").count()).toBe(0);
+      expect(await page.evaluate<string | null>("document.activeElement?.getAttribute('data-action')")).toBe("play");
+      await context.close();
+    }, 60_000);
+
     it("plays the prototype: board links change the fragment, Back returns, devices resize, outside links do nothing, Esc restores the page", async () => {
       const { page, context, seen } = await open(server, "#keep");
       await page.locator("[data-action=play]").click();

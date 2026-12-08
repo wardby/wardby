@@ -10,8 +10,9 @@ export const DOCUMENT_CARD_URI = "ui://wardby/document-card.html";
 export const DOCUMENT_CARD_HTML = `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <style>
-  :root { --bg:#fff; --fg:#1d1b16; --muted:#6b665a; --line:#e4dfd3; --ok:#2f6b3a; --warn:#8a4b12; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#1c1b18; --fg:#ece8df; --muted:#a39d8f; --line:#3a372f; --ok:#7fc28b; --warn:#e3a55f; } }
+  /* The web app's own tokens (src/web/app/styles.css): the card reads as the app, in light and dark. */
+  :root { color-scheme:light dark; --bg:#ffffff; --fg:#1b1f27; --muted:#5d6675; --line:#d6dae1; --accent:#2f6fed; --accent-text:#ffffff; --ok:#1a7f4b; --warn:#b26a00; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1c2027; --fg:#e6e9ef; --muted:#9aa3b2; --line:#2f3541; --accent:#6c9bff; --accent-text:#0c1018; } }
   [hidden] { display:none !important; }
   body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
   .card { padding:14px 16px; border:1px solid var(--line); border-radius:10px; display:grid; gap:8px; }
@@ -19,12 +20,16 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   h1 { font-size:16px; margin:0; }
   .meta { color:var(--muted); font-size:13px; }
   .row { display:flex; gap:8px; flex-wrap:wrap; }
-  button { font:inherit; padding:6px 12px; border-radius:6px; border:1px solid var(--line); background:transparent; color:var(--fg); cursor:pointer; }
-  button.primary { background:var(--ok); border-color:var(--ok); color:var(--bg); }
+  button { font:inherit; padding:6px 14px; border-radius:999px; border:1px solid transparent; background:color-mix(in srgb, var(--fg) 7%, transparent); color:var(--fg); cursor:pointer; }
+  button:hover { background:color-mix(in srgb, var(--fg) 12%, transparent); }
+  button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-text); font-weight:600; }
+  button.primary:hover { background:color-mix(in srgb, var(--accent) 88%, black); }
   #status { font-size:13px; color:var(--muted); min-height:1em; }
   .doc iframe { width:100%; height:520px; border:1px solid var(--line); border-radius:6px; display:block; background:var(--bg); }
   .tabs { display:flex; gap:6px; flex-wrap:wrap; }
-  .tabs button[aria-pressed="true"] { border-color:var(--fg); }
+  .tabs button { background:transparent; border-radius:0; padding:4px 2px; border-bottom:2px solid transparent; color:var(--muted); }
+  .tabs button[aria-pressed="true"] { color:var(--fg); border-bottom-color:var(--accent); font-weight:600; }
   .stage { overflow:hidden; border:1px solid var(--line); border-radius:6px; background:#fff; }
   .stage iframe { border:0; transform-origin:0 0; pointer-events:none; display:block; }
   #url { user-select:all; }
@@ -32,17 +37,17 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   .step label { display:flex; gap:6px; align-items:center; }
   .ask { align-items:center; }
   .rows { display:grid; gap:10px; max-height:460px; overflow:auto; padding-right:4px; }
-  .toggle { border:0; padding:2px 0; color:var(--muted); font-size:12px; text-align:left; }
+  .toggle { border:0; background:transparent; padding:2px 0; color:var(--muted); font-size:12px; text-align:left; }
   .wrow { border-top:1px solid var(--line); padding-top:8px; display:grid; gap:4px; }
   .wrow .t { font-weight:600; }
   .wrow .m { color:var(--muted); font-size:12px; }
   .wrow .docs { display:flex; flex-direction:column; gap:2px; }
-  .wrow .docs button { text-align:left; border:0; padding:2px 0; color:var(--fg); text-decoration:underline; text-underline-offset:2px; }
+  .wrow .docs button { text-align:left; border:0; border-radius:0; background:transparent; padding:2px 0; color:var(--fg); text-decoration:underline; text-underline-offset:2px; }
   .badge { font-size:11px; color:var(--muted); }
   .setbar { display:flex; gap:6px; flex-wrap:wrap; align-items:center; font-size:12px; }
   .setbar .name { color:var(--muted); margin-right:4px; }
   .setbar button { padding:3px 8px; font-size:12px; }
-  .setbar button[aria-current="true"] { border-color:var(--fg); font-weight:600; }
+  .setbar button[aria-current="true"] { box-shadow:inset 0 0 0 1px var(--accent); font-weight:600; }
   .setbar .st { color:var(--muted); font-weight:400; }
   .reviewers { margin:0; padding:0; list-style:none; display:grid; gap:2px; font-size:13px; }
   .reviewers li { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
@@ -205,7 +210,10 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   function show() {
     const b = boards[current]; if (!b) return;
     [...$("tabs").children].forEach((t, i) => t.setAttribute("aria-pressed", String(i === current)));
-    const avail = $("stage").parentElement.clientWidth - 2;
+    // The content box, not clientWidth: the card's padding is inside clientWidth, and a scale from it
+    // pushes the stage past the card's right edge.
+    const box = $("stage").parentElement; const cs = getComputedStyle(box);
+    const avail = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
     const scale = Math.min(1, avail / b.width);
     const f = document.createElement("iframe");
     f.setAttribute("sandbox", ""); f.setAttribute("tabindex", "-1"); f.title = b.name;

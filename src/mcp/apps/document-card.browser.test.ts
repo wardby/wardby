@@ -150,6 +150,28 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
     await page.close();
   }, 60_000);
 
+  it("a design's board preview fits inside the card, and the card uses the app's blue pill primary (#721 4g)", async () => {
+    const { page, frame } = await open();
+    await sendCard(
+      page,
+      card({ kind: "design", bodyHtml: undefined, boards: [{ name: "Home", width: 1440, html: "<p>Board</p>" }] }),
+    );
+    await expect.poll(() => frame.locator("#stage iframe").count()).toBe(1);
+    const fits = await frame
+      .locator("html")
+      .evaluate((root) => root.scrollWidth <= root.ownerDocument.defaultView!.innerWidth);
+    expect(fits).toBe(true);
+    const approve = await frame
+      .locator("#approve")
+      .evaluate((el) => {
+        const cs = el.ownerDocument.defaultView!.getComputedStyle(el);
+        return { bg: cs.backgroundColor, radius: parseFloat(cs.borderTopLeftRadius) };
+      });
+    expect(approve.bg).toBe("rgb(47, 111, 237)");
+    expect(approve.radius).toBeGreaterThan(12);
+    await page.close();
+  }, 60_000);
+
   it("after a verdict shows it instead of the review buttons", async () => {
     const { page, frame } = await open();
     await sendCard(page, card({ myVerdict: "approved" }));
