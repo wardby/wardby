@@ -1193,6 +1193,35 @@ export function decisionDetailText(router: string, d: RouterDecision): string {
 export const routerDecidingNowText = (): string => "Choosing what starts next…";
 
 /**
+ * The document page's working strip (web crumbs.ts workingBarText): the router about to start (its settle minute) or
+ * deciding, the agent it started writing the next stage, or the set's own agent at work. One wording with Work, the
+ * Review panel and the state line (#721 R7-4, R15 1.7); times as ISO strings or dates.
+ */
+export function workingStripText(
+  mark: {
+    agentName: string;
+    startedAt: string | Date;
+    status: "starting" | "working" | "failed";
+    stage?: { kind: "deciding" | "next" | "revising"; agentName: string; startedAt: string | Date } | null;
+    settling?: true;
+  },
+  now: number = Date.now(),
+): string {
+  if (mark.status === "failed") return "the last run failed";
+  if (mark.stage?.kind === "deciding")
+    return mark.settling ? routerStartsSoonText(mark.agentName).replace(/\.$/u, "") : routerDecidingNowText();
+  if (mark.stage?.kind === "next")
+    return nextAgentText(
+      { name: mark.stage.agentName, stage: null, startedAt: new Date(mark.stage.startedAt) },
+      new Date(now),
+    ).replace(/\.$/u, "");
+  if (mark.status === "starting") return `${mark.agentName} starting`;
+  const elapsed = Math.floor((now - new Date(mark.startedAt).getTime()) / 60_000);
+  const minutes = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
+  return `${mark.agentName} is working on this set · started ${minutes} min ago`;
+}
+
+/**
  * What one router run decided (#721 change 7 item 6), from what it did, for the document's Routing log and the Work
  * row alike (router-decision.ts): the agents it started (newest first) and what the newest wrote.
  */

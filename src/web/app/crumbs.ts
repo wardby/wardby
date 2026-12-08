@@ -3,7 +3,7 @@
  * out the trail (`crumbs`) and who is working; this only draws them. Every label is set as text, and a link is drawn
  * only for a server path under /d/.
  */
-import { nextAgentText, routerDecidingNowText } from "../../core/work/state.js";
+import { workingStripText } from "../../core/work/state.js";
 import { append, clear, h } from "./dom.js";
 import { sharedPrefix, stripPrefix } from "./shared-prefix.js";
 
@@ -21,6 +21,8 @@ export interface WorkingBarMark {
    * it started writing the next stage. The bar then uses Work's words for it (#721 R7-4), never a flip between names.
    */
   stage?: { kind: "deciding" | "next" | "revising"; agentName: string; startedAt: string } | null;
+  /** The router's settle minute (working.ts): it starts in about a minute, as the Review panel says (#721 R15 1.7). */
+  settling?: true;
 }
 
 /** A relative /d/ path the server sent; anything else is not made a link. */
@@ -104,19 +106,8 @@ export function renderCrumbs(
 
 /** "pm-stories is working on this set · started 4 min ago", "pm-stories is starting on this set", or the failure. */
 export function workingBarText(mark: WorkingBarMark, now: number = Date.now()): string {
-  if (mark.status === "failed") return "the last run failed";
-  // One wording with Work and the state line (#721 R7-4): the router deciding, or the agent it started writing the next
-  // stage, named once, the same from start to finish.
-  if (mark.stage?.kind === "deciding") return routerDecidingNowText();
-  if (mark.stage?.kind === "next")
-    return nextAgentText(
-      { name: mark.stage.agentName, stage: null, startedAt: new Date(mark.stage.startedAt) },
-      new Date(now),
-    ).replace(/\.$/u, "");
-  if (mark.status === "starting") return `${mark.agentName} starting`;
-  const elapsed = Math.floor((now - Date.parse(mark.startedAt)) / 60_000);
-  const minutes = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
-  return `${mark.agentName} is working on this set · started ${minutes} min ago`;
+  // One wording with Work and the state line (core state.ts workingStripText, #721 R7-4, R15 1.7).
+  return workingStripText(mark, now);
 }
 
 /** The bar under the top bar: a dot (decorative) and the text; null when nothing is working. */

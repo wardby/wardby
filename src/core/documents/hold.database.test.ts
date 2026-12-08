@@ -33,6 +33,7 @@ import {
   verdictChangedAfterText,
   verdictChangeHeldText,
   YOU,
+  routerStartsSoonText,
 } from "../work/state.js";
 import type { Viewer } from "./access.js";
 import { createThread, principalNames } from "./comments.js";
@@ -785,7 +786,8 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
       })
     ).id;
     await db.document.update({ where: { id: d }, data: { setId, routerAgentId: agentId } });
-    // A verdict arrived and its router job waits to settle: before the hold, the row says the router is deciding.
+    // A verdict arrived and its router job waits to settle: before the hold, the row says the router starts soon, in
+    // the Review panel's words for the settle minute (#721 R15 1.7).
     const event = await db.documentReviewEvent.create({
       data: { documentId: d, kind: "approved", fromState: "in_review", toState: "in_review", versionNumber: 1 },
     });
@@ -800,7 +802,7 @@ describe.skipIf(!process.env.DATABASE_URL)("hold and rerun (database)", { timeou
     });
     const row = async () =>
       ((await listWork(db, owner.id, { tab: "active", cipher })) as WorkList).rows.find((r) => r.id === setId);
-    expect((await row())?.decision).toBe("Choosing what starts next…");
+    expect((await row())?.decision).toBe(routerStartsSoonText(agentName));
     // The input changes: the Critique is on hold. Its owner decides, so no surface says the router is deciding.
     await newVersion(x, "Go south.\n\nThen west.");
     expect(await documentHold(db, d)).not.toBeNull();

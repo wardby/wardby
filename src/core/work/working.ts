@@ -14,6 +14,12 @@ export interface WorkingMark {
    * work below a run that wrote the set's own documents, named by that top-level run.
    */
   stage?: { kind: "deciding" | "next" | "revising"; agentName: string; startedAt: Date; published: boolean };
+  /**
+   * The router has not started yet: the last verdict's settle minute (settle.ts "settling"). Still the router's
+   * (stage "deciding" for the lists), but every surface says it starts in about a minute (#721 R15 1.7, 2.1), as the
+   * Review panel does, never "Choosing what starts next…" before it has.
+   */
+  settling?: true;
 }
 
 const MAX_DEPTH = 32;
@@ -93,7 +99,7 @@ export async function routerPendingOnSets(db: PrismaClient, asked: string[]): Pr
       OR: [{ setId: { in: setIds } }, ...(docs.length ? [{ documentId: { in: docs.map((d) => d.id) } }] : [])],
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { setId: true, documentId: true, routerAgentId: true, createdAt: true },
+    select: { setId: true, documentId: true, routerAgentId: true, createdAt: true, outcome: true },
   });
   if (jobs.length === 0) return out;
   const routers = new Map(
@@ -114,6 +120,7 @@ export async function routerPendingOnSets(db: PrismaClient, asked: string[]): Pr
       startedAt: j.createdAt,
       status: "starting",
       stage: { kind: "deciding", agentName: name, startedAt: j.createdAt, published: false },
+      ...(j.outcome === "settling" ? { settling: true as const } : {}),
     });
   }
   return out;
