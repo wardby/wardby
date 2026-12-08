@@ -206,4 +206,22 @@ describe.skipIf(!process.env.DATABASE_URL)("work crumbs (database)", { timeout: 
     await db.document.deleteMany({ where: { setId: foreign } });
     await db.documentSet.delete({ where: { id: foreign } });
   });
+
+  it("no project and no brief: the stage crumb is the stage's name, beside the first set's (#721 D-R16-6)", async () => {
+    const staged = (name: string, stage: string) =>
+      db.documentSet
+        .create({ data: { agentId: writer, ownerId, name, stage, routerAgentId: router }, select: { id: true } })
+        .then((x) => x.id);
+    const first = await staged(`r14-${s.slice(0, 8)}-saved-card-reminders-directions`, "Directions");
+    const overview = await doc("Directions overview", first);
+    const second = await staged(`r14-${s.slice(0, 8)}-saved-card-reminders-critique`, "Critique");
+    const critique = await doc("Critique: saved card reminders", second, `# C\n\nFrom [O](/d/${overview}).\n`);
+    const labels = (await crumbsFor(db, critique, me(), null)).map((c) => c.label);
+    expect(labels).toEqual([
+      "Work",
+      `r14 ${s.slice(0, 8)} saved card reminders directions`,
+      "Critique",
+      "Critique: saved card reminders v1",
+    ]);
+  });
 });

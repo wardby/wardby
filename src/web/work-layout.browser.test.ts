@@ -278,10 +278,41 @@ describe.skipIf(!existsSync(chromium.executablePath()))("work row layout (browse
         return { lines, cut: el.scrollWidth > el.clientWidth, ellipsis: cs.textOverflow === "ellipsis" };
       });
       expect(shape.lines, `${stage}: one line`).toBe(1);
+      const sideways = await page
+        .locator("html")
+        .evaluate((root) => root.scrollWidth - root.ownerDocument.defaultView!.innerWidth);
+      expect(sideways, stage).toBeLessThanOrEqual(0);
+      expect((await crumb.boundingBox())!.width, stage).toBeLessThanOrEqual(195);
       // Cut only with an ellipsis (the whole name is its tooltip).
       if (shape.cut) expect(shape.ellipsis, stage).toBe(true);
       // A one-word stage name fits whole: the title takes the cut.
       if (stage === "Critique") expect(shape.cut, stage).toBe(false);
+      await page.close();
+    }
+  }, 60_000);
+
+  it("with room in the top bar, no crumb and not the title is cut (#721 D-R16-6)", async () => {
+    for (const [mid, stage] of [
+      ["round14 saved card reminders directions", "Critique"],
+      ["…directions", "…critique"],
+    ]) {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+      await page.setContent(
+        `<!doctype html><style>${css}</style><div class="app"><header class="topbar">` +
+          `<div class="crumbs"><a class="crumb muted crumb-root" href="#">Work</a><span class="crumb-sep">/</span>` +
+          `<a class="crumb muted crumb-mid${mid.startsWith("…") ? " crumb-cut" : ""}" href="#">${mid}</a>` +
+          `<span class="crumb-sep">/</span>` +
+          `<a class="crumb muted crumb-stage${stage.startsWith("…") ? " crumb-cut" : ""}" href="#">${stage}</a>` +
+          `<span class="crumb-sep">/</span><b class="title">Critique: round14-saved-card-reminders directions</b>` +
+          `<span class="badge">v1</span></div>` +
+          `<div class="review-banner state-in_review" style="--status-ch:7"><button class="rb-status"><span class="rb-text">` +
+          `<span class="rb-part">Stopped</span></span></button></div>` +
+          `<div class="group page-actions"><button>Wide view</button><button>Comment</button></div></header></div>`,
+      );
+      const cut = await page
+        .locator(".crumbs .crumb, .crumbs .title")
+        .evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
+      expect(cut, `${mid} / ${stage}`).toEqual([]);
       await page.close();
     }
   }, 60_000);

@@ -2631,7 +2631,9 @@ button.ic-chip .icon {
    before it gives way first. */
 .crumbs .crumb.crumb-stage {
   flex: 0 1 auto;
-  min-width: min(9rem, 100%);
+  /* Its longest word: a percentage here is unknown while the trail measures itself, so the trail came out narrower
+     than its crumbs and cut them to dots with room to spare (#721 D-R16-6). */
+  min-width: min-content;
   max-width: none;
   overflow: visible;
   text-overflow: clip;
@@ -2647,6 +2649,7 @@ button.ic-chip .icon {
 @media (max-width: 639px) {
   .crumbs .crumb.crumb-stage {
     flex: none;
+    min-width: 2.5rem;
     max-width: 50%;
     overflow: hidden;
     text-overflow: ellipsis;
