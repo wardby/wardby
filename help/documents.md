@@ -87,7 +87,7 @@ A document is a Markdown file (or a [design](designs.md): a set of HTML boards) 
 - Your initials at the right end open the account menu: who is signed in, and **Sign out**.
 - The page actions end with **Help**, which opens this article (on a design, [Designs](designs.md)) in a new tab. The Review tab has its own **Help** for reviewing.
 - **Based on: _brief_** also lists the brief first under **Inputs** in the set rail.
-- **Next: _title_** links the stage right after it, never one that skips a stage, and is still there after a Reopen. A brief links to the stage its project is at now.
+- **Next: _title_** links the stage right after it, never one that skips a stage, and is still there after a Reopen. A brief links to the stage its project is at now, and shows none once its project has ended. **Next:** never links a stopped stage.
 
 ### Mentions
 

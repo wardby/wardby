@@ -150,7 +150,8 @@ async function candidates(db: Db, documentId: string, named = false): Promise<St
   );
   for (const wantStopped of [false, true]) {
     for (const { setId } of started) {
-      if (stopped.has(setId) !== wantStopped || (named && rebuilt.has(setId))) continue;
+      // Named (a page's Next): never a stopped stage (#721 R15 1.9); a redo's stop was already left out (round 12).
+      if (stopped.has(setId) !== wantStopped || (named && (rebuilt.has(setId) || stopped.has(setId)))) continue;
       const d = await reviewedDocumentOf(db, setId);
       if (!d || (named && writing.has(setId) && !REVIEWED.has(d.reviewState))) continue;
       if (!out.some((o) => o.documentId === d.id)) out.push({ setId, documentId: d.id, title: d.title });

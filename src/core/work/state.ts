@@ -990,17 +990,20 @@ export function documentStateLine(f: StateFacts): StateLine {
   });
   const next = f.usuallyNext ? usuallyNextText(f.usuallyNext) : null;
 
+  // Ended work (#721 recovery 4): its documents say so, and that no one is asked any more. The loop's label is left off
+  // (#721 R15 1.9): a draft of a stopped stage never reads "Stopped · carried into critique".
+  const endedLine = (label: string, sentence: string): StateLine => ({ ...line(label, sentence), label });
   // Ended work (#721 recovery 4): its documents say so, and that no one is asked any more.
   const ended =
     f.state === "in_review" || f.state === "changes_requested" ? WORK_ENDED_REVIEW_SENTENCE : WORK_ENDED_SENTENCE;
   // Said how it ended (#721 R7-1): who wrapped it up, never a count of approvals it no longer waits for.
   if (f.workState === "completed")
-    return line(COMPLETED_LABEL, `${f.workStateBy ? `${wrappedUpByText(f.workStateBy)} ` : ""}${ended}`);
+    return endedLine(COMPLETED_LABEL, `${f.workStateBy ? `${wrappedUpByText(f.workStateBy)} ` : ""}${ended}`);
   // Who stopped it and why, then that no one is asked (#721 R15 1.8): the page's notice links Reopen project.
   if (f.workState === "stopped") {
-    if (f.rebuilt) return line(WORK_STATE_LABELS.stopped, `${ended} ${rebuiltStoppedText(f.rebuilt.stage)}`);
+    if (f.rebuilt) return endedLine(WORK_STATE_LABELS.stopped, `${ended} ${rebuiltStoppedText(f.rebuilt.stage)}`);
     const by = stoppedByText(f.workStateBy, f.workStateReason);
-    return line(WORK_STATE_LABELS.stopped, `${by ? `${by} ` : ""}${ended}`);
+    return endedLine(WORK_STATE_LABELS.stopped, `${by ? `${by} ` : ""}${ended}`);
   }
   if (f.workState) return line(WORK_STATE_LABELS[f.workState], null);
 

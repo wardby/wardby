@@ -292,4 +292,29 @@ describe.skipIf(!process.env.DATABASE_URL)("stage after a document (database)", 
     // The overview's own Next is still the stage after it.
     expect((await documentPayload(web, overview, as(owner), false)).nextStage?.id).toBe(critique);
   });
+  it("brief page Next never names the last or a stopped stage once the project ended (#721 R15 1.9)", async () => {
+    const web = { db, cipher } as unknown as WebDeps;
+    const chain = async (tag: string) => {
+      const b = await brief(`Brief: ended ${tag} ${s}`);
+      const dirs = await stage(`ended-dirs-${tag}-${s}`, await startedFrom({ documentId: b }));
+      const overview = await doc(`Overview ended ${tag}`, { setId: dirs });
+      await db.document.update({ where: { id: overview }, data: { reviewState: "approved" } });
+      const crit = await stage(`ended-crit-${tag}-${s}`, await startedFrom({ setId: dirs, documentId: overview }));
+      const critique = await doc(`Critique ended ${tag}`, { setId: crit });
+      return { b, overview, crit, critique };
+    };
+    // Stopped on its last open stage: the brief names no Next, and the overview's Next is not the stopped stage.
+    const stopped = await chain("stop");
+    await db.document.update({ where: { id: stopped.critique }, data: { reviewState: "in_review" } });
+    expect((await documentPayload(web, stopped.b, as(owner), false)).nextStage?.id).toBe(stopped.critique);
+    await db.documentSet.update({ where: { id: stopped.crit }, data: { workState: "stopped" } });
+    expect((await documentPayload(web, stopped.b, as(owner), false)).nextStage).toBeUndefined();
+    expect((await documentPayload(web, stopped.overview, as(owner), false)).nextStage).toBeUndefined();
+    // Done: every stage accepted, the brief names no Next either (its state line says the end).
+    const done = await chain("done");
+    await db.document.update({ where: { id: done.critique }, data: { reviewState: "approved" } });
+    expect((await documentPayload(web, done.b, as(owner), false)).nextStage).toBeUndefined();
+    // The overview still links the stage after it: that stage is done, not stopped.
+    expect((await documentPayload(web, done.overview, as(owner), false)).nextStage?.id).toBe(done.critique);
+  });
 });

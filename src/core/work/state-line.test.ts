@@ -324,3 +324,16 @@ describe("who stopped the work, and why (#721 R15 1.8)", () => {
     );
   });
 });
+
+describe("ended work never carries the loop's label (#721 R15 1.9)", () => {
+  it("a draft of a stopped stage reads Stopped, never Stopped · Carried into critique", () => {
+    for (const workState of ["stopped", "completed"] as const) {
+      const line = documentStateLine({ state: "draft", workState, label: "carried into critique" });
+      expect(line.label).toBe(workState === "stopped" ? "Stopped" : "Done");
+    }
+    // Parked work only pauses: its label stays.
+    expect(documentStateLine({ state: "draft", workState: "parked", label: "QA: Fail" }).label).toBe(
+      "Parked · QA: Fail",
+    );
+  });
+});

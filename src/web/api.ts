@@ -13,7 +13,7 @@
 import { finishBrief, FINISH_THEN, type FinishThen } from "../core/documents/start-over.js";
 import { inputsAgentCouldNotOpen } from "../core/documents/input-reach.js";
 import { isBriefShape } from "../core/documents/brief-handoff.js";
-import { briefCurrentStage, routedEver, stageAfter } from "../core/documents/next-stage.js";
+import { briefCurrentStage, routedEver, stageAfter, type StageAfter } from "../core/documents/next-stage.js";
 import { briefFeatureNameOf, briefOfSet } from "../core/work/feature-names.js";
 import { readableSetName } from "../core/work/stage-title.js";
 import { draftPartOf, partOfTitle } from "../core/documents/draft-part-of.js";
@@ -22,6 +22,7 @@ import { planSetIsReport } from "../core/plans/report.js";
 import type { ServerResponse } from "node:http";
 import { atLeast } from "../core/grants.js";
 import { documentAccess, refuseAgentViewer, requireDocumentAccess, type Viewer } from "../core/documents/access.js";
+import { getProject, projectOpen } from "../core/work/projects.js";
 import {
   createThread,
   deleteComment,
@@ -134,6 +135,17 @@ export async function getDocumentJson(
  * What GET /d/api/<id> answers: the document, its current version, the viewer, threads, review and plan. The
  * document page also carries it in its bootstrap, so the app draws its first frame without a request.
  */
+/**
+ * A brief's Next (#721 R15 1.9): the current stage of the project it started, while that project is open. Once it has
+ * ended (done, stopped or both) there is no Next: the brief's state line says the end (state.ts projectDoneText).
+ */
+async function briefNext(db: WebDeps["db"], briefId: string, viewer: Viewer): Promise<StageAfter | null> {
+  const current = await briefCurrentStage(db, briefId, viewer);
+  if (!current || viewer.kind !== "principal") return current;
+  const project = await getProject(db, viewer.principalId, { work: current.setId });
+  return project && !projectOpen(project) ? null : current;
+}
+
 export async function documentPayload(
   deps: WebDeps,
   documentId: string,
@@ -216,7 +228,7 @@ export async function documentPayload(
   // Read from what its router started (#721 R8-1); a chain people built with no router keeps the link rule.
   const nextStage = member
     ? (await routedEver(deps.db, documentId))
-      ? await (isBriefShape(document) ? briefCurrentStage : stageAfter)(deps.db, documentId, viewer).then((n) =>
+      ? await (isBriefShape(document) ? briefNext : stageAfter)(deps.db, documentId, viewer).then((n) =>
           n ? { id: n.documentId, title: n.title } : null,
         )
       : await nextStageOf(deps, documentId, document.setId, viewer, review)

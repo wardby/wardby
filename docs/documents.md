@@ -267,7 +267,9 @@ viewer who cannot read that stage, and from share-link visitors. A brief shows
 followed stage by stage to the newest (the Critique once the Directions moved on
 to it), and it updates live as later stages change. While an agent is still
 writing a stage, **Next:** names nothing in it until a document of it goes to
-review, never a first draft. On
+review, never a first draft. **Next:** never links a stopped stage, and a brief
+whose project has ended (done, stopped or both) shows none: its state line says
+the end. On
 **Waiting for me**, the line naming your task (**Your review · <title>**)
 opens that document.
 

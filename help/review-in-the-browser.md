@@ -158,7 +158,7 @@ This is the reviewer's side, in the browser. What the review states mean, and th
 - A locked document reads **Read only: approved** (or rejected, archived) for everyone.
 - **Based on: <brief>** shows beside the title when the document's work started from a brief you can read. The brief is also listed first under **Inputs** in the set rail.
 - **Next: <title>** shows beside the title when its points went on to a later stage you can read. It links the stage right after it (the one it was carried into, else the first written from it), and stays after a Reopen.
-- On a brief, **Next:** links the stage its project is at now (the first stage it started, followed to the newest), and updates live. While an agent is still writing a stage, it names nothing in it until a document goes to review.
+- On a brief, **Next:** links the stage its project is at now (the first stage it started, followed to the newest), and updates live. While an agent is still writing a stage, it names nothing in it until a document goes to review. **Next:** never links a stopped stage, and once the project has ended (done, stopped or both) a brief shows no **Next:**: its state says how the project ended.
 - Your initials at the right end open the account menu: who is signed in, and **Sign out**.
 
 ### Help on the page
