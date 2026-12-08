@@ -138,10 +138,13 @@ describe("review model", () => {
     // A stage with nothing before it: the plain count.
     expect(bannerText(review({ set: { ...set, countStage: null } }))).toBe("Waiting · v4 · 1 of 2 reviewers approved");
     // Wrapped up or stopped (#721 R7-1): no count of approvals it no longer waits for.
-    const ended = (label: string) =>
-      bannerTail(review({ stateLine: { label, sentence: null, super: "waiting", outcome: null } }));
-    expect(ended("Done")).toBe("v4");
-    expect(ended("Stopped")).toBe("v4");
+    // From the facts and the tone, never the label's words (#721 R15 review I7).
+    expect(bannerTail(review({ workEnded: "completed" }))).toBe("v4");
+    expect(bannerTail(review({ workEnded: "stopped" }))).toBe("v4");
+    const line = (label: string, tone?: "ended") =>
+      bannerTail(review({ stateLine: { label, sentence: null, super: "waiting", outcome: null, tone } }));
+    expect(line("Ended · 1 done, 1 stopped", "ended")).toBe("v4");
+    expect(line("Stopped")).toBe("v4 · 1 of 2 reviewers approved");
     expect(bannerText(review({ state: "changes_requested" }))).toBe(
       "Working · changes requested · v4 · 1 of 2 reviewers approved",
     );

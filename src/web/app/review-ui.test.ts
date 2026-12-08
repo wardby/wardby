@@ -1143,6 +1143,42 @@ describe("ReviewPanel: review states", () => {
     expect(panel.textContent).not.toContain("Want it reviewed?");
   });
 
+  it("a brief whose project was stopped takes the ended tone on its card, as on its pill (#721 R15 review I7)", () => {
+    const routing = {
+      router: { id: "rt", name: "feature-router" },
+      jobs: [],
+      handoff: { router: "feature-router", routerRunId: "run-1", started: null, nothing: false },
+    };
+    const stopped = mountPanel({
+      state: "finished",
+      reviewers: [],
+      stateLine: {
+        label: "Stopped",
+        sentence: "Stopped by Frank.",
+        super: "closed",
+        outcome: "finished",
+        tone: "ended",
+      },
+      routing,
+      can: { ...payload(2).can, review: false },
+    });
+    expect(stopped.panel.querySelector(".rv-card")?.className).toContain("tone-out");
+    const sent = mountPanel({
+      state: "finished",
+      reviewers: [],
+      stateLine: {
+        label: "Sent on",
+        sentence: "Choosing what starts next…",
+        super: "closed",
+        outcome: "finished",
+        tone: "approved",
+      },
+      routing,
+      can: { ...payload(2).can, review: false },
+    });
+    expect(sent.panel.querySelector(".rv-card")?.className).toContain("tone-done");
+  });
+
   it("a verdict changed after the document written from it was started is marked under Reviewers (#721 recovery 2)", () => {
     const { panel } = mountPanel({
       state: "changes_requested",

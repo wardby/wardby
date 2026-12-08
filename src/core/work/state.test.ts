@@ -46,7 +46,7 @@ describe("setState", () => {
   });
   it("in review: one document reads In review (its own line when known), several say how many (#721 R7-7)", () => {
     expect(setState([doc("in_review")], optionGroup)).toMatchObject({ summary: "In review", detail: "1 in review" });
-    const own = doc("in_review", null, { label: "In review · 0 of 2 verdicts in" });
+    const own = doc("in_review", null, { label: "In review · 0 of 2 verdicts in", countsVerdicts: true });
     expect(setState([own], optionGroup).summary).toBe("In review · 0 of 2 verdicts in");
     expect(setState([doc("in_review"), doc("in_review"), doc("draft")], optionGroup).summary).toBe(
       "In review · 2 documents",
@@ -78,7 +78,14 @@ describe("setState", () => {
     expect(setState([waiting, doc("changes_requested")], optionGroup).summary).toBe("Working · changes requested");
   });
   it("a routed send-back whose label reads In review counts as in review: the row agrees with its badge (S-15)", () => {
-    const open = doc("changes_requested", null, { changesWaiting: true, label: "In review · 1 of 3 verdicts in" });
+    const open = doc("changes_requested", null, {
+      changesWaiting: true,
+      label: "In review · 1 of 3 verdicts in",
+      countsVerdicts: true,
+    });
+    // The flag, never the words (#721 R15 review I7): the same label without it is a plain send-back.
+    const words = doc("changes_requested", null, { changesWaiting: true, label: "In review · 1 of 3 verdicts in" });
+    expect(setState([words], optionGroup).summary).not.toBe("In review · 1 of 3 verdicts in");
     expect(setState([open], optionGroup)).toMatchObject({
       summary: "In review · 1 of 3 verdicts in",
       detail: "1 in review",

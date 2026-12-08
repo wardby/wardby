@@ -1101,27 +1101,32 @@ export async function loadWork(
     loadedDocs.map((d) => ({ id: d.id, setId: d.setId, state: d.state })),
     { changesWaiting, working },
   );
-  const stateLabelOf = (d: LoadedDoc) =>
+  const stateLineOf = (d: LoadedDoc) =>
     documentStateLine({
       ...facts.get(d.id),
       state: d.state,
       label: d.label,
       partOf: partOf.get(d.id) ?? null,
       acceptedByAgent: acceptedBy.get(d.id) ?? null,
-    }).label;
+    });
+  const stateLabelOf = (d: LoadedDoc) => stateLineOf(d).label;
   const out: LoadedRow[] = [];
   for (const [k, members] of groups) {
     const setId = k.startsWith("set:") ? k.slice(4) : null;
     const set = setId ? setById.get(setId) : undefined;
     const first = members[0];
-    const workDocs: WorkDoc[] = members.map((d) => ({
-      ...d,
-      option: memberOption(d),
-      readable: true,
-      changesWaiting: changesWaiting.has(d.id),
-      // Each document's own label (one state function, #721 S-15): the row's count agrees with its badges.
-      label: stateLabelOf(d),
-    }));
+    const workDocs: WorkDoc[] = members.map((d) => {
+      // Each document's own line (one state function, #721 S-15): the row's count agrees with its badges.
+      const own = stateLineOf(d);
+      return {
+        ...d,
+        option: memberOption(d),
+        readable: true,
+        changesWaiting: changesWaiting.has(d.id),
+        label: own.label,
+        countsVerdicts: own.countsVerdicts === true,
+      };
+    });
     const state = setState(workDocs, optionGroup);
     const issue = setId ? (setIssue.get(setId) ?? null) : (docIssues.get(first.id)?.[0] ?? null);
 

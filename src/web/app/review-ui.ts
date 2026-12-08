@@ -129,6 +129,7 @@ function badgeChip(r: ReviewPayload): HTMLSpanElement {
 import {
   badgeText,
   bannerTail,
+  cardToneOf,
   bannerText,
   pillParts,
   verdictCountsText,
@@ -1258,7 +1259,9 @@ export class ReviewPanel {
     const can = r.can;
     // Ended work's card takes the ended state's edge (layout check, DESIGN.md: Stopped is muted), never the amber of the
     // review it ended in.
-    const ended = r.workEnded === "stopped" ? "out" : r.workEnded === "completed" ? "done" : null;
+    // Its line's tone says it too (#721 R15 review I7): a brief whose project stopped or ended has no workEnded.
+    const ended =
+      r.workEnded === "stopped" || r.stateLine?.tone === "ended" ? "out" : r.workEnded === "completed" ? "done" : null;
     const card = (tone: string, title: string, ...body: Array<Node | string | null>) =>
       h("section", { class: `rv-card tone-${ended ?? tone}`, aria: { label: title } }, h("h3", {}, title), ...body);
     const text = (t: string) => h("p", {}, t);
@@ -1360,7 +1363,7 @@ export class ReviewPanel {
         if (hand) {
           if (by && this.handoffLines(by).pending) this.watchRouting(by.id);
           return card(
-            hand.nothing ? "wait" : "done",
+            r.stateLine?.tone ? cardToneOf(r.stateLine.tone) : hand.nothing ? "wait" : "done",
             r.stateLine?.label ?? handedToLabel(),
             text(`Finished v${r.currentVersion}${by ? ` by ${by.actorName}` : ""}, without review.`),
             by?.note ? text(`Note: “${by.note}”`) : null,

@@ -39,6 +39,8 @@ export interface WorkDoc {
    * is open reads "In review · n of m verdicts in" there, so the set counts it as in review too, never as sent back.
    */
   label?: string;
+  /** That label counts verdicts ("In review · …", StateLine.countsVerdicts): the set counts it as in review. */
+  countsVerdicts?: boolean;
 }
 
 export interface SetState {
@@ -93,9 +95,11 @@ export function optionDecision<T extends { state: DocState }>(members: T[]): { w
   return { winner: null, candidates: open };
 }
 
-/** A send-back its own label reads as in review (a routed round still open): the set counts it so too. */
-const inReviewByLabel = (d: WorkDoc): boolean =>
-  d.state === "changes_requested" && d.label !== undefined && d.label.startsWith(IN_REVIEW_LEAD);
+/**
+ * A send-back whose own state line counts verdicts (a routed round still open): the set counts it as in review too.
+ * From the line's flag, never its words (#721 R15 review I7).
+ */
+const inReviewByLabel = (d: WorkDoc): boolean => d.state === "changes_requested" && d.countsVerdicts === true;
 
 export function setState(docs: WorkDoc[], optionGroup: (option: string) => string): SetState {
   const counted = docs.filter((d) => d.readable && !d.statusPage);
@@ -189,15 +193,11 @@ export function setState(docs: WorkDoc[], optionGroup: (option: string) => strin
   // verdicts in"); several read how many are in review. A stage with nothing in review reads Working, never a count.
   if (superCounts.waiting > 0) {
     const inReview = plain.filter((d) => d.state === "in_review" || inReviewByLabel(d));
-    const own = inReview.length === 1 && superCounts.waiting === 1 ? inReview[0]?.label : undefined;
+    const one = inReview.length === 1 && superCounts.waiting === 1 ? inReview[0] : undefined;
+    const own = one?.countsVerdicts === true ? one.label : undefined;
     return {
       ...base,
-      summary:
-        own && own.startsWith(IN_REVIEW_LEAD)
-          ? own
-          : superCounts.waiting === 1
-            ? "In review"
-            : `In review · ${superCounts.waiting} documents`,
+      summary: own ? own : superCounts.waiting === 1 ? "In review" : `In review · ${superCounts.waiting} documents`,
       detail: [closed > 0 ? doneOfText(closed, total) : null, `${superCounts.waiting} in review`]
         .filter((x): x is string => x !== null)
         .join(" · "),
@@ -796,6 +796,11 @@ export interface StateLine {
   super: SuperState;
   /** The closed outcome; `carried` for a stage the loop carried on (never `replaced`). Null while open. */
   outcome: Outcome | "carried" | null;
+  /**
+   * The label counts verdicts ("In review · 1 of 3 verdicts in", "… changes requested by …"): a routed round still
+   * open. Surfaces read this, never the label's words (#721 R15 review I7).
+   */
+  countsVerdicts?: true;
 }
 
 const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
@@ -1144,18 +1149,19 @@ export function documentStateLine(f: StateFacts): StateLine {
   const routedOpen = r && (f.state === "in_review" || (f.state === "changes_requested" && f.changesWaiting));
   if (r && routedOpen && r.total > 0) {
     const label = verdictsInLabel(r.given, r.total);
+    const counting = (l: string, sentence: string): StateLine => ({ ...line(l, sentence), countsVerdicts: true });
     if (r.given < r.total) {
       const changes = r.changesBy?.length ? `${namesText(r.changesBy)} asked for changes. ` : "";
       const owed = r.owed?.length ? `Waiting for ${namesText(r.owed)}. ` : "";
-      return line(label, `${changes}${owed}${nothingStartsText(r.total)}`);
+      return counting(label, `${changes}${owed}${nothingStartsText(r.total)}`);
     }
     // Every verdict in with a change request among them (#721 R7-2): the header names it, never "all verdicts in",
     // which hid the request. Still in review (the lead), so counts and badges treat it as before.
     const full = r.changesBy?.length ? changesInLabel(r.changesBy) : label;
-    if (f.nextAgent) return line(full, nextAgentText(f.nextAgent, f.now));
-    if (full !== label) return line(full, r.settling ? routerStartsSoonText() : routerDecidingNowText());
+    if (f.nextAgent) return counting(full, nextAgentText(f.nextAgent, f.now));
+    if (full !== label) return counting(full, r.settling ? routerStartsSoonText() : routerDecidingNowText());
     // The router deciding: the same words as Work, Your features and list_work (#721 E5, routerDecidingNowText).
-    return line(label, r.settling ? routerStartsSoonText() : routerDecidingNowText());
+    return counting(label, r.settling ? routerStartsSoonText() : routerDecidingNowText());
   }
 
   const label = stateBadge(f.state, {

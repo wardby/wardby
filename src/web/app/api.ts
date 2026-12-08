@@ -253,6 +253,8 @@ export interface ReviewPayload {
     outcome: string | null;
     /** Its colour (#721 R15 SC3): the pill, the banner's dot and the card read this. Older servers leave it out. */
     tone?: "approved" | "review" | "changes" | "draft" | "ended" | "attention";
+    /** The label counts verdicts ("In review · …"): read this, never the label's words (#721 R15 review I7). */
+    countsVerdicts?: true;
   };
   /** Reject on an approved loop document: until when it is offered (#721 R8-3). Older servers leave it out. */
   rejectWindow?: string;

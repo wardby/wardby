@@ -1,14 +1,13 @@
 /** Review wording for the page (spec "Page"): pure, so it is unit-tested without a DOM. */
 import {
-  IN_REVIEW_LEAD,
   namesText,
   REVIEW_AS_IS_EVENT_TEXT,
   REWRITE_EVENT_TEXT,
   changeWindowText,
+  type StateTone,
 } from "../../core/work/state.js";
 import { NO_VERDICT_ENDED_TEXT } from "../../core/documents/reviewer-chip.js";
 import { optionFamily, optionGroup } from "../../core/documents/option-family.js";
-import { WORK_STATE_LABELS } from "../../core/documents/review-state.js";
 import type { SetKind } from "../../core/documents/choose-candidates.js";
 
 export {
@@ -158,10 +157,10 @@ export function bannerTail(r: ReviewPayload, short = false): string {
   const head = `v${r.currentVersion}`;
   if (NO_PROGRESS.has(r.state) || r.progress.total === 0) return `${head}`;
   // The state line already counts the verdicts (#721 proposal 2): one count, not two.
-  if (r.stateLine?.label.startsWith(IN_REVIEW_LEAD)) return `${head}`;
-  // Work a person marked done or stopped (#721 R7-1) no longer waits on reviewers: no "0 of 3 approved" beside it.
-  const ended = [WORK_STATE_LABELS.completed, WORK_STATE_LABELS.stopped];
-  if (r.stateLine && ended.includes(r.stateLine.label)) return `${head}`;
+  if (r.stateLine?.countsVerdicts) return `${head}`;
+  // Work a person marked done or stopped (#721 R7-1), or a project that ended, no longer waits on reviewers: no "0 of 3
+  // approved" beside it. From the facts and the line's tone, never its words (#721 R15 review I7).
+  if (r.workEnded !== undefined || r.stateLine?.tone === "ended") return `${head}`;
   // In a loop's set (it has a stage), the count names this document by its stage: other documents' reviews are near.
   if (short) return `${head} · ${r.progress.approved} of ${r.progress.total} approved`;
   return `${head} · ${reviewersApprovedText(r.progress.approved, r.progress.total, r.set?.countStage)}`;
@@ -747,4 +746,21 @@ export function viewerRoleText(
 ): string {
   if (access.comment && review && isRequestedReviewer(review)) return REVIEWER_ROLE_TEXT;
   return access.comment ? "Comment only" : "Read only";
+}
+
+/**
+ * The review panel's card edge for a state line's tone (#721 R15 review I7): one map, so the card never disagrees with
+ * the pill. Approved → done (green), ended → out (muted), review → todo, changes / draft / attention → wait (amber).
+ */
+export function cardToneOf(tone: StateTone): "done" | "out" | "todo" | "wait" {
+  switch (tone) {
+    case "approved":
+      return "done";
+    case "ended":
+      return "out";
+    case "review":
+      return "todo";
+    default:
+      return "wait";
+  }
 }
