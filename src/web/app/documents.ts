@@ -42,6 +42,7 @@ import {
 } from "./live.js";
 import { isReopenCopy, lockedSaveWord } from "./review-model.js";
 import { inputLinkTargets, mergeLinkTargets, planLinkTargets } from "./extensions.js";
+import { addFrontmatter } from "./frontmatter-view.js";
 import {
   planBarHost,
   planDocumentsOf,
@@ -237,6 +238,8 @@ async function mount(
       },
       label,
     );
+  // Hidden while the document has frontmatter: there is one block, at the top.
+  const frontmatterBtn = tb("---", "Add frontmatter (YAML properties at the top)", (e) => addFrontmatter(e));
   append(
     toolbar,
     tb("B", "Bold", (e) => e.chain().focus().toggleBold().run()),
@@ -247,6 +250,7 @@ async function mount(
     tb("• List", "Bulleted list", (e) => e.chain().focus().toggleBulletList().run()),
     tb("1. List", "Numbered list", (e) => e.chain().focus().toggleOrderedList().run()),
     tb("❝", "Quote", (e) => e.chain().focus().toggleBlockquote().run()),
+    frontmatterBtn,
     h("span", { class: "sep" }),
     iconTb("undo", "Undo (⌘Z)", "Undo", (e) => e.chain().focus().undo().run()),
     iconTb("redo", "Redo (⇧⌘Z)", "Redo", (e) => e.chain().focus().redo().run()),
@@ -410,6 +414,9 @@ async function mount(
   if (!lossless) lockLossy();
   editorNow = editor;
   for (const b of Array.from(toolbar.querySelectorAll("button"))) b.disabled = false;
+  const syncFrontmatterBtn = () => (frontmatterBtn.hidden = editor.state.doc.firstChild?.type.name === "frontmatter");
+  syncFrontmatterBtn();
+  editor.on("update", syncFrontmatterBtn);
   commentBtn.disabled = false;
 
   let startLive: () => void = () => undefined;

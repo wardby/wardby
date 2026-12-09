@@ -180,7 +180,8 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   const DOC_CSS = "<style>:root{color-scheme:light dark}body{margin:0;padding:12px 16px;font:14px/1.55 system-ui,sans-serif}" +
     "h1,h2,h3{line-height:1.25}pre{white-space:pre-wrap;padding:8px;border-radius:4px;background:rgba(127,127,127,.12)}" +
     "table{border-collapse:collapse}th,td{border:1px solid rgba(127,127,127,.4);padding:4px 8px}" +
-    "blockquote{margin:0;padding-left:12px;border-left:3px solid rgba(127,127,127,.4)}</style>";
+    "blockquote{margin:0;padding-left:12px;border-left:3px solid rgba(127,127,127,.4)}" +
+    ".fm{font-size:12px;opacity:.7;margin:0 0 8px}.fm-k{opacity:.8}</style>";
   function renderDoc(html) {
     $("doc").hidden = !html; if (!html) return;
     const f = document.createElement("iframe");
