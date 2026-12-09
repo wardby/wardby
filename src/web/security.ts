@@ -15,15 +15,38 @@ const NONCE = /^[A-Za-z0-9+/_-]+={0,2}$/;
  * inherit this policy, so no script can run there either way. A document page keeps no inline
  * styles. Never 'unsafe-eval', never inline scripts.
  */
-export function pageHeaders(nonce: string, opts: { boardStyles?: boolean } = {}): Record<string, string> {
+export function pageHeaders(
+  nonce: string,
+  opts: { boardStyles?: boolean; diagramFrame?: boolean } = {},
+): Record<string, string> {
   if (!NONCE.test(nonce)) throw new Error("invalid nonce");
+  // A document page may embed only the diagram frame (DIAGRAM_FRAME_PATH); nothing else can be framed.
+  const frame = opts.diagramFrame ? `; frame-src 'self'` : "";
   const style = opts.boardStyles ? "style-src 'self' 'unsafe-inline'" : "style-src 'self'";
   const font = opts.boardStyles ? "font-src 'self' data:" : "font-src 'self'";
   return {
-    "content-security-policy": `default-src 'none'; script-src 'self' 'nonce-${nonce}'; ${style}; img-src 'self' data:; connect-src 'self'; ${font}; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
+    "content-security-policy": `default-src 'none'; script-src 'self' 'nonce-${nonce}'; ${style}; img-src 'self' data:; connect-src 'self'; ${font}; form-action 'self'; frame-ancestors 'none'; base-uri 'none'${frame}`,
     "referrer-policy": "no-referrer",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY",
+    "cache-control": "no-store",
+  };
+}
+
+/** The page that draws mermaid diagrams for a document page, in a hidden sandboxed frame (app/diagrams.ts). */
+export const DIAGRAM_FRAME_PATH = "/web/diagram-frame";
+
+/**
+ * Headers for the diagram frame: mermaid lays diagrams out with inline styles, so this page (and only this
+ * page) allows them. Scripts stay 'self' only (no inline, no eval); it loads nothing else, may be framed only
+ * by this origin's pages, and runs sandboxed (opaque origin) there, so it reaches neither the page nor the API.
+ */
+export function diagramFrameHeaders(): Record<string, string> {
+  return {
+    "content-security-policy":
+      "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; form-action 'none'; base-uri 'none'",
+    "referrer-policy": "no-referrer",
+    "x-content-type-options": "nosniff",
     "cache-control": "no-store",
   };
 }

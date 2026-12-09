@@ -162,6 +162,7 @@
     "jose": "^6.2.12",
     "jsdom": "31.0.0",
     "marked": "17.0.6",
+    "mermaid": "12.4.1",
     "node-html-parser": "^9.0.3",
     "openai": "7.30.0",
     "papaparse": "^5.7.0",

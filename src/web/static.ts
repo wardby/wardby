@@ -122,7 +122,8 @@ export async function serveStatic(res: ServerResponse, pathname: string, root: s
       "content-length": String(body.length),
       "cache-control": "public, max-age=31536000, immutable",
       "x-content-type-options": "nosniff",
-      "cross-origin-resource-policy": "same-origin",
+      // The mermaid bundle runs in the sandboxed diagram frame, whose origin is opaque: a cross-origin load.
+      "cross-origin-resource-policy": name.startsWith("mermaid-") ? "cross-origin" : "same-origin",
     })
     .end(body);
 }
