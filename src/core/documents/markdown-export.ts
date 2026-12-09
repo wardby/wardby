@@ -4,17 +4,26 @@
  * dropped): no script, no handler, no external reference, so the renderer never fetches anything.
  * The stored Markdown was redacted when written; this adds no new secret path. A fenced code block in a
  * language lowlight knows is highlighted as on the page (code-highlight.ts): escaped text in `hljs-*` spans,
- * coloured by PRINT_CSS.
+ * coloured by PRINT_CSS. A task-list item's checkbox is a glyph (☐ / ☑): the allow-list keeps no form fields.
  */
 import { Marked } from "marked";
 import { escapeHtml } from "../html-escape.js";
 import { sanitizeFragment } from "./boards/sanitize.js";
 import { highlightCodeHtml, knownLanguage } from "./code-highlight.js";
 
-/** `marked` with highlighted code blocks; any other block renders as marked's default. */
+/** `marked` with highlighted code blocks and task-list glyphs; any other block renders as marked's default. */
 const markdownRenderer = new Marked({
   gfm: true,
   renderer: {
+    checkbox({ checked }) {
+      return checked
+        ? '<span class="task-box" data-checked="true">\u2611</span> '
+        : '<span class="task-box" data-checked="false">\u2610</span> ';
+    },
+    listitem(item) {
+      if (!item.task) return false;
+      return `<li class="task-item">${this.parser.parse(item.tokens)}</li>\n`;
+    },
     code({ text, lang }) {
       const html = highlightCodeHtml(lang, text);
       if (html === null) return false;
@@ -34,6 +43,7 @@ const PRINT_CSS =
   "blockquote{margin:0;padding-left:12px;border-left:3px solid #d6dae1;color:#4a5160}" +
   "table{border-collapse:collapse;max-width:100%}th,td{border:1px solid #d6dae1;padding:4px 8px;overflow-wrap:anywhere}" +
   "img{max-width:100%}" +
+  "li.task-item{list-style:none}li.task-item>.task-box:first-child,li.task-item>p:first-child>.task-box:first-child{margin-left:-1.25em;display:inline-block;width:1.25em}" +
   // Code colours: the page's light-mode ones (styles.css), dark enough for paper. Diff lines are bands across
   // the block, past its padding, as on the page.
   "pre{-webkit-print-color-adjust:exact;print-color-adjust:exact}" +

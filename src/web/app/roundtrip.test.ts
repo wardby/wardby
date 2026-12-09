@@ -40,9 +40,45 @@ describe("isLosslessRoundTrip", () => {
     expect(lossless("A reference ![alt][logo]\n\n[logo]: x.png")).toBe(false);
   });
 
-  it("refuses task lists", () => {
-    expect(lossless("- [ ] todo\n- [x] done")).toBe(false);
+  it("keeps bulleted task lists: nested, [X], loose, in quotes, mixed with plain items", () => {
+    expect(lossless("- [ ] todo\n- [x] done")).toBe(true);
+    expect(lossless("* [X] upper-case x\n+ [ ] plus bullet")).toBe(true);
+    expect(lossless("- [ ] parent\n  - [x] child\n  - [ ] child two\n- [ ] next")).toBe(true);
+    expect(lossless("- [ ] parent\n  - plain child\n\n  More about it.")).toBe(true);
+    expect(lossless("- plain\n  - [x] task under a plain item")).toBe(true);
+    expect(lossless("1. step\n   - [ ] task under a numbered item")).toBe(true);
+    expect(lossless("> - [ ] quoted\n> - [x] done")).toBe(true);
+    expect(lossless("- plain\n- [ ] task after plain")).toBe(true);
+    expect(lossless("- [ ] with **bold**, `code` and [a link](https://x.test)")).toBe(true);
+    // What the editor writes for an empty item: the marker and a space.
+    expect(lossless("- [ ] \n- [x] done")).toBe(true);
+  });
+
+  it("writes task lists back as they were read, ticks included", () => {
+    const md = "Intro\n\n- [ ] todo\n- [x] done\n  - [ ] nested\n\nOutro";
+    expect(saved(md)).toBe(md);
+    expect(saved("- [X] upper")).toBe("- [x] upper");
+    expect(saved("> - [ ] quoted\n> - [x] done")).toBe("> - [ ] quoted\n> - [x] done");
+  });
+
+  it("refuses numbered task lists and a bare marker with nothing after it", () => {
+    // Tiptap's task list is bulleted: a numbered one would be written back as escaped text.
+    expect(lossless("1. [ ] first\n2. [x] second")).toBe(false);
     expect(lossless("> 1. [X] done in a quote")).toBe(false);
+    // "- [ ]" with no space after: Tiptap's tokenizer reads across the line break into the next item.
+    expect(lossless("- [ ]\n- [x] done")).toBe(false);
+  });
+
+  it("refuses output that loses a tick, though its plain text is the same", () => {
+    expect(isLosslessRoundTrip("- [x] done\n- [ ] todo", "- [ ] done\n- [ ] todo")).toBe(false);
+    expect(isLosslessRoundTrip("- [x] done", "- done")).toBe(false);
+    expect(isLosslessRoundTrip("- [X] done", "- [x] done")).toBe(true);
+  });
+
+  it("lets a document with a task list go live (the live server's own check)", () => {
+    const md = "- [ ] todo\n- [x] done\n  - [ ] nested\n";
+    expect(isLosslessRoundTrip(md, liveDocToMarkdown(seedLiveDoc(md)))).toBe(true);
+    expect(liveDocToMarkdown(seedLiveDoc(md)).trim()).toBe(md.trim());
   });
 
   it("refuses raw HTML tags and comments", () => {

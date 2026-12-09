@@ -43,4 +43,17 @@ describe("markdown print file", () => {
       expect(html).not.toContain("onclick");
     }
   });
+
+  it("draws a task list's checkboxes as glyphs (the allow-list keeps no form fields)", () => {
+    const { html } = markdownToSafeHtml("- [ ] todo\n- [x] done\n  - [X] nested\n- plain");
+    expect(html).not.toContain("<input");
+    expect(html).toContain('<li class="task-item"><span class="task-box" data-checked="false">\u2610</span> todo');
+    expect(html).toContain('<span class="task-box" data-checked="true">\u2611</span> done');
+    expect(html.match(/data-checked="true"/g)).toHaveLength(2);
+    expect(html).toContain("<li>plain</li>");
+    // A loose list puts the box inside the item's paragraph.
+    expect(markdownToSafeHtml("- [x] one\n\n- [ ] two").html).toContain(
+      '<li class="task-item"><p><span class="task-box" data-checked="true">\u2611</span> one</p>',
+    );
+  });
 });

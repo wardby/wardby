@@ -1,9 +1,10 @@
 /**
  * The schema documents are edited in: StarterKit (without Underline, which Markdown cannot hold, ruling R16)
- * and GFM tables. The page's editor (web/app/extensions.ts adds plan links on top) and the live-editing server
+ * GFM tables and GFM task lists (Tiptap's TaskList/TaskItem, nested items allowed). The page's editor (web/app/extensions.ts adds plan links on top) and the live-editing server
  * use this one list, so both read and write Markdown the same way.
  */
 import type { AnyExtension } from "@tiptap/core";
+import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
 import StarterKit from "@tiptap/starter-kit";
 
@@ -21,6 +22,12 @@ export function editorBaseExtensions(opts: { collab?: boolean; codeBlock?: AnyEx
       link: { openOnClick: false, autolink: true, protocols: ["https", "http", "mailto"] },
     }),
     TableKit.configure({ table: { resizable: false } }),
+    TaskList,
+    // The checkbox is named by its own line: Tiptap's default label takes the text of nested items too.
+    TaskItem.configure({
+      nested: true,
+      a11y: { checkboxLabel: (node) => `Task: ${node.firstChild?.textContent || "empty"}` },
+    }),
     ...(opts.codeBlock ? [opts.codeBlock] : []),
   ];
 }
