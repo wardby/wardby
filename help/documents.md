@@ -21,6 +21,12 @@ tags:
     squished tables,
     diagrams,
     mermaid,
+    code blocks,
+    syntax highlighting,
+    code highlighting,
+    code colours,
+    diff,
+    visual diff,
   ]
 appliesTo: ">=0.10.0"
 ---
@@ -74,6 +80,10 @@ A fenced code block marked `mermaid` is drawn as a diagram on the page; the sour
 ## Wide view and tables
 
 A Markdown document's page uses a reading width by default. **Wide view** in the top bar widens the page to the space beside the side panel, so a table with many columns has room; press it again to go back. Your browser remembers the choice for every document. A table that is still too wide scrolls sideways inside its own box, never the page, and a column is never narrower than its longest word (long links and code wrap anywhere). On a narrow window the page already fills it, so the button is hidden. Wide view changes only the screen: a [PDF export](document-exports.md) lays tables out for its paper page.
+
+## Code blocks
+
+A fenced code block with a language after its opening backticks (` ```ts `, ` ```python `, ` ```sh `, ` ```json `, ` ```sql ` …) shows its code in colour on the document page, in light and dark mode, for everyone who can open the document. The common languages and their usual short names work. A block with no language, or one the page does not know, stays plain: it never guesses. A ` ```diff ` block shows a change visually: each line starting with `+` sits on a green band and each line starting with `-` on a red one, across the whole block, so a reviewer sees what a proposed edit adds and removes. Only the screen changes: the Markdown, the MCP tools and a [PDF export](document-exports.md) show the same plain code. Details: [What you get](../docs/documents.md#what-you-get).
 
 ## History tab and restore
 

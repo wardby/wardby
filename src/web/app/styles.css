@@ -469,6 +469,84 @@ img.ProseMirror-separator {
   background: none;
   padding: 0;
 }
+/* Syntax highlighting (code-highlight.ts puts highlight.js's class names on the text of a fenced code block
+   with a known language). Colours meet 4.5:1 contrast on the code block in both themes. */
+:root {
+  --code-keyword: #b3195f;
+  --code-string: #1f7a3a;
+  --code-number: #1d5fb8;
+  --code-comment: #6a7280;
+  --code-title: #7041b8;
+  --code-type: #95520f;
+  --code-attr: #1d5fb8;
+  --code-meta: #5d6675;
+  --code-deleted: #8f1d14;
+  --code-added: #14562c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --code-keyword: #ff7ab2;
+    --code-string: #7fd18f;
+    --code-number: #79b8ff;
+    --code-comment: #8b94a3;
+    --code-title: #c4a5ff;
+    --code-type: #f0b37a;
+    --code-attr: #79b8ff;
+    --code-meta: #9aa3b2;
+    --code-deleted: #ffb3ab;
+    --code-added: #9be3ae;
+  }
+}
+:is(.ProseMirror, .doc-preview)
+  pre
+  :is(.hljs-keyword, .hljs-built_in, .hljs-literal, .hljs-selector-tag, .hljs-doctag) {
+  color: var(--code-keyword);
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-string, .hljs-regexp, .hljs-template-tag, .hljs-symbol) {
+  color: var(--code-string);
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-number, .hljs-variable, .hljs-template-variable, .hljs-link) {
+  color: var(--code-number);
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-comment, .hljs-quote) {
+  color: var(--code-comment);
+  font-style: italic;
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-title, .hljs-section, .hljs-selector-id, .hljs-selector-class) {
+  color: var(--code-title);
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-type, .hljs-class, .hljs-params .hljs-type, .hljs-name) {
+  color: var(--code-type);
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-attr, .hljs-attribute, .hljs-property, .hljs-selector-attr) {
+  color: var(--code-attr);
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-meta, .hljs-subst, .hljs-punctuation) {
+  color: var(--code-meta);
+}
+/* Diffs (```diff): each added or removed line is one span, without its newline. It becomes a band across the
+   whole block, past the block's padding, in the History tab's insert and delete colours. */
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-addition, .hljs-deletion) {
+  display: inline-block;
+  box-sizing: border-box;
+  width: calc(100% + 1.6rem);
+  margin: 0 -0.8rem;
+  padding: 0 0.8rem;
+}
+:is(.ProseMirror, .doc-preview) pre .hljs-addition {
+  background: var(--ins-bg);
+  color: var(--code-added);
+}
+:is(.ProseMirror, .doc-preview) pre .hljs-deletion {
+  background: var(--del-bg);
+  color: var(--code-deleted);
+}
+:is(.ProseMirror, .doc-preview) pre .hljs-emphasis {
+  font-style: italic;
+}
+:is(.ProseMirror, .doc-preview) pre .hljs-strong {
+  font-weight: 600;
+}
 :is(.ProseMirror, .doc-preview) blockquote {
   margin-left: 0;
   padding-left: 1rem;

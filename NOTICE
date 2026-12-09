@@ -5,7 +5,9 @@ Third-party software in the browser bundles (dist/web-assets/)
 
 The browser bundles (built by scripts/build-web.mjs) include the following
 packages. The document page bundle (documents.js) carries Tiptap, ProseMirror
-and their helpers (the MIT packages listed first). The design page bundle
+and their helpers (the MIT packages listed first), and highlight.js with
+lowlight for code highlighting (highlight.js under BSD 3-Clause, below). The
+design page bundle
 (designs.js) carries GrapesJS and its PostCSS parser (BSD 3-Clause, below) with
 the packages those bundle. The diagram bundle (mermaid.js, run only in the
 document page's diagram frame) carries Mermaid with the packages it bundles:
@@ -15,7 +17,8 @@ after this list:
 
 - @tiptap/core, @tiptap/pm, @tiptap/starter-kit, @tiptap/extensions,
   @tiptap/markdown, @tiptap/extension-blockquote, @tiptap/extension-bold,
-  @tiptap/extension-code, @tiptap/extension-code-block, @tiptap/extension-document,
+  @tiptap/extension-code, @tiptap/extension-code-block,
+  @tiptap/extension-code-block-lowlight, @tiptap/extension-document,
   @tiptap/extension-hard-break, @tiptap/extension-heading,
   @tiptap/extension-horizontal-rule, @tiptap/extension-italic,
   @tiptap/extension-link, @tiptap/extension-list, @tiptap/extension-paragraph,
@@ -31,6 +34,12 @@ after this list:
   Copyright (C) 2015-2016 by Marijn Haverbeke <marijnh@gmail.com> and others
 - rope-sequence
   Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin>
+- lowlight 3.3.0
+  Copyright (c) Titus Wormer <tituswormer@gmail.com>
+- devlop 1.1.0
+  Copyright (c) 2023 Titus Wormer <tituswormer@gmail.com>
+- dequal 2.0.3
+  Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)
 - marked
   Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/)
   Copyright (c) 2011-2018, Christopher Jeffrey (https://github.com/chjj/)
@@ -273,6 +282,36 @@ applicable law or agreed to in writing, software distributed under the License
 is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
 KIND, either express or implied. See the License for the specific language
 governing permissions and limitations under the License.
+
+BSD 3-Clause License (highlight.js 11.11.2, in the document page bundle)
+
+Copyright (c) 2006, Ivan Sagalaev.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the copyright holder nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ISC License (picocolors 1.1.1, bundled inside grapesjs-parser-postcss)
 

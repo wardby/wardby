@@ -46,6 +46,16 @@ directory.
   screen: a PDF export lays tables out for its paper page.
 - A fenced code block marked `mermaid` is drawn as a diagram on the page (see
   [Diagrams](#diagrams)).
+- Syntax highlighting: a fenced code block whose language is set (` ```ts `,
+  ` ```python `, ` ```sh ` …) shows its code in colour on the page, in light and
+  dark mode, for editors and readers alike. The page knows the common
+  languages of highlight.js and their usual names; a block with no language,
+  or one it does not know, stays plain (it never guesses). A ` ```diff ` block (unified
+  diff: `+` and `-` lines, `@@` hunk headers) shows each added line on a green
+  band and each removed line on a red one, across the whole block, so a
+  proposed change reads at a glance. Highlighting changes
+  only the screen: the Markdown, MCP tools and PDF exports see the same plain
+  code block.
 - Send open threads to a coding agent that edits a file (or, for a design, a
   directory) in a repository.
 - Export a design as HTML, PNG or PDF and a Markdown document as PDF.
