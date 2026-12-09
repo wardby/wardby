@@ -11,6 +11,7 @@ import {
 import { parseStoredDocumentTools } from "./tools-setting.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { routerForRun } from "../review-routing/lineage.js";
+import { actsForPrincipal } from "../teams/standing.js";
 
 /**
  * Who is asking. A principal who opened the document through a share link
@@ -40,7 +41,7 @@ export function refuseAgentViewer(viewer: Viewer): asserts viewer is Exclude<Vie
 export type DocumentAccess = "none" | "read" | "comment" | "write" | "owner";
 export type DocumentDb = Pick<
   PrismaClient,
-  "agent" | "document" | "documentShareLink" | "resourceGrant" | "run" | "runDocumentGrant"
+  "agent" | "document" | "documentShareLink" | "resourceGrant" | "run" | "runDocumentGrant" | "teamMember"
 >;
 
 export async function documentAccess(db: DocumentDb, documentId: string, viewer: Viewer): Promise<DocumentAccess> {
@@ -115,7 +116,7 @@ export async function agentDocumentAccess(
   if (!full) return "none";
   let best: DocumentAccess = "none";
   // The link is good only while the document's owner still holds execute on the agent (assertNativeWriter's rule).
-  if (full.agentId === agentId && (await canExecute(db, agent, full.ownerId))) {
+  if (full.agentId === agentId && (await personCanExecute(db, agent, full.ownerId))) {
     best = full.planSet ? "comment" : "write";
   }
   // A native set is one piece of work: the writer of one of its documents reads the others with the same owner,
@@ -125,7 +126,7 @@ export async function agentDocumentAccess(
       where: { setId: full.setId, agentId, ownerId: full.ownerId, id: { not: doc.id } },
       select: { id: true },
     });
-    if (sibling && (await canExecute(db, agent, full.ownerId))) best = "read";
+    if (sibling && (await personCanExecute(db, agent, full.ownerId))) best = "read";
   }
   const grant = await db.resourceGrant.findUnique({
     where: {
@@ -150,7 +151,7 @@ export async function agentDocumentAccess(
       where: liveAgentWhere({ id: full.planSet.agentId }),
       select: { id: true, ownerId: true },
     });
-    if (planner && (await canExecute(db, planner, agent.ownerId))) best = higher(best, "comment");
+    if (planner && (await personCanExecute(db, planner, agent.ownerId))) best = higher(best, "comment");
   }
   // A router (#646) reads what its work made: the document records it as its router and was created in a run tree
   // the router is at the top of (not only linked to it by its owner, link_document), while it is still a router.
@@ -193,12 +194,29 @@ export async function runTreeGrant(
   return false;
 }
 
+/**
+ * Whether `acting` can execute `agent`. Pass every principal the caller acts for (a request's actsForOf), so a
+ * team-owned agent counts for its members; for a person outside a request, use personCanExecute.
+ */
 export async function canExecute(
-  db: DocumentDb,
+  db: Pick<PrismaClient, "resourceGrant">,
   agent: { id: string; ownerId: string | null },
-  principalId: string,
+  acting: Acting,
 ): Promise<boolean> {
-  return atLeast("agent", await accessFor(db, "agent", agent, principalId), "execute");
+  return atLeast("agent", await accessFor(db, "agent", agent, acting), "execute");
+}
+
+/**
+ * Whether a person can execute `agent` when the check runs outside their request (route time, a run, a stored
+ * setting): their own principal plus every team they belong to, read live, so a removed member loses it at once.
+ * A team principal (a team-owned document or agent) is a member of nothing and counts as itself. No person: nobody.
+ */
+export async function personCanExecute(
+  db: Pick<PrismaClient, "resourceGrant" | "teamMember">,
+  agent: { id: string; ownerId: string | null },
+  principalId: string | null,
+): Promise<boolean> {
+  return principalId !== null && canExecute(db, agent, await actsForPrincipal(db, principalId));
 }
 
 async function accessTo(db: DocumentDb, doc: AccessDoc, viewer: Viewer): Promise<DocumentAccess> {

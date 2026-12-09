@@ -879,6 +879,28 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       ]) {
         expect((await getReviewView(db, id, guest, cipher)).routing).toBeNull();
       }
+      // So does someone who acts for a principal that can (a team they belong to: viewer.actsFor).
+      const teamish = await db.principal.create({ data: { subject: `rv-team-${s}` } });
+      try {
+        await db.resourceGrant.create({
+          data: {
+            resourceType: "agent",
+            resourceId: routerId,
+            granteeKind: "principal",
+            granteePrincipalId: teamish.id,
+            granteeKey: `principal:${teamish.id}`,
+            level: "execute",
+          },
+        });
+        const viaTeam: Viewer = { kind: "principal", principalId: ann.id, actsFor: [ann.id, teamish.id] };
+        const teamJob = (await getReviewView(db, id, viaTeam, cipher)).routing!.jobs.find(
+          (j) => j.outcome === "started",
+        )!;
+        expect(teamJob.started).toEqual([{ agentName: "Builder bee", task: "Build it now" }]);
+      } finally {
+        await db.resourceGrant.deleteMany({ where: { granteePrincipalId: teamish.id } });
+        await db.principal.delete({ where: { id: teamish.id } });
+      }
       // Someone who can execute the router (not the document's owner) sees the task line too.
       await db.resourceGrant.create({
         data: {

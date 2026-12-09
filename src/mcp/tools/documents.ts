@@ -78,7 +78,7 @@ import { authorize } from "../auth/resource-server.js";
 import { linkOrigin, NO_ORIGIN_NOTE, pageLink, viewerOf } from "./document-context.js";
 import { isLocalRepository } from "../../coding/protocol.js";
 import { canonicalLocalRepository } from "../auth/repo-authorization.js";
-import { assertAgentAccess, ownsResource } from "../auth/access.js";
+import { actsForOf, assertAgentAccess, ownsResource } from "../auth/access.js";
 import {
   assertDocumentAgentOverride,
   validDesignDir,
@@ -723,7 +723,7 @@ async function checkedNativeWriter(
   if (input.repository !== undefined || input.path !== undefined || input.baseRef !== undefined) {
     throw new McpError(400, "document_repo_link_invalid");
   }
-  await mapped(() => assertNativeWriter(ctx.db, ctx.principal.id, input.agentId!));
+  await mapped(() => assertNativeWriter(ctx.db, actsForOf(ctx), input.agentId!));
   return true;
 }
 
@@ -733,7 +733,7 @@ async function checkedRouter(ctx: McpRequestContext, routerAgentId: string): Pro
     where: liveAgentWhere({ id: routerAgentId }),
     select: { id: true, ownerId: true, router: true },
   });
-  if (!router?.router || !(await canExecute(ctx.db, router, ctx.principal.id))) {
+  if (!router?.router || !(await canExecute(ctx.db, router, actsForOf(ctx)))) {
     throw new McpError(400, "review_router_invalid: routerAgentId must name a router agent you can run.");
   }
 }

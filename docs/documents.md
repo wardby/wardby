@@ -1254,7 +1254,9 @@ to it as writer (`doc_create`, or `create_document` or `link_document` with
 `agentId` alone for a native agent with `access: "write"` that you can
 execute), while the document's owner can still execute the agent; agent grants
 at `read` or `comment`; and the plan documents of `plans` at `comment`, while
-the agent's owner can still execute the planner. Anything else is
+the agent's owner can still execute the planner. Executing counts the agents a
+person owns, those a team they belong to owns, and those they were granted
+`execute` on, with team membership read on every check. Anything else is
 `document_not_found`.
 
 **What it never does.** Approve, force-approve, reopen, archive, share, grant,
@@ -1315,7 +1317,10 @@ depth). Otherwise the writer's `reviewRouter`, read when the action happens.
 A router is checked again when each action happens: it must still be
 `router: true`, and a router the document's owner set with `link_document` must
 still be one the owner can run, and a writer's `reviewRouter` one the writer's
-owner can run (a router recorded from the run tree needs nothing more). A router
+owner can run (a router recorded from the run tree needs nothing more). "Can
+run" counts a router the person owns, one a team they belong to owns, and one
+they were granted `execute` on; team membership is read on every check, so a
+person removed from a team loses its routers at once. A router
 that fails the check is skipped, as if it were not set; when none is left,
 nothing starts. Documents in a set route through the set and take no router of
 their own (`link_document` refuses `routerAgentId` for them).

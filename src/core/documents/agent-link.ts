@@ -2,7 +2,8 @@ import { normalizeHostedRepository } from "../../coding/code-host.js";
 import { isSafeFilePath } from "../../coding/file-path.js";
 import { normalizeGitRef } from "../../coding/protocol.js";
 import { codingOverrideAllowed, type CodingOverrideAgent } from "../coding-override.js";
-import { atLeast, accessFor } from "../grants.js";
+import { atLeast, accessFor, type Acting } from "../grants.js";
+import { actsForPrincipal } from "../teams/standing.js";
 import type { PrismaClient } from "#prisma";
 import { parseStoredDocumentTools } from "./tools-setting.js";
 import { liveAgentWhere } from "../live-agent.js";
@@ -136,22 +137,26 @@ export function documentLinkSendable(
  * writer (assertNativeWriter).
  */
 export async function nativeWriterSendable(
-  db: Pick<PrismaClient, "agent" | "resourceGrant">,
+  db: Pick<PrismaClient, "agent" | "resourceGrant" | "teamMember">,
   doc: { agentId: string | null; ownerId: string; planSetId: string | null },
 ): Promise<boolean> {
   if (!doc.agentId || doc.planSetId) return false;
   try {
-    await assertNativeWriter(db, doc.ownerId, doc.agentId);
+    await assertNativeWriter(db, await actsForPrincipal(db, doc.ownerId), doc.agentId);
     return true;
   } catch {
     return false;
   }
 }
 
-/** A native writer: the linker may execute it, and its documentTools allow write. Throws document_agent_unavailable. */
+/**
+ * A native writer: the linker may execute it (`linker` is every principal they act for: a request's actsForOf, or
+ * actsForPrincipal for a document owner outside one), and its documentTools allow write. Throws
+ * document_agent_unavailable.
+ */
 export async function assertNativeWriter(
   db: Pick<PrismaClient, "agent" | "resourceGrant">,
-  linkerId: string,
+  linker: Acting,
   agentId: string,
 ): Promise<void> {
   const agent = await db.agent.findUnique({
@@ -160,7 +165,7 @@ export async function assertNativeWriter(
   });
   const setting = agent?.kind === "native" ? parseStoredDocumentTools(agent.documentTools) : null;
   if (!agent || setting?.access !== "write") throw new Error("document_agent_unavailable");
-  if (!atLeast("agent", await accessFor(db, "agent", agent, linkerId), "execute")) {
+  if (!atLeast("agent", await accessFor(db, "agent", agent, linker), "execute")) {
     throw new Error("document_agent_unavailable");
   }
 }

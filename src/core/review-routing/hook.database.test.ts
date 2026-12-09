@@ -27,6 +27,7 @@ import { createPlanSetFixture } from "../plans/build.test-support.js";
 import { publishPlanFromRun } from "../plans/publish.js";
 import { reviewRouterStarter } from "../../providers/executor/composition.js";
 import { createReviewRouterHook, drainQueuedRouting, type StartRouter } from "./hook.js";
+import { addMember, createTeam, removeMember } from "../teams/teams.js";
 
 const SECRET = "s3cret-router-789";
 
@@ -1128,5 +1129,32 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await submit(fromTree);
     await settle();
     expect(calls.map((c) => c.routerAgentId)).toEqual([bobRouter, bobRouter]);
+  });
+
+  it("a router the owner's team owns starts for the owner's document, until the owner leaves the team", async () => {
+    install();
+    const admin = { principalId: bob.id, roles: new Set(["admin"]) };
+    const team = await createTeam(db, admin, { name: `rr-team-${s}` });
+    try {
+      await addMember(db, admin, team.id, owner.id);
+      const teamRouter = await agent({ router: true, description: "team routes", ownerId: team.principalId });
+      const id = await doc();
+      await db.document.update({ where: { id }, data: { routerAgentId: teamRouter } });
+      await submit(id);
+      await settle();
+      expect(calls.map((c) => c.routerAgentId)).toEqual([teamRouter]);
+      // Removed from the team: the next action on the document starts nothing, and no job is claimed.
+      await removeMember(db, admin, team.id, owner.id);
+      await approve(id);
+      await settle();
+      expect(calls).toHaveLength(1);
+      const approved = (await eventsOf(id)).find((e) => e.kind === "approved")!;
+      expect(await db.reviewJob.count({ where: { reviewEventId: approved.id } })).toBe(0);
+    } finally {
+      // The router itself is cleaned up with the other agents; the team (and its principal) goes now.
+      await db.teamMember.deleteMany({ where: { teamId: team.id } });
+      await db.agent.updateMany({ where: { ownerId: team.principalId }, data: { ownerId: null } });
+      await db.principal.delete({ where: { id: team.principalId } });
+    }
   });
 });
