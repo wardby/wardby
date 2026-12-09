@@ -38,9 +38,27 @@ describe("splitFrontmatter", () => {
   it("is not fooled by a document that opens with a horizontal rule, or by --- later on", () => {
     expect(splitFrontmatter("---\n\nA paragraph between rules\n\n---\n")).toBeNull();
     expect(splitFrontmatter("---\nJust a sentence\n---\n")).toBeNull();
+    // A rule saved at the top, a "key: value"-looking paragraph and another rule: the blank line gives it away.
+    expect(splitFrontmatter("---\n\nNote: draft\n\n---\n\nText\n")).toBeNull();
+    expect(splitFrontmatter("---\n  indented: 1\n---\n")).toBeNull();
     expect(splitFrontmatter("# Title\n\n---\na: 1\n---\n")).toBeNull();
     expect(splitFrontmatter(" ---\na: 1\n---\n")).toBeNull();
     expect(splitFrontmatter("---\na: 1\n")).toBeNull();
+  });
+
+  it("reads Ruby-flavoured YAML: Jekyll fields, symbol keys and !ruby tags, kept as written", () => {
+    const md = "---\n:title: Hello\n:tags: [a, b]\nobj: !ruby/object:Gem::Version\n  version: 1.0\n---\n\n# Hello";
+    expect(splitFrontmatter(md)?.yaml).toBe(
+      ":title: Hello\n:tags: [a, b]\nobj: !ruby/object:Gem::Version\n  version: 1.0",
+    );
+    expect(normalMarkdown(md)).toBe(md);
+    expect(summarizeFrontmatter("layout: post\npermalink: /blog/:year/:title/")).toEqual({
+      ok: true,
+      entries: [
+        { key: "layout", value: "post" },
+        { key: "permalink", value: "/blog/:year/:title/" },
+      ],
+    });
   });
 
   it("writes the block back as it was", () => {

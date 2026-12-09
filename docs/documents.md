@@ -63,8 +63,7 @@ directory.
   YAML as written; someone who can edit changes it there and presses **Done**. **Copy** puts the whole block, `---` lines included, on the clipboard, for anyone who can read the document. **Remove** deletes it (Undo brings it back); Backspace at the start of the line just below it deletes it too. The YAML is saved exactly as typed,
   even when it does not parse (the page says "Not valid YAML" and keeps your
   text). A block counts as frontmatter only when its first line is a `key:`
-  line or a YAML comment, so a document that opens with a horizontal rule is
-  unchanged. Frontmatter is not text for comments: you cannot anchor a comment
+  line or a YAML comment, so a document that opens with a horizontal rule is unchanged. To add frontmatter on the page: the toolbar's `---` button (shown while the document has none) adds an empty block and opens its box; or type it as Markdown at the top, `---` (a horizontal rule, as anywhere), the `key: value` lines, then `---` alone on the next line, and the rule, lines and closing `---` become frontmatter (Undo gives them back; a lone `---` stays a rule); or paste Markdown that starts with frontmatter onto an empty first line. Pasted anywhere else it stays text. Frontmatter is not text for comments: you cannot anchor a comment
   in it. The MCP tools read and write it as part of the Markdown; a PDF export
   and the document card in Claude show it as one small line of properties.
 - Send open threads to a coding agent that edits a file (or, for a design, a

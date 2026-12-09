@@ -17,7 +17,7 @@ import { editorBaseExtensions } from "../../core/documents/editor-schema.js";
 import { MermaidDiagrams } from "./diagrams.js";
 import type { PlanLinksPayload, PlanSetPayload } from "../../core/plans/page-payload.js";
 import { HighlightedCodeBlock } from "./code-highlight.js";
-import { FrontmatterWithView } from "./frontmatter-view.js";
+import { FrontmatterShortcut, FrontmatterWithView } from "./frontmatter-view.js";
 
 /** Href as written → the page it opens ("/d/<id>", plus "#board-<id>" for a board). */
 export type PlanLinkTargets = ReadonlyMap<string, string>;
@@ -92,6 +92,7 @@ export function documentExtensions(targets?: () => PlanLinkTargets | null, opts:
   return [
     ...editorBaseExtensions({ ...opts, codeBlock: HighlightedCodeBlock, frontmatter: FrontmatterWithView }),
     MermaidDiagrams,
+    FrontmatterShortcut,
     ...(targets ? [planLinks(targets)] : []),
   ];
 }

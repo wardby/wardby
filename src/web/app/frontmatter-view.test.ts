@@ -3,6 +3,7 @@ import { Editor } from "@tiptap/core";
 import { Markdown } from "@tiptap/markdown";
 import { afterEach, describe, expect, it } from "vitest";
 import { documentExtensions } from "./extensions.js";
+import { addFrontmatter } from "./frontmatter-view.js";
 import { isLosslessRoundTrip } from "./roundtrip.js";
 
 // jsdom has no matchMedia, which the diagram plugin reads for light or dark mode: answer "light".
@@ -118,5 +119,74 @@ describe("frontmatter on the page", () => {
   it("starts with the cursor in the text, not on the frontmatter", () => {
     const { editor: e } = open(DOC);
     expect(e.state.selection.empty).toBe(true);
+  });
+});
+
+describe("adding frontmatter on the page", () => {
+  /** Types `text` at the cursor one character at a time, as the browser does (input rules run on each). */
+  function type(e: Editor, text: string) {
+    for (const ch of text) {
+      const { from, to } = e.state.selection;
+      const handled = e.view.someProp("handleTextInput", (f) =>
+        f(e.view, from, to, ch, () => e.state.tr.insertText(ch, from, to)),
+      );
+      if (!handled) e.view.dispatch(e.state.tr.insertText(ch, from, to));
+    }
+  }
+  function enter(e: Editor) {
+    e.commands.splitBlock();
+  }
+  function blocks(e: Editor) {
+    const out: string[] = [];
+    e.state.doc.forEach((n) => out.push(n.type.name));
+    return out;
+  }
+
+  it("turns a typed rule, YAML lines and a closing --- into frontmatter; Undo gives them back", () => {
+    const { editor: e, md } = open("# Budget plan\n\nBody.");
+    e.commands.setTextSelection(1);
+    e.commands.splitBlock();
+    e.commands.setTextSelection(1);
+    e.commands.setNode("paragraph");
+    type(e, "---");
+    expect(blocks(e)[0]).toBe("horizontalRule");
+    type(e, "status: draft");
+    enter(e);
+    type(e, "tags: [a, b]");
+    enter(e);
+    type(e, "---");
+    expect(md()).toBe("---\nstatus: draft\ntags: [a, b]\n---\n\n# Budget plan\n\nBody.");
+    expect(e.state.selection.$from.parent.type.name).toBe("heading");
+    e.commands.undo();
+    expect(blocks(e).slice(0, 3)).toEqual(["horizontalRule", "paragraph", "paragraph"]);
+  });
+
+  it("keeps a lone --- a horizontal rule, and --- after lines that are not YAML a rule too", () => {
+    const { editor: e } = open("Intro");
+    e.commands.setTextSelection(6);
+    enter(e);
+    type(e, "---");
+    expect(blocks(e)).toEqual(["paragraph", "horizontalRule", "paragraph"]);
+    e.commands.setContent("", { contentType: "markdown" } as never);
+    e.commands.setTextSelection(1);
+    type(e, "---");
+    type(e, "Just a sentence");
+    enter(e);
+    type(e, "---");
+    expect(blocks(e)).toEqual(["horizontalRule", "paragraph", "horizontalRule", "paragraph"]);
+  });
+
+  it("adds empty frontmatter from the toolbar and opens its box; never a second one", async () => {
+    const { editor: e, el } = open("# Budget plan\n\nBody.");
+    expect(addFrontmatter(e)).toBe(true);
+    await Promise.resolve();
+    expect(e.state.doc.firstChild!.type.name).toBe("frontmatter");
+    expect(el.querySelector(".fm-panel")!.hasAttribute("hidden")).toBe(false);
+    expect(addFrontmatter(e)).toBe(false);
+  });
+
+  it("adds nothing for a reader", () => {
+    const { editor: e } = open("# Budget plan", false);
+    expect(addFrontmatter(e)).toBe(false);
   });
 });

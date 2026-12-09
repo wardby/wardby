@@ -31,6 +31,7 @@ tags:
     yaml frontmatter,
     metadata,
     properties,
+    add frontmatter,
   ]
 appliesTo: ">=0.10.0"
 ---
@@ -91,7 +92,7 @@ A fenced code block with a language after its opening backticks (` ```ts `, ` ``
 
 ## Frontmatter
 
-YAML frontmatter, the `---` block at the very start of a document (`title:`, `status:`, `tags:` …), shows as one small muted line of properties above the text, with lists as chips and no `title` that just repeats the first heading. Click the line, or press Enter on it, to see the YAML as written; if you can edit, change it there and press **Done**. **Copy** puts the whole block, `---` lines included, on your clipboard; readers can copy too. **Remove** deletes it, and Undo brings it back; Backspace at the start of the line just below it deletes it too. It is saved exactly as typed, even when it does not parse: the page says "Not valid YAML" and keeps your text. A block counts only when its first line is a `key:` line or a YAML comment, so a document that opens with a horizontal rule is unchanged. You cannot anchor a comment in frontmatter. The MCP tools read and write it as plain Markdown; a [PDF export](document-exports.md) and the document card in Claude show the one line of properties. Details: [What you get](../docs/documents.md#what-you-get).
+YAML frontmatter, the `---` block at the very start of a document (`title:`, `status:`, `tags:` …), shows as one small muted line of properties above the text, with lists as chips and no `title` that just repeats the first heading. Click the line, or press Enter on it, to see the YAML as written; if you can edit, change it there and press **Done**. **Copy** puts the whole block, `---` lines included, on your clipboard; readers can copy too. **Remove** deletes it, and Undo brings it back; Backspace at the start of the line just below it deletes it too. It is saved exactly as typed, even when it does not parse: the page says "Not valid YAML" and keeps your text. A block counts only when its first line is a `key:` line or a YAML comment, so a document that opens with a horizontal rule is unchanged. To add frontmatter, press the toolbar's `---` button (it shows while the document has none); or type it as Markdown at the top: `---`, your `key: value` lines, then `---` again, and it turns into frontmatter (Undo turns it back; a lone `---` stays a horizontal rule); or paste Markdown that starts with frontmatter onto an empty first line. You cannot anchor a comment in frontmatter. The MCP tools read and write it as plain Markdown; a [PDF export](document-exports.md) and the document card in Claude show the one line of properties. Details: [What you get](../docs/documents.md#what-you-get).
 
 ## History tab and restore
 

@@ -71,6 +71,53 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await context.close();
   }, 60_000);
 
+  it("pasted onto an empty first line, Markdown with frontmatter makes it; pasted lower down it stays text", async () => {
+    const d = await server.design({
+      title: "Paste",
+      kind: "document",
+      markdown: "&nbsp;\n\n# Paste\n\nBody.\n",
+      access: "write",
+    });
+    const context = await browser.newContext();
+    await context.addCookies([d.cookie]);
+    const page = await context.newPage();
+    await page.goto(`${server.origin}/d/${d.documentId}`);
+    const pm = page.locator(".editor .ProseMirror");
+    await expect.poll(() => pm.getAttribute("contenteditable"), { timeout: 30_000 }).toBe("true");
+    const paste = (where: "start" | "end") =>
+      page.evaluate(`(() => {
+        const ed = document.querySelector(".editor .ProseMirror").editor;
+        ed.commands.focus("${where}");
+        const dt = new DataTransfer();
+        dt.setData("text/plain", "---\\ntitle: Plan\\nstatus: draft\\n---\\n\\nHello");
+        ed.view.dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+      })()`);
+    await paste("start");
+    await expect
+      .poll(() =>
+        page
+          .locator(".fm-line")
+          .innerText()
+          .then((t) => t.replace(/\s+/g, " ").trim()),
+      )
+      .toBe("title: Plan · status: draft");
+    await paste("end");
+    expect(await page.locator(".fm").count()).toBe(1);
+    await expect
+      .poll(
+        async () =>
+          (
+            await server.db.documentVersion.findFirst({
+              where: { documentId: d.documentId },
+              orderBy: { number: "desc" },
+            })
+          )?.markdown?.trim(),
+        { timeout: 15_000 },
+      )
+      .toMatch(/^---\ntitle: Plan\nstatus: draft\n---\n\nHello\n\n# Paste\n\nBody\.---\n\ntitle: Plan/);
+    await context.close();
+  }, 60_000);
+
   it("shows a reader on a view link the line and the YAML, read-only", async () => {
     const d = await server.design({ title: "Shared", kind: "document", markdown: DOC, access: "write", share: "view" });
     const context = await browser.newContext();

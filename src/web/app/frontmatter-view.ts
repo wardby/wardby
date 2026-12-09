@@ -6,10 +6,16 @@
  * back exactly as typed, valid or not; YAML that does not parse is flagged, never rewritten. Copy puts the whole
  * block (with its `---` lines) on the clipboard, for anyone; Remove, or Done on an emptied box, deletes it.
  */
-import type { Editor } from "@tiptap/core";
+import { Extension, InputRule, type Editor } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
+import { Plugin, TextSelection } from "@tiptap/pm/state";
 import type { NodeView } from "@tiptap/pm/view";
-import { FrontmatterNode, frontmatterMarkdown, summarizeFrontmatter } from "../../core/documents/frontmatter.js";
+import {
+  FrontmatterNode,
+  frontmatterMarkdown,
+  splitFrontmatter,
+  summarizeFrontmatter,
+} from "../../core/documents/frontmatter.js";
 import { h } from "./dom.js";
 
 /** The document's first heading, if the document's first block after the frontmatter is one. */
@@ -23,6 +29,9 @@ function firstHeading(doc: PmNode): string | null {
 }
 
 const INVALID = "Not valid YAML. Your text is kept as written.";
+
+/** Editors whose next frontmatter view opens its box at once: one just added from the toolbar. */
+const openOnCreate = new WeakSet<Editor>();
 
 class FrontmatterView implements NodeView {
   readonly dom: HTMLElement;
@@ -100,6 +109,11 @@ class FrontmatterView implements NodeView {
     this.box.value = String(node.attrs.yaml ?? "");
     this.renderLine();
     editor.on("update", this.onEditorUpdate);
+    if (openOnCreate.has(editor)) {
+      openOnCreate.delete(editor);
+      // After ProseMirror has put the view in the page, so the box can take focus.
+      queueMicrotask(() => this.setOpen(true));
+    }
   }
 
   private setOpen(open: boolean): void {
@@ -212,3 +226,94 @@ export const FrontmatterWithView = FrontmatterNode.extend({
     return ({ node, editor, getPos }) => new FrontmatterView(node, editor, getPos);
   },
 });
+
+/** The YAML a typed block stands for: a paragraph is its lines (a line break is a new line), a bulleted list is
+ * one "  - item" line per item. Null for anything else: only what reads as YAML text turns into frontmatter. */
+function typedYaml(blocks: PmNode[]): string | null {
+  const lines: string[] = [];
+  for (const block of blocks) {
+    if (block.type.name === "paragraph") {
+      lines.push(block.textBetween(0, block.content.size, undefined, "\n"));
+    } else if (block.type.name === "bulletList") {
+      for (let i = 0; i < block.childCount; i++) lines.push(`  - ${block.child(i).textContent}`);
+    } else return null;
+  }
+  return lines.join("\n");
+}
+
+/**
+ * Frontmatter typed as Markdown: `---` makes a horizontal rule as anywhere, and when the document starts with that
+ * rule, then `key: value` lines, then `---` typed alone on the next line, the rule, the lines and the closing `---`
+ * become one frontmatter block (Undo gives them back). A lone `---` stays a rule. Ahead of the rule's own shortcut
+ * by priority; an extension of its own, so the schema's node order is untouched.
+ *
+ * Pasting text that starts with a frontmatter block onto an empty first line (a new document, or the line above
+ * the title) makes the frontmatter, and the rest pastes as usual. Anywhere else the text pastes as it is:
+ * frontmatter belongs only at the top.
+ */
+export const FrontmatterShortcut = Extension.create({
+  name: "frontmatterShortcut",
+  priority: 1000,
+  addInputRules() {
+    return [
+      new InputRule({
+        find: /^---$/,
+        handler: ({ state, range }) => {
+          const { doc, tr } = state;
+          const $from = doc.resolve(range.from);
+          const type = state.schema.nodes.frontmatter;
+          const here = $from.index(0);
+          // An otherwise empty paragraph holding just the dashes (the last one may already be in it when the rule
+          // runs), right below the opening rule and the YAML lines.
+          const block = $from.parent;
+          if (!type || $from.depth !== 1 || block.type.name !== "paragraph" || !/^-{2,3}$/.test(block.textContent))
+            return null;
+          if (here < 1 || doc.child(0).type.name !== "horizontalRule") return null;
+          const blocks: PmNode[] = [];
+          for (let i = 1; i < here; i++) blocks.push(doc.child(i));
+          const yaml = typedYaml(blocks);
+          if (yaml === null || !splitFrontmatter(frontmatterMarkdown(yaml))) return null;
+          const end = $from.after(1);
+          const last = here === doc.childCount - 1;
+          const replacement = last
+            ? [type.create({ yaml }), state.schema.nodes.paragraph.create()]
+            : [type.create({ yaml })];
+          tr.replaceWith(0, end, replacement);
+          const after = replacement[0].nodeSize;
+          tr.setSelection(TextSelection.near(tr.doc.resolve(after + 1)));
+        },
+      }),
+    ];
+  },
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        props: {
+          handlePaste: (view, event) => {
+            const text = event.clipboardData?.getData("text/plain") ?? "";
+            const fm = splitFrontmatter(text);
+            const type = view.state.schema.nodes.frontmatter;
+            const { $from, empty } = view.state.selection;
+            const first = view.state.doc.firstChild;
+            if (!fm || !type || !empty || !view.editable) return false;
+            if ($from.depth !== 1 || $from.index(0) !== 0 || first?.type.name !== "paragraph" || first.content.size)
+              return false;
+            view.dispatch(view.state.tr.insert(0, type.create({ yaml: fm.yaml })));
+            const body = fm.body.replace(/^(?:\r?\n)+/, "");
+            if (body) view.pasteText(body);
+            return true;
+          },
+        },
+      }),
+    ];
+  },
+});
+
+/** Adds empty frontmatter at the top and opens its box; false when the document already has it or is read-only. */
+export function addFrontmatter(editor: Editor): boolean {
+  const type = editor.schema.nodes.frontmatter;
+  if (!type || !editor.isEditable || editor.state.doc.firstChild?.type === type) return false;
+  openOnCreate.add(editor);
+  editor.view.dispatch(editor.state.tr.insert(0, type.create({ yaml: "" })).scrollIntoView());
+  return true;
+}

@@ -4,8 +4,8 @@
  * written, so a save writes it back unchanged; the page shows it as a compact line (web/app/frontmatter-view.ts),
  * the PDF export as a small table, and comment anchors skip it (plain-text.ts), as the editor shows no text for it.
  *
- * A document that merely opens with a horizontal rule is not frontmatter: the block's first line must be a
- * `key:` line or a YAML comment, or the block must be empty.
+ * A document that merely opens with a horizontal rule is not frontmatter: the line right after the opening `---`
+ * must be a `key:` line or a YAML comment, or the block must be empty.
  */
 import { Node } from "@tiptap/core";
 import { parseDocument } from "yaml";
@@ -20,15 +20,18 @@ export type Frontmatter = {
 };
 
 const BLOCK = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
-const FIRST_LINE = /^(?:#|[^\s:#-][^:]*:(?:\s|$)|"[^"]*"\s*:|'[^']*'\s*:)/;
+// A `key:` line (a Ruby symbol key such as `:title:` too, as Jekyll and Rails write), a quoted key, or a comment.
+const FIRST_LINE = /^(?:#|:?[^\s:#-][^:]*:(?:\s|$)|"[^"]*"\s*:|'[^']*'\s*:)/;
 
 /** The document's frontmatter, or null when it has none. */
 export function splitFrontmatter(markdown: string): Frontmatter | null {
   const m = BLOCK.exec(markdown);
   if (!m) return null;
   const yaml = m[1] ?? "";
-  const first = yaml.split(/\r?\n/).find((line) => line.trim() !== "");
-  if (first !== undefined && !FIRST_LINE.test(first.trimStart())) return null;
+  // The line right after the opening `---` must hold YAML: a horizontal rule saved at the top is followed by a
+  // blank line, so a rule, a short "Note: …" paragraph and another rule never read back as frontmatter.
+  const first = yaml.split(/\r?\n/)[0];
+  if (yaml !== "" && !FIRST_LINE.test(first)) return null;
   return { yaml, raw: m[0], body: markdown.slice(m[0].length) };
 }
 
