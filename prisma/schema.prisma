@@ -3453,12 +3453,14 @@ model SubstrateRelayEvent {
 /// A set of documents reviewed together: a plan set's documents or a native writer's options (spec §6).
 model DocumentSet {
   id             String          @id @default(cuid())
-  /// The writer or planner whose run made the set.
-  agentId        String
-  agent          Agent           @relation("DocumentSetAgent", fields: [agentId], references: [id], onDelete: Cascade)
+  /// The writer or planner whose run made the set; null for a set a person started (ownedName).
+  agentId        String?
+  agent          Agent?          @relation("DocumentSetAgent", fields: [agentId], references: [id], onDelete: Cascade)
   ownerId        String?
-  /// A native writer's set name (unique per creating run); null for plan sets.
+  /// The set's name (unique per creating run for a run's set); null for plan sets.
   name           String?
+  /// A set a person started over MCP (create_document or add_to_set): its name, unique per owner; null for a run's set.
+  ownedName      String?
   routerAgentId  String?
   routerAgent    Agent?          @relation("DocumentSetRouter", fields: [routerAgentId], references: [id], onDelete: SetNull)
   createdByRunId String?
@@ -3472,6 +3474,7 @@ model DocumentSet {
   workIssueLinks WorkIssueLink[]
 
   @@unique([createdByRunId, name])
+  @@unique([ownerId, ownedName])
   @@index([agentId])
   @@index([routerAgentId])
 }

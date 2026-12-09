@@ -88,6 +88,8 @@ Work attaches to one issue, by these rules:
 4. Runs a router starts carry the issue of the work that led to them.
 5. By hand: **Attach to issue** on the issue or work page, or `attach_issue`. You need write access to the documents, and the issue's Jira project or GitHub repository must be linked to an agent you can read: your own, a Team's you belong to, or one shared with you (otherwise [issue_not_tracked](errors/issue-not-tracked.md)). A project only someone else's agent links does not count. A GitHub repository counts only when that link is authorized (its `authorizedVia` is set: the owner's GitHub write access, an administrator's approval, or a grandfathered link); an unauthorized link does not. When the dialog says the issue is not tracked, it can link the project or repository to one of your agents and then attach, if you have write or execute access to a native agent (Jira), own one (GitHub), or have an admin role: see [Link a project from the Attach dialog](attach-link-project.md).
 
+Documents that join a set with `add_to_set` or `create_document` `set` bring their issues to the set; a document taken out with `remove_from_set` keeps a copy of the set's issues (help article `document-sets`).
+
 A link a person makes wins over the automatic ones. **Detach** (or `detach_issue`) removes it and nothing puts it back automatically. Attach again to restore it.
 
 Work made before an upgrade to a version with the work index is linked by the upgrade's migration: plan sets to the issue their plan answers, and sets and documents outside a set made by an attributed run to that run's issue. Their Inputs chains join the next time one of their documents is written. No issue blocks are written by the upgrade.
