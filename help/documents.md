@@ -27,6 +27,10 @@ tags:
     code colours,
     diff,
     visual diff,
+    frontmatter,
+    yaml frontmatter,
+    metadata,
+    properties,
   ]
 appliesTo: ">=0.10.0"
 ---
@@ -84,6 +88,10 @@ A Markdown document's page uses a reading width by default. **Wide view** in the
 ## Code blocks
 
 A fenced code block with a language after its opening backticks (` ```ts `, ` ```python `, ` ```sh `, ` ```json `, ` ```sql ` …) shows its code in colour on the document page, in light and dark mode, for everyone who can open the document. The common languages and their usual short names work. A block with no language, or one the page does not know, stays plain: it never guesses. A ` ```diff ` block shows a change visually: each line starting with `+` sits on a green band and each line starting with `-` on a red one, across the whole block, so a reviewer sees what a proposed edit adds and removes. Only the screen changes: the Markdown, the MCP tools and a [PDF export](document-exports.md) show the same plain code. Details: [What you get](../docs/documents.md#what-you-get).
+
+## Frontmatter
+
+YAML frontmatter, the `---` block at the very start of a document (`title:`, `status:`, `tags:` …), shows as one small muted line of properties above the text, with lists as chips and no `title` that just repeats the first heading. Click the line, or press Enter on it, to see the YAML as written; if you can edit, change it there and press **Done** (empty the box to remove the frontmatter). It is saved exactly as typed, even when it does not parse: the page says "Not valid YAML" and keeps your text. A block counts only when its first line is a `key:` line or a YAML comment, so a document that opens with a horizontal rule is unchanged. You cannot anchor a comment in frontmatter. The MCP tools read and write it as plain Markdown; a [PDF export](document-exports.md) and the document card in Claude show the one line of properties. Details: [What you get](../docs/documents.md#what-you-get).
 
 ## History tab and restore
 

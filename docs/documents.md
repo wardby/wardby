@@ -56,6 +56,18 @@ directory.
   proposed change reads at a glance. Highlighting changes
   only the screen: the Markdown, MCP tools and PDF exports see the same plain
   code block.
+- YAML frontmatter: a block at the very start of a document between two `---`
+  lines (`title:`, `status:`, `tags:` …) shows as one small muted line of its
+  properties above the text, lists as small chips, leaving out a `title` that
+  repeats the first heading. Click the line (or press Enter on it) to see the
+  YAML as written; someone who can edit changes it there and presses **Done**
+  (an emptied box removes the frontmatter). The YAML is saved exactly as typed,
+  even when it does not parse (the page says "Not valid YAML" and keeps your
+  text). A block counts as frontmatter only when its first line is a `key:`
+  line or a YAML comment, so a document that opens with a horizontal rule is
+  unchanged. Frontmatter is not text for comments: you cannot anchor a comment
+  in it. The MCP tools read and write it as part of the Markdown; a PDF export
+  and the document card in Claude show it as one small line of properties.
 - Send open threads to a coding agent that edits a file (or, for a design, a
   directory) in a repository.
 - Export a design as HTML, PNG or PDF and a Markdown document as PDF.
@@ -1438,7 +1450,9 @@ tries three things in order:
 | `pdf`        | a design or Markdown | All boards of a design, or a paginated A4 PDF of a Markdown document | yes                |
 
 A Markdown document exports as PDF only (`export_format_unsupported` otherwise). A
-Markdown PDF shows a [diagram](#diagrams) as its source in a code block.
+Markdown PDF shows a [diagram](#diagrams) as its source in a code block, and
+leading YAML frontmatter as one small line of properties (YAML that does not
+parse prints as written).
 Both kinds have an Export menu on the page, and a document page has **Export
 PDF**. An export covers the current version, or the one you ask for
 (`versionNumber`). A Markdown PDF leaves out images that are not embedded as

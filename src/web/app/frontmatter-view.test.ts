@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+import { Editor } from "@tiptap/core";
+import { Markdown } from "@tiptap/markdown";
+import { afterEach, describe, expect, it } from "vitest";
+import { documentExtensions } from "./extensions.js";
+import { isLosslessRoundTrip } from "./roundtrip.js";
+
+// jsdom has no matchMedia, which the diagram plugin reads for light or dark mode: answer "light".
+Object.defineProperty(window, "matchMedia", {
+  configurable: true,
+  value: (media: string) => ({ matches: false, media, addEventListener() {}, removeEventListener() {} }),
+});
+
+const DOC = "---\ntitle: Budget plan\nstatus: draft\ntags: [budget, q3]\n---\n\n# Budget plan\n\nBody.";
+
+let editor: Editor | null = null;
+afterEach(() => {
+  editor?.destroy();
+  editor = null;
+});
+
+function open(markdown: string, editable = true) {
+  const el = document.createElement("div");
+  document.body.append(el);
+  editor = new Editor({
+    element: el,
+    extensions: [...documentExtensions(), Markdown],
+    content: markdown,
+    contentType: "markdown",
+    editable,
+  } as never);
+  const md = () => (editor as unknown as { getMarkdown(): string }).getMarkdown();
+  const line = () => el.querySelector<HTMLElement>(".fm-line")!;
+  const box = () => el.querySelector<HTMLTextAreaElement>(".fm-yaml")!;
+  return { editor, el, md, line, box };
+}
+
+describe("frontmatter on the page", () => {
+  it("saves it back exactly, so the document is not locked comment-only", () => {
+    const { md } = open(DOC);
+    expect(md()).toBe(DOC);
+    expect(isLosslessRoundTrip(DOC, md())).toBe(true);
+  });
+
+  it("shows one line of properties, lists as chips, and no title that repeats the heading", () => {
+    const { line } = open(DOC);
+    expect(line().textContent).toBe("status:draft·tags:budgetq3");
+    expect([...line().querySelectorAll(".fm-chip")].map((c) => c.textContent)).toEqual(["budget", "q3"]);
+    expect(line().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("keeps a title that differs from the heading, and flags YAML that does not parse", () => {
+    expect(open("---\ntitle: Other\n---\n\n# Budget").line().textContent).toBe("title:Other");
+    editor?.destroy();
+    const { line, md } = open("---\nbad: [unclosed\n---\n\n# T");
+    expect(line().textContent).toContain("not valid YAML");
+    expect(md()).toBe("---\nbad: [unclosed\n---\n\n# T");
+  });
+
+  it("edits the YAML as typed, and Done on an empty box removes the frontmatter", () => {
+    const { line, box, md, el } = open(DOC);
+    line().click();
+    expect(box().closest(".fm-panel")!.hasAttribute("hidden")).toBe(false);
+    box().value = "status: in review\ntags: [budget]";
+    box().dispatchEvent(new Event("input"));
+    expect(md()).toBe("---\nstatus: in review\ntags: [budget]\n---\n\n# Budget plan\n\nBody.");
+    box().value = "oops: [";
+    box().dispatchEvent(new Event("input"));
+    expect(el.querySelector(".fm-note")!.textContent).toBe("Not valid YAML. Your text is kept as written.");
+    expect(md()).toContain("---\noops: [\n---");
+    box().value = "";
+    box().dispatchEvent(new Event("input"));
+    el.querySelector<HTMLButtonElement>(".fm-done")!.click();
+    expect(md()).toBe("# Budget plan\n\nBody.");
+    expect(el.querySelector(".fm")).toBeNull();
+  });
+
+  it("shows a reader the YAML read-only, and changes nothing", () => {
+    const { line, box, md } = open(DOC, false);
+    line().click();
+    expect(box().readOnly).toBe(true);
+    expect(box().value).toBe("title: Budget plan\nstatus: draft\ntags: [budget, q3]");
+    expect(md()).toBe(DOC);
+  });
+
+  it("starts with the cursor in the text, not on the frontmatter", () => {
+    const { editor: e } = open(DOC);
+    expect(e.state.selection.empty).toBe(true);
+  });
+});

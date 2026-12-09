@@ -7,6 +7,7 @@
 import { marked } from "marked";
 import { escapeHtml } from "../html-escape.js";
 import { sanitizeFragment } from "./boards/sanitize.js";
+import { splitFrontmatter, summarizeFrontmatter } from "./frontmatter.js";
 
 /** A4 at 96 dpi: the width the PDF renderer lays the page out at. */
 export const MARKDOWN_PDF_WIDTH = 794;
@@ -18,11 +19,33 @@ const PRINT_CSS =
   "pre{background:#f3f4f7;padding:8px 10px;border-radius:4px;white-space:pre-wrap;page-break-inside:avoid}" +
   "blockquote{margin:0;padding-left:12px;border-left:3px solid #d6dae1;color:#4a5160}" +
   "table{border-collapse:collapse;max-width:100%}th,td{border:1px solid #d6dae1;padding:4px 8px;overflow-wrap:anywhere}" +
-  "img{max-width:100%}";
+  "img{max-width:100%}" +
+  // Frontmatter: one small muted line of properties above the document, as on the page.
+  ".fm{font:8.5pt/1.5 system-ui,sans-serif;color:#5d6675;margin:0 0 10px}.fm-k{color:#7a8291}" +
+  "pre.fm{font:8.5pt/1.45 ui-monospace,Menlo,monospace;background:#f6f7f9}";
+
+/**
+ * Leading YAML frontmatter as one line of `key: value` pairs (a list's items joined by commas), leaving out a
+ * `title` that repeats the document's first heading; YAML that does not parse prints as written.
+ */
+function frontmatterHtml(yaml: string, body: string): string {
+  const summary = summarizeFrontmatter(yaml);
+  if (!summary.ok) return `<pre class="fm">${escapeHtml(yaml)}</pre>`;
+  const heading = /^\s*#\s+(.+?)\s*#*\s*$/m.exec(body.trimStart().split("\n", 1)[0] ?? "")?.[1] ?? null;
+  const parts = summary.entries
+    .filter((e) => !(e.key === "title" && e.value === heading))
+    .map(
+      (e) =>
+        `<span class="fm-k">${escapeHtml(e.key)}:</span> ${escapeHtml(Array.isArray(e.value) ? e.value.join(", ") : e.value)}`,
+    );
+  return parts.length ? `<p class="fm">${parts.join(" &#183; ")}</p>` : "";
+}
 
 /** The sanitised HTML body for Markdown, and how many external references were dropped. */
 export function markdownToSafeHtml(markdown: string): { html: string; droppedImages: number } {
-  const raw = marked.parse(markdown, { async: false, gfm: true });
+  const fm = splitFrontmatter(markdown);
+  const raw =
+    (fm ? frontmatterHtml(fm.yaml, fm.body) : "") + marked.parse(fm ? fm.body : markdown, { async: false, gfm: true });
   const clean = sanitizeFragment(raw, { images: "drop" });
   return { html: clean.html, droppedImages: clean.removed.images };
 }

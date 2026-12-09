@@ -2055,3 +2055,88 @@ pre.mermaid-src:not(.is-shown) {
   border: 0;
   visibility: hidden;
 }
+
+/* YAML frontmatter (frontmatter-view.ts): one muted line of properties above the document, opening to the YAML. */
+.ProseMirror .fm {
+  margin: 0 0 0.5rem;
+}
+.fm-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.55rem;
+  margin: 0 -0.5rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--muted);
+  cursor: pointer;
+}
+.fm-line:hover,
+.fm-line:focus-visible {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  outline: none;
+}
+.fm-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+  min-width: 0;
+}
+.fm-k {
+  color: color-mix(in srgb, var(--muted) 80%, transparent);
+}
+.fm-v {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 22rem;
+}
+.fm-chip {
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  font-size: 0.75rem;
+}
+.fm-sep {
+  color: color-mix(in srgb, var(--muted) 60%, transparent);
+}
+.fm-bad,
+.fm-note.is-invalid {
+  color: var(--warn);
+}
+.fm-panel {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.fm-yaml {
+  display: block;
+  width: 100%;
+  min-height: 6rem;
+  border: 0;
+  padding: 0.5rem 0.7rem;
+  font:
+    0.85rem/1.55 ui-monospace,
+    Menlo,
+    monospace;
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  resize: vertical;
+  field-sizing: content;
+}
+.fm-yaml:focus {
+  outline: none;
+}
+.fm-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem 0.25rem 0.7rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
