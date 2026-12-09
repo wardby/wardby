@@ -22,6 +22,7 @@ import { IdentityService } from "../mcp/auth/self-hosted/credentials.js";
 import { setLogLineFilter } from "../core/logger.js";
 import type { OidcLogin } from "./oidc-login.js";
 import { GUEST_RATE_LIMITS, WEB_RATE_WINDOW_MS } from "./rate-limits.js";
+import { diagramFrameHeaders } from "./security.js";
 import { createWebSession } from "./session.js";
 import type { WebDeps } from "./routes.js";
 import { freePort, Jar, startWebHttpServer } from "./test-server.test-support.js";
@@ -353,6 +354,69 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
         }
       } finally {
         await writeFile(join(assets, "integrity.json"), original);
+      }
+    });
+  });
+
+  describe("diagram frame", () => {
+    const MJS = "mermaid-abc123.js";
+    const MTEXT = "parent.postMessage({ ready: true }, '*');";
+    let manifest: string;
+    let integrity: string;
+    beforeAll(async () => {
+      manifest = readFileSync(join(assets, "manifest.json"), "utf8");
+      integrity = readFileSync(join(assets, "integrity.json"), "utf8");
+      await writeFile(join(assets, MJS), MTEXT);
+      await writeFile(join(assets, "manifest.json"), JSON.stringify({ ...JSON.parse(manifest), "mermaid.js": MJS }));
+      await writeFile(
+        join(assets, "integrity.json"),
+        JSON.stringify({ ...JSON.parse(integrity), "mermaid.js": sri(MTEXT) }),
+      );
+    });
+    afterAll(async () => {
+      await writeFile(join(assets, "manifest.json"), manifest);
+      await writeFile(join(assets, "integrity.json"), integrity);
+    });
+
+    it("lets a document page frame the renderer, and names it, only when the build has one", async () => {
+      const { jar } = await session(member.id);
+      const res = await call(`/d/${docId}`, { jar });
+      expect(res.headers.get("content-security-policy")).toMatch(/; frame-src 'self'$/);
+      expect(await res.text()).toContain('<meta name="wardby-diagram-frame" content="/web/diagram-frame">');
+      await writeFile(join(assets, "manifest.json"), manifest);
+      try {
+        const plain = await call(`/d/${docId}`, { jar });
+        expect(plain.headers.get("content-security-policy")).not.toContain("frame-src");
+        expect(await plain.text()).not.toContain("wardby-diagram-frame");
+      } finally {
+        await writeFile(join(assets, "manifest.json"), JSON.stringify({ ...JSON.parse(manifest), "mermaid.js": MJS }));
+      }
+    });
+
+    it("serves the frame: the mermaid bundle alone, under the frame's own policy", async () => {
+      const res = await call("/web/diagram-frame");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-security-policy")).toBe(diagramFrameHeaders()["content-security-policy"]);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      const html = await res.text();
+      expect(html).toContain(`<script src="/web/static/${MJS}"></script>`);
+      expect(html.match(/<script/g)).toHaveLength(1);
+    });
+
+    it("lets the opaque-origin frame load the mermaid bundle, and only that bundle, cross-origin", async () => {
+      const js = await call(`/web/static/${MJS}`);
+      expect(js.status).toBe(200);
+      expect(js.headers.get("cross-origin-resource-policy")).toBe("cross-origin");
+      const app = await call(`/web/static/${JS}`);
+      expect(app.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+    });
+
+    it("answers 404 for the frame when the build has no mermaid bundle", async () => {
+      await writeFile(join(assets, "manifest.json"), manifest);
+      try {
+        expect((await call("/web/diagram-frame")).status).toBe(404);
+      } finally {
+        await writeFile(join(assets, "manifest.json"), JSON.stringify({ ...JSON.parse(manifest), "mermaid.js": MJS }));
       }
     });
   });

@@ -14,6 +14,7 @@ import { Extension } from "@tiptap/core";
 import { DOMSerializer, type Mark } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { editorBaseExtensions } from "../../core/documents/editor-schema.js";
+import { MermaidDiagrams } from "./diagrams.js";
 import type { PlanLinksPayload, PlanSetPayload } from "../../core/plans/page-payload.js";
 import { HighlightedCodeBlock } from "./code-highlight.js";
 
@@ -89,6 +90,7 @@ export function documentExtensions(targets?: () => PlanLinkTargets | null, opts:
   // The highlighting code block is the same node as the server's: only the page's rendering changes.
   return [
     ...editorBaseExtensions({ ...opts, codeBlock: HighlightedCodeBlock }),
+    MermaidDiagrams,
     ...(targets ? [planLinks(targets)] : []),
   ];
 }

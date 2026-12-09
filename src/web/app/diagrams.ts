@@ -1,0 +1,518 @@
+/**
+ * Mermaid diagrams on the document page (page-only: the shared schema, the saved Markdown and the
+ * plain text comments anchor on are unchanged). A ```mermaid code block keeps its source in the
+ * document. A card before it shows the drawn diagram (header: Source toggle + Copy) and a bar after it shows
+ * a parse error; the code itself sits between them, folded away until asked for. Both are widgets with stable
+ * keys, so ProseMirror keeps their DOM and this plugin updates them in place: an edit that breaks the source
+ * keeps the last good drawing on screen and only fills the error bar.
+ *
+ * Diagrams are drawn in the diagram frame (mermaid.ts; the path comes from the page shell's
+ * <meta name="wardby-diagram-frame">): a hidden iframe, sandboxed to an opaque origin, added the first time
+ * the page meets a diagram, so a page without diagrams never loads mermaid. The frame answers with sanitised
+ * SVG text; this page shows it only as a data: image, so none of it enters the DOM as markup.
+ */
+import { Extension } from "@tiptap/core";
+import type { Node as PmNode } from "@tiptap/pm/model";
+import { type EditorState, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { asParseDetail, explainError, type ParseDetail } from "./diagram-errors.js";
+
+type Reply = { id: number; svg?: unknown; error?: unknown; detail?: unknown };
+
+/** Mermaid could not read the source; `detail` says where, when the parser said so. */
+class DiagramError extends Error {
+  constructor(
+    message: string,
+    readonly detail: ParseDetail | undefined,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * No frame could run here (blocked, failed to load, or too slow to start). Every diagram then shows its source
+ * with one plain line, never an endless "Drawing diagram…".
+ */
+export class DiagramsUnavailable extends Error {}
+
+/**
+ * The frame's sandbox, strongest first. An opaque origin ("allow-scripts" alone) keeps the frame from reaching
+ * this page at all; some embedded browsers refuse such frames, so the second try keeps the page's origin. That
+ * frame is still bound by its own CSP (security.ts diagramFrameHeaders): only the mermaid bundle can run there
+ * (no inline script, no eval) and it can make no requests.
+ */
+const SANDBOXES = ["allow-scripts", "allow-scripts allow-same-origin"] as const;
+
+/**
+ * A frame's load event fires only after its script has run, and the script says "ready" as it starts: no word
+ * shortly after load means the frame is blocked (a blocked frame loads the browser's error page at once).
+ */
+const READY_AFTER_LOAD_MS = 1000;
+const READY_AT_MOST_MS = 30000;
+/** One diagram that the frame never answers fails on its own. */
+const RENDER_AT_MOST_MS = 15000;
+
+let frame: Promise<Window> | null = null;
+let nextId = 0;
+const pending = new Map<number, { resolve: (svg: string) => void; reject: (e: Error) => void }>();
+
+function tryFrame(path: string, sandbox: string): Promise<Window> {
+  return new Promise<Window>((resolve, reject) => {
+    const iframe = document.createElement("iframe");
+    iframe.className = "diagram-frame";
+    iframe.title = "Diagram renderer";
+    iframe.setAttribute("aria-hidden", "true");
+    iframe.tabIndex = -1;
+    iframe.setAttribute("sandbox", sandbox);
+    iframe.src = path;
+    let ready = false;
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== iframe.contentWindow) return;
+      const data = event.data as (Reply & { ready?: boolean }) | null;
+      if (data?.ready) {
+        ready = true;
+        window.clearTimeout(overall);
+        resolve(iframe.contentWindow!);
+        return;
+      }
+      if (typeof data?.id !== "number") return;
+      const waiter = pending.get(data.id);
+      if (!waiter) return;
+      pending.delete(data.id);
+      if (typeof data.svg === "string" && data.svg.startsWith("<svg")) {
+        // Not parsed here: parsing the SVG in this page would apply its styles against this page's CSP. It is
+        // shown only as an image, which runs no script and loads nothing; the frame has already sanitised it.
+        waiter.resolve(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(data.svg)}`);
+      } else
+        waiter.reject(
+          new DiagramError(
+            typeof data.error === "string" ? data.error : "The diagram could not be drawn.",
+            asParseDetail(data.detail),
+          ),
+        );
+    };
+    const fail = () => {
+      if (ready) return;
+      window.clearTimeout(overall);
+      window.removeEventListener("message", onMessage);
+      iframe.remove();
+      reject(new DiagramsUnavailable("Diagrams can't be drawn in this browser, so the source is shown."));
+    };
+    const overall = window.setTimeout(fail, READY_AT_MOST_MS);
+    iframe.addEventListener("load", () => window.setTimeout(fail, READY_AFTER_LOAD_MS));
+    iframe.addEventListener("error", fail);
+    window.addEventListener("message", onMessage);
+    document.body.append(iframe);
+  });
+}
+
+function openFrame(): Promise<Window> {
+  // A failure stays for the page's life: no new frame on every edit or redraw (reloading tries again).
+  frame ??= (async () => {
+    const path = document.querySelector<HTMLMetaElement>('meta[name="wardby-diagram-frame"]')?.content;
+    if (!path) throw new DiagramsUnavailable("Diagrams are not available on this server.");
+    let last: unknown;
+    for (const sandbox of SANDBOXES) {
+      try {
+        return await tryFrame(path, sandbox);
+      } catch (e) {
+        last = e;
+      }
+    }
+    throw last;
+  })();
+  return frame;
+}
+
+/** Mermaid "base" theme variables from the page's own colours (styles.css), for light and dark alike. */
+export type DiagramTheme = { darkMode: boolean; vars: Record<string, string> };
+
+function pageTheme(): DiagramTheme {
+  const css = getComputedStyle(document.documentElement);
+  const v = (name: string) => css.getPropertyValue(name).trim();
+  const [bg, surface, border, text, muted, accent] = [
+    "--bg",
+    "--surface",
+    "--border",
+    "--text",
+    "--muted",
+    "--accent",
+  ].map(v);
+  return {
+    darkMode: matchMedia("(prefers-color-scheme: dark)").matches,
+    vars: {
+      background: surface,
+      mainBkg: surface,
+      primaryColor: surface,
+      primaryTextColor: text,
+      primaryBorderColor: border,
+      secondaryColor: surface,
+      tertiaryColor: surface,
+      nodeBorder: border,
+      clusterBkg: surface,
+      clusterBorder: border,
+      lineColor: muted,
+      textColor: text,
+      titleColor: text,
+      edgeLabelBackground: surface,
+      actorBkg: bg,
+      actorBorder: muted,
+      actorTextColor: text,
+      actorLineColor: muted,
+      signalColor: text,
+      signalTextColor: text,
+      labelBoxBkgColor: bg,
+      labelBoxBorderColor: muted,
+      labelTextColor: text,
+      loopTextColor: text,
+      noteBkgColor: surface,
+      noteBorderColor: accent,
+      noteTextColor: text,
+      activationBkgColor: surface,
+      activationBorderColor: muted,
+      // Read by the frame's own style rules (mermaid.ts themeCss), not by mermaid.
+      wardbyAccent: accent,
+      wardbySurface: surface,
+    },
+  };
+}
+
+/** Drawn diagrams by theme and source, so the same diagram is never drawn twice. */
+const drawn = new Map<string, Promise<string>>();
+const modeNow = () => (darkQuery().matches ? "dark" : "light");
+const darkQuery = () => matchMedia("(prefers-color-scheme: dark)");
+
+function draw(source: string): Promise<string> {
+  const theme = pageTheme();
+  const cacheKey = `${modeNow()}\n${source}`;
+  let p = drawn.get(cacheKey);
+  if (!p) {
+    p = openFrame().then(
+      (win) =>
+        new Promise<string>((resolve, reject) => {
+          const id = ++nextId;
+          pending.set(id, { resolve, reject });
+          window.setTimeout(() => {
+            if (pending.delete(id)) reject(new Error("Drawing took too long."));
+          }, RENDER_AT_MOST_MS);
+          // The frame's origin may be opaque, so no narrower target is possible; it is our own page in our own iframe.
+          win.postMessage({ id, source, theme }, "*");
+        }),
+    );
+    drawn.set(cacheKey, p);
+    p.catch(() => drawn.delete(cacheKey));
+  }
+  return p;
+}
+
+/** Fills the error bar: plain words, with source text as code (textContent only, never markup). */
+function fillBar(bar: HTMLElement, parts: Array<{ text: string; code?: boolean }>): void {
+  bar.replaceChildren(
+    ...parts.map((p) => {
+      if (!p.code) return document.createTextNode(p.text);
+      const c = document.createElement("code");
+      c.textContent = p.text;
+      return c;
+    }),
+  );
+}
+
+const isMermaid = (node: PmNode) => node.type.name === "codeBlock" && node.attrs.language === "mermaid";
+
+/** Typing pauses this long before a redraw (the first drawing of a block is not delayed). */
+const REDRAW_AFTER_MS = 250;
+
+/** One diagram's widgets, found by its block id; the plugin view updates them in place. */
+interface Card {
+  top: HTMLElement;
+  toggle: HTMLButtonElement;
+  copy: HTMLButtonElement;
+  revert: HTMLButtonElement;
+  img: HTMLImageElement;
+  bar: HTMLElement;
+  /** What is on screen (mode + source), what was last asked for, and the last drawing that worked. */
+  drawnKey: string | null;
+  wantedKey: string | null;
+  good: string | null;
+  /** The source of the last drawing that worked: what Revert puts back. */
+  goodSource: string | null;
+  source: string;
+  timer: number | undefined;
+  /** The 1-based source line the current error points at, marked in the code (null: none). */
+  badLine: number | null;
+  /** Asks the editor to redraw decorations (the marked line); set by the plugin view. */
+  changed: () => void;
+}
+const cards = new Map<number, Card>();
+let nextBlockId = 0;
+
+function newCard(id: number, onToggle: () => void, onRevert: (source: string) => void): Card {
+  const top = document.createElement("div");
+  top.className = "mermaid-card is-loading";
+  top.contentEditable = "false";
+  const head = document.createElement("div");
+  head.className = "mermaid-head";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "mermaid-toggle";
+  toggle.textContent = "Source";
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.className = "mermaid-copy";
+  copy.textContent = "Copy";
+  // Shown only while the source does not parse and an earlier drawing is still on screen (dimmed).
+  const status = document.createElement("span");
+  status.className = "mermaid-status";
+  status.textContent = "error";
+  const revert = document.createElement("button");
+  revert.type = "button";
+  revert.className = "mermaid-revert";
+  revert.textContent = "Revert";
+  revert.title = "Put back the source of the drawing shown";
+  const spacer = document.createElement("span");
+  spacer.className = "mermaid-spacer";
+  for (const b of [toggle, copy, revert]) b.addEventListener("mousedown", (e) => e.preventDefault());
+  toggle.addEventListener("click", onToggle);
+  head.append(toggle, status, revert, spacer, copy);
+  const canvas = document.createElement("div");
+  canvas.className = "mermaid-canvas";
+  const img = document.createElement("img");
+  img.alt = "Diagram";
+  // Fit the column: shrink a wide diagram, but never below 60% of its size (smaller text stops being
+  // readable); past that it scrolls sideways. CSSOM, not a style attribute, so the page's CSP allows it.
+  img.addEventListener("load", () => {
+    img.style.minWidth = `${Math.round(img.naturalWidth * 0.6)}px`;
+  });
+  canvas.append(img);
+  top.append(head, canvas);
+  const bar = document.createElement("div");
+  bar.className = "mermaid-bar";
+  bar.contentEditable = "false";
+  bar.setAttribute("role", "status");
+  const card: Card = {
+    top,
+    toggle,
+    copy,
+    revert,
+    img,
+    bar,
+    drawnKey: null,
+    wantedKey: null,
+    good: null,
+    goodSource: null,
+    source: "",
+    timer: undefined,
+    badLine: null,
+    changed: () => {},
+  };
+  revert.addEventListener("click", () => {
+    if (card.goodSource !== null) onRevert(card.goodSource);
+  });
+  copy.addEventListener("click", () => {
+    void navigator.clipboard?.writeText(card.source).then(() => {
+      copy.textContent = "Copied";
+      window.setTimeout(() => (copy.textContent = "Copy"), 1200);
+    });
+  });
+  cards.set(id, card);
+  return card;
+}
+
+/** Draws (or redraws) a card for its block's source; a failure keeps the last good drawing and fills the bar. */
+function refresh(card: Card, source: string, immediate: boolean): void {
+  card.source = source;
+  const key = `${modeNow()}\n${source}`;
+  if (key === card.wantedKey) return;
+  card.wantedKey = key;
+  window.clearTimeout(card.timer);
+  const run = () => {
+    draw(source).then(
+      (url) => {
+        if (card.wantedKey !== key) return;
+        card.img.src = url;
+        card.good = url;
+        card.goodSource = source;
+        card.drawnKey = key;
+        card.bar.textContent = "";
+        card.top.classList.remove("is-loading", "has-error", "is-unavailable", "no-drawing");
+        if (card.badLine !== null) {
+          card.badLine = null;
+          card.changed();
+        }
+      },
+      (e: unknown) => {
+        if (card.wantedKey !== key) return;
+        card.top.classList.remove("is-loading");
+        card.top.classList.add("has-error");
+        if (e instanceof DiagramsUnavailable) card.top.classList.add("is-unavailable");
+        const explained =
+          e instanceof DiagramsUnavailable
+            ? { line: null, parts: [{ text: e.message }] }
+            : explainError(
+                source,
+                e instanceof Error ? e.message : String(e),
+                e instanceof DiagramError ? e.detail : undefined,
+              );
+        fillBar(card.bar, explained.parts);
+        if (card.badLine !== explained.line) {
+          card.badLine = explained.line;
+          card.changed();
+        }
+        // Nothing drawn yet: the code shows instead of an empty card.
+        card.top.classList.toggle("no-drawing", card.good === null);
+      },
+    );
+  };
+  if (immediate) run();
+  else card.timer = window.setTimeout(run, REDRAW_AFTER_MS);
+}
+
+/** Block ids by position (mapped through every change) and which blocks show their code on request. */
+type DiagramState = { blocks: Array<{ id: number; pos: number }>; shown: number[]; deco: DecorationSet };
+type Toggle = { id: number; show: boolean };
+
+function blocksOf(doc: PmNode, previous: Array<{ id: number; pos: number }>): Array<{ id: number; pos: number }> {
+  const out: Array<{ id: number; pos: number }> = [];
+  doc.descendants((node, pos) => {
+    if (!isMermaid(node)) return;
+    out.push({ id: previous.find((b) => b.pos === pos)?.id ?? ++nextBlockId, pos });
+    return false;
+  });
+  return out;
+}
+
+function decorations(
+  state: EditorState,
+  blocks: DiagramState["blocks"],
+  shown: readonly number[],
+  key: PluginKey<DiagramState>,
+): DecorationSet {
+  const { from, to } = state.selection;
+  const out: Decoration[] = [];
+  for (const { id, pos } of blocks) {
+    const node = state.doc.nodeAt(pos)!;
+    const end = pos + node.nodeSize;
+    const visible = shown.includes(id) || (from > pos && to < end);
+    out.push(Decoration.node(pos, end, { class: visible ? "mermaid-src is-shown" : "mermaid-src" }));
+    const bad = cards.get(id)?.badLine;
+    if (bad) {
+      // The line the error points at, underlined in the code: offsets of that line inside the block's text.
+      const lines = node.textContent.split("\n");
+      if (bad <= lines.length) {
+        const start = pos + 1 + lines.slice(0, bad - 1).reduce((n, l) => n + l.length + 1, 0);
+        const stop = start + lines[bad - 1].length;
+        if (stop > start) out.push(Decoration.inline(start, stop, { class: "mermaid-bad-line" }));
+      }
+    }
+    out.push(
+      Decoration.widget(
+        pos,
+        (view) =>
+          newCard(
+            id,
+            () => {
+              const st = key.getState(view.state);
+              const b = st?.blocks.find((x) => x.id === id);
+              if (!st || !b) return;
+              const bEnd = b.pos + view.state.doc.nodeAt(b.pos)!.nodeSize;
+              const sel = view.state.selection;
+              const open = st.shown.includes(id) || (sel.from > b.pos && sel.to < bEnd);
+              const tr = view.state.tr
+                .setMeta(key, { id, show: !open } satisfies Toggle)
+                .setMeta("addToHistory", false);
+              // Hiding the code the cursor is in: move the cursor just past it, so the code really folds away.
+              if (open && sel.from > b.pos && sel.to < bEnd) tr.setSelection(TextSelection.near(tr.doc.resolve(bEnd)));
+              view.dispatch(tr);
+              view.focus();
+            },
+            (good) => {
+              const b = key.getState(view.state)?.blocks.find((x) => x.id === id);
+              const node = b && view.state.doc.nodeAt(b.pos);
+              if (!b || !node) return;
+              // An ordinary edit (undoable, saved as a new version): the block's text becomes the last source that drew.
+              view.dispatch(
+                view.state.tr.replaceWith(b.pos + 1, b.pos + node.nodeSize - 1, view.state.schema.text(good)),
+              );
+              view.focus();
+            },
+          ).top,
+        { side: -1, key: `mermaid-card:${id}`, ignoreSelection: true, stopEvent: () => true },
+      ),
+    );
+    out.push(
+      Decoration.widget(end, () => cards.get(id)?.bar ?? document.createElement("div"), {
+        side: -1,
+        key: `mermaid-bar:${id}`,
+        ignoreSelection: true,
+        stopEvent: () => true,
+      }),
+    );
+  }
+  return DecorationSet.create(state.doc, out);
+}
+
+export const MermaidDiagrams = Extension.create({
+  name: "wardbyMermaidDiagrams",
+  addProseMirrorPlugins() {
+    const key = new PluginKey<DiagramState>("wardby-mermaid");
+    return [
+      new Plugin<DiagramState>({
+        key,
+        state: {
+          init: (_, state) => {
+            const blocks = blocksOf(state.doc, []);
+            return { blocks, shown: [], deco: decorations(state, blocks, [], key) };
+          },
+          apply: (tr, old, _oldState, state) => {
+            const meta = tr.getMeta(key) as Toggle | true | undefined;
+            if (!tr.docChanged && !tr.selectionSet && !meta) return old;
+            const blocks = tr.docChanged
+              ? blocksOf(
+                  state.doc,
+                  old.blocks.map((b) => ({ id: b.id, pos: tr.mapping.map(b.pos, 1) })),
+                )
+              : old.blocks;
+            let shown = old.shown.filter((id) => blocks.some((b) => b.id === id));
+            if (meta && meta !== true) {
+              shown = shown.filter((id) => id !== meta.id);
+              if (meta.show) shown = [...shown, meta.id];
+            }
+            return { blocks, shown, deco: decorations(state, blocks, shown, key) };
+          },
+        },
+        props: { decorations: (state) => key.getState(state)?.deco },
+        view(view) {
+          const sync = (first: boolean) => {
+            const st = key.getState(view.state);
+            if (!st) return;
+            const sel = view.state.selection;
+            for (const { id, pos } of st.blocks) {
+              const card = cards.get(id);
+              const node = view.state.doc.nodeAt(pos);
+              if (!card || !node) continue;
+              // The read-only preview's editor is destroyed while drawings may still be on their way: a late answer
+              // must not dispatch to a view that is gone.
+              card.changed = () => {
+                if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(key, true).setMeta("addToHistory", false));
+              };
+              const open = st.shown.includes(id) || (sel.from > pos && sel.to < pos + node.nodeSize);
+              card.top.classList.toggle("is-open", open);
+              card.toggle.setAttribute("aria-expanded", String(open));
+              card.toggle.title = open ? "Hide source" : "Show source";
+              refresh(card, node.textContent, first || card.good === null);
+            }
+          };
+          // Light ↔ dark follows the system (styles.css): redraw the diagrams in the new colours.
+          const query = darkQuery();
+          const onMode = () => sync(true);
+          query.addEventListener("change", onMode);
+          sync(true);
+          return {
+            update: () => sync(false),
+            destroy: () => query.removeEventListener("change", onMode),
+          };
+        },
+      }),
+    ];
+  },
+});

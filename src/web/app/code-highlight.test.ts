@@ -4,6 +4,12 @@ import { describe, expect, it } from "vitest";
 import { editorBaseExtensions } from "../../core/documents/editor-schema.js";
 import { documentExtensions } from "./extensions.js";
 
+// jsdom has no matchMedia, which the diagram plugin reads for light or dark mode: answer "light".
+Object.defineProperty(window, "matchMedia", {
+  configurable: true,
+  value: (media: string) => ({ matches: false, media, addEventListener() {}, removeEventListener() {} }),
+});
+
 const block = (language: string | null, text: string): JSONContent => ({
   type: "codeBlock",
   attrs: { language },

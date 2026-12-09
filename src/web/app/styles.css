@@ -1900,3 +1900,158 @@ button.bubble .icon {
     animation: none;
   }
 }
+
+/* Mermaid diagrams (diagrams.ts): a card (header + drawing) before the code, an error bar after it. The code
+   shows below the drawing, labelled "Mermaid", only when asked for (or the cursor is in it, or nothing drew). */
+.mermaid-card {
+  margin: 1rem 0 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.mermaid-card.is-open,
+.mermaid-card.has-error,
+.mermaid-card.no-drawing {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.mermaid-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.75rem 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.mermaid-toggle,
+.mermaid-copy {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+  padding: 0.15rem 0.25rem;
+  border-radius: 4px;
+}
+.mermaid-toggle:hover,
+.mermaid-copy:hover {
+  color: var(--text);
+}
+.mermaid-toggle::before {
+  content: "\203A";
+  display: inline-block;
+  width: 1em;
+  font-size: 1.15em;
+  transition: transform 120ms ease;
+}
+.mermaid-card.is-open .mermaid-toggle::before {
+  transform: rotate(90deg);
+}
+.mermaid-spacer {
+  flex: 1;
+}
+.mermaid-status,
+.mermaid-revert {
+  display: none;
+  color: var(--bad);
+}
+.mermaid-revert {
+  border: 1px solid var(--bad);
+  border-radius: 999px;
+  background: none;
+  font: inherit;
+  padding: 0 0.6rem;
+  cursor: pointer;
+}
+.mermaid-card.has-error:not(.no-drawing) :is(.mermaid-status, .mermaid-revert) {
+  display: inline-block;
+}
+.mermaid-canvas {
+  display: flex;
+  justify-content: safe center;
+  overflow-x: auto;
+  padding: 0.75rem 1.5rem 1.25rem;
+}
+.mermaid-canvas img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.mermaid-card.is-loading img {
+  display: none;
+}
+.mermaid-card.is-loading .mermaid-canvas::after {
+  content: "Drawing diagram…";
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+/* Broken source: the last good drawing stays, dimmed, until the source parses again or is reverted. */
+.mermaid-card.has-error:not(.no-drawing) img {
+  opacity: 0.45;
+}
+.mermaid-card.no-drawing .mermaid-canvas {
+  display: none;
+}
+pre.mermaid-src:not(.is-shown) {
+  display: none;
+}
+:is(.ProseMirror, .doc-preview) .mermaid-card.no-drawing + pre.mermaid-src {
+  display: block;
+}
+:is(.ProseMirror, .doc-preview) .mermaid-card + pre.mermaid-src {
+  position: relative;
+  margin: 0;
+  padding-top: 2.1rem;
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-radius: 0;
+}
+:is(.ProseMirror, .doc-preview) .mermaid-card + pre.mermaid-src::before {
+  content: "Mermaid";
+  position: absolute;
+  top: 0.65rem;
+  left: 1rem;
+  font-family: inherit;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+:is(.ProseMirror, .doc-preview) .mermaid-card + pre.mermaid-src:has(+ .mermaid-bar:empty) {
+  border-radius: 0 0 10px 10px;
+}
+.mermaid-bar {
+  margin-bottom: 1.25rem;
+}
+.mermaid-bar code {
+  font-size: 0.95em;
+  padding: 0 0.25rem;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--bad) 12%, transparent);
+}
+/* The line the error points at (diagrams.ts badLine). */
+.mermaid-bad-line {
+  text-decoration: underline wavy var(--bad);
+  text-underline-offset: 3px;
+}
+.mermaid-bar:not(:empty) {
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0 0 10px 10px;
+  background: var(--surface);
+  color: var(--bad);
+  font-size: 0.85rem;
+}
+/* The browser can't run the diagram frame: not the writer's mistake, so a quiet note, not an error colour. */
+.mermaid-card.is-unavailable + pre + .mermaid-bar {
+  color: var(--muted);
+}
+/* The hidden frame mermaid draws in (diagrams.ts): laid out (text is measured there) but off screen. */
+.diagram-frame {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 1200px;
+  height: 800px;
+  border: 0;
+  visibility: hidden;
+}

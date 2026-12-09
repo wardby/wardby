@@ -44,6 +44,8 @@ directory.
   word (long links and code wrap anywhere instead). The button is hidden on a
   narrow window, where the page already fills it. Wide view changes only the
   screen: a PDF export lays tables out for its paper page.
+- A fenced code block marked `mermaid` is drawn as a diagram on the page (see
+  [Diagrams](#diagrams)).
 - Syntax highlighting: a fenced code block whose language is set (` ```ts `,
   ` ```python `, ` ```sh ` …) shows its code in colour on the page, in light and
   dark mode, for editors and readers alike. The page knows the common
@@ -168,6 +170,38 @@ characters each side), `counts` per design file, `total` and `truncated` (over
 `limit`, default 50, at most 200). Over MCP the matches are one `matchesText`
 field wrapped as untrusted tool output; counts and totals are outside it. See
 the help article `document-search`.
+
+## Diagrams
+
+A fenced code block whose language is `mermaid` is drawn as a
+[Mermaid](https://mermaid.js.org/) diagram on the document page: flowcharts,
+sequence, class, state and entity-relationship diagrams, Gantt, pie, quadrant
+and XY charts, mindmaps, timelines, git graphs and the other diagram types of
+Mermaid 12.4. The source stays in the Markdown, so the MCP tools, search,
+comments and coding agents see ordinary text.
+
+- Each diagram is a card with **Source** (show or hide the code) and **Copy**
+  (copy the source). The code also shows while the cursor is in it. The drawing
+  updates 250 ms after the source stops changing.
+- A wide diagram shrinks to fit the column, to no less than 60% of its size,
+  then scrolls sideways in its card. Colours follow the page's light or dark
+  mode.
+- A source that does not parse keeps the last good drawing on screen, dimmed
+  and marked **error**; a bar under the code says what is wrong in plain words
+  and the line is underlined. **Revert** replaces the code with the source of
+  the drawing shown, as an ordinary (undoable) edit. A diagram that never drew
+  shows its code and the message instead.
+- Diagrams draw for everyone who can open the page, including readers and
+  share-link guests, and in the History tab's version view.
+- PDF exports and the document card in Claude show the source as a code block.
+
+Diagrams are drawn in the reader's browser by a renderer bundle (`mermaid.js`
+in `dist/web-assets/`, about 6 MB) that loads only when a document holds a
+diagram, inside a hidden frame at `/web/diagram-frame` (see
+[Security](#security)). There is nothing to configure. A proxy in front of
+Wardby must pass `/web/diagram-frame` through like the other `/web/` paths; if
+the frame cannot load, each diagram shows its source with the line "Diagrams
+can't be drawn in this browser, so the source is shown."
 
 ## Links between documents
 
@@ -1403,7 +1437,8 @@ tries three things in order:
 | `png`        | a design             | One board as an image (`board` required)                             | yes                |
 | `pdf`        | a design or Markdown | All boards of a design, or a paginated A4 PDF of a Markdown document | yes                |
 
-A Markdown document exports as PDF only (`export_format_unsupported` otherwise).
+A Markdown document exports as PDF only (`export_format_unsupported` otherwise). A
+Markdown PDF shows a [diagram](#diagrams) as its source in a code block.
 Both kinds have an Export menu on the page, and a document page has **Export
 PDF**. An export covers the current version, or the one you ask for
 (`versionNumber`). A Markdown PDF leaves out images that are not embedded as
@@ -1517,6 +1552,24 @@ editor's telemetry is switched off. Changing requests need a matching `Origin`
 and a per-session CSRF header. Session cookies are `__Host-` prefixed, HttpOnly
 and Secure on HTTPS. Share tokens are in the URL path, so keep that path out of
 any proxy log you cannot protect.
+
+**Diagram frame.** A Markdown page may frame one page of its own origin
+(`frame-src 'self'`): the diagram renderer at `/web/diagram-frame`, added only
+when the document holds a diagram. That page runs one script, the Mermaid
+bundle, under its own policy (`default-src 'none'; script-src 'self';
+style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'`): Mermaid's
+layout needs inline styles, and the policy lets the frame load nothing else and
+send no requests. The frame is sandboxed with `allow-scripts` only, an opaque
+origin that cannot reach the page or the API. Some embedded browsers refuse
+such a frame; there the page tries again with `allow-scripts allow-same-origin`,
+still bound by the frame's policy. The page and the frame exchange only the
+diagram source and a few hex colours (checked in the frame), Mermaid runs with
+`securityLevel: "strict"`, and each drawing is sanitised with DOMPurify (no
+script, event handlers or `javascript:` links; HTML labels inside
+`foreignObject` are kept, sanitised). The page shows a drawing only as a
+`data:` image, where nothing runs and nothing loads. The Mermaid bundle is
+served with `Cross-Origin-Resource-Policy: cross-origin` so the opaque-origin
+frame can load it; every other bundle stays `same-origin`.
 
 Review notes are redacted against the linked agent's secret values before they are stored, and returned to MCP as untrusted text. Review events carry ids, states, version numbers and notes only.
 
