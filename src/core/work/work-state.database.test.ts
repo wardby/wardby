@@ -392,7 +392,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
     });
     await setWorkState(db, cipher, { target: { setId }, state: "stopped", reason: "cancelled", viewer: person() });
     // Only this set's job is looked at: other tests' queued jobs are not part of it.
-    await drainQueuedReviewJobs(db, startRouter);
+    await drainQueuedReviewJobs(db, startRouter, { routerAgentIds: [router] });
     expect(await db.reviewJob.findUniqueOrThrow({ where: { id: job.id } })).toMatchObject({
       outcome: "work_parked",
       routerRunId: null,
@@ -658,9 +658,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work state (database)", { timeout: 6
       const parkedJob = await make(parkedEvent.id);
       let late: { id: string } | null = null;
       if (order === "parked-first") late = await make(submitted.id);
-      expect(await drainQueuedReviewJobs(db, startRouter)).toBe(0);
+      expect(await drainQueuedReviewJobs(db, startRouter, { routerAgentIds: [router] })).toBe(0);
       await db.run.update({ where: { id: live.id }, data: { status: "succeeded" } });
-      await drainQueuedReviewJobs(db, startRouter);
+      await drainQueuedReviewJobs(db, startRouter, { routerAgentIds: [router] });
       const mine = started.filter((c) => c.documentIds.includes(id));
       // One run, for the park alone; the other action is refused, never combined into it.
       expect(mine).toHaveLength(1);

@@ -234,7 +234,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           where: { routerAgentId: router.id, outcome: "settling" },
           data: { settleUntil: new Date(Date.now() - 1000) },
         });
-        await drainSettledRouting(server.db, deps);
+        await drainSettledRouting(server.db, deps, { routerAgentIds: [router.id] });
         const started = calls.filter((c) => c.task.includes("Review action: approved"));
         expect(started).toHaveLength(1);
         expect(started[0].task).toContain("Keep the totals line");

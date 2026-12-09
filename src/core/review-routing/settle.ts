@@ -159,6 +159,14 @@ export async function postponeSettling(
 }
 
 /**
+ * Limits a drain to the jobs of these routers. The server drains every job; a test drains only its own routers', so
+ * test files sharing one database never take (and start) each other's jobs.
+ */
+export interface RoutingScope {
+  routerAgentIds: readonly string[];
+}
+
+/**
  * Takes the settling jobs whose window has passed (the leader's tick), and the taken ones whose lease ended (a crash
  * while routing one): each is recorded settle_leased for SETTLE_LEASE_MS, so two leaders, or a tick after a crash,
  * never start one twice, a crash never loses one, and a note saved meanwhile is told the router had already started.
@@ -167,9 +175,14 @@ export async function postponeSettling(
 export async function takeSettledJobs(
   db: Pick<PrismaClient, "reviewJob">,
   now: Date = new Date(),
+  scope?: RoutingScope,
 ): Promise<{ id: string; reviewEventId: string }[]> {
   const due = await db.reviewJob.findMany({
-    where: { outcome: { in: [SETTLING, SETTLE_LEASED] }, settleUntil: { lte: now } },
+    where: {
+      outcome: { in: [SETTLING, SETTLE_LEASED] },
+      settleUntil: { lte: now },
+      ...(scope ? { routerAgentId: { in: [...scope.routerAgentIds] } } : {}),
+    },
     orderBy: [{ settleUntil: "asc" }, { id: "asc" }],
     select: { id: true, reviewEventId: true, outcome: true },
     take: 100,

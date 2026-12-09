@@ -128,7 +128,11 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       where: { outcome: "settling", routerAgentId: { in: agents } },
       data: { settleUntil: new Date(Date.now() - 1000) },
     });
-    await drainSettledRouting(db, { startRouter, secretValues: (agentId) => secretValues(agentId) });
+    await drainSettledRouting(
+      db,
+      { startRouter, secretValues: (agentId) => secretValues(agentId) },
+      { routerAgentIds: agents },
+    );
     await routed_();
   };
 
@@ -250,7 +254,12 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     };
     const due = (jobId: string, ms: number) =>
       db.reviewJob.update({ where: { id: jobId }, data: { settleUntil: new Date(Date.now() + ms) } });
-    const tick = () => drainSettledRouting(db, { startRouter, secretValues: (agentId) => secretValues(agentId) });
+    const tick = () =>
+      drainSettledRouting(
+        db,
+        { startRouter, secretValues: (agentId) => secretValues(agentId) },
+        { routerAgentIds: agents },
+      );
     // A settling job a test leaves behind never starts in a later test's settle().
     afterEach(async () => {
       await db.reviewJob.updateMany({
@@ -472,7 +481,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       });
       expect(noted.routing?.lastVerdict).toMatchObject({ settling: false, started: true });
       await due(job.id, -1_000);
-      await drainQueuedRouting(db);
+      await drainQueuedRouting(db, { routerAgentIds: agents });
       expect(calls.filter((c) => c.jobId === job.id)).toHaveLength(1);
       expect((await db.reviewJob.findUniqueOrThrow({ where: { id: job.id } })).outcome).toBe("started");
     });
@@ -941,12 +950,12 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     const jobs = await db.reviewJob.findMany({ where: { setId }, orderBy: { createdAt: "asc" } });
     expect(jobs.map((j) => j.outcome).sort()).toEqual(["queued", "queued", "queued", "started"]);
     // Nothing starts while that run is running.
-    expect(await drainQueuedRouting(db)).toBe(0);
+    expect(await drainQueuedRouting(db, { routerAgentIds: agents })).toBe(0);
     // Its end: the leader's drain starts ONE router run for the three waiting actions.
     const first = jobs.find((j) => j.outcome === "started")!;
     await db.run.update({ where: { id: first.routerRunId! }, data: { status: "succeeded" } });
     calls = [];
-    expect(await drainQueuedRouting(db)).toBe(1);
+    expect(await drainQueuedRouting(db, { routerAgentIds: agents })).toBe(1);
     expect(calls).toHaveLength(1);
     expect(calls[0].task).toMatch(/^3 review actions happened on this work while your previous run was working/);
     expect(calls[0].task.match(/--- Action \d of 3 ---/g)).toHaveLength(3);
@@ -1005,7 +1014,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       await settle();
       expect(await db.reviewJob.count({ where: { setId, outcome: "queued" } })).toBe(1);
       await db.run.update({ where: { id: first.routerRunId! }, data: { status: "succeeded" } });
-      expect(await drainQueuedRouting(db)).toBe(1);
+      expect(await drainQueuedRouting(db, { routerAgentIds: agents })).toBe(1);
       const second = await db.reviewJob.findFirstOrThrow({
         where: { setId, outcome: "started", id: { not: first.id } },
       });
@@ -1146,7 +1155,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     const first = await db.reviewJob.findFirstOrThrow({ where: { setId, outcome: "started" } });
     await db.run.update({ where: { id: first.routerRunId! }, data: { status: "succeeded" } });
     calls = [];
-    expect(await drainQueuedRouting(db)).toBe(1);
+    expect(await drainQueuedRouting(db, { routerAgentIds: agents })).toBe(1);
     expect(calls[0].workItemId).toBe(item.id);
   });
 
@@ -1183,7 +1192,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       data: { reviewEventId: (await event()).id, documentId: id, routerAgentId: router, outcome: "starting" },
     });
     await db.$executeRaw`UPDATE "ReviewJob" SET "updatedAt" = now() - interval '10 minutes' WHERE "id" IN (${ran.id}, ${lost.id})`;
-    await drainQueuedRouting(db);
+    await drainQueuedRouting(db, { routerAgentIds: agents });
     const outcome = async (jobId: string) => (await db.reviewJob.findUniqueOrThrow({ where: { id: jobId } })).outcome;
     expect(await outcome(ran.id)).toBe("started");
     expect(await outcome(lost.id)).toBe("route_failed");

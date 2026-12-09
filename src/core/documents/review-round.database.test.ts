@@ -133,7 +133,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         where: { routerAgentId: router, outcome: "settling" },
         data: { settleUntil: new Date(Date.now() - 1000) },
       });
-      await drainSettledRouting(db, deps);
+      await drainSettledRouting(db, deps, { routerAgentIds: [router] });
       expect((await undecidedRounds(db, [d.id])).has(d.id)).toBe(false);
       expect(await waits(d)).toBe(false);
       expect((await getReviewView(db, d.id, person(owner))).changesWaiting).toBe(false);
@@ -159,7 +159,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         where: { routerAgentId: router, outcome: "settling" },
         data: { settleUntil: new Date(Date.now() - 1000) },
       });
-      await drainSettledRouting(db, deps);
+      await drainSettledRouting(db, deps, { routerAgentIds: [router] });
       const job = (await getReviewView(db, d.id, asOwner)).routing?.jobs.at(-1);
       expect(job).toMatchObject({ outcome: "started", started: [] });
       expect((await draftPartOf(db, [a])).has(a)).toBe(false);

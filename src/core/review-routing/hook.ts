@@ -42,6 +42,7 @@ import {
   SUPERSEDED,
   ROUTER_GONE,
   takeSettledJobs,
+  type RoutingScope,
 } from "./settle.js";
 
 const log = logger.child({ module: "review-routing" });
@@ -73,17 +74,21 @@ let routeDeps: ReviewRouterDeps | null = null;
  * the queued review actions (one per piece of work whose router run has ended). The scheduler leader calls it on each
  * tick; a no-op until a review router hook exists. Never throws.
  */
-export async function drainQueuedRouting(db: PrismaClient): Promise<number> {
+export async function drainQueuedRouting(db: PrismaClient, scope?: RoutingScope): Promise<number> {
   if (!routeDeps) return 0;
-  await drainSettledRouting(db, routeDeps);
-  return drainQueuedReviewJobs(db, routeDeps.startRouter);
+  await drainSettledRouting(db, routeDeps, scope);
+  return drainQueuedReviewJobs(db, routeDeps.startRouter, scope);
 }
 
 /** Routes each settled last verdict as it would have been routed at once, reading its notes now. */
-export async function drainSettledRouting(db: PrismaClient, deps: ReviewRouterDeps): Promise<void> {
+export async function drainSettledRouting(
+  db: PrismaClient,
+  deps: ReviewRouterDeps,
+  scope?: RoutingScope,
+): Promise<void> {
   let taken: { id: string; reviewEventId: string }[];
   try {
-    taken = await takeSettledJobs(db);
+    taken = await takeSettledJobs(db, new Date(), scope);
   } catch (err) {
     log.warn({ errorName: err instanceof Error ? err.name : typeof err }, "settled review routing failed");
     return;

@@ -12,7 +12,7 @@ import { routedIssue } from "./jobs.js";
 import type { StartRouter } from "./hook.js";
 import { workStateOf } from "../work/work-state.js";
 import { isWorkLevel } from "../documents/review-state.js";
-import { SETTLE_LEASED } from "./settle.js";
+import { SETTLE_LEASED, type RoutingScope } from "./settle.js";
 
 const log = logger.child({ module: "review-routing" });
 
@@ -120,12 +120,16 @@ export async function settleStaleStartingJobs(db: QueueDb): Promise<number> {
  * scheduler leader's tick), after settling stale reservations. Returns the number of router runs started. Never
  * throws.
  */
-export async function drainQueuedReviewJobs(db: QueueDb, startRouter: StartRouter): Promise<number> {
+export async function drainQueuedReviewJobs(
+  db: QueueDb,
+  startRouter: StartRouter,
+  scope?: RoutingScope,
+): Promise<number> {
   let started = 0;
   try {
     await settleStaleStartingJobs(db);
     const queued = await db.reviewJob.findMany({
-      where: { outcome: "queued" },
+      where: { outcome: "queued", ...(scope ? { routerAgentId: { in: [...scope.routerAgentIds] } } : {}) },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: { setId: true, documentId: true },
       take: 500,
