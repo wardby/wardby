@@ -9,6 +9,14 @@ import { markdownToPlainText } from "../../core/documents/plain-text.js";
 export const LOSSY_NOTICE =
   "This document uses formatting the editor can't keep (images, checklists or HTML). Comment here; edit it in the repository or ask the agent.";
 
+/** A line that is only "&nbsp;": how the editor writes an empty paragraph. */
+const EMPTY_PARAGRAPH_LINE = /^[ \t]*&nbsp;[ \t]*$/;
+const withoutEmptyParagraphs = (markdown: string) =>
+  markdown
+    .split(/\r?\n/)
+    .map((line) => (EMPTY_PARAGRAPH_LINE.test(line) ? "" : line))
+    .join("\n");
+
 /** The source with fenced code blocks and code spans removed: syntax inside code is text. */
 function outsideCode(markdown: string): string {
   const kept: string[] = [];
@@ -23,6 +31,9 @@ function outsideCode(markdown: string): string {
       fence = { ch: m[1][0], len: m[1].length };
       continue;
     }
+    // A line that is only "&nbsp;" is the editor's own empty paragraph (Tiptap's paragraph extension writes an
+    // empty paragraph that way so it survives the round trip): the editor keeps it, so it is not a named entity.
+    if (EMPTY_PARAGRAPH_LINE.test(line)) continue;
     kept.push(line.replace(/\\`/g, "").replace(/(`+)[\s\S]*?\1/g, ""));
   }
   return kept.join("\n");
@@ -45,7 +56,11 @@ const NAMED_ENTITY = /&(?!(?:amp|lt|gt|quot);)[A-Za-z][A-Za-z0-9]*;/;
  */
 export function isLosslessRoundTrip(source: string, serialized: string): boolean {
   if (hasUnkeepableSyntax(source)) return false;
-  return markdownToPlainText(serialized) === markdownToPlainText(source);
+  // The editor reads its own "&nbsp;" line back as an empty paragraph and may write it as a blank line: compare
+  // the text without them.
+  return (
+    markdownToPlainText(withoutEmptyParagraphs(serialized)) === markdownToPlainText(withoutEmptyParagraphs(source))
+  );
 }
 
 /** Syntax the editor has no place for (images, task lists, raw HTML, other named entities), outside code. */

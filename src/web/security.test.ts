@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { assertCsrf, assertSameOrigin, pageHeaders } from "./security.js";
+import { assertCsrf, assertSameOrigin, diagramFrameHeaders, pageHeaders } from "./security.js";
 
 const sha = (v: string) => createHash("sha256").update(v).digest("hex");
 const ORIGIN = "https://docs.example.test";
@@ -44,9 +44,27 @@ describe("pageHeaders", () => {
     expect(rest).toEqual(plain);
   });
 
+  it("lets a document page frame its own origin (the diagram frame) and nothing else", () => {
+    const csp = pageHeaders("abc123", { diagramFrame: true })["content-security-policy"];
+    expect(csp).toBe(`${pageHeaders("abc123")["content-security-policy"]}; frame-src 'self'`);
+    expect(pageHeaders("abc123")["content-security-policy"]).not.toContain("frame-src");
+  });
+
   it("refuses a nonce that could break out of the policy", () => {
     expect(() => pageHeaders("a'; script-src *")).toThrow();
     expect(() => pageHeaders("")).toThrow();
+  });
+});
+
+describe("diagramFrameHeaders", () => {
+  it("allows inline styles for mermaid's layout, never inline or eval'd scripts, requests or other framers", () => {
+    expect(diagramFrameHeaders()).toEqual({
+      "content-security-policy":
+        "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; form-action 'none'; base-uri 'none'",
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff",
+      "cache-control": "no-store",
+    });
   });
 });
 

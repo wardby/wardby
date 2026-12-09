@@ -588,6 +588,84 @@ img.ProseMirror-separator {
   background: none;
   padding: 0;
 }
+/* Syntax highlighting (code-highlight.ts puts highlight.js's class names on the text of a fenced code block
+   with a known language). Colours meet 4.5:1 contrast on the code block in both themes. */
+:root {
+  --code-keyword: #b3195f;
+  --code-string: #1f7a3a;
+  --code-number: #1d5fb8;
+  --code-comment: #6a7280;
+  --code-title: #7041b8;
+  --code-type: #95520f;
+  --code-attr: #1d5fb8;
+  --code-meta: #5d6675;
+  --code-deleted: #8f1d14;
+  --code-added: #14562c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --code-keyword: #ff7ab2;
+    --code-string: #7fd18f;
+    --code-number: #79b8ff;
+    --code-comment: #8b94a3;
+    --code-title: #c4a5ff;
+    --code-type: #f0b37a;
+    --code-attr: #79b8ff;
+    --code-meta: #9aa3b2;
+    --code-deleted: #ffb3ab;
+    --code-added: #9be3ae;
+  }
+}
+:is(.ProseMirror, .doc-preview)
+  pre
+  :is(.hljs-keyword, .hljs-built_in, .hljs-literal, .hljs-selector-tag, .hljs-doctag) {
+  color: var(--code-keyword);
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-string, .hljs-regexp, .hljs-template-tag, .hljs-symbol) {
+  color: var(--code-string);
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-number, .hljs-variable, .hljs-template-variable, .hljs-link) {
+  color: var(--code-number);
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-comment, .hljs-quote) {
+  color: var(--code-comment);
+  font-style: italic;
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-title, .hljs-section, .hljs-selector-id, .hljs-selector-class) {
+  color: var(--code-title);
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-type, .hljs-class, .hljs-params .hljs-type, .hljs-name) {
+  color: var(--code-type);
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-attr, .hljs-attribute, .hljs-property, .hljs-selector-attr) {
+  color: var(--code-attr);
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-meta, .hljs-subst, .hljs-punctuation) {
+  color: var(--code-meta);
+}
+/* Diffs (```diff): each added or removed line is one span, without its newline. It becomes a band across the
+   whole block, past the block's padding, in the History tab's insert and delete colours. */
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-addition, .hljs-deletion) {
+  display: inline-block;
+  box-sizing: border-box;
+  width: calc(100% + 1.6rem);
+  margin: 0 -0.8rem;
+  padding: 0 0.8rem;
+}
+:is(.ProseMirror, .doc-preview) pre .hljs-addition {
+  background: var(--ins-bg);
+  color: var(--code-added);
+}
+:is(.ProseMirror, .doc-preview) pre .hljs-deletion {
+  background: var(--del-bg);
+  color: var(--code-deleted);
+}
+:is(.ProseMirror, .doc-preview) pre .hljs-emphasis {
+  font-style: italic;
+}
+:is(.ProseMirror, .doc-preview) pre .hljs-strong {
+  font-weight: 600;
+}
 :is(.ProseMirror, .doc-preview, .help-article) blockquote {
   margin-left: 0;
   padding-left: 1rem;
@@ -2906,4 +2984,158 @@ button.ic-chip .icon {
 .help-page td {
   padding: 0.4rem 0.6rem;
   border: 1px solid var(--border);
+}
+/* Mermaid diagrams (diagrams.ts): a card (header + drawing) before the code, an error bar after it. The code
+   shows below the drawing, labelled "Mermaid", only when asked for (or the cursor is in it, or nothing drew). */
+.mermaid-card {
+  margin: 1rem 0 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.mermaid-card.is-open,
+.mermaid-card.has-error,
+.mermaid-card.no-drawing {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.mermaid-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.75rem 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.mermaid-toggle,
+.mermaid-copy {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+  padding: 0.15rem 0.25rem;
+  border-radius: 4px;
+}
+.mermaid-toggle:hover,
+.mermaid-copy:hover {
+  color: var(--text);
+}
+.mermaid-toggle::before {
+  content: "\203A";
+  display: inline-block;
+  width: 1em;
+  font-size: 1.15em;
+  transition: transform 120ms ease;
+}
+.mermaid-card.is-open .mermaid-toggle::before {
+  transform: rotate(90deg);
+}
+.mermaid-spacer {
+  flex: 1;
+}
+.mermaid-status,
+.mermaid-revert {
+  display: none;
+  color: var(--bad);
+}
+.mermaid-revert {
+  border: 1px solid var(--bad);
+  border-radius: 999px;
+  background: none;
+  font: inherit;
+  padding: 0 0.6rem;
+  cursor: pointer;
+}
+.mermaid-card.has-error:not(.no-drawing) :is(.mermaid-status, .mermaid-revert) {
+  display: inline-block;
+}
+.mermaid-canvas {
+  display: flex;
+  justify-content: safe center;
+  overflow-x: auto;
+  padding: 0.75rem 1.5rem 1.25rem;
+}
+.mermaid-canvas img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.mermaid-card.is-loading img {
+  display: none;
+}
+.mermaid-card.is-loading .mermaid-canvas::after {
+  content: "Drawing diagram…";
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+/* Broken source: the last good drawing stays, dimmed, until the source parses again or is reverted. */
+.mermaid-card.has-error:not(.no-drawing) img {
+  opacity: 0.45;
+}
+.mermaid-card.no-drawing .mermaid-canvas {
+  display: none;
+}
+pre.mermaid-src:not(.is-shown) {
+  display: none;
+}
+:is(.ProseMirror, .doc-preview) .mermaid-card.no-drawing + pre.mermaid-src {
+  display: block;
+}
+:is(.ProseMirror, .doc-preview) .mermaid-card + pre.mermaid-src {
+  position: relative;
+  margin: 0;
+  padding-top: 2.1rem;
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-radius: 0;
+}
+:is(.ProseMirror, .doc-preview) .mermaid-card + pre.mermaid-src::before {
+  content: "Mermaid";
+  position: absolute;
+  top: 0.65rem;
+  left: 1rem;
+  font-family: inherit;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+:is(.ProseMirror, .doc-preview) .mermaid-card + pre.mermaid-src:has(+ .mermaid-bar:empty) {
+  border-radius: 0 0 10px 10px;
+}
+.mermaid-bar {
+  margin-bottom: 1.25rem;
+}
+.mermaid-bar code {
+  font-size: 0.95em;
+  padding: 0 0.25rem;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--bad) 12%, transparent);
+}
+/* The line the error points at (diagrams.ts badLine). */
+.mermaid-bad-line {
+  text-decoration: underline wavy var(--bad);
+  text-underline-offset: 3px;
+}
+.mermaid-bar:not(:empty) {
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0 0 10px 10px;
+  background: var(--surface);
+  color: var(--bad);
+  font-size: 0.85rem;
+}
+/* The browser can't run the diagram frame: not the writer's mistake, so a quiet note, not an error colour. */
+.mermaid-card.is-unavailable + pre + .mermaid-bar {
+  color: var(--muted);
+}
+/* The hidden frame mermaid draws in (diagrams.ts): laid out (text is measured there) but off screen. */
+.diagram-frame {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 1200px;
+  height: 800px;
+  border: 0;
+  visibility: hidden;
 }

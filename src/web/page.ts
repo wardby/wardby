@@ -5,7 +5,7 @@ import { escapeHtml, scriptJson } from "../core/html-escape.js";
 import { logger } from "../core/logger.js";
 import { loadBundledHelpCatalog } from "../help/runtime.js";
 import { findHelpPage } from "../help/search.js";
-import { pageHeaders } from "./security.js";
+import { DIAGRAM_FRAME_PATH, diagramFrameHeaders, pageHeaders } from "./security.js";
 import {
   DOCUMENT_UNAVAILABLE_NEXT,
   DOCUMENT_UNAVAILABLE_TEXT,
@@ -61,6 +61,26 @@ const newNonce = () => randomBytes(18).toString("base64");
 /** The `integrity` and `crossorigin` attributes for a bundle file, or nothing without a digest. */
 const sri = (digest: string | undefined) =>
   digest ? ` integrity="${escapeHtml(digest)}" crossorigin="anonymous"` : "";
+
+/**
+ * The diagram frame (security.ts DIAGRAM_FRAME_PATH): one script, the mermaid bundle, and nothing else (its CSP
+ * allows only this origin's scripts). The tag has no integrity attribute on purpose: in the frame's opaque origin
+ * that would make it a CORS load with "Origin: null", which the server refuses for every path (streamable-http.ts).
+ * 404 when the build has no mermaid bundle (the document page then offers no frame, sendAppPage).
+ */
+export function sendDiagramFrame(res: ServerResponse, input: { manifest: AssetManifest }): void {
+  const js = input.manifest["mermaid.js"];
+  if (!js) {
+    res.writeHead(404, { "cache-control": "no-store", "x-content-type-options": "nosniff" }).end();
+    return;
+  }
+  res
+    .writeHead(200, { ...diagramFrameHeaders(), "content-type": "text/html; charset=utf-8" })
+    .end(
+      '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"></head><body>' +
+        `<script src="${STATIC_PREFIX}${escapeHtml(js)}"></script></body></html>`,
+    );
+}
 
 /** The bootstrap of the work index page (`/d/`) as `window.__WARDBY__`. */
 export interface WorkBootstrap {
@@ -118,6 +138,8 @@ function sendAppPage(
   const { bundle } = input;
   const js = input.manifest[`${bundle}.js`];
   const css = input.manifest[`${bundle}.css`];
+  // A document page may frame the diagram renderer, when this build has one (sendDiagramFrame).
+  const diagramFrame = bundle === "documents" && Boolean(input.manifest["mermaid.js"]);
   const jsDigest = input.integrity?.[`${bundle}.js`];
   const cssDigest = input.integrity?.[`${bundle}.css`];
   if ((js && !jsDigest) || (css && !cssDigest)) {
@@ -136,11 +158,13 @@ function sendAppPage(
     // In the head, deferred and render-blocking: the first paint waits until the app has drawn #app (from the
     // bootstrap's document), so moving between documents crossfades page to page, never through a blank one.
     (js ? `<script src="${STATIC_PREFIX}${escapeHtml(js)}"${sri(jsDigest)} defer blocking="render"></script>` : "") +
+    // Where diagrams are drawn (security.ts DIAGRAM_FRAME_PATH): framed only when a document has one (diagrams.ts).
+    (diagramFrame ? `<meta name="wardby-diagram-frame" content="${DIAGRAM_FRAME_PATH}">` : "") +
     '</head><body><div id="app"></div>' +
     "</body></html>";
   res
     .writeHead(200, {
-      ...pageHeaders(nonce, { boardStyles: bundle === "designs" }),
+      ...pageHeaders(nonce, { boardStyles: bundle === "designs", diagramFrame }),
       "content-type": "text/html; charset=utf-8",
     })
     .end(html);
