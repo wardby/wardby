@@ -13,6 +13,12 @@ import { keepPlainText } from "../markdown-text.js";
 
 export const LIVE_FIELD = "default";
 
+/**
+ * The editor schema version of live Markdown documents (LiveFormat.schema). Raise it whenever editor-schema.ts
+ * changes how existing Markdown is read into nodes. 2: YAML frontmatter is its own node.
+ */
+export const LIVE_SCHEMA = 2;
+
 const extensions = editorBaseExtensions();
 export const liveSchema = getSchema(extensions);
 // Built as web/app/history.ts builds its manager (flattened kits), so parse and serialize match the page.

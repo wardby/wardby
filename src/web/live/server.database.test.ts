@@ -6,15 +6,16 @@ import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
+import { prosemirrorJSONToYDoc } from "@tiptap/y-tiptap";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import * as Y from "yjs";
 import type { Principal } from "#prisma";
 import { createPrismaClient } from "../../core/db.js";
 import type { DocumentEvent, DocumentEventBus } from "../../core/documents/events.js";
-import { LIVE_FIELD, liveDocToMarkdown } from "../../core/documents/live/markdown.js";
+import { LIVE_FIELD, liveDocToMarkdown, liveSchema } from "../../core/documents/live/markdown.js";
 import { LIVE_ANCHORS } from "../../core/documents/live/anchors.js";
-import { issueLiveTicket, loadLiveState } from "../../core/documents/live/store.js";
+import { createLiveState, issueLiveTicket, loadLiveState, saveLiveState } from "../../core/documents/live/store.js";
 import { createThread } from "../../core/documents/comments.js";
 import { createDocument, publishVersion } from "../../core/documents/service.js";
 import { attachSecret, createSecret } from "../../core/secrets.js";
@@ -544,5 +545,72 @@ describe.skipIf(!process.env.DATABASE_URL)("live co-editing server (database)", 
     expect(fresh.markdown().split("Ann writes here.").length - 1).toBe(1);
     expect(fresh.markdown().split("BEFORE-RESTART").length - 1).toBe(1);
     fresh.close();
+  });
+
+  describe("a live state saved under an older editor schema", () => {
+    const source = "---\ntype: plan\nticket: PAY-1\n---\n\n# Plan\n\nAnn writes here.\n";
+    /** What the editor made of that Markdown before frontmatter was its own node: a rule, a paragraph, a rule. */
+    const oldShape = () => {
+      const doc = prosemirrorJSONToYDoc(
+        liveSchema,
+        {
+          type: "doc",
+          content: [
+            { type: "horizontalRule" },
+            { type: "paragraph", content: [{ type: "text", text: "type: plan ticket: PAY-1" }] },
+            { type: "horizontalRule" },
+            { type: "heading", attrs: { level: 1 }, content: [{ type: "text", text: "Plan" }] },
+            { type: "paragraph", content: [{ type: "text", text: "Ann writes here." }] },
+          ],
+        },
+        LIVE_FIELD,
+      );
+      doc.getMap(LIVE_META).set("epoch", randomUUID()); // no "schema": saved before the field existed
+      return doc;
+    };
+    const firstNode = (d: Y.Doc) => (d.getXmlFragment(LIVE_FIELD).get(0) as Y.XmlElement).nodeName;
+    const storeOld = async () => {
+      const doc = await createDocument(db, cipher, { ownerId: ann.id, title: "Plan", markdown: source });
+      docs.push(doc.id);
+      const old = oldShape();
+      const epoch = old.getMap(LIVE_META).get("epoch") as string;
+      await createLiveState(db, { documentId: doc.id, epoch, state: Y.encodeStateAsUpdate(old), versionNumber: 1 });
+      return { id: doc.id, old, epoch };
+    };
+
+    it("is built again from its version when nothing was edited since: the frontmatter comes back", async () => {
+      const { id, old, epoch } = await storeOld();
+      const a = await client(ann, id);
+      expect(a.synced()).toBe(true);
+      expect(firstNode(a.ydoc)).toBe("frontmatter");
+      expect(a.markdown()).toMatch(/^---\ntype: plan\nticket: PAY-1\n---/);
+      expect(a.ydoc.getMap(LIVE_META).get("epoch")).not.toBe(epoch);
+      a.close();
+      const stored = await loadLiveState(db, id);
+      const d = new Y.Doc();
+      Y.applyUpdate(d, stored!.state);
+      expect(d.getMap(LIVE_META).get("schema")).toBe(2);
+      // A browser still holding the old history is refused and reloads into the new one.
+      const stale = await client(ann, id, { initial: Y.encodeStateAsUpdate(old) });
+      expect(stale.reason()).toBe("live_state_stale");
+      stale.close();
+      // Opening it again keeps the rebuilt history.
+      const b = await client(ann, id);
+      expect(b.ydoc.getMap(LIVE_META).get("epoch")).toBe(stored!.epoch);
+      b.close();
+    });
+
+    it("is kept when it has edits since its version: nothing typed is lost", async () => {
+      const { id, old, epoch } = await storeOld();
+      const para = (old.getXmlFragment(LIVE_FIELD).get(4) as Y.XmlElement).get(0) as Y.XmlText;
+      old.transact(() => para.insert(para.length, " UNSAVED"));
+      await saveLiveState(db, { documentId: id, epoch, state: Y.encodeStateAsUpdate(old) });
+      const a = await client(ann, id, { initial: Y.encodeStateAsUpdate(old) });
+      expect(a.synced()).toBe(true);
+      expect(a.ydoc.getMap(LIVE_META).get("epoch")).toBe(epoch);
+      expect(firstNode(a.ydoc)).toBe("horizontalRule");
+      expect(a.markdown()).toContain("UNSAVED");
+      a.close();
+    });
   });
 });

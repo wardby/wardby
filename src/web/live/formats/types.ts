@@ -21,6 +21,13 @@ export interface LiveVersion {
 export type LiveContent = { markdown: string } | { files: Record<string, string> };
 
 export interface LiveFormat {
+  /**
+   * Which version of this format's editor schema its live documents are built with. Raise it when a change to the
+   * editor reads the same stored text into different nodes (YAML frontmatter once read as a rule, a paragraph and a
+   * list): a live document saved under an older one is built again from its version the next time it is opened,
+   * when it has no edits since that version. Live documents saved before this field existed count as 1.
+   */
+  readonly schema: number;
   /** A new live document from the current version, or null when this version cannot be edited live. */
   seed(documentId: string, v: LiveVersion): Promise<Y.Doc | null>;
   /** What this format compares checkpoints against, read from a stored version. */

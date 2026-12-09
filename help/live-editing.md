@@ -43,6 +43,8 @@ Everyone with a Markdown [document](documents.md) or a [design](designs.md) open
 
 A version with formatting the editor cannot keep (images, checklists, HTML) ends live editing for that document instead of dropping that content; such documents open comment-only, as before.
 
+After an upgrade that changes how the editor reads existing Markdown (YAML frontmatter at the top of a document, for example), a document's live copy made before it is built again from the latest version the next time it is opened, so the page shows the new form. A live copy with edits not yet saved as a version is kept as it was, so nothing typed is lost.
+
 ## Deploying
 
 - The page connects to `wss://<your-host>/d/live/<documentId>` with its browser session. Proxies and load balancers must pass WebSocket upgrades on `/d/live/` and allow idle connections of at least a minute. On Google Cloud's load balancer the backend timeout also caps a WebSocket's lifetime: the GKE manifests and the Helm chart set an hour, after which the page reconnects by itself.

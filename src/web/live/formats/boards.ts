@@ -265,6 +265,8 @@ export function boardsFormat(
     send(JSON.stringify({ type: "board", board, role }));
 
   return {
+    schema: 1,
+
     async seed(documentId, v) {
       if (v.format !== "boards-v1") return null;
       const files = await filesOf(documentId, v);
