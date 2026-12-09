@@ -397,7 +397,8 @@ export async function startHttpServer(opts: StartHttpServerOptions): Promise<Htt
       new Promise((resolve, reject) => {
         opts.viewer?.closeStreams();
         opts.web?.events?.closeStreams();
-        void opts.live?.close();
+        // Live documents' last saves and lease releases finish before close resolves (and the database goes).
+        const liveClosed = opts.live?.close().catch(() => undefined);
         const cut = setTimeout(() => {
           const now = Date.now();
           const requests = [...open.values()].map((r) => ({
@@ -411,7 +412,7 @@ export async function startHttpServer(opts: StartHttpServerOptions): Promise<Htt
         server.close((err) => {
           clearTimeout(cut);
           if (err) reject(err);
-          else resolve();
+          else void Promise.resolve(liveClosed).then(() => resolve());
         });
         server.closeIdleConnections();
       }),
