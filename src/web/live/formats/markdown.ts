@@ -7,7 +7,7 @@
 import * as Y from "yjs";
 import { parseTextAnchor } from "../../../core/documents/anchors.js";
 import { LIVE_ANCHORS, reanchorByQuote, readLiveAnchors } from "../../../core/documents/live/anchors.js";
-import { liveDocToMarkdown, normalMarkdown, seedLiveDoc } from "../../../core/documents/live/markdown.js";
+import { LIVE_SCHEMA, liveDocToMarkdown, normalMarkdown, seedLiveDoc } from "../../../core/documents/live/markdown.js";
 import { mergePublish } from "../../../core/documents/live/merge.js";
 import { showsSecret } from "../../../core/documents/live/text.js";
 import { notifyDocumentChange } from "../../../core/documents/events.js";
@@ -26,6 +26,8 @@ function quoteAgain(doc: Y.Doc, stored: unknown) {
 
 export function markdownFormat(db: WebDeps["db"]): LiveFormat {
   return {
+    schema: LIVE_SCHEMA,
+
     async seed(_documentId, v) {
       if (v.format !== "markdown" || v.markdown === null) return null;
       const seed = seedLiveDoc(v.markdown);

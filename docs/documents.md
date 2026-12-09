@@ -619,6 +619,13 @@ elements, pins) is in [Editing designs](#editing-designs).
   (the live copy was reset) is refused
   ([`live_state_stale`](../help/errors/live-state-stale.md)) and reloads, so
   an old copy is never merged back in.
+- **After an upgrade that changes the editor.** When an upgrade changes how
+  the editor reads existing Markdown (for example, YAML frontmatter at the top
+  of a document became its own block), a live copy made before it is built
+  again from the document's latest version the next time someone opens it, so
+  the page shows the document the way the editor reads it now. A live copy
+  with edits not yet saved as a version is kept as it was, so nothing typed is
+  lost; it shows the old form until it is saved.
 
 ## Edits and restore
 
