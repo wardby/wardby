@@ -678,6 +678,8 @@ export async function startMcp(options: StartMcpOptions = {}): Promise<McpServer
         }
       : {}),
     ...(providers.issueTrackers ? { trackers: providers.issueTrackers } : {}),
+    // The same account boundary link_repository checks (ctx.providers.repoAccess).
+    ...(providers.repoAccess ? { repoAccess: providers.repoAccess } : {}),
     ...(providers.exports ? { exports: providers.exports } : {}),
     // The callers have required write on the document; sendThreadsToAgent checks it again.
     sendThreads: (input) =>

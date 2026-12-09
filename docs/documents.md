@@ -331,6 +331,26 @@ while something waits for the viewer.
    deployment's tracker credential. A GitHub repository counts only when the
    link is authorized (`authorizedVia` set).
 
+   When the Attach dialog gets `issue_not_tracked`, it offers to link the
+   issue's project or repository to an agent and then attach (**Link and
+   attach**). It offers native agents with an owner, not writable by everyone,
+   that the person owns (directly or through a Team). For a Jira project it
+   also offers those they hold `execute` or `write` on (a grant to everyone
+   does not count); a GitHub repository link stays the owner's alone, as with
+   `link_repository`. A person whose roles grant
+   `agents:admin` may pick any such agent they can read. The link is a `read`
+   link with no triggers, stamped with that person as `authorizedById`; an
+   existing link is never changed. A GitHub repository keeps
+   `link_repository`'s checks: the account boundary
+   (`github_account_not_allowed`), then for a non-admin the agent owner's
+   linked GitHub account must read it (`authorizedVia: host_permission`; an
+   admin's link is `admin`). The page takes roles from the person's
+   self-hosted account and Teams, not from an identity provider's role claim.
+   Routes: `GET /web/api/work/link-options?issue=` and
+   `POST /web/api/work/link-project` (`{ issue, agentId }`, same-origin and
+   CSRF). Errors: `issue_link_forbidden` (403), `issue_link_repo_access_denied`
+   (403), `github_account_not_allowed` (403), `issue_link_unavailable` (503).
+
 A person's link wins over the automatic ones, and Detach is never undone
 automatically.
 

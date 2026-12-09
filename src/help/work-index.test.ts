@@ -25,6 +25,11 @@ describe("work index help articles", () => {
     ["issue block", "issue-documents-block"],
     ["issue_not_tracked", "errors/issue-not-tracked"],
     ["work_not_found", "errors/work-not-found"],
+    ["link and attach", "attach-link-project"],
+    ["link project attach to issue", "attach-link-project"],
+    ["issue_link_forbidden", "errors/issue-link-forbidden"],
+    ["issue_link_repo_access_denied", "errors/issue-link-repo-access-denied"],
+    ["issue_link_unavailable", "errors/issue-link-unavailable"],
   ])("finds %s", (query, id) => {
     expect(top3(query)).toContain(id);
   });

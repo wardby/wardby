@@ -20,9 +20,24 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
   const agents: string[] = [];
   const owners: string[] = [];
   const projectKey = `WB${run.toUpperCase().replace(/[^A-Z]/g, "X")}`;
+  /** A project no agent links until the Attach dialog links it. */
+  const linkKey = `${projectKey}L`;
 
   beforeAll(async () => {
-    server = await startTestWebServer({ assetsRoot: "dist/web-assets", work: true });
+    server = await startTestWebServer({
+      assetsRoot: "dist/web-assets",
+      work: true,
+      // A Jira tracker whose issue lookup fails: an attach records the key alone, and a project can be linked.
+      extra: {
+        trackers: {
+          jira: {
+            snapshotIssue: async () => {
+              throw new Error("offline");
+            },
+          },
+        } as never,
+      },
+    });
     browser = await chromium.launch();
   }, 60_000);
   afterAll(async () => {
@@ -30,10 +45,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     if (server) {
       const db = server.db;
       await db.document.deleteMany({ where: { ownerId: { in: owners } } });
-      await db.workIssueLink.deleteMany({ where: { workItem: { scopeKey: projectKey } } });
+      await db.workIssueLink.deleteMany({ where: { workItem: { scopeKey: { in: [projectKey, linkKey] } } } });
       await db.documentSet.deleteMany({ where: { agentId: { in: agents } } });
       await db.run.deleteMany({ where: { agentId: { in: agents } } });
-      await db.workItem.deleteMany({ where: { scopeKey: projectKey } });
+      await db.workItem.deleteMany({ where: { scopeKey: { in: [projectKey, linkKey] } } });
       await db.agentIssueProject.deleteMany({ where: { agentId: { in: agents } } });
       await db.agent.deleteMany({ where: { id: { in: agents } } });
       await server.close();
@@ -283,6 +298,67 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.getByRole("dialog", { name: "Detach from issue" }).getByRole("button", { name: "Detach" }).click();
     await expect.poll(() => p.locator(".w-row .w-issue").count()).toBe(0);
     expect(await server.db.workIssueLink.count({ where: { setId: s, detachedAt: null } })).toBe(0);
+    await p.context().close();
+  }, 90_000);
+
+  it("Attach to issue…: read access alone is told who can link a not-tracked project; execute access links it and attaches", async () => {
+    const other = await person("Ola Owner");
+    const a = await agent(other.principalId);
+    const me = await person("Nia Linker");
+    const s = await set(me.principalId, a.id, "Unlinked work");
+    await doc(me.principalId, "Unlinked doc", { agentId: a.id, setId: s });
+    const agentGrant = await server.db.resourceGrant.create({
+      data: {
+        resourceType: "agent",
+        resourceId: a.id,
+        granteeKind: "principal",
+        granteePrincipalId: me.principalId,
+        granteeKey: `principal:${me.principalId}`,
+        level: "read",
+      },
+    });
+    let p = await open(me.cookie, "/d/?tab=active");
+    await p.getByRole("button", { name: "Attach to issue…" }).click();
+    let dialog = p.getByRole("dialog", { name: "Attach to issue" });
+    await dialog.getByRole("textbox", { name: "Issue key" }).fill(`${linkKey}-1`);
+    await dialog.getByRole("button", { name: "Attach", exact: true }).click();
+    await expect
+      .poll(() => dialog.locator(".dlg-link").textContent())
+      .toContain(`No agent of yours tracks the Jira project ${linkKey} yet.`);
+    expect(await dialog.locator(".dlg-link").textContent()).toContain(
+      "To link it here you need write or execute access to a native agent.",
+    );
+    expect(await dialog.getByRole("combobox").count()).toBe(0);
+    expect(await dialog.getByRole("button", { name: "Attach", exact: true }).isVisible()).toBe(true);
+    await p.context().close();
+
+    // With execute on the agent, the dialog offers the link, then attaches.
+    await server.db.resourceGrant.update({ where: { id: agentGrant.id }, data: { level: "execute" } });
+    p = await open(me.cookie, "/d/?tab=active");
+    await p.getByRole("button", { name: "Attach to issue…" }).click();
+    dialog = p.getByRole("dialog", { name: "Attach to issue" });
+    const input = dialog.getByRole("textbox", { name: "Issue key" });
+    await input.fill(`${linkKey}-1`);
+    await dialog.getByRole("button", { name: "Attach", exact: true }).click();
+    const picker = dialog.getByRole("combobox", { name: "Link it to agent" });
+    await picker.waitFor();
+    expect(await picker.locator("option").allTextContents()).toEqual([a.name]);
+    // Changing the key takes the offer back.
+    await input.fill(`${linkKey}-2`);
+    expect(await picker.count()).toBe(0);
+    await input.fill(`${linkKey}-1`);
+    await dialog.getByRole("button", { name: "Attach", exact: true }).click();
+    await dialog.getByRole("button", { name: "Link and attach" }).click();
+    await expect.poll(() => dialog.isVisible()).toBe(false);
+    await expect.poll(() => p.locator(".w-row .w-issue").textContent()).toBe(`${linkKey}-1`);
+    expect(
+      await server.db.agentIssueProject.findFirst({
+        where: { agentId: a.id, projectKey: linkKey },
+        select: { access: true, authorizedById: true },
+      }),
+    ).toEqual({ access: "read", authorizedById: me.principalId });
+    expect(await server.db.workIssueLink.count({ where: { setId: s, detachedAt: null } })).toBe(1);
+    await server.db.resourceGrant.delete({ where: { id: agentGrant.id } });
     await p.context().close();
   }, 90_000);
 
