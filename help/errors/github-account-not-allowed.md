@@ -11,9 +11,10 @@ appliesTo: ">=0.6.0"
 
 `github_account_not_allowed` means the repository's owner is not one of the
 accounts this server serves through its GitHub App: the App's owner and the
-accounts in `WARDBY_GITHUB_ALLOWED_ACCOUNTS`. `link_repository` and coding
-profiles refuse such a repository, even with `adminOverride`, and runs on an
-existing link to it are refused.
+accounts in `WARDBY_GITHUB_ALLOWED_ACCOUNTS`. `link_repository`, coding
+profiles and **Link and attach** in the Attach dialog refuse such a repository,
+even with `adminOverride` or an admin's approval, and runs on an existing link
+to it are refused.
 
 ## What to do
 

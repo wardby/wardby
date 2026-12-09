@@ -56,6 +56,15 @@ directory.
   proposed change reads at a glance. A PDF export colours code the same way
   (in the light-mode colours); the Markdown and the MCP tools keep the plain
   code block.
+- Checklists: a GitHub-style task list (`- [ ] to do`, `- [x] done`, nested
+  items too) shows a checkbox per item. People who can edit tick a box with a
+  click, or turn lines into a checklist with **☐ List** in the toolbar
+  (⇧⌘9 / Ctrl+Shift+9); the Markdown records the tick as `- [x]`, and in live
+  editing everyone sees it at once. Readers and share-link guests see the
+  boxes but cannot tick them. A comment anchors to the item's text, never to
+  its box. A PDF export and the MCP document card show each box as ☐ or ☑.
+  Only bulleted checklists are kept: a numbered one (`1. [ ] step`), or a
+  `- [ ]` with nothing after it on the line, opens the document comment-only.
 - YAML frontmatter: a block at the very start of a document between two `---`
   lines (`title:`, `status:`, `tags:` …) shows as one small muted line of its
   properties above the text, lists as small chips, leaving out a `title` that
@@ -323,6 +332,26 @@ while something waits for the viewer.
    deployment's tracker credential. A GitHub repository counts only when the
    link is authorized (`authorizedVia` set).
 
+   When the Attach dialog gets `issue_not_tracked`, it offers to link the
+   issue's project or repository to an agent and then attach (**Link and
+   attach**). It offers native agents with an owner, not writable by everyone,
+   that the person owns (directly or through a Team). For a Jira project it
+   also offers those they hold `execute` or `write` on (a grant to everyone
+   does not count); a GitHub repository link stays the owner's alone, as with
+   `link_repository`. A person whose roles grant
+   `agents:admin` may pick any such agent they can read. The link is a `read`
+   link with no triggers, stamped with that person as `authorizedById`; an
+   existing link is never changed. A GitHub repository keeps
+   `link_repository`'s checks: the account boundary
+   (`github_account_not_allowed`), then for a non-admin the agent owner's
+   linked GitHub account must read it (`authorizedVia: host_permission`; an
+   admin's link is `admin`). The page takes roles from the person's
+   self-hosted account and Teams, not from an identity provider's role claim.
+   Routes: `GET /web/api/work/link-options?issue=` and
+   `POST /web/api/work/link-project` (`{ issue, agentId }`, same-origin and
+   CSRF). Errors: `issue_link_forbidden` (403), `issue_link_repo_access_denied`
+   (403), `github_account_not_allowed` (403), `issue_link_unavailable` (503).
+
 A person's link wins over the automatic ones, and Detach is never undone
 automatically.
 
@@ -576,7 +605,7 @@ elements, pins) is in [Editing designs](#editing-designs).
   the server's copy and says why. In a design, an edit that breaks the board
   format or makes a board larger than 512 KB is refused the same way.
 - **When live editing is not used.** Documents with formatting the editor
-  cannot keep (images, checklists, HTML) open comment-only, as before, and
+  cannot keep (images, numbered checklists, HTML) open comment-only, as before, and
   never go live. When the page cannot join (no WebSocket through a proxy,
   [`live_unavailable`](../help/errors/live-unavailable.md)), it saves
   versions the usual way: each save names the version it started from and is
@@ -623,7 +652,7 @@ the same checks as any publish (size limit, redaction, comment re-anchoring),
 and is refused with `document_version_conflict` if someone published after the
 newest version your page shows, and with `document_version_is_latest` when you
 pick the version that already is the newest (nothing would change). Documents the editor opens comment-only
-(images, checklists or HTML) can still be restored, because the stored
+(images, numbered checklists or HTML) can still be restored, because the stored
 Markdown is copied as it is. Readers and share-link guests see the tray and
 the changes, but not Restore.
 
@@ -881,7 +910,8 @@ while agents and MCP still publish. Use it when people should change a
 document only through comments sent to its agent, so nobody edits it by
 accident.
 
-- **What it stops.** The page's editor, live typing (every connection to the
+- **What it stops.** The page's editor (the frontmatter box and task list
+  checkboxes included), live typing (every connection to the
   live copy becomes read-only) and the History tab's **Restore**. The page's
   save and restore routes refuse with `document_read_only` (409). Edits typed
   just before are kept: the live copy saves them as usual; a page not editing
@@ -1399,7 +1429,7 @@ Limits: 30 sends per document per hour, a document up to 60,000 characters,
 one run per thread at a time. The document owner must keep `execute` on the
 agent and remain allowed to give it task text (its owner, or the owner's
 `allowWebhookTaskOverride`); every send checks this again. A native agent with `documentTools` can be the writer too; see [Documents from native agents](#documents-from-native-agents). Documents with
-images, task lists or raw HTML open comment-only in the page, because the
+images, numbered task lists or raw HTML open comment-only in the page, because the
 editor would rewrite them.
 
 The task text is also redacted at send time against the agent's current secret

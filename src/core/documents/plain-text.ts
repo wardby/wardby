@@ -2,8 +2,8 @@ import { splitFrontmatter } from "./frontmatter.js";
 
 /**
  * The one plain-text form used to anchor comments: blocks (lines) joined with "\n", inline
- * formatting markers removed, heading hashes, list bullets/numbers and blockquote markers
- * removed, whitespace collapsed within a block, empty lines dropped (rulings R1, R1a). It is the
+ * formatting markers removed, heading hashes, list bullets/numbers, a bulleted task item's
+ * [ ] / [x] checkbox and blockquote markers removed, whitespace collapsed within a block, empty lines dropped (rulings R1, R1a). It is the
  * text the browser editor shows (ruling R16), so the page and the server anchor in the same
  * text: backslash escapes outside code are unescaped, a table gives one line per cell (the
  * delimiter row and outer pipes are not text), horizontal rules and setext underlines are not
@@ -12,6 +12,9 @@ import { splitFrontmatter } from "./frontmatter.js";
  * brackets, and raw HTML is kept as literal text. Leading YAML frontmatter (frontmatter.ts) is not text: the
  * editor shows it as metadata, not as part of the document's text.
  */
+/** A task item's checkbox after a bullet: [ ], [x] or [X], followed by a space or tab (as the editor reads it). */
+const TASK_MARKER = /^\[[ xX]\](?=[ \t])/;
+
 export function markdownToPlainText(markdown: string): string {
   const lines = (splitFrontmatter(markdown)?.body ?? markdown).split(/\r?\n/);
   const blocks: string[] = [];
@@ -56,7 +59,13 @@ export function markdownToPlainText(markdown: string): string {
     if (THEMATIC_BREAK.test(line)) continue;
     // A setext heading's "===" underline (after a paragraph line) is not text.
     if (/^ {0,3}=+\s*$/.test(line) && i > 0 && lines[i - 1].trim()) continue;
-    line = line.replace(/^\s*#{1,6}\s+/, "").replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "");
+    line = line.replace(/^\s*#{1,6}\s+/, "");
+    const bullet = /^\s*([-*+]|\d+[.)])\s+/.exec(line);
+    if (bullet) {
+      line = line.slice(bullet[0].length);
+      // A bulleted task item's [ ] / [x] is the editor's checkbox, not text.
+      if (/^[-*+]$/.test(bullet[1])) line = line.replace(TASK_MARKER, "");
+    }
     // A backslash at the end of a line inside a paragraph is a hard line break, not text.
     const nextIsText = i + 1 < lines.length && lines[i + 1].trim() !== "";
     push(inlineText(line, nextIsText));

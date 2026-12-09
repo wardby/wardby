@@ -30,7 +30,7 @@ Mark a [document](documents.md) or [design](designs.md) **read only** when peopl
 
 While read only is on:
 
-- **The page takes no edits.** The editor, live typing (for everyone who has it open) and the History tab's **Restore** are off. The page's own saves and restores are refused with [`document_read_only`](errors/document-read-only.md).
+- **The page takes no edits.** The editor (including the frontmatter box and task list checkboxes), live typing (for everyone who has it open) and the History tab's **Restore** are off. The page's own saves and restores are refused with [`document_read_only`](errors/document-read-only.md).
 - **Everything else keeps working.** Comments, replies, **Send to agent**, review (submit, approve, request changes), `publish_version`, `restore_document_version`, and a native agent's `doc_publish_version` all work as usual. An agent's new version appears live on open pages.
 
 Read only is separate from the review lock. An approved, rejected or archived document is locked for everyone, agents included ([`document_locked`](errors/document-locked.md)), whatever read only says. Approving, archiving, reopening and unarchiving never change read only, and switching read only never changes the review state.

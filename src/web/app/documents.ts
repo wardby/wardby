@@ -249,6 +249,7 @@ async function mount(
     tb("H3", "Heading 3", (e) => e.chain().focus().toggleHeading({ level: 3 }).run()),
     tb("• List", "Bulleted list", (e) => e.chain().focus().toggleBulletList().run()),
     tb("1. List", "Numbered list", (e) => e.chain().focus().toggleOrderedList().run()),
+    tb("☐ List", "Checklist (⇧⌘9)", (e) => e.chain().focus().toggleTaskList().run()),
     tb("❝", "Quote", (e) => e.chain().focus().toggleBlockquote().run()),
     frontmatterBtn,
     h("span", { class: "sep" }),

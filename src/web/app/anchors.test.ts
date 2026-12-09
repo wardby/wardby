@@ -48,6 +48,8 @@ const FIXTURES: Record<string, string> = {
   "nested ordered list": "1. first\n   - inner a\n   - inner b\n2. second\n\n- x\n  1. y\n  2. z",
   autolinks: "See <https://x.test/a?b=1> or <mailto:me@x.test> or <me@x.test>.",
   "code span with backticks": "Use ``a ` b`` and ` padded ` code",
+  "task list":
+    "- [ ] todo **now**\n- [x] done\n  - [X] nested\n  - plain child\n- [ ] \n\n> - [ ] quoted\n\n* [ ] star",
 };
 
 // Tiptap writes these back without their escapes (a heading, a list), so their documents open

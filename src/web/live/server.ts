@@ -68,6 +68,8 @@ export interface LiveTimings {
   /** Lease length and renewal (seconds / ms). */
   leaseSeconds: number;
   leaseRenewMs: number;
+  /** How long close() waits for open documents' last saves and lease releases (ms). */
+  closeDrainMs: number;
   /** How long a document's secret values are reused before they are read again (ms). */
   secretsTtlMs: number;
 }
@@ -77,6 +79,7 @@ export const LIVE_TIMINGS: LiveTimings = {
   storeMaxDebounceMs: 15_000,
   leaseSeconds: 30,
   leaseRenewMs: 10_000,
+  closeDrainMs: 10_000,
   secretsTtlMs: 30_000,
 };
 
@@ -550,6 +553,17 @@ export function createLiveServer(deps: LiveServerDeps): LiveServer {
       hocuspocus.flushPendingStores();
       hocuspocus.closeConnections();
       wss.close();
+      // Each document's last save and lease release run after its connections close. Wait for them: a replica that
+      // stopped must not still hold, or later drop, a lease (another replica may have taken the document meanwhile),
+      // and its last edits must be saved before the database or Redis goes away.
+      const deadline = Date.now() + t.closeDrainMs;
+      while (hocuspocus.documents.size > 0 || hocuspocus.unloadingDocuments.size > 0) {
+        if (Date.now() >= deadline) {
+          log.warn({ documents: hocuspocus.documents.size }, "live documents still open when the close grace ran out");
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 25));
+      }
       for (const c of redisClients) c.disconnect();
     },
   };
