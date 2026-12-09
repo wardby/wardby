@@ -100,6 +100,7 @@ import {
   reviewDocument,
   ReviewVersionConflictError,
   setArchived,
+  setReadOnly,
   submitForReview,
   type ReviewView,
 } from "../../core/documents/review.js";
@@ -137,6 +138,7 @@ const EXACT_STATUS: Record<string, number> = {
   export_renderer_unavailable: 503,
   export_format_unsupported: 400,
   document_locked: 409,
+  document_read_only: 409,
   document_review_state_invalid: 409,
   document_review_forbidden: 403,
   document_reject_not_plan_document: 409,
@@ -225,6 +227,7 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = []) {
   }
   return {
     reviewState: view.state,
+    readOnly: view.readOnly,
     currentVersion: view.currentVersion,
     progress: view.progress,
     reviewers: view.reviewers.map((r) => ({
@@ -512,6 +515,7 @@ const createDocArgs = z.object({
   repository: z.string().min(1).optional(),
   path: z.string().min(1).optional(),
   baseRef: z.string().min(1).optional(),
+  readOnly: z.boolean().optional(),
 });
 const publishArgs = z.object({
   documentId: id,
@@ -573,6 +577,7 @@ const chooseArgs = z.object({
   note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional(),
 });
 const archiveArgs = z.object({ documentId: id, archived: z.boolean() });
+const readOnlyArgs = z.object({ documentId: id, readOnly: z.boolean() });
 const waitArgs = z.object({
   documentId: id,
   state: z.enum(REVIEW_STATES),
@@ -712,6 +717,11 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         repository: { type: "string", description: "owner/name, or local:/abs/path inside the trusted roots" },
         path: { type: "string", description: "repo-relative Markdown path, or a design's directory (. for the root)" },
         baseRef: { type: "string" },
+        readOnly: {
+          type: "boolean",
+          description:
+            "true: people cannot edit it on the page (they comment and send threads to the agent); agents and publish_version still publish. Default false. set_document_read_only changes it.",
+        },
       },
       required: ["title"],
     },
@@ -749,6 +759,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
           path,
           baseRef,
           via: imported ? "import" : "mcp",
+          readOnly: input.readOnly,
         }),
       );
       return textResult({
@@ -1319,6 +1330,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
           ...pageLink(ctx, `/d/${d.id}`, "pagePath"),
           updatedAt: d.updatedAt.toISOString(),
           reviewState: d.reviewState,
+          readOnly: d.readOnly,
           set: setOf.get(d.id) ? { id: setOf.get(d.id)!.id } : null,
           issues: issues.get(d.id) ?? [],
         })),
@@ -1617,6 +1629,28 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         reviewPayload(
           await mapped(() =>
             setArchived(ctx.db, { documentId: input.documentId, viewer: viewerOf(ctx), archived: input.archived }),
+          ),
+        ),
+      );
+    },
+  });
+
+  mcp.registerTool({
+    name: "set_document_read_only",
+    permission: "documents:write",
+    description:
+      "Turns read only on (readOnly: true) or off for a document or design you can write. While on, people cannot edit it on the page (the editor, live typing and the page's Restore): they comment and send threads to the agent. publish_version, restore_document_version and agents' edits still publish. It does not change the review state, and an approved, rejected or archived document stays locked either way. Returns the review, with readOnly.",
+    inputSchema: {
+      type: "object",
+      properties: { documentId: { type: "string" }, readOnly: { type: "boolean" } },
+      required: ["documentId", "readOnly"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = readOnlyArgs.parse(args);
+      return textResult(
+        reviewPayload(
+          await mapped(() =>
+            setReadOnly(ctx.db, { documentId: input.documentId, viewer: viewerOf(ctx), readOnly: input.readOnly }),
           ),
         ),
       );

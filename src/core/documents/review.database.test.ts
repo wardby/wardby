@@ -922,7 +922,9 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       choose: false,
       archive: true,
       unarchive: false,
+      setReadOnly: true,
     });
+    // Ann was given comment access by being named: she cannot switch read only.
     expect((await getReviewView(db, id, as(ann))).can).toEqual({
       submit: false,
       review: true,
@@ -932,6 +934,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       choose: false,
       archive: false,
       unarchive: false,
+      setReadOnly: false,
     });
     expect((await getReviewView(db, id, as(cat))).can.force).toBe(true);
     await expect(getReviewView(db, id, as(outsider))).rejects.toThrow("document_not_found");

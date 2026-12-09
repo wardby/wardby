@@ -63,6 +63,8 @@ export async function createDocument(
     /** The native option set it joins (sets.ts ensureNamedSet), and its option label there. */
     setId?: string;
     option?: string;
+    /** People may not edit it on the page (setReadOnly); agents and MCP still publish. */
+    readOnly?: boolean;
   },
 ): Promise<{ id: string; versionId: string; warnings: VersionWarning[] }> {
   const fmt = formatFor(input.kind ?? "document");
@@ -85,6 +87,7 @@ export async function createDocument(
         path: input.path ?? null,
         baseRef: input.baseRef ?? null,
         setId: input.setId ?? null,
+        readOnly: input.readOnly ?? false,
         // Model-written, shown with the set: redacted like the title.
         option: input.option === undefined ? null : redactExactSecretValues(input.option, secrets),
       },

@@ -2001,6 +2001,43 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect((await call(`/d/api/${id}/live-ticket`, { method: "POST", jar: o.jar, body: {} })).status).toBe(403);
     });
 
+    it("switches read only from the page: the page's saves and restores are refused while it is on", async () => {
+      const id = await newDoc();
+      const o = await session(owner.id);
+      const out = await session(outsider.id);
+      const page = (await (await call(`/d/api/${id}`, { jar: o.jar })).json()) as any;
+      expect(page.review).toMatchObject({ readOnly: false, can: { setReadOnly: true } });
+      expect((await post(id, o, { action: "read_only" })).status).toBe(400);
+      expect((await post(id, out, { action: "read_only", readOnly: true })).status).toBe(404);
+      const on = await post(id, o, { action: "read_only", readOnly: true });
+      expect(((await on.json()) as any).review).toMatchObject({ readOnly: true, state: "draft" });
+      const save = await call(`/d/api/${id}/content`, {
+        method: "PUT",
+        jar: o.jar,
+        csrf: o.csrf,
+        body: { markdown: "typed by accident", baseNumber: 1 },
+      });
+      expect([save.status, await save.json()]).toEqual([409, { error: "document_read_only" }]);
+      const restore = await call(`/d/api/${id}/versions/1/restore`, {
+        method: "POST",
+        jar: o.jar,
+        csrf: o.csrf,
+        body: { baseNumber: 1 },
+      });
+      expect([restore.status, await restore.json()]).toEqual([409, { error: "document_read_only" }]);
+      // Still one version: nothing was saved.
+      expect(await db.documentVersion.count({ where: { documentId: id } })).toBe(1);
+      const off = await post(id, o, { action: "read_only", readOnly: false });
+      expect(((await off.json()) as any).review.readOnly).toBe(false);
+      const saved = await call(`/d/api/${id}/content`, {
+        method: "PUT",
+        jar: o.jar,
+        csrf: o.csrf,
+        body: { markdown: "typed on purpose", baseNumber: 1 },
+      });
+      expect(saved.status).toBe(200);
+    });
+
     it("answers the review codes with their statuses and refuses malformed bodies", async () => {
       const id = await newDoc();
       const o = await session(owner.id);

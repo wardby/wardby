@@ -96,10 +96,47 @@ describe("ReviewPanel: the lock", () => {
     panel.apply({ ...payload(2), state: "in_review" });
     panel.apply({ ...payload(2), state: "draft" });
     expect(vi.mocked(host.onLock).mock.calls).toEqual([
-      [true, "approved"],
-      [true, "archived"],
-      [false, "in_review"],
+      [true, "approved", false],
+      [true, "archived", false],
+      [false, "in_review", false],
     ]);
+  });
+
+  it("read only locks the page like the review lock: on, off, and a rewording when both apply", () => {
+    const { host } = setup(null);
+    const panel = new ReviewPanel(host, payload(2), 2);
+    expect(panel.locked).toBe(false);
+    vi.mocked(host.onLock).mockClear();
+    panel.apply({ ...payload(2), readOnly: true });
+    expect(panel.locked).toBe(true);
+    panel.apply({ ...payload(2), readOnly: true });
+    panel.apply({ ...payload(2), readOnly: true, state: "approved" });
+    panel.apply({ ...payload(2), readOnly: false, state: "approved" });
+    panel.apply({ ...payload(2), readOnly: false });
+    expect(vi.mocked(host.onLock).mock.calls).toEqual([
+      [true, "in_review", true],
+      [true, "approved", true],
+      [true, "approved", false],
+      [false, "in_review", false],
+    ]);
+  });
+
+  it("offers the Read only switch to a writer only, and a click sends the read_only action", async () => {
+    const { host } = setup(null);
+    const review = vi.mocked(host.api.review);
+    review.mockResolvedValue({
+      review: { ...payload(2), readOnly: true, can: { ...payload(2).can, setReadOnly: true } },
+    });
+    const panel = new ReviewPanel(host, { ...payload(2), can: { ...payload(2).can, setReadOnly: true } }, 2);
+    const toggle = host.banner.querySelector<HTMLButtonElement>("button.rb-readonly")!;
+    expect(toggle.getAttribute("role")).toBe("switch");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    toggle.click();
+    await vi.waitFor(() => expect(panel.locked).toBe(true));
+    expect(review).toHaveBeenCalledWith({ action: "read_only", readOnly: true });
+    expect(host.banner.querySelector("button.rb-readonly")!.getAttribute("aria-checked")).toBe("true");
+    new ReviewPanel(host, payload(2), 2);
+    expect(host.banner.querySelector("button.rb-readonly")).toBeNull();
   });
 });
 

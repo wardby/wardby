@@ -40,7 +40,7 @@ import {
   statusConnected,
   versionAction,
 } from "./live.js";
-import { isReopenCopy } from "./review-model.js";
+import { isReopenCopy, lockedSaveWord } from "./review-model.js";
 import { inputLinkTargets, mergeLinkTargets, planLinkTargets } from "./extensions.js";
 import {
   planBarHost,
@@ -533,7 +533,7 @@ async function mount(
         conflict = true;
         editor.setEditable(false);
         showSave(errorMessage(err), true);
-      } else if (err instanceof ApiError && err.code === "document_locked") {
+      } else if (err instanceof ApiError && (err.code === "document_locked" || err.code === "document_read_only")) {
         // Approved or archived since the edit began: not the user's fault, and retrying cannot help.
         // The edits stay unsaved; refetch so the review lock shows (a live event may not have arrived yet).
         refusedLocked = true;
@@ -560,6 +560,7 @@ async function mount(
   // ---- the review lock: an approved or archived document is read only ----
   let locked = false;
   let lockState: ReviewState = "draft";
+  let lockReadOnly = false;
   /** The live editor takes edits; the toolbar also hides while a version is being viewed. */
   const canEditText = () => editable && !lossyLocked && !locked && !conflict;
   const canEditNow = () => canEditText() && !edits.isViewing;
@@ -568,16 +569,17 @@ async function mount(
     if (locked) {
       // Edits from before the lock wait, unsaved, for a reopen.
       // The lock's own state (approved, rejected or archived), as the design page says it.
-      const word = `Read only: ${lockState}`;
+      const word = lockedSaveWord(lockState, lockReadOnly);
       return dirty ? `${word} · unsaved changes` : word;
     }
     if (editable && !lossyLocked && coedit) return "Live";
     if (editable && !lossyLocked) return dirty ? "Unsaved changes" : "Saved";
     return atLeast(viewer.access, "comment") ? "Comment only" : "Read only";
   };
-  const applyLock = (on: boolean, state: ReviewState) => {
+  const applyLock = (on: boolean, state: ReviewState, readOnly: boolean) => {
     locked = on;
     lockState = state;
+    lockReadOnly = readOnly;
     editor.setEditable(canEditText(), false);
     toolbar.hidden = !canEditNow();
     // A conflict keeps its own message (with Reload).

@@ -30,6 +30,7 @@ import {
   isLockedState,
   isReopenCopy,
   lockBannerText,
+  READ_ONLY_SWITCH,
   matchesQuery,
   myCurrentVerdict,
   myVerdictVersion,
@@ -71,7 +72,7 @@ export interface ReviewHost {
    * Locked (approved or archived) changed, or is first known (called once from the constructor), or
    * a locked state changed word (approved to archived and back).
    */
-  onLock(locked: boolean, state: ReviewState): void;
+  onLock(locked: boolean, state: ReviewState, readOnly: boolean): void;
   onState(state: ReviewState): void;
   /** The plan's documents (the plan bar's), for "Choose this option"; none outside a plan. */
   planDocuments?(): PlanSetPayload["documents"];
@@ -118,25 +119,28 @@ export class ReviewPanel {
   ) {
     this.review = review;
     this.read = readVersion;
-    this.wasLocked = isLockedState(review.state);
+    this.wasLocked = this.locked;
     host.onState(review.state);
-    host.onLock(this.wasLocked, review.state);
+    host.onLock(this.wasLocked, review.state, review.readOnly === true);
     this.render();
   }
 
+  /** The page takes no edits: approved, rejected or archived, or read only. */
   get locked(): boolean {
-    return isLockedState(this.review.state);
+    return isLockedState(this.review.state) || this.review.readOnly === true;
   }
 
   apply(review: ReviewPayload): void {
     const before = this.review.state;
+    const readOnlyBefore = this.review.readOnly === true;
     this.review = review;
     // A reopen's copy of the version read holds the same content: it counts as read.
     if (isReopenCopy(review, this.read, review.currentVersion)) this.read = review.currentVersion;
     this.host.onState(review.state);
-    if (this.locked !== this.wasLocked || (this.locked && review.state !== before)) {
+    const reworded = review.state !== before || (review.readOnly === true) !== readOnlyBefore;
+    if (this.locked !== this.wasLocked || (this.locked && reworded)) {
       this.wasLocked = this.locked;
-      this.host.onLock(this.locked, review.state);
+      this.host.onLock(this.locked, review.state, review.readOnly === true);
     }
     this.render();
   }
@@ -174,6 +178,8 @@ export class ReviewPanel {
       version: r.currentVersion,
       canAct: r.state === "archived" ? r.can.unarchive : r.can.reopen,
       agentName: this.host.agentName?.() ?? null,
+      readOnly: r.readOnly === true,
+      canSetReadOnly: r.can.setReadOnly === true,
     });
     clear(el);
     el.hidden = b === null;
@@ -189,7 +195,11 @@ export class ReviewPanel {
           type: "button",
           disabled: this.busy,
           onClick: () =>
-            action.kind === "reopen" ? this.startReopen() : void this.act({ action: "archive", archived: false }),
+            action.kind === "reopen"
+              ? this.startReopen()
+              : action.kind === "editable"
+                ? void this.act({ action: "read_only", readOnly: false })
+                : void this.act({ action: "archive", archived: false }),
         },
         action.label,
       ),
@@ -214,6 +224,31 @@ export class ReviewPanel {
     this.open("reopen");
   }
 
+  /**
+   * The top bar's Read only switch, for a member with write: one click turns it on or off (setReadOnly). It is
+   * independent of the review lock, so it stays usable while the document is approved or archived.
+   */
+  private readOnlySwitch(where: "bar" | "panel" = "bar"): HTMLElement | null {
+    const r = this.review;
+    if (r.can.setReadOnly !== true) return null;
+    const on = r.readOnly === true;
+    return h(
+      "button",
+      {
+        type: "button",
+        class: `rb-readonly${where === "panel" ? " rv-readonly" : ""}${on ? " on" : ""}`,
+        role: "switch",
+        // The label may be hidden on a narrow top bar (styles.css): the name stays.
+        aria: { checked: on ? "true" : "false", label: READ_ONLY_SWITCH.label },
+        title: on ? READ_ONLY_SWITCH.onTitle : READ_ONLY_SWITCH.offTitle,
+        disabled: this.busy,
+        onClick: () => void this.act({ action: "read_only", readOnly: !on }),
+      },
+      h("span", { class: "rb-track", aria: { hidden: "true" } }),
+      h("span", { class: "rb-ro-label", aria: { hidden: "true" } }, READ_ONLY_SWITCH.label),
+    );
+  }
+
   private renderBanner(): void {
     const r = this.review;
     const { banner } = this.host;
@@ -229,6 +264,7 @@ export class ReviewPanel {
         h("span", { class: "rb-text", title: bannerText(r) }, bannerText(r)),
         h("span", { class: "rb-more", aria: { hidden: "true" } }, "›"),
       ),
+      this.readOnlySwitch(),
       r.can.review && r.currentVersion !== this.read && !this.raced
         ? h("span", { class: "rb-newer", role: "status" }, newerNote(this.read, r.currentVersion))
         : null,
@@ -261,6 +297,12 @@ export class ReviewPanel {
         bannerText(r),
       ),
     );
+    // The Read only switch again, where there is always room for it (the top bar's hides when the bar is narrow).
+    const readOnly = this.readOnlySwitch("panel");
+    if (readOnly)
+      panel.append(
+        h("div", { class: "rv-readonly-row" }, readOnly, h("span", { class: "muted" }, READ_ONLY_SWITCH.explain)),
+      );
     if (this.error) panel.append(h("div", { class: "err tp-err", role: "alert" }, this.error));
     if (this.raced)
       panel.append(h("div", { class: "rv-race", role: "alert" }, raceNote(this.raced.verdict, this.read)));

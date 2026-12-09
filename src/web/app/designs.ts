@@ -24,6 +24,7 @@ import {
   type Bootstrap,
   type DocumentPayload,
   type FrameBoard,
+  type ReviewState,
   type Viewer,
 } from "./api.js";
 import {
@@ -68,7 +69,7 @@ import {
   setPlanBarTab,
 } from "./plan-bar.js";
 import { ReviewPanel } from "./review-ui.js";
-import { isLockedState, isReopenCopy } from "./review-model.js";
+import { isLockedState, isReopenCopy, lockedSaveWord } from "./review-model.js";
 
 const SAVE_DELAY_MS = 1500;
 /** After a writer's own save, the new version's fidelity check waits for this long with no edits. */
@@ -368,14 +369,16 @@ async function mount(
   const canWrite = viewer.kind === "member" && atLeast(viewer.access, "write");
   // An approved or archived design opens read-only. A page opened editable that is locked while open
   // turns read-only in place (the review panel's onLock below); a page opened locked and then
-  // reopened asks for a reload.
+  // reopened asks for a reload. A read-only design mounts editable and is locked in place at once (the review
+  // panel's first onLock), so turning read only off needs no reload.
   const startLocked = isLockedState(payload.review.state);
   const canEdit = canWrite && !startLocked;
-  /** The server says approved or archived: nothing is saved from this page. */
-  let lockedNow = startLocked;
+  /** The server says approved, archived or read only: nothing is saved from this page. */
+  let lockedNow = startLocked || payload.review.readOnly === true;
   /** The lock the page shows (its tabs and the lock banner), which can trail lockedNow by one refetch. */
   let shownLock = startLocked;
   let lockState: string = payload.review.state;
+  let lockReadOnly = payload.review.readOnly === true;
 
   // ---- layout ----
   const title = h("b", { class: "title" }, payload.document.title);
@@ -1195,7 +1198,8 @@ async function mount(
   const canSaveNow = () => dirty() && !lockedNow;
   /** The save state when nothing is being saved: what this viewer can do with the design now. */
   const restingSaveText = () => {
-    if (lockedNow) return `Read only: ${lockState}${dirty() ? " · unsaved changes" : ""}`;
+    if (lockedNow)
+      return `${lockedSaveWord(lockState as ReviewState, lockReadOnly)}${dirty() ? " · unsaved changes" : ""}`;
     if (canEdit && session) return "Live";
     if (canEdit) return dirty() ? "Unsaved changes" : "Saved";
     return atLeast(viewer.access, "comment") ? "Comment only" : "Read only";
@@ -1249,7 +1253,7 @@ async function mount(
       if (err instanceof ApiError && err.code === "document_version_conflict") {
         conflict = true;
         showSave(errorMessage(err), true);
-      } else if (err instanceof ApiError && err.code === "document_locked") {
+      } else if (err instanceof ApiError && (err.code === "document_locked" || err.code === "document_read_only")) {
         // Approved or archived since the edit began: retrying cannot help. Saves stop, and the
         // refetch below shows the lock (a live event may not have arrived yet).
         lockedNow = true;
@@ -1568,12 +1572,13 @@ async function mount(
         void designHistory.view(to, from);
       },
       loadLatest: () => refresh(),
-      onLock: (on, state) => {
+      onLock: (on, state, readOnly) => {
         lockedNow = on;
         // A lock drops a held double-click: it never opens later, when the design is reopened.
         if (on) holdDouble(null);
-        const reworded = state !== lockState;
+        const reworded = state !== lockState || readOnly !== lockReadOnly;
         lockState = state;
+        lockReadOnly = readOnly;
         if (on === shownLock) {
           // Still locked, in another word (approved to archived): the save state follows (the lock banner is the
           // review panel's).

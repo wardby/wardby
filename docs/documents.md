@@ -64,7 +64,7 @@ directory.
 
 | Tool                                                         | Scope             | Purpose                                                                                                                                                                                       |
 | ------------------------------------------------------------ | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create_document`                                            | `documents:write` | Create a document or a design (`kind`); optionally link it to a repository and coding agent                                                                                                   |
+| `create_document`                                            | `documents:write` | Create a document or a design (`kind`); optionally link it to a repository and coding agent; `readOnly: true` keeps people from editing it on the page                                        |
 | `link_document`                                              | `documents:write` | Link a document you own to a repository and coding agent, or change or clear the link                                                                                                         |
 | `publish_version`                                            | `documents:write` | Publish the next version: `markdown` or, for a design, `files` (optionally `merge`), or exact text `edits`, and the required `baseNumber` (needs `write`)                                     |
 | `get_document`                                               | `documents:read`  | Read the current or a numbered version (`versionNumber`); `omitContent` leaves the text out; `paths` reads only some files of a design; a document's outline, and `section` reads one section |
@@ -83,6 +83,7 @@ directory.
 | `choose_plan_option`                                         | `documents:write` | Approve one option of a plan and reject the listed others, in one transaction (`versionNumber`, `reject`)                                                                                     |
 | `reopen_document`                                            | `documents:write` | Reopen an approved or rejected document for review as a new version, a copy of the current one (`write`)                                                                                      |
 | `archive_document`                                           | `documents:write` | Archive or unarchive a document you own                                                                                                                                                       |
+| `set_document_read_only`                                     | `documents:write` | Turn [read only](#read-only) on or off for a document you can write (`readOnly`)                                                                                                              |
 | `wait_for_review`                                            | `documents:read`  | Wait for a state change, a comment by someone else, or a timeout (default 300 s, max 600 s)                                                                                                   |
 | `request_work`                                               | `runs:trigger`    | Ask for work in plain words: ranks the routers you can run and the exposed tools you can call (`tools`), or starts a router (`router`) with your request                                      |
 | `export_document`                                            | `documents:read`  | Export a design (board HTML, prototype HTML, PNG, PDF) or a document as PDF                                                                                                                   |
@@ -525,7 +526,8 @@ elements, pins) is in [Editing designs](#editing-designs).
 - **Who edits.** Members with `write` edit; members and guests with `comment`
   or `read` watch the edits arrive but cannot type. An approved, rejected or
   archived document is read-only for everyone, and a review change applies at
-  once to everyone who has it open.
+  once to everyone who has it open. A document switched [read only](#read-only)
+  takes no typing from anyone either, while agents' versions still merge in.
 - **Comments follow their words.** A comment's place is kept as a position in
   the shared document, so it stays on its words through everyone's edits, even
   edits inside the commented words, and it is marked outdated only when its
@@ -828,6 +830,7 @@ nothing and records no event.
   and a writer reopens it for review.
 - **Archive**: the owner archives and unarchives; unarchive returns the state it
   had before.
+- **Read only** is separate from the review lock: see [Read only](#read-only).
 - **The lock**: an approved, rejected or archived document takes no new version by any
   route (editor, board saves, `publish_version`, restore, agent edits), and its
   threads cannot be sent to an agent: all are refused with `document_locked`. A
@@ -860,6 +863,43 @@ again. Errors:
 and `document_version_conflict` (409). See
 [Review and approve documents](../help/document-review.md) for the details and
 the per-code help articles.
+
+## Read only
+
+A document or design can be **read only**: people may not edit it on its page,
+while agents and MCP still publish. Use it when people should change a
+document only through comments sent to its agent, so nobody edits it by
+accident.
+
+- **What it stops.** The page's editor, live typing (every connection to the
+  live copy becomes read-only) and the History tab's **Restore**. The page's
+  save and restore routes refuse with `document_read_only` (409). Edits typed
+  just before are kept: the live copy saves them as usual; a page not editing
+  live keeps them unsaved until read only is off.
+- **What it does not stop.** Comments, **Send to agent**, review actions,
+  `publish_version`, `restore_document_version`, a native agent's
+  `doc_publish_version`, and plan revisions. Agents' versions appear live on
+  open pages.
+- **The review lock.** Independent: approving, rejecting, archiving, reopening
+  and unarchiving never change it, and switching it never changes the review
+  state. An approved, rejected or archived document is locked for everyone
+  whatever read only says.
+- **Setting it when created.** `create_document` `readOnly`; a native agent's
+  `doc_create` `readOnly`, defaulting to its `documentTools.readOnly`; a coding
+  planner's `planDocument.readOnly` for the documents of its plans. An explicit
+  `readOnly` argument wins over the agent's default.
+- **Switching it.** Members with `write` access: the page's **Read only** switch
+  beside the review status and at the top of the Review tab (a narrow window
+  shows only the Review tab's), the lock banner's **Make editable**, or
+  `set_document_read_only`. Agents, members with `comment` or `read`, and
+  share-link guests cannot. Open pages change in place (the `review` event).
+  Each switch is recorded as a review event (`read_only_on`, `read_only_off`)
+  shown in the Review tab's history; it routes nothing and ends no review round.
+- **Where it shows.** `readOnly` in `get_document`, `list_documents`, every
+  review tool's result, a native agent's `doc_get` and `doc_list`, and the
+  page's review payload.
+
+The help article is [Read-only documents](../help/read-only-documents.md).
 
 ## Designs
 
@@ -1095,6 +1135,7 @@ owner.
 | `finalApproverId` | Optional person who may force an approval.                                                                              |
 | `maxNewPerRun`    | New documents one run may create, 1 to 20; default 5 (`document_run_limit`). The count survives a resumed run.          |
 | `plans`           | Up to 20 planner agents (with `planDocument`) whose plan documents the agent may read and comment on, never publish to. |
+| `readOnly`        | Default `false`. `true`: the documents the agent creates start [read only](#read-only); `doc_create` `readOnly` wins.   |
 
 Set it with `update_agent` or `create_agent` on a native agent (`null` turns it
 off; an invalid setting is refused with a 400 starting

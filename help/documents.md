@@ -53,6 +53,7 @@ To link one document or design from another, use its page path in a Markdown lin
 - Sharing: `create_share_link`, `list_share_links`, `revoke_share_link`, and `grant_access` / `revoke_access` / `list_access` for people.
 - Export: `export_document` (see [Exports](document-exports.md)).
 - Review: `submit_for_review`, `review_document`, `force_approve_document`, `reject_document`, `choose_plan_option`, `reopen_document`, `archive_document`, `wait_for_review` (see [Review and approve documents](document-review.md)).
+- Read only: `set_document_read_only`, and `readOnly` on `create_document` (see Read-only documents (help article `read-only-documents`)).
 - Agents: `send_threads_to_agent` (see [Comment threads and agents](comment-threads-and-agents.md)).
 
 They need the `documents:read` and `documents:write` scopes; `send_threads_to_agent` also needs `runs:trigger`. No Wardby role is required. Define the scopes at your identity provider (see [Identity and access](identity-and-access.md)).

@@ -282,6 +282,7 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
       finalApproverId: null,
       maxNewPerRun: 5,
       plans: [],
+      readOnly: false,
     });
     const got = JSON.parse((await mcp.call("get_agent", { id: made.id })).content[0].text);
     await mcp.close();

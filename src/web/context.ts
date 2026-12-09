@@ -222,6 +222,7 @@ const STATUS = {
   comment_thread_already_sent: 409,
   document_link_busy: 409,
   document_locked: 409,
+  document_read_only: 409,
   document_review_state_invalid: 409,
   document_too_large: 413,
   board_too_large: 413,

@@ -746,6 +746,73 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.close();
     }, 90_000);
 
+    it("Read only: the switch locks the editor for everyone in place, the banner says why, Make editable unlocks it", async () => {
+      const d = await server.design({
+        title: "Stable",
+        kind: "document",
+        markdown: "# Stable\n\nhello\n",
+        access: "write",
+      });
+      const o = await open(d.ownerCookie, d.documentId);
+      const w = await open(d.cookie, d.documentId);
+      await expect.poll(() => editable(o)).toBe("true");
+      const toggle = o.locator(".review-banner").getByRole("switch", { name: "Read only" });
+      expect(await toggle.getAttribute("aria-checked")).toBe("false");
+      await toggle.click();
+      await expect.poll(() => toggle.getAttribute("aria-checked")).toBe("true");
+      await expect.poll(() => editable(o)).toBe("false");
+      expect(await o.locator(".save").textContent()).toBe("Read only");
+      expect(await o.locator(".lock-banner").textContent()).toContain("Read only: it can't be edited here.");
+      // The other writer's open page turns read-only in place, with no reload.
+      await expect.poll(() => editable(w)).toBe("false");
+      expect(
+        await w.locator(".review-banner").getByRole("switch", { name: "Read only" }).getAttribute("aria-checked"),
+      ).toBe("true");
+      // Typing does nothing: no new version.
+      await w.locator(".editor .ProseMirror").click();
+      await w.keyboard.type("oops");
+      await w.waitForTimeout(500);
+      const versions = () => server.db.documentVersion.count({ where: { documentId: d.documentId } });
+      expect(await versions()).toBe(1);
+      // An agent's (or MCP) publish still lands and shows.
+      await publishVersion(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        markdown: "# Stable\n\nby the agent\n",
+        via: "agent",
+        createdById: d.principalIds.owner,
+        expectedNumber: 1,
+      });
+      await expect.poll(() => o.locator(".editor").textContent()).toContain("by the agent");
+      // One click back: the banner's Make editable.
+      await w.locator(".lock-banner").getByRole("button", { name: "Make editable" }).click();
+      await expect.poll(() => editable(w)).toBe("true");
+      await expect.poll(() => editable(o)).toBe("true");
+      expect(await o.locator(".lock-banner").isVisible()).toBe(false);
+      await o.context().close();
+      await w.context().close();
+    });
+
+    it("a design created read only mounts read only and becomes editable in place when switched off", async () => {
+      const d = await server.design({ title: "Coffee", files: files(), access: "write" });
+      await server.db.document.update({ where: { id: d.documentId }, data: { readOnly: true } });
+      // A narrow window: the top bar has no room for the switch, so it is on the Review tab.
+      const context = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+      await context.addCookies([d.cookie]);
+      const page = await context.newPage();
+      await page.goto(`${server.origin}/d/${d.documentId}`);
+      await expect.poll(() => page.locator("[data-fidelity-done]").count(), { timeout: 20_000 }).toBe(1);
+      const save = () => page.locator(".save").textContent();
+      await expect.poll(() => save()).toBe("Read only");
+      expect(await page.locator(".review-banner .rb-readonly").isVisible()).toBe(false);
+      await page.getByRole("tab", { name: "Review" }).click();
+      const toggle = page.locator(".rv-panel").getByRole("switch", { name: "Read only" });
+      expect(await toggle.getAttribute("aria-checked")).toBe("true");
+      await toggle.click();
+      await expect.poll(() => save()).not.toMatch(/^Read only/);
+      expect(await page.locator(".lock-banner").isVisible()).toBe(false);
+      await context.close();
+    });
+
     it("an approved document offers no Restore; reopening gives each viewer back their own save state", async () => {
       const d = await server.design({ title: "Lock", kind: "document", markdown: "# L\n\nfirst\n", access: "comment" });
       await publishVersion(server.db, TEST_CIPHER, {
