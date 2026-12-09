@@ -60,8 +60,7 @@ directory.
   lines (`title:`, `status:`, `tags:` …) shows as one small muted line of its
   properties above the text, lists as small chips, leaving out a `title` that
   repeats the first heading. Click the line (or press Enter on it) to see the
-  YAML as written; someone who can edit changes it there and presses **Done**
-  (an emptied box removes the frontmatter). The YAML is saved exactly as typed,
+  YAML as written; someone who can edit changes it there and presses **Done**. **Copy** puts the whole block, `---` lines included, on the clipboard, for anyone who can read the document. **Remove** deletes it (Undo brings it back); Backspace at the start of the line just below it deletes it too. The YAML is saved exactly as typed,
   even when it does not parse (the page says "Not valid YAML" and keeps your
   text). A block counts as frontmatter only when its first line is a `key:`
   line or a YAML comment, so a document that opens with a horizontal rule is

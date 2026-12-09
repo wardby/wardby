@@ -11,6 +11,11 @@ Object.defineProperty(window, "matchMedia", {
   value: (media: string) => ({ matches: false, media, addEventListener() {}, removeEventListener() {} }),
 });
 
+// jsdom does no layout: Undo scrolls the selection into view, which measures ranges. Give it empty rectangles.
+const rect = { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) };
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect = () => rect;
+
 const DOC = "---\ntitle: Budget plan\nstatus: draft\ntags: [budget, q3]\n---\n\n# Budget plan\n\nBody.";
 
 let editor: Editor | null = null;
@@ -75,10 +80,37 @@ describe("frontmatter on the page", () => {
     expect(el.querySelector(".fm")).toBeNull();
   });
 
+  it("Remove deletes the frontmatter in one undo step", () => {
+    const { line, el, md, editor: e } = open(DOC);
+    line().click();
+    el.querySelector<HTMLButtonElement>(".fm-remove")!.click();
+    expect(md()).toBe("# Budget plan\n\nBody.");
+    e.commands.undo();
+    expect(md()).toBe(DOC);
+  });
+
+  it("Copy puts the whole block, --- lines included, on the clipboard", async () => {
+    let copied = "";
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: (t: string) => ((copied = t), Promise.resolve()) },
+    });
+    const { line, el } = open(DOC);
+    line().click();
+    const copy = el.querySelector<HTMLButtonElement>(".fm-copy")!;
+    copy.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(copied).toBe("---\ntitle: Budget plan\nstatus: draft\ntags: [budget, q3]\n---\n");
+    expect(copy.textContent).toBe("Copied");
+  });
+
   it("shows a reader the YAML read-only, and changes nothing", () => {
     const { line, box, md } = open(DOC, false);
     line().click();
     expect(box().readOnly).toBe(true);
+    expect(box().closest(".fm")!.querySelector<HTMLButtonElement>(".fm-remove")!.hidden).toBe(true);
+    expect(box().closest(".fm")!.querySelector<HTMLButtonElement>(".fm-copy")!.hidden).toBe(false);
     expect(box().value).toBe("title: Budget plan\nstatus: draft\ntags: [budget, q3]");
     expect(md()).toBe(DOC);
   });

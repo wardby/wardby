@@ -3,13 +3,13 @@
  * its properties above the document, so the focus stays on the text. Lists show as small chips; a `title` that
  * repeats the document's first heading is left out. Clicking the line (or Enter on it) opens the YAML as written:
  * an editable box for someone who can edit, read-only otherwise. Edits change only the node's YAML, which is saved
- * back exactly as typed, valid or not; YAML that does not parse is flagged, never rewritten. Done on an emptied box
- * removes the frontmatter.
+ * back exactly as typed, valid or not; YAML that does not parse is flagged, never rewritten. Copy puts the whole
+ * block (with its `---` lines) on the clipboard, for anyone; Remove, or Done on an emptied box, deletes it.
  */
 import type { Editor } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import type { NodeView } from "@tiptap/pm/view";
-import { FrontmatterNode, summarizeFrontmatter } from "../../core/documents/frontmatter.js";
+import { FrontmatterNode, frontmatterMarkdown, summarizeFrontmatter } from "../../core/documents/frontmatter.js";
 import { h } from "./dom.js";
 
 /** The document's first heading, if the document's first block after the frontmatter is one. */
@@ -30,6 +30,8 @@ class FrontmatterView implements NodeView {
   private readonly panel: HTMLElement;
   private readonly box: HTMLTextAreaElement;
   private readonly note: HTMLElement;
+  private readonly copyButton: HTMLButtonElement;
+  private readonly removeButton: HTMLButtonElement;
   private node: PmNode;
   private open = false;
   private readonly onEditorUpdate = () => this.renderLine();
@@ -66,15 +68,32 @@ class FrontmatterView implements NodeView {
       },
     });
     this.note = h("span", { class: "fm-note" });
+    this.copyButton = h("button", { type: "button", class: "fm-copy", onClick: () => this.copy() }, "Copy");
+    this.removeButton = h(
+      "button",
+      {
+        type: "button",
+        class: "fm-remove",
+        title: "Remove the frontmatter (Undo brings it back)",
+        onClick: () => this.remove(),
+      },
+      "Remove",
+    );
     this.panel = h(
       "div",
       { class: "fm-panel", hidden: true },
+      this.copyButton,
       this.box,
       h(
         "div",
         { class: "fm-bar" },
         this.note,
-        h("button", { type: "button", class: "fm-done", onClick: () => this.setOpen(false) }, "Done"),
+        h(
+          "span",
+          { class: "fm-actions" },
+          this.removeButton,
+          h("button", { type: "button", class: "fm-done", onClick: () => this.setOpen(false) }, "Done"),
+        ),
       ),
     );
     this.dom = h("div", { class: "fm", attrs: { contenteditable: "false" } }, this.line, this.panel);
@@ -85,19 +104,13 @@ class FrontmatterView implements NodeView {
 
   private setOpen(open: boolean): void {
     // Done on an empty box removes the frontmatter.
-    if (!open && this.editor.isEditable && this.box.value.trim() === "") {
-      const pos = this.getPos();
-      if (pos !== undefined) {
-        this.editor.view.dispatch(this.editor.view.state.tr.delete(pos, pos + this.node.nodeSize));
-        this.editor.commands.focus();
-        return;
-      }
-    }
+    if (!open && this.editor.isEditable && this.box.value.trim() === "" && this.remove()) return;
     this.open = open;
     this.panel.hidden = !open;
     this.line.hidden = open;
     this.line.setAttribute("aria-expanded", String(open));
     this.box.readOnly = !this.editor.isEditable;
+    this.removeButton.hidden = !this.editor.isEditable;
     this.box.value = String(this.node.attrs.yaml ?? "");
     this.renderNote();
     if (open) this.box.focus();
@@ -105,6 +118,27 @@ class FrontmatterView implements NodeView {
       this.renderLine();
       this.line.focus();
     }
+  }
+
+  /** Deletes the frontmatter (one undo step brings it back). False when it cannot. */
+  private remove(): boolean {
+    const pos = this.getPos();
+    if (pos === undefined || !this.editor.isEditable) return false;
+    this.editor.view.dispatch(this.editor.view.state.tr.delete(pos, pos + this.node.nodeSize));
+    this.editor.commands.focus();
+    return true;
+  }
+
+  /** The whole block, `---` lines included, as it would be saved. */
+  private copy(): void {
+    const text = frontmatterMarkdown(String(this.node.attrs.yaml ?? "")) + "\n";
+    void navigator.clipboard
+      ?.writeText(text)
+      .then(() => {
+        this.copyButton.textContent = "Copied";
+        window.setTimeout(() => (this.copyButton.textContent = "Copy"), 1200);
+      })
+      .catch(() => undefined);
   }
 
   /** The box's text becomes the node's YAML, as typed. */

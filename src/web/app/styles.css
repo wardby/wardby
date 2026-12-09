@@ -2108,6 +2108,7 @@ pre.mermaid-src:not(.is-shown) {
   color: var(--warn);
 }
 .fm-panel {
+  position: relative;
   border: 1px solid var(--border);
   border-radius: 6px;
   overflow: hidden;
@@ -2139,4 +2140,31 @@ pre.mermaid-src:not(.is-shown) {
   border-top: 1px solid var(--border);
   font-size: 0.75rem;
   color: var(--muted);
+}
+.fm-actions {
+  display: inline-flex;
+  gap: 0.35rem;
+}
+/* Copy sits in the box's top-right corner, as on a code block. */
+.fm-copy {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.4rem;
+  z-index: 1;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+  padding: 0.15rem 0.3rem;
+  border-radius: 4px;
+}
+.fm-copy:hover,
+.fm-copy:focus-visible {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.fm-yaml {
+  padding-right: 4rem;
 }
