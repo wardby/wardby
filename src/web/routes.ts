@@ -78,10 +78,10 @@ import {
   type WebDeps,
 } from "./context.js";
 import { clearLoginStateCookie } from "./oidc-login.js";
-import { sendDocumentPage, sendErrorPage, type PageBootstrap, type PageViewer } from "./page.js";
+import { sendDiagramFrame, sendDocumentPage, sendErrorPage, type PageBootstrap, type PageViewer } from "./page.js";
 import { GUEST_RATE_LIMITS, WEB_RATE_BUCKETS, webRateLimiter } from "./rate-limits.js";
 import { isSafeReturnTo, loginUrl } from "./return-to.js";
-import { assertCsrf, assertSameOrigin } from "./security.js";
+import { assertCsrf, assertSameOrigin, DIAGRAM_FRAME_PATH } from "./security.js";
 import {
   bridgeSelfHostedSession,
   createWebSession,
@@ -176,6 +176,10 @@ export async function handleWebRequest(
   }
   if (method === "GET" && path.startsWith(STATIC_PREFIX)) {
     await serveStatic(res, path, deps.assetsRoot ?? DEFAULT_ASSETS_ROOT);
+    return true;
+  }
+  if (method === "GET" && path === DIAGRAM_FRAME_PATH) {
+    sendDiagramFrame(res, await pageAssets(deps));
     return true;
   }
   if (method === "GET" && (m = DOC_PAGE.exec(path))) {

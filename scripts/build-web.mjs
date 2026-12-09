@@ -15,7 +15,9 @@ import { build } from "esbuild";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-const ENTRIES = ["documents", "designs", "work"];
+const ENTRIES = ["documents", "designs", "work", "mermaid"];
+/** Entries with no stylesheet: the mermaid renderer, loaded by the documents page only when a document has a diagram. */
+const JS_ONLY = new Set(["mermaid"]);
 
 /** The browser-bundle notices: from their heading to the end of NOTICE, as a comment minifiers keep. */
 async function licenceBanner() {
@@ -27,11 +29,14 @@ async function licenceBanner() {
   return `/*!\n${text}\n*/`;
 }
 
-/** npm package names among esbuild's inputs (node_modules/<name>/… or node_modules/@scope/name/…). */
+/**
+ * npm package names among esbuild's inputs (node_modules/<name>/… or node_modules/@scope/name/…). The innermost
+ * one: a package nested under another (node_modules/d3/node_modules/d3-format/…) is a package of its own.
+ */
 function bundledPackages(metafile) {
   const names = new Set();
   for (const input of Object.keys(metafile.inputs)) {
-    const m = /node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(input);
+    const m = [...input.matchAll(/node_modules\/((?:@[^/]+\/)?[^/]+)\//g)].at(-1);
     if (m) names.add(m[1]);
   }
   return [...names].sort();
@@ -63,12 +68,12 @@ export async function buildWeb({ outDir = join(repoRoot, "dist", "web-assets") }
   const manifest = {};
   for (const file of Object.keys(result.metafile.outputs)) {
     const name = basename(file);
-    const m = /^(documents|designs|work)-[A-Za-z0-9]+\.(js|css)$/.exec(name);
+    const m = /^(documents|designs|work|mermaid)-[A-Za-z0-9]+\.(js|css)$/.exec(name);
     if (!m) throw new Error(`build-web: unexpected output ${name}`);
     manifest[`${m[1]}.${m[2]}`] = name;
   }
   for (const entry of ENTRIES) {
-    for (const ext of ["js", "css"]) {
+    for (const ext of JS_ONLY.has(entry) ? ["js"] : ["js", "css"]) {
       if (!manifest[`${entry}.${ext}`]) throw new Error(`build-web: the bundle must produce ${entry}.${ext}`);
     }
   }

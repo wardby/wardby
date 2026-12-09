@@ -16,7 +16,7 @@ appliesTo: ">=0.10.0"
 | `png`        | a design             | One board as an image (needs `board`)                                | yes      |
 | `pdf`        | a design or Markdown | All boards of a design, or a paginated A4 PDF of a Markdown document | yes      |
 
-A Markdown document exports as PDF only; its page has **Export PDF**, and a design page has an Export menu. A Markdown PDF leaves out images that are not embedded as `data:` URLs. Add `versionNumber` to export an older version.
+A Markdown document exports as PDF only; its page has **Export PDF**, and a design page has an Export menu. A Markdown PDF leaves out images that are not embedded as `data:` URLs, and shows a diagram as its source in a code block. Add `versionNumber` to export an older version.
 
 ## The renderer
 
