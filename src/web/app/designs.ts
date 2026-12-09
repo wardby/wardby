@@ -397,6 +397,8 @@ async function mount(
   );
   // Why a locked design can't be edited, and Reopen for review or Unarchive when the viewer may (review-ui.ts).
   const lockBanner = h("div", { class: "banner lock-banner", hidden: true, role: "note" });
+  /** The Read only switch's place: the right end of the canvas toolbar (ReviewPanel fills it). */
+  const readOnlySlot = h("div", { class: "ro-slot", hidden: true });
   // A design opened read-only and reopened while open: Reload to edit it.
   const reopenBanner = h("div", { class: "banner reopen-banner", hidden: true, role: "note" });
   let agentName = payload.document.agentName ?? null;
@@ -600,6 +602,7 @@ async function mount(
         { class: "toolbar design-toolbar", role: "toolbar", aria: { label: "Canvas" } },
         h("div", { class: "group", role: "group", aria: { label: "Device" } }, ...deviceButtons),
         undoGroup,
+        readOnlySlot,
       ),
       banner,
       changedBanner,
@@ -1613,6 +1616,7 @@ async function mount(
       },
       onState: (s) => root.querySelector(".app")?.classList.toggle("archived", s === "archived"),
       lockBanner,
+      readOnlySlot,
       agentName: () => agentName,
     },
     payload.review,

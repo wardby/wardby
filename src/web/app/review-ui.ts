@@ -80,6 +80,11 @@ export interface ReviewHost {
   planKind?(): SetKind;
   /** The banner at the top of the page, shown while the document is locked (lockBannerText); hidden otherwise. */
   lockBanner?: HTMLElement;
+  /**
+   * Where the page's Read only switch goes: the right end of the editing row (the formatting toolbar, or the lock
+   * banner that takes its place). Hidden for a viewer who cannot switch it.
+   */
+  readOnlySlot?: HTMLElement;
   /** The linked agent's name the page may show (DocumentPayload.document.agentName), or null. */
   agentName?(): string | null;
 }
@@ -159,9 +164,35 @@ export class ReviewPanel {
   }
 
   private render(): void {
+    // Rebuilt controls must not drop keyboard focus to the page: the panel's switch gets it back, and the lock
+    // banner's Make editable (gone once it is editable) hands it to the editing row's switch.
+    const active = document.activeElement;
+    const fromPanelSwitch =
+      active instanceof HTMLElement && this.host.panel.contains(active) && active.classList.contains("rb-readonly");
+    const fromLockBanner = active instanceof HTMLElement && this.host.lockBanner?.contains(active) === true;
     this.renderBanner();
     this.renderLockBanner();
+    this.renderReadOnlySlot();
     this.renderPanel();
+    if (fromPanelSwitch) this.host.panel.querySelector<HTMLElement>(".rb-readonly")?.focus();
+    else if (fromLockBanner && !this.host.lockBanner?.contains(document.activeElement))
+      this.host.readOnlySlot?.querySelector<HTMLElement>(".rb-readonly")?.focus();
+  }
+
+  /** The editing row's switch, updated in place so it keeps focus across a toggle. */
+  private renderReadOnlySlot(): void {
+    const slot = this.host.readOnlySlot;
+    if (!slot) return;
+    const r = this.review;
+    if (r.can.setReadOnly !== true) {
+      clear(slot);
+      slot.hidden = true;
+      return;
+    }
+    slot.hidden = false;
+    const existing = slot.querySelector<HTMLButtonElement>("button.rb-readonly");
+    if (existing) this.syncReadOnlySwitch(existing);
+    else slot.append(this.readOnlySwitch("row")!);
   }
 
   /**
@@ -225,28 +256,36 @@ export class ReviewPanel {
   }
 
   /**
-   * The top bar's Read only switch, for a member with write: one click turns it on or off (setReadOnly). It is
-   * independent of the review lock, so it stays usable while the document is approved or archived.
+   * A Read only switch, for a member with write: one click turns it on or off (setReadOnly). It is independent of
+   * the review lock, so it stays usable while the document is approved or archived.
    */
-  private readOnlySwitch(where: "bar" | "panel" = "bar"): HTMLElement | null {
-    const r = this.review;
-    if (r.can.setReadOnly !== true) return null;
-    const on = r.readOnly === true;
-    return h(
+  private readOnlySwitch(where: "row" | "panel"): HTMLButtonElement | null {
+    if (this.review.can.setReadOnly !== true) return null;
+    const b = h(
       "button",
       {
         type: "button",
-        class: `rb-readonly${where === "panel" ? " rv-readonly" : ""}${on ? " on" : ""}`,
         role: "switch",
-        // The label may be hidden on a narrow top bar (styles.css): the name stays.
-        aria: { checked: on ? "true" : "false", label: READ_ONLY_SWITCH.label },
-        title: on ? READ_ONLY_SWITCH.onTitle : READ_ONLY_SWITCH.offTitle,
-        disabled: this.busy,
-        onClick: () => void this.act({ action: "read_only", readOnly: !on }),
+        // The label may be hidden on a narrow screen (styles.css): the name stays.
+        aria: { label: READ_ONLY_SWITCH.label },
+        // The state at the click, not at drawing: the row's switch is updated in place.
+        onClick: () => void this.act({ action: "read_only", readOnly: this.review.readOnly !== true }),
       },
       h("span", { class: "rb-track", aria: { hidden: "true" } }),
       h("span", { class: "rb-ro-label", aria: { hidden: "true" } }, READ_ONLY_SWITCH.label),
     );
+    b.dataset.where = where;
+    this.syncReadOnlySwitch(b);
+    return b;
+  }
+
+  private syncReadOnlySwitch(b: HTMLButtonElement): void {
+    const on = this.review.readOnly === true;
+    b.className = `rb-readonly${b.dataset.where === "panel" ? " rv-readonly" : ""}${on ? " on" : ""}`;
+    b.setAttribute("aria-checked", on ? "true" : "false");
+    b.title = on ? READ_ONLY_SWITCH.onTitle : READ_ONLY_SWITCH.offTitle;
+    // Not `disabled`: that would drop keyboard focus mid-toggle. A click while busy does nothing (act).
+    b.setAttribute("aria-disabled", this.busy ? "true" : "false");
   }
 
   private renderBanner(): void {
@@ -264,7 +303,6 @@ export class ReviewPanel {
         h("span", { class: "rb-text", title: bannerText(r) }, bannerText(r)),
         h("span", { class: "rb-more", aria: { hidden: "true" } }, "›"),
       ),
-      this.readOnlySwitch(),
       r.can.review && r.currentVersion !== this.read && !this.raced
         ? h("span", { class: "rb-newer", role: "status" }, newerNote(this.read, r.currentVersion))
         : null,
@@ -297,11 +335,16 @@ export class ReviewPanel {
         bannerText(r),
       ),
     );
-    // The Read only switch again, where there is always room for it (the top bar's hides when the bar is narrow).
+    // The Read only switch again, with what it does (the editing row's switch has only its label).
     const readOnly = this.readOnlySwitch("panel");
     if (readOnly)
       panel.append(
-        h("div", { class: "rv-readonly-row" }, readOnly, h("span", { class: "muted" }, READ_ONLY_SWITCH.explain)),
+        h(
+          "div",
+          { class: "rv-readonly-row" },
+          readOnly,
+          h("span", { class: "muted" }, r.readOnly === true ? READ_ONLY_SWITCH.explainOn : READ_ONLY_SWITCH.explainOff),
+        ),
       );
     if (this.error) panel.append(h("div", { class: "err tp-err", role: "alert" }, this.error));
     if (this.raced)

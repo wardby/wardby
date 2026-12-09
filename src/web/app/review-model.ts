@@ -225,11 +225,10 @@ export function readOnlyBannerText(
   agentName: string | null,
   canSetReadOnly: boolean,
 ): { text: string; action: { kind: "editable"; label: string; after: string } | null } {
-  const how = agentName
-    ? `Comment and send the threads to ${agentName} to change it.`
-    : "Comments stay open; agents can still publish to it.";
   return {
-    text: `Read only: it can't be edited here. ${how}`,
+    text: agentName
+      ? `Read only for people: comment here, then send the threads to ${agentName} to make the edits.`
+      : "Read only for people: comment here, and agents make the edits.",
     action: canSetReadOnly ? { kind: "editable", label: "Make editable", after: "" } : null,
   };
 }
@@ -239,12 +238,13 @@ export function lockedSaveWord(state: ReviewState, readOnly: boolean): string {
   return isLockedState(state) || !readOnly ? `Read only: ${state}` : "Read only";
 }
 
-/** The top bar's read-only switch (review-ui.ts). */
+/** The Read only switch (review-ui.ts): at the right of the editing row, and on the Review tab. */
 export const READ_ONLY_SWITCH = {
   label: "Read only",
   onTitle: "Read only: people can't edit it here; agents can. Click to make it editable.",
   offTitle: "Make it read only: people can't edit it here, agents still can.",
-  explain: "People can't edit it on this page; comments, review and agents still work.",
+  explainOn: "On: nobody can type on this page. Comments, review and agents still work.",
+  explainOff: "When on, people can't type on this page; comments, review and agents still work.",
 } as const;
 
 /** The reviewer picker's wording (review-ui.ts). */

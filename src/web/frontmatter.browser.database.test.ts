@@ -130,7 +130,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await line.click();
     const box = page.locator(".fm-yaml");
     expect(await box.evaluate((b) => (b as unknown as { readOnly: boolean }).readOnly)).toBe(false);
-    await page.locator(".review-banner").getByRole("switch", { name: "Read only" }).click();
+    await page.locator(".ro-slot").getByRole("switch", { name: "Read only" }).click();
     await expect.poll(() => page.locator(".save").textContent()).toBe("Read only");
     // The box was open when the lock came: it now takes nothing, and Remove is gone.
     await box.focus();

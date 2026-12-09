@@ -145,6 +145,8 @@ async function mount(
   const banner = h("div", { class: "banner", hidden: true, role: "note" });
   // Why a locked document can't be edited, and Reopen for review or Unarchive when the viewer may (review-ui.ts).
   const lockBanner = h("div", { class: "banner lock-banner", hidden: true, role: "note" });
+  /** The Read only switch's place: the right end of the editing row (ReviewPanel fills it). */
+  const readOnlySlot = h("div", { class: "ro-slot", hidden: true });
   let agentName = payload.document.agentName ?? null;
   const lossyNotice = h("div", { class: "banner", hidden: true, role: "note" }, LOSSY_NOTICE);
   const planBar = planBarHost();
@@ -276,12 +278,13 @@ async function mount(
         account,
       ),
       workingBar.el,
-      lockBanner,
       banner,
       changedBanner,
       lossyNotice,
       planWarnings,
-      toolbar,
+      // The editing row: the formatting toolbar, or (locked or read only) the banner saying why, and at its right
+      // end the Read only switch, in the same place either way.
+      h("div", { class: "edit-row" }, toolbar, lockBanner, readOnlySlot),
       // The plan rail (shown only on a plan's documents) is the first column, beside the page.
       h("div", { class: "main" }, planBar, stage, side),
     ),
@@ -695,6 +698,7 @@ async function mount(
       loadLatest: () => refresh(),
       onLock: applyLock,
       lockBanner,
+      readOnlySlot,
       agentName: () => agentName,
       onState: (s) => root.querySelector(".app")?.classList.toggle("archived", s === "archived"),
     },

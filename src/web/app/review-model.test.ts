@@ -404,15 +404,13 @@ describe("read only wording", () => {
       canSetReadOnly: true,
     });
     expect(b).toEqual({
-      text: "Read only: it can't be edited here. Comment and send the threads to Doc writer to change it.",
+      text: "Read only for people: comment here, then send the threads to Doc writer to make the edits.",
       action: { kind: "editable", label: "Make editable", after: "" },
     });
     expect(
       lockBannerText({ state: "draft", version: 1, canAct: false, agentName: null, readOnly: true })?.action,
     ).toBeNull();
-    expect(readOnlyBannerText(null, false).text).toBe(
-      "Read only: it can't be edited here. Comments stay open; agents can still publish to it.",
-    );
+    expect(readOnlyBannerText(null, false).text).toBe("Read only for people: comment here, and agents make the edits.");
   });
 
   it("the review lock's wording wins over read only", () => {

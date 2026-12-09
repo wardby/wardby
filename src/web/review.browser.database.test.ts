@@ -756,18 +756,18 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const o = await open(d.ownerCookie, d.documentId);
       const w = await open(d.cookie, d.documentId);
       await expect.poll(() => editable(o)).toBe("true");
-      const toggle = o.locator(".review-banner").getByRole("switch", { name: "Read only" });
+      const toggle = o.locator(".ro-slot").getByRole("switch", { name: "Read only" });
       expect(await toggle.getAttribute("aria-checked")).toBe("false");
       await toggle.click();
       await expect.poll(() => toggle.getAttribute("aria-checked")).toBe("true");
       await expect.poll(() => editable(o)).toBe("false");
       expect(await o.locator(".save").textContent()).toBe("Read only");
-      expect(await o.locator(".lock-banner").textContent()).toContain("Read only: it can't be edited here.");
+      expect(await o.locator(".lock-banner").textContent()).toContain("Read only for people: comment here");
       // The other writer's open page turns read-only in place, with no reload.
       await expect.poll(() => editable(w)).toBe("false");
-      expect(
-        await w.locator(".review-banner").getByRole("switch", { name: "Read only" }).getAttribute("aria-checked"),
-      ).toBe("true");
+      expect(await w.locator(".ro-slot").getByRole("switch", { name: "Read only" }).getAttribute("aria-checked")).toBe(
+        "true",
+      );
       // Typing does nothing: no new version.
       await w.locator(".editor .ProseMirror").click();
       await w.keyboard.type("oops");
@@ -795,7 +795,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     it("a design created read only mounts read only and becomes editable in place when switched off", async () => {
       const d = await server.design({ title: "Coffee", files: files(), access: "write" });
       await server.db.document.update({ where: { id: d.documentId }, data: { readOnly: true } });
-      // A narrow window: the top bar has no room for the switch, so it is on the Review tab.
+      // A narrow window: the switch stays at the right of the canvas toolbar.
       const context = await browser.newContext({ viewport: { width: 1000, height: 700 } });
       await context.addCookies([d.cookie]);
       const page = await context.newPage();
@@ -803,9 +803,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect.poll(() => page.locator("[data-fidelity-done]").count(), { timeout: 20_000 }).toBe(1);
       const save = () => page.locator(".save").textContent();
       await expect.poll(() => save()).toBe("Read only");
-      expect(await page.locator(".review-banner .rb-readonly").isVisible()).toBe(false);
-      await page.getByRole("tab", { name: "Review" }).click();
-      const toggle = page.locator(".rv-panel").getByRole("switch", { name: "Read only" });
+      expect(await page.locator(".review-banner .rb-readonly").count()).toBe(0);
+      const toggle = page.locator(".design-toolbar .ro-slot").getByRole("switch", { name: "Read only" });
       expect(await toggle.getAttribute("aria-checked")).toBe("true");
       await toggle.click();
       await expect.poll(() => save()).not.toMatch(/^Read only/);

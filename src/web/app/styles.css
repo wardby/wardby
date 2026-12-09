@@ -1712,14 +1712,48 @@ a.plan-review:hover .plan-state {
   border-color: var(--accent);
   background: var(--surface);
 }
-/* The Read only switch beside the review status (review-ui.ts readOnlySwitch): a track that fills when on. */
-.review-banner button.rb-readonly {
+/* The editing row (documents.ts): the formatting toolbar or, while locked or read only, the banner saying why; the
+   Read only switch at its right end either way. The row carries the surface and the rule below it. */
+.edit-row {
+  display: flex;
+  align-items: stretch;
+}
+.edit-row:has(> :not([hidden])) {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.edit-row:has(> .lock-banner:not([hidden])) {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+.edit-row > .toolbar,
+.edit-row > .lock-banner {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+.ro-slot {
+  display: flex;
+  align-items: center;
+  flex: none;
+  margin-left: auto;
+  padding: 0 0.9rem 0 0.5rem;
+}
+.ro-slot[hidden] {
+  display: none;
+}
+/* In a design's canvas toolbar the slot is the last item, pushed right. */
+.design-toolbar .ro-slot {
+  padding: 0;
+}
+/* The Read only switch: a labelled pill with a track that fills when on. Off is an outlined track and a muted knob,
+   so it reads against the row (3:1 or more), not a faint smudge. */
+button.rb-readonly {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.45rem;
   height: 28px;
-  margin-left: 0.4rem;
-  padding: 0 0.6rem 0 0.4rem;
+  padding: 0 0.65rem 0 0.45rem;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);
@@ -1728,40 +1762,51 @@ a.plan-review:hover .plan-state {
   font-size: 0.82rem;
   white-space: nowrap;
 }
-.review-banner button.rb-readonly:hover:not(:disabled) {
+button.rb-readonly:hover:not([aria-disabled="true"]) {
   border-color: var(--accent);
-  background: var(--surface);
 }
 .rb-readonly .rb-track {
   position: relative;
   flex: none;
-  width: 1.6rem;
-  height: 0.9rem;
+  box-sizing: border-box;
+  width: 1.75rem;
+  height: 1rem;
   border-radius: 999px;
-  background: var(--border);
-  transition: background 0.15s;
+  border: 1.5px solid var(--muted);
+  background: transparent;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
 }
 .rb-readonly .rb-track::after {
   content: "";
   position: absolute;
-  top: 0.1rem;
-  left: 0.1rem;
-  width: 0.7rem;
-  height: 0.7rem;
+  top: 50%;
+  left: 0.12rem;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-top: -0.3rem;
   border-radius: 50%;
-  background: var(--surface);
-  transition: transform 0.15s;
+  background: var(--muted);
+  transition:
+    transform 0.15s,
+    background 0.15s;
 }
 .rb-readonly.on .rb-track {
+  border-color: var(--accent);
   background: var(--accent);
 }
 .rb-readonly.on .rb-track::after {
-  transform: translateX(0.7rem);
+  background: var(--surface);
+  transform: translateX(0.75rem);
 }
-/* A narrow top bar keeps the title and crumbs readable: the switch leaves it (the Review tab has the same switch). */
-@media (max-width: 1100px) {
-  .review-banner button.rb-readonly {
+/* A phone keeps the track (its name stays for screen readers and in the title). */
+@media (max-width: 600px) {
+  .ro-slot .rb-ro-label {
     display: none;
+  }
+  .ro-slot button.rb-readonly {
+    padding: 0 0.45rem;
   }
 }
 /* The Review tab's Read only switch: a row under the state line. */
@@ -1774,15 +1819,7 @@ a.plan-review:hover .plan-state {
   font-size: 0.85rem;
 }
 .rv-panel button.rv-readonly {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.15rem 0.6rem 0.15rem 0.4rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text);
-  font-weight: 500;
+  height: 26px;
 }
 @media (prefers-reduced-motion: reduce) {
   .rb-readonly .rb-track,

@@ -929,8 +929,9 @@ accident.
   planner's `planDocument.readOnly` for the documents of its plans. An explicit
   `readOnly` argument wins over the agent's default.
 - **Switching it.** Members with `write` access: the page's **Read only** switch
-  beside the review status and at the top of the Review tab (a narrow window
-  shows only the Review tab's), the lock banner's **Make editable**, or
+  at the right end of the formatting toolbar (a design's canvas toolbar; while
+  it is on, the banner that replaces the toolbar keeps it there) and at the top
+  of the Review tab, the lock banner's **Make editable**, or
   `set_document_read_only`. Agents, members with `comment` or `read`, and
   share-link guests cannot. Open pages change in place (the `review` event).
   Each switch is recorded as a review event (`read_only_on`, `read_only_off`)

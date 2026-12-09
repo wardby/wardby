@@ -52,7 +52,7 @@ Because each stage of a [routed review loop](route-work-from-reviews.md) is usua
 
 Members with **write** access switch it:
 
-- **On the page:** the **Read only** switch beside the review status in the top bar, and the same switch at the top of the Review tab (in a narrow window, only there). While it is on, the banner at the top says why the page can't be edited and has **Make editable**. Pages that are open change in place, with no reload. Edits typed just before are not lost: on a live page they are saved as usual; otherwise they stay on the page, unsaved, until read only is turned off and the next edit saves them.
+- **On the page:** the **Read only** switch at the right end of the formatting toolbar (a design: the canvas toolbar), and the same switch at the top of the Review tab. While it is on, the toolbar gives way to a banner saying why the page can't be edited, with **Make editable**; the switch stays at its right end. Pages that are open change in place, with no reload. Edits typed just before are not lost: on a live page they are saved as usual; otherwise they stay on the page, unsaved, until read only is turned off and the next edit saves them.
 - **Over MCP:** `set_document_read_only` with `documentId` and `readOnly`. It returns the review, with `readOnly`.
 
 Agents cannot switch it, and neither can people with comment or read access, or share-link guests. Each switch is listed in the Review tab's history ("made it read only", "made it editable"); it starts no review router.
