@@ -43,7 +43,10 @@ class FrontmatterView implements NodeView {
   private readonly removeButton: HTMLButtonElement;
   private node: PmNode;
   private open = false;
-  private readonly onEditorUpdate = () => this.renderLine();
+  private readonly onEditorUpdate = () => {
+    this.renderLine();
+    this.syncEditable();
+  };
 
   constructor(
     node: PmNode,
@@ -106,6 +109,8 @@ class FrontmatterView implements NodeView {
       ),
     );
     this.dom = h("div", { class: "fm", attrs: { contenteditable: "false" } }, this.line, this.panel);
+    // The page can lock the editor while the box is open (read only, a review lock): focus re-checks it.
+    this.box.addEventListener("focus", () => this.syncEditable());
     this.box.value = String(node.attrs.yaml ?? "");
     this.renderLine();
     editor.on("update", this.onEditorUpdate);
@@ -123,8 +128,7 @@ class FrontmatterView implements NodeView {
     this.panel.hidden = !open;
     this.line.hidden = open;
     this.line.setAttribute("aria-expanded", String(open));
-    this.box.readOnly = !this.editor.isEditable;
-    this.removeButton.hidden = !this.editor.isEditable;
+    this.syncEditable();
     this.box.value = String(this.node.attrs.yaml ?? "");
     this.renderNote();
     if (open) this.box.focus();
@@ -155,10 +159,21 @@ class FrontmatterView implements NodeView {
       .catch(() => undefined);
   }
 
-  /** The box's text becomes the node's YAML, as typed. */
+  /** The box and Remove follow whether the editor takes edits now. */
+  private syncEditable(): void {
+    this.box.readOnly = !this.editor.isEditable;
+    this.removeButton.hidden = !this.editor.isEditable;
+  }
+
+  /** The box's text becomes the node's YAML, as typed. A locked editor takes nothing: the box shows the YAML again. */
   private commit(): void {
     const pos = this.getPos();
-    if (pos === undefined || !this.editor.isEditable) return;
+    if (pos === undefined) return;
+    if (!this.editor.isEditable) {
+      this.box.value = String(this.node.attrs.yaml ?? "");
+      this.syncEditable();
+      return;
+    }
     const yaml = this.box.value.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
     if (yaml === this.node.attrs.yaml) return;
     this.editor.view.dispatch(this.editor.view.state.tr.setNodeMarkup(pos, undefined, { ...this.node.attrs, yaml }));

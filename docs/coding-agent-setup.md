@@ -477,6 +477,7 @@ plan. The short version is the help article `plan-documents`.
 | `planDocument.reviewers`       | 1 to 50 people who can read the agent; default the agent's owner.                                                                                                                                    |
 | `planDocument.finalApproverId` | Optional person who may force an approval.                                                                                                                                                           |
 | `planDocument.onApproved`      | On approval: `notify` (default) posts a notice on the issue; `build` starts the builder on ticket 1, then the chain.                                                                                 |
+| `planDocument.readOnly`        | Default `false`. `true`: each new document of a plan starts [read only](documents.md#read-only): people comment and send threads, the planner revises.                                               |
 | `planDocument.builderAgentId`  | The coding agent started by `build` or `build ticket <t>`; it needs `buildFromPlan`.                                                                                                                 |
 | `buildFromPlan`                | Build only from an approved plan: a run with an issue or `planNumber` is refused while that plan has unapproved documents (`plan_not_approved`). A run with neither is not checked against any plan. |
 

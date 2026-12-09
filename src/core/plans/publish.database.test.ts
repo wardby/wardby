@@ -165,6 +165,24 @@ describe.skipIf(!process.env.DATABASE_URL)("publishing a plan set (database)", (
     expect(await marker(runId)).toBe("published");
   });
 
+  it("planDocument readOnly: the plan's new documents start read only; without it they start editable", async () => {
+    const strict = await makeAgent("coding", {
+      store: "wardby",
+      reviewers: [owner.id],
+      onApproved: "notify",
+      readOnly: true,
+    });
+    const plan = published(
+      await publishPlanFromRun(db, deps, await makeRun(strict, [{ path: "plan.md", content: "# P\n" }])),
+    );
+    const doc = await db.document.findUniqueOrThrow({ where: { id: plan.documents[0].id } });
+    expect(doc.readOnly).toBe(true);
+    const open = published(
+      await publishPlanFromRun(db, deps, await makeRun(await planner(), [{ path: "plan.md", content: "# P\n" }])),
+    );
+    expect((await db.document.findUniqueOrThrow({ where: { id: open.documents[0].id } })).readOnly).toBe(false);
+  });
+
   it("a later run: a changed file is the next version, the same file unchanged, a gone file removed", async () => {
     const agentId = await planner();
     const first = await makeRun(agentId, [

@@ -51,6 +51,7 @@ const setting = (access: "read" | "write") => ({
   finalApproverId: null,
   maxNewPerRun: 5,
   plans: [],
+  readOnly: false,
 });
 
 describe("documentToolDefsFor", () => {
@@ -559,6 +560,34 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     const v1 = await db.documentVersion.findFirstOrThrow({ where: { documentId: out.id, number: 1 } });
     expect(v1).toMatchObject({ via: "agent", runId: "run-create" });
     expect(await call("doc_create", { title: "   ", markdown: "x" })).toMatchObject({ error: "invalid_arguments" });
+  });
+
+  it("doc_create readOnly: the setting's default, the argument wins, and the agent still publishes to it", async () => {
+    const plain = await call("doc_create", { title: "Plain", markdown: "# P" }, "run-ro");
+    expect((await db.document.findUniqueOrThrow({ where: { id: plain.id } })).readOnly).toBe(false);
+    const asked = await call("doc_create", { title: "Asked", markdown: "# A", readOnly: true }, "run-ro");
+    expect((await db.document.findUniqueOrThrow({ where: { id: asked.id } })).readOnly).toBe(true);
+    // Read only keeps people off the page, never the agent.
+    const v2 = await call(
+      "doc_publish_version",
+      { documentId: asked.id, baseNumber: 1, markdown: "# A\n\nv2" },
+      "run-ro",
+    );
+    expect(v2.number).toBe(2);
+    expect((await call("doc_get", { documentId: asked.id })).readOnly).toBe(true);
+    const listed = await call("doc_list", {});
+    expect(listed.documents.find((d: { id: string }) => d.id === asked.id).readOnly).toBe(true);
+    // The agent's documentTools readOnly is the default; an explicit false wins over it.
+    const stored = (await db.agent.findUniqueOrThrow({ where: { id: W } })).documentTools as object;
+    await db.agent.update({ where: { id: W }, data: { documentTools: { ...stored, readOnly: true } } });
+    try {
+      const byDefault = await call("doc_create", { title: "Default", markdown: "# D" }, "run-ro2");
+      expect((await db.document.findUniqueOrThrow({ where: { id: byDefault.id } })).readOnly).toBe(true);
+      const overridden = await call("doc_create", { title: "Editable", markdown: "# E", readOnly: false }, "run-ro2");
+      expect((await db.document.findUniqueOrThrow({ where: { id: overridden.id } })).readOnly).toBe(false);
+    } finally {
+      await db.agent.update({ where: { id: W }, data: { documentTools: stored } });
+    }
   });
 
   it("doc_create with set and option: one set per run and name; a person's choice approves one and rejects the rest", async () => {

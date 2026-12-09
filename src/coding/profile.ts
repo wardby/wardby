@@ -244,6 +244,8 @@ export const PlanDocumentSchema = z
     finalApproverId: z.string().min(1).max(200).optional(),
     onApproved: z.enum(["notify", "build"]).default("notify"),
     builderAgentId: z.string().min(1).max(200).optional(),
+    /** New plan documents start read only: people cannot edit them on the page (the planner still revises). */
+    readOnly: z.boolean().optional(),
   })
   .strict()
   .superRefine((value, ctx) => {

@@ -17,6 +17,8 @@ export interface ListedDocument {
   updatedAt: Date;
   latestVersion: number;
   reviewState: ReviewState;
+  /** People may not edit it on the page (setReadOnly). */
+  readOnly: boolean;
 }
 
 export interface AgentListedDocument extends ListedDocument {
@@ -37,6 +39,7 @@ const LISTED_SELECT = {
   path: true,
   updatedAt: true,
   reviewState: true,
+  readOnly: true,
   currentVersion: { select: { number: true } },
 } satisfies Prisma.DocumentSelect;
 
@@ -53,6 +56,7 @@ function toListed(d: Prisma.DocumentGetPayload<{ select: typeof LISTED_SELECT }>
     updatedAt: d.updatedAt,
     latestVersion: d.currentVersion?.number ?? 0,
     reviewState: isReviewState(d.reviewState) ? d.reviewState : "draft",
+    readOnly: d.readOnly,
   };
 }
 

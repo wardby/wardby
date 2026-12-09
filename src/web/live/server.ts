@@ -154,11 +154,23 @@ export function createLiveServer(deps: LiveServerDeps): LiveServer {
     return !d || isLocked(d.reviewState);
   };
 
-  /** Read-only for each connection: by its access, or for everyone while the document is locked. */
+  /**
+   * Whether people may not type: locked, or switched read only (setReadOnly). Read only stops only typing: the live
+   * copy still saves the edits made before it, and agents' versions still merge in.
+   */
+  const noTyping = async (documentId: string): Promise<boolean> => {
+    const d = await db.document.findUnique({
+      where: { id: documentId },
+      select: { reviewState: true, readOnly: true },
+    });
+    return !d || d.readOnly || isLocked(d.reviewState);
+  };
+
+  /** Read-only for each connection: by its access, or for everyone while the document is locked or read only. */
   const applyLock = async (documentId: string): Promise<void> => {
     const doc = hocuspocus.documents.get(documentId);
     if (!doc) return;
-    const isLockedNow = await locked(documentId);
+    const isLockedNow = await noTyping(documentId);
     for (const c of doc.getConnections()) c.readOnly = isLockedNow || (c.context as LiveContext).readOnly;
   };
 
@@ -216,7 +228,7 @@ export function createLiveServer(deps: LiveServerDeps): LiveServer {
         const epoch = loaded.get(documentName)?.epoch ?? (await loadLiveState(db, documentName))?.epoch;
         if (sent.epoch !== epoch) throw refusal("live_state_stale");
       }
-      connectionConfig.readOnly = context.readOnly || (await locked(documentName));
+      connectionConfig.readOnly = context.readOnly || (await noTyping(documentName));
     },
 
     async onLoadDocument({ document, documentName }) {

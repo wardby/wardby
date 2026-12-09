@@ -101,11 +101,15 @@ export interface ReviewCan {
   choose: boolean;
   archive: boolean;
   unarchive: boolean;
+  /** Switch read only on or off (setReadOnly): a member with write. */
+  setReadOnly: boolean;
 }
 
 export interface ReviewView {
   documentId: string;
   state: ReviewState;
+  /** People may not edit it on the page (agents and MCP still publish); the review lock still applies on top. */
+  readOnly: boolean;
   currentVersion: number;
   progress: { approved: number; total: number };
   reviewers: ReviewerView[];
@@ -198,6 +202,7 @@ async function readReview(tx: Tx, documentId: string) {
       agentId: true,
       reviewState: true,
       reviewStateBeforeArchive: true,
+      readOnly: true,
       finalApproverId: true,
       // Set placement, for Reject (rejectDocument and the view's can.reject read it in the same snapshot).
       planSetId: true,
@@ -882,6 +887,49 @@ export async function setArchived(
   return getReviewView(db, input.documentId, input.viewer, input.cipher);
 }
 
+/**
+ * Switches read only on or off: while on, people cannot edit the document on the page (the page's saves and restores
+ * are refused with document_read_only, and live connections take no edits); agents and MCP still publish. A member
+ * with write access; never an agent or a guest. Recorded as a review event (read_only_on / read_only_off) that routes
+ * nothing; open pages hear it through the review event. Setting the value it already has changes nothing.
+ */
+export async function setReadOnly(
+  db: PrismaClient,
+  input: { documentId: string; viewer: Viewer; readOnly: boolean; cipher?: Cipher },
+): Promise<ReviewView> {
+  if (input.viewer.kind === "agent") return denyAgent(db, input.documentId, input.viewer);
+  await requireDocumentAccess(db, input.documentId, input.viewer, "write");
+  if (input.viewer.kind !== "principal") throw new Error("document_access_denied");
+  let changed = false;
+  await inReviewTx(db, async (tx) => {
+    await requireDocumentAccess(tx, input.documentId, input.viewer, "write");
+    changed = false;
+    const { doc, rule, lastEventAt } = await readReview(tx, input.documentId);
+    if (doc.readOnly === input.readOnly) return;
+    changed = true;
+    const state: ReviewState = isReviewState(doc.reviewState) ? doc.reviewState : "draft";
+    await record(tx, {
+      documentId: doc.id,
+      viewer: input.viewer,
+      kind: input.readOnly ? "read_only_on" : "read_only_off",
+      from: state,
+      to: state,
+      versionNumber: rule.currentVersion,
+      at: await actionTime(tx, lastEventAt),
+      extra: { readOnly: input.readOnly },
+    });
+  });
+  if (changed) await notifyDocumentChange(db, input.documentId, "review");
+  return getReviewView(db, input.documentId, input.viewer, input.cipher);
+}
+
+/** Refuses a person's page edit (the page's save and restore routes) while the document is read only. */
+export async function assertPageEditable(db: Pick<PrismaClient, "document">, documentId: string): Promise<void> {
+  const row = await db.document.findUnique({ where: { id: documentId }, select: { readOnly: true } });
+  if (!row) throw new Error("document_not_found");
+  if (row.readOnly) throw new Error("document_read_only");
+}
+
 /** In publishVersion's transaction, before the version is written: refuses an approved or archived document. */
 export async function assertNotLocked(tx: Tx, documentId: string): Promise<void> {
   const row = await tx.document.findUnique({ where: { id: documentId }, select: { reviewState: true } });
@@ -1176,6 +1224,7 @@ export async function getReviewView(
   return {
     documentId,
     state,
+    readOnly: doc.readOnly,
     currentVersion: rule.currentVersion,
     progress: { approved: approvedCount(rule), total: reviewers.length },
     reviewers: reviewerViews,
@@ -1212,6 +1261,7 @@ export async function getReviewView(
       choose: canReject && (state === "approved" || canReview),
       archive: owner && state !== "archived",
       unarchive: owner && state === "archived",
+      setReadOnly: principalId !== null && atLeast("document", access, "write"),
     },
   };
 }

@@ -118,6 +118,40 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await context.close();
   }, 60_000);
 
+  it("read only switched on with the YAML open: the box, Remove, the --- button and task boxes take no edits", async () => {
+    const md = "---\ntitle: Locked\nstatus: draft\n---\n\n# Locked\n\n- [ ] Ship it\n";
+    const d = await server.design({ title: "Locked", kind: "document", markdown: md, access: "owner" });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await context.addCookies([d.cookie]);
+    const page = await context.newPage();
+    await page.goto(`${server.origin}/d/${d.documentId}`);
+    const line = page.locator(".fm-line");
+    await expect.poll(() => line.count(), { timeout: 30_000 }).toBe(1);
+    await line.click();
+    const box = page.locator(".fm-yaml");
+    expect(await box.evaluate((b) => (b as unknown as { readOnly: boolean }).readOnly)).toBe(false);
+    await page.locator(".ro-slot").getByRole("switch", { name: "Read only" }).click();
+    await expect.poll(() => page.locator(".save").textContent()).toBe("Read only");
+    // The box was open when the lock came: it now takes nothing, and Remove is gone.
+    await box.focus();
+    await page.keyboard.type("x: 1");
+    expect(await box.inputValue()).toBe("title: Locked\nstatus: draft");
+    expect(await box.evaluate((b) => (b as unknown as { readOnly: boolean }).readOnly)).toBe(true);
+    expect(await page.locator(".fm-remove").isVisible()).toBe(false);
+    // The toolbar (with its --- button) is hidden; a task box does not tick.
+    expect(await page.locator(".toolbar").isVisible()).toBe(false);
+    const task = page.getByRole("checkbox", { name: "Task: Ship it", exact: true });
+    await task.click({ force: true });
+    expect(await task.isChecked()).toBe(false);
+    await page.waitForTimeout(1500);
+    const latest = await server.db.documentVersion.findFirst({
+      where: { documentId: d.documentId },
+      orderBy: { number: "desc" },
+    });
+    expect(latest?.number).toBe(1);
+    await context.close();
+  }, 60_000);
+
   it("shows a reader on a view link the line and the YAML, read-only", async () => {
     const d = await server.design({ title: "Shared", kind: "document", markdown: DOC, access: "write", share: "view" });
     const context = await browser.newContext();

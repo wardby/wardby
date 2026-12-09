@@ -206,6 +206,27 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       );
     });
 
+    it("create_document readOnly and set_document_read_only: people are kept off the page, publish_version is not", async () => {
+      const call = await connect(owner);
+      const created = await call("create_document", { title: "Stable", markdown: "# Stable", readOnly: true });
+      const docId = created.json.documentId as string;
+      const got = await call("get_document", { documentId: docId, omitContent: true });
+      expect(got.json.readOnly).toBe(true);
+      const listed = await call("list_documents", { ownedOnly: true });
+      expect(listed.json.documents.find((d: any) => d.documentId === docId).readOnly).toBe(true);
+      // Read only stops the page, never MCP.
+      const published = await call("publish_version", { documentId: docId, baseNumber: 1, markdown: "# Stable\n\nv2" });
+      expect(published.json.number).toBe(2);
+      const off = await call("set_document_read_only", { documentId: docId, readOnly: false });
+      expect(off.json).toMatchObject({ readOnly: false, reviewState: "draft" });
+      expect((await call("get_document", { documentId: docId, omitContent: true })).json.readOnly).toBe(false);
+      const plain = await call("create_document", { title: "Plain", markdown: "x" });
+      expect((await call("get_document", { documentId: plain.json.documentId, omitContent: true })).json.readOnly).toBe(
+        false,
+      );
+      expect((await call("set_document_read_only", { documentId: docId })).text).toMatch(/invalid|readOnly/i);
+    });
+
     it("get_document paths reads only some files of a design and still lists every file", async () => {
       const call = await connect(owner);
       const docId = (await call("create_document", { kind: "design", title: "Paths", files: coffeeFiles() })).json

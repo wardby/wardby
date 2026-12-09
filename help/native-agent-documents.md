@@ -39,6 +39,9 @@ Set it with `update_agent` (or `create_agent`) on a native agent you own:
   other reviewers with `update_agent`.
 - `finalApproverId`: optional; the person who may force an approval.
 - `maxNewPerRun`: 1 to 20 new documents per run; the default is 5.
+- `readOnly`: `true` makes the documents the agent creates start
+  read only (help article `read-only-documents`): people comment and send threads, the
+  agent revises. `doc_create` `readOnly` wins for one document.
 - `plans`: up to 20 planner agents (agents with `planDocument`) whose plan
   documents this agent may read and comment on. You need `execute` on each.
 

@@ -32,6 +32,8 @@ export const EVENT_LABEL: Record<string, string> = {
   reopened: "reopened for review",
   archived: "archived",
   unarchived: "unarchived",
+  read_only_on: "made it read only",
+  read_only_off: "made it editable",
 };
 
 export function bannerText(r: ReviewPayload): string {
@@ -194,8 +196,15 @@ export function lockBannerText(i: {
   version: number;
   canAct: boolean;
   agentName: string | null;
-}): { text: string; action: { kind: "reopen" | "unarchive"; label: string; after: string } | null } | null {
-  if (!isLockedState(i.state)) return null;
+  /** Read only (people may not edit it here); the review lock's wording wins when both apply. */
+  readOnly?: boolean;
+  /** Whether the viewer may turn read only off. */
+  canSetReadOnly?: boolean;
+}): {
+  text: string;
+  action: { kind: "reopen" | "unarchive" | "editable"; label: string; after: string } | null;
+} | null {
+  if (!isLockedState(i.state)) return i.readOnly ? readOnlyBannerText(i.agentName, i.canSetReadOnly === true) : null;
   const head = `${STATE_LABEL[i.state]} (v${i.version})`;
   const archived = i.state === "archived";
   if (!i.canAct)
@@ -210,6 +219,33 @@ export function lockBannerText(i: {
       : { kind: "reopen", label: "Reopen for review", after: " to make changes." },
   };
 }
+
+/** The banner of a read-only page: why it can't be typed in, how to change it, and the switch back. */
+export function readOnlyBannerText(
+  agentName: string | null,
+  canSetReadOnly: boolean,
+): { text: string; action: { kind: "editable"; label: string; after: string } | null } {
+  return {
+    text: agentName
+      ? `Read only for people: comment here, then send the threads to ${agentName} to make the edits.`
+      : "Read only for people: comment here, and agents make the edits.",
+    action: canSetReadOnly ? { kind: "editable", label: "Make editable", after: "" } : null,
+  };
+}
+
+/** The save state of a page that takes no edits: the review lock's state, or read only. */
+export function lockedSaveWord(state: ReviewState, readOnly: boolean): string {
+  return isLockedState(state) || !readOnly ? `Read only: ${state}` : "Read only";
+}
+
+/** The Read only switch (review-ui.ts): at the right of the editing row, and on the Review tab. */
+export const READ_ONLY_SWITCH = {
+  label: "Read only",
+  onTitle: "Read only: people can't edit it here; agents can. Click to make it editable.",
+  offTitle: "Make it read only: people can't edit it here, agents still can.",
+  explainOn: "On: nobody can type on this page. Comments, review and agents still work.",
+  explainOff: "When on, people can't type on this page; comments, review and agents still work.",
+} as const;
 
 /** The reviewer picker's wording (review-ui.ts). */
 export const PICKER = {

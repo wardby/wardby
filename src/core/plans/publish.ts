@@ -541,6 +541,8 @@ async function publishSet(
         ...(content.format === "markdown" ? { markdown: content.markdown } : { files: content.files }),
         agentId,
         via: "agent",
+        // The plan's default: people review and comment, the planner revises.
+        readOnly: setting.readOnly === true,
         ...(repositoryPath
           ? { repository: coding.repository, path: joinPlanPath(repositoryPath, doc.path), baseRef: coding.headRef }
           : {}),

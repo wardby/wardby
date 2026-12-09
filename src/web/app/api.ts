@@ -126,6 +126,8 @@ export interface ReviewEventPayload {
 
 export interface ReviewPayload {
   state: ReviewState;
+  /** People may not edit it on the page (agents and MCP still publish). Older servers leave it out. */
+  readOnly?: boolean;
   currentVersion: number;
   progress: { approved: number; total: number };
   reviewers: ReviewerPayload[];
@@ -154,6 +156,8 @@ export interface ReviewPayload {
     choose?: boolean;
     archive: boolean;
     unarchive: boolean;
+    /** Switch read only on or off. Older servers leave it out: no switch. */
+    setReadOnly?: boolean;
   };
 }
 
@@ -165,7 +169,8 @@ export type ReviewAction =
   | { action: "reject"; note: string }
   | { action: "choose"; versionNumber: number; reject: string[]; note?: string }
   | { action: "reopen" }
-  | { action: "archive"; archived: boolean };
+  | { action: "archive"; archived: boolean }
+  | { action: "read_only"; readOnly: boolean };
 
 /** The current version: a document's Markdown, or a design's board files, by `format`. */
 export type PayloadVersion = { number: number; createdAt: string; warnings?: VersionWarning[] } & (
@@ -459,6 +464,8 @@ const MESSAGES: Record<string, string> = {
   export_not_found: "That export is no longer available. Try again.",
   document_locked:
     "This document is approved, rejected or archived, so it can't be changed. Reopen it for review first.",
+  document_read_only:
+    "This document is read only, so it can't be edited here. Comment and send the threads to the agent, or turn read only off.",
   document_review_forbidden: "You can't do that in this review.",
   document_reject_not_plan_document: "Only a document of a plan can be rejected, and never its plan.md.",
   document_choice_not_alternative:

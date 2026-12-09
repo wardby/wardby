@@ -24,6 +24,8 @@ import {
   planAlternatives,
   ASK_TO_REOPEN,
   lockBannerText,
+  lockedSaveWord,
+  readOnlyBannerText,
 } from "./review-model.js";
 
 const rv = (over: Partial<ReviewerPayload>): ReviewerPayload => ({
@@ -388,6 +390,35 @@ describe("native sets", () => {
       "You chose concept-b. Rejected: concept-a. Still waiting: concept-c.",
     );
     expect(choiceResult(base)).toBe("You chose concept-b. Rejected: concept-a. The plan is ready to build.");
+  });
+});
+
+describe("read only wording", () => {
+  it("a read-only document that is not review-locked: why, how to change it, and Make editable for a writer", () => {
+    const b = lockBannerText({
+      state: "in_review",
+      version: 3,
+      canAct: true,
+      agentName: "Doc writer",
+      readOnly: true,
+      canSetReadOnly: true,
+    });
+    expect(b).toEqual({
+      text: "Read only for people: comment here, then send the threads to Doc writer to make the edits.",
+      action: { kind: "editable", label: "Make editable", after: "" },
+    });
+    expect(
+      lockBannerText({ state: "draft", version: 1, canAct: false, agentName: null, readOnly: true })?.action,
+    ).toBeNull();
+    expect(readOnlyBannerText(null, false).text).toBe("Read only for people: comment here, and agents make the edits.");
+  });
+
+  it("the review lock's wording wins over read only", () => {
+    const b = lockBannerText({ state: "approved", version: 5, canAct: true, agentName: null, readOnly: true });
+    expect(b?.action?.kind).toBe("reopen");
+    expect(lockedSaveWord("approved", true)).toBe("Read only: approved");
+    expect(lockedSaveWord("draft", true)).toBe("Read only");
+    expect(lockedSaveWord("archived", false)).toBe("Read only: archived");
   });
 });
 
