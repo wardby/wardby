@@ -555,7 +555,8 @@ a.c-link:hover .c-title {
 .dlg-what {
   font-weight: 600;
 }
-.dlg-form input {
+.dlg-form input,
+.dlg-form select {
   font: inherit;
   color: inherit;
   background: var(--bg);
@@ -565,6 +566,14 @@ a.c-link:hover .c-title {
 }
 .dlg-hint {
   font-size: 0.8rem;
+}
+.dlg-link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.dlg-link:empty {
+  display: none;
 }
 .dlg-error {
   color: var(--bad);

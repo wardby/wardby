@@ -390,7 +390,7 @@ export async function requireWorkWrite(db: PrismaClient, target: WorkTarget, who
 }
 
 /** Live agents `viewer` can read: owned by anyone they act for, or granted at least read (list_agents' rule). */
-async function readableAgentWhere(db: PrismaClient, viewer: WorkViewer): Promise<Prisma.AgentWhereInput> {
+export async function readableAgentWhere(db: PrismaClient, viewer: WorkViewer): Promise<Prisma.AgentWhereInput> {
   const granted = await grantedIds(db, "agent", viewer.actsFor, "read");
   return { ...LIVE_AGENT, OR: [ownedByWhere(viewer.actsFor), { id: { in: granted } }] };
 }
