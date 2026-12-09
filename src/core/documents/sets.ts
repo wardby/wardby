@@ -87,6 +87,27 @@ export async function ensureNamedSet(
 }
 
 /**
+ * The set a person names over MCP (create_document or add_to_set): the owner's set with that name, created on first
+ * use with no agent, no run and the router the caller chose (or none). Runs inside the caller's transaction:
+ * concurrent first uses agree on one set (ON CONFLICT DO NOTHING keeps the transaction usable). `created` is true
+ * for the call that made it.
+ */
+export async function ensureOwnedSetIn(
+  tx: Tx,
+  input: { ownerId: string; name: string; routerAgentId: string | null },
+): Promise<{ id: string; created: boolean }> {
+  const made = await tx.documentSet.createMany({
+    data: [{ ownerId: input.ownerId, name: input.name, ownedName: input.name, routerAgentId: input.routerAgentId }],
+    skipDuplicates: true,
+  });
+  const row = await tx.documentSet.findUniqueOrThrow({
+    where: { ownerId_ownedName: { ownerId: input.ownerId, ownedName: input.name } },
+    select: { id: true },
+  });
+  return { id: row.id, created: made.count === 1 };
+}
+
+/**
  * A plan set's shared set (unnamed), with the router of the planner run's tree; call it with the PlanSet create. It
  * runs inside the caller's transaction, so the caller links it to its issue after the commit (work/issue-links.ts
  * linkPlanSet).

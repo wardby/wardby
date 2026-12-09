@@ -175,7 +175,8 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     set
       ? {
           routerAgentId: set.routerAgentId,
-          writerAgentId: set.agentId,
+          // A set a person started over MCP has no writer of its own: the acting document's writer's router applies.
+          writerAgentId: set.agentId ?? doc.agentId,
           ownerId: set.ownerId,
           recordedByRunId: set.createdByRunId,
         }

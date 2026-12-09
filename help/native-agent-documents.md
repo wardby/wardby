@@ -105,6 +105,11 @@ An agent that writes one document of a set reads its other documents, and
 `option`, `reviewState` and `pagePath`. See
 [Document review](document-review.md#sets-made-by-native-agents).
 
+A person working from an MCP client groups documents the same way with
+`create_document` `set`, `add_to_set` and `remove_from_set`. Their set names are
+unique per owner rather than per run, so to add to an agent's set they give its
+id. See the help article `document-sets`.
+
 `doc_list`, `doc_get` and `doc_create` return each document's `pagePath`
 (`/d/<id>`). An agent links one document to another with it, as
 `[Wireframes](/d/<id>)`, so a link works on whatever host serves Wardby.
