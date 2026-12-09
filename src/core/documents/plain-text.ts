@@ -1,3 +1,5 @@
+import { splitFrontmatter } from "./frontmatter.js";
+
 /**
  * The one plain-text form used to anchor comments: blocks (lines) joined with "\n", inline
  * formatting markers removed, heading hashes, list bullets/numbers and blockquote markers
@@ -7,10 +9,11 @@
  * delimiter row and outer pipes are not text), horizontal rules and setext underlines are not
  * text, the HTML entities &amp; &lt; &gt; &quot; &#39; and numeric references are decoded, a
  * trailing backslash before a new line is a line break, autolinks (<https://…>) lose their angle
- * brackets, and raw HTML is kept as literal text.
+ * brackets, and raw HTML is kept as literal text. Leading YAML frontmatter (frontmatter.ts) is not text: the
+ * editor shows it as metadata, not as part of the document's text.
  */
 export function markdownToPlainText(markdown: string): string {
-  const lines = markdown.split(/\r?\n/);
+  const lines = (splitFrontmatter(markdown)?.body ?? markdown).split(/\r?\n/);
   const blocks: string[] = [];
   const push = (text: string) => {
     const collapsed = text.replace(/\s+/g, " ").trim();
