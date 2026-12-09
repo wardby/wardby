@@ -53,8 +53,8 @@ directory.
   or one it does not know, stays plain (it never guesses). A ` ```diff ` block (unified
   diff: `+` and `-` lines, `@@` hunk headers) shows each added line on a green
   band and each removed line on a red one, across the whole block, so a
-  proposed change reads at a glance. Highlighting changes
-  only the screen: the Markdown, MCP tools and PDF exports see the same plain
+  proposed change reads at a glance. A PDF export colours code the same way
+  (in the light-mode colours); the Markdown and the MCP tools keep the plain
   code block.
 - Send open threads to a coding agent that edits a file (or, for a design, a
   directory) in a repository.
@@ -1438,7 +1438,8 @@ tries three things in order:
 | `pdf`        | a design or Markdown | All boards of a design, or a paginated A4 PDF of a Markdown document | yes                |
 
 A Markdown document exports as PDF only (`export_format_unsupported` otherwise). A
-Markdown PDF shows a [diagram](#diagrams) as its source in a code block.
+Markdown PDF shows a [diagram](#diagrams) as its source in a code block, and
+highlights code blocks as the page does, diff bands included.
 Both kinds have an Export menu on the page, and a document page has **Export
 PDF**. An export covers the current version, or the one you ask for
 (`versionNumber`). A Markdown PDF leaves out images that are not embedded as
