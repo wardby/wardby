@@ -10,6 +10,17 @@ describe("markdownToPlainText", () => {
   it("removes list bullets, numbers and blockquote markers", () => {
     expect(markdownToPlainText("- one\n* two\n1. three\n2) four\n> quoted")).toBe("one\ntwo\nthree\nfour\nquoted");
   });
+  it("drops a bulleted task item's checkbox, as the editor shows it", () => {
+    expect(markdownToPlainText("- [ ] todo\n- [x] done\n* [X] big\n  + [ ] nested\n> - [ ] quoted")).toBe(
+      "todo\ndone\nbig\nnested\nquoted",
+    );
+    // The editor's empty item ("- [ ] ") is no text.
+    expect(markdownToPlainText("- [ ] \n- [x] b")).toBe("b");
+    // Not a checkbox for the editor: a numbered item, a marker with nothing after it, brackets mid-line.
+    expect(markdownToPlainText("1. [ ] one\n- [ ]\n- see [x] here\n[x] alone")).toBe(
+      "[ ] one\n[ ]\nsee [x] here\n[x] alone",
+    );
+  });
   it("collapses whitespace within a block and skips blank lines", () => {
     expect(markdownToPlainText("a   b\t c\n\n\n  d  ")).toBe("a b c\nd");
   });
