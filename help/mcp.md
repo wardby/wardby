@@ -87,8 +87,9 @@ Review tools: `submit_for_review`, `review_document`, `force_approve_document`, 
 
 `export_document` (scope `documents:read`) exports a design as `board-html`
 (one board), `prototype` (one HTML file with a board switcher), `png` (one
-board) or `pdf` (all boards); a Markdown document exports as `pdf` only. HTML
-comes back in `fileText`, wrapped as untrusted tool output; PNG is an image
+board) or `pdf` (all boards); a Markdown document exports as `pdf` or
+`markdown` (the stored text, frontmatter included). HTML and Markdown
+come back in `fileText`, wrapped as untrusted tool output; PNG is an image
 item and PDF an embedded resource. A PNG or PDF still running after 150 seconds
 returns `{ "exportId": "...", "status": "running" }`; call again with the same
 arguments plus `exportId` to keep waiting for it.

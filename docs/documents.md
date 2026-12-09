@@ -7,7 +7,7 @@ driven by MCP tools. Share one with people (grants), with anyone holding a link
 (share links and guests), or with a coding agent that edits it from comments.
 Available in 0.10.0 and later.
 
-Exports (HTML, PNG, PDF) cover both kinds. There is no comparing two arbitrary
+Exports (HTML, PNG, PDF, Markdown) cover both kinds. There is no comparing two arbitrary
 versions, and no way to create a design from the browser: create one with
 `create_document` (`kind: "design"`), from files or imported from a repository
 directory.
@@ -77,7 +77,8 @@ directory.
   and the document card in Claude show it as one small line of properties.
 - Send open threads to a coding agent that edits a file (or, for a design, a
   directory) in a repository.
-- Export a design as HTML, PNG or PDF and a Markdown document as PDF.
+- Export a design as HTML, PNG or PDF and a Markdown document as PDF or as its
+  Markdown (`.md`).
 
 ## Tools
 
@@ -107,7 +108,7 @@ directory.
 | `set_document_read_only`                                     | `documents:write` | Turn [read only](#read-only) on or off for a document you can write (`readOnly`)                                                                                                                                            |
 | `wait_for_review`                                            | `documents:read`  | Wait for a state change, a comment by someone else, or a timeout (default 300 s, max 600 s)                                                                                                                                 |
 | `request_work`                                               | `runs:trigger`    | Ask for work in plain words: ranks the routers you can run and the exposed tools you can call (`tools`), or starts a router (`router`) with your request                                                                    |
-| `export_document`                                            | `documents:read`  | Export a design (board HTML, prototype HTML, PNG, PDF) or a document as PDF                                                                                                                                                 |
+| `export_document`                                            | `documents:read`  | Export a design (board HTML, prototype HTML, PNG, PDF) or a document as PDF or Markdown                                                                                                                                     |
 | `list_work`                                                  | `documents:read`  | The work index as rows (`tab`, `issue`, `agentId`, `repository`, `q`); see Work index                                                                                                                                       |
 | `list_projects`                                              | `documents:read`  | Open projects, or finished ones with `done: true`                                                                                                                                                                           |
 | `get_project`                                                | `documents:read`  | One project (`issue` or `work`): strip, sets, child tickets                                                                                                                                                                 |
@@ -1570,23 +1571,30 @@ tries three things in order:
 | `prototype`  | a design             | One HTML file with a board switcher and working links between boards | no                 |
 | `png`        | a design             | One board as an image (`board` required)                             | yes                |
 | `pdf`        | a design or Markdown | All boards of a design, or a paginated A4 PDF of a Markdown document | yes                |
+| `markdown`   | a Markdown document  | The stored Markdown as `<title>.md`, frontmatter included            | no                 |
 
-A Markdown document exports as PDF only (`export_format_unsupported` otherwise). A
-Markdown PDF shows a [diagram](#diagrams) as its source in a code block, and
+A Markdown document exports as PDF or Markdown (`export_format_unsupported`
+otherwise). The Markdown file is exactly the stored text of that version,
+YAML frontmatter included, with nothing rendered or rewritten, sent as
+`text/markdown; charset=utf-8`; anyone who can read the document can download
+it, read-only readers and share-link readers included. A Markdown PDF shows a [diagram](#diagrams) as its source in a code block, and
 highlights code blocks as the page does, diff bands included. It shows leading
 YAML frontmatter as one small line of properties (YAML that does not parse
 prints as written).
-Both kinds have an Export menu on the page, and a document page has **Export
-PDF**. An export covers the current version, or the one you ask for
-(`versionNumber`). A Markdown PDF leaves out images that are not embedded as
+Both kinds have an **Export** menu in the page's top bar: on a document page it
+offers **PDF** and **Markdown (.md)**. PDF (and a design's PNG and PDF) stays
+listed on a server with no renderer; choosing it then says export isn't set up,
+without sending a request. While an older version is open from History, the
+menu exports that version. An export covers the current version, or the one you
+ask for (`versionNumber`). A Markdown PDF leaves out images that are not embedded as
 `data:` URLs.
 
-Page API: `GET /d/api/<id>/export?format=board-html|prototype&board=&version=`
+Page API: `GET /d/api/<id>/export?format=board-html|prototype|markdown&board=&version=`
 (share-readable) and, for PNG and PDF, `POST /d/api/<id>/exports` with
 `{ format, board?, versionNumber? }` (answers 202 with `exportId`), then
 `GET /d/api/exports/<exportId>` for the status and `.../file` for the bytes.
 Over MCP, `export_document` does the same and waits up to 150 seconds for PNG
-and PDF (image and embedded-resource results); HTML comes back as `fileText`,
+and PDF (image and embedded-resource results); HTML and Markdown come back as `fileText`,
 wrapped as untrusted tool output. A PNG or PDF export still running after 150
 seconds (for example while the renderer wakes on a cold node) returns
 `{ "exportId": "...", "status": "running" }` instead; call `export_document`
@@ -1596,8 +1604,8 @@ without starting another.
 HTML files carry no script except the prototype's switcher, which the file's
 own Content-Security-Policy allows by hash; boards sit in sandboxed frames (see
 [Security](#security)). A rendered export is kept for one hour and can be read
-only by whoever asked for it. Anonymous share-link readers can download HTML
-exports but need to sign in or register as a guest to ask for PNG or PDF
+only by whoever asked for it. Anonymous share-link readers can download HTML and
+Markdown exports but need to sign in or register as a guest to ask for PNG or PDF
 (`export_sign_in_required`). The stored content was redacted against the linked
 agent's secret values when it was written, so exports hold none.
 
