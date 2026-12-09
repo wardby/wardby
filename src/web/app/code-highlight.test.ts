@@ -32,6 +32,14 @@ describe("code highlighting", () => {
     editor.destroy();
   });
 
+  it("marks each added and removed line of a diff, without its newline", () => {
+    const { editor, tokens } = editorWith(block("diff", "@@ -1,2 +1,2 @@\n keep\n-old line\n+new line"));
+    expect(tokens(0, "hljs-deletion")).toEqual(["-old line"]);
+    expect(tokens(0, "hljs-addition")).toEqual(["+new line"]);
+    expect(tokens(0, "hljs-meta")).toEqual(["@@ -1,2 +1,2 @@"]);
+    editor.destroy();
+  });
+
   it("leaves a block plain when its language is missing or unknown: no guessing", () => {
     const { editor, pres } = editorWith(
       block(null, "const x = 1; // looks like code"),

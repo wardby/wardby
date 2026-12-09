@@ -15,10 +15,14 @@ const top3 = (query: string) =>
     .map((r) => r.page.id);
 
 describe("code highlighting in the documents help article", () => {
-  it.each(["syntax highlighting", "code highlighting", "code block colours", "code blocks"])(
-    "finds it for %s",
-    (query) => {
-      expect(top3(query)).toContain("documents");
-    },
-  );
+  it.each([
+    "syntax highlighting",
+    "code highlighting",
+    "code block colours",
+    "code blocks",
+    "visual diff",
+    "diff block",
+  ])("finds it for %s", (query) => {
+    expect(top3(query)).toContain("documents");
+  });
 });

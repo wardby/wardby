@@ -24,8 +24,17 @@ const MARKDOWN = [
 ].join("\n");
 
 /** What the first and second code blocks show: their keyword and string colours, and any highlighted token. */
-async function blocks(page: Page) {
-  return page.evaluate(`(() => {
+type Blocks = {
+  count: number;
+  keyword: string | null;
+  keywordColour: string | null;
+  stringColour: string | null;
+  plainColour: string | null;
+  secondHighlighted: boolean;
+};
+
+async function blocks(page: Page): Promise<Blocks> {
+  return page.evaluate<Blocks>(`(() => {
     const pres = [...document.querySelectorAll(".editor .ProseMirror pre")];
     const colour = (el) => (el ? getComputedStyle(el).color : null);
     return {
@@ -75,6 +84,48 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(new Set([seen.keywordColour, seen.stringColour, seen.plainColour]).size).toBe(3);
       expect(seen.secondHighlighted).toBe(false);
       expect(violations).toEqual([]);
+      await context.close();
+    }, 60_000);
+
+    it("shows a diff's added and removed lines as bands across the whole block, and a typed line gets one", async () => {
+      const markdown = "# Diff\n\n```diff\n@@ -1,2 +1,2 @@\n keep\n-old line\n+new line\n```\n";
+      const d = await server.design({ title: "Diff", kind: "document", markdown, access: "write" });
+      const context = await browser.newContext();
+      await context.addCookies([d.cookie]);
+      const page = await context.newPage();
+      await page.goto(`${server.origin}/d/${d.documentId}`);
+      const bands = () =>
+        page.evaluate<{ text: string; kind: string; full: boolean; background: string }[]>(`(() => {
+          const pre = document.querySelector(".editor .ProseMirror pre");
+          const width = pre.getBoundingClientRect().width;
+          return [...pre.querySelectorAll(".hljs-addition, .hljs-deletion")].map((el) => ({
+            text: el.textContent,
+            kind: el.classList.contains("hljs-addition") ? "added" : "removed",
+            full: Math.abs(el.getBoundingClientRect().width - width) < 2,
+            background: getComputedStyle(el).backgroundColor,
+          }));
+        })()`);
+      await expect.poll(async () => (await bands()).length, { timeout: 30_000 }).toBe(2);
+      const [removed, added] = await bands();
+      expect([removed.kind, removed.text, removed.full]).toEqual(["removed", "-old line", true]);
+      expect([added.kind, added.text, added.full]).toEqual(["added", "+new line", true]);
+      expect(removed.background).not.toBe(added.background);
+      expect(removed.background).not.toBe("rgba(0, 0, 0, 0)");
+      // Type a new added line at the end of the last one.
+      await expect.poll(() => page.locator(".editor .ProseMirror").getAttribute("contenteditable")).toBe("true");
+      await page.locator(".editor .ProseMirror .hljs-addition").click();
+      await page.keyboard.press("End");
+      await expect
+        .poll(() =>
+          page.evaluate(
+            'document.querySelector(".editor .ProseMirror").editor?.state.selection.$from.parent.type.name',
+          ),
+        )
+        .toBe("codeBlock");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("+another");
+      await expect.poll(async () => (await bands()).map((b) => b.text)).toEqual(["-old line", "+new line", "+another"]);
+      expect((await bands()).every((b) => b.full)).toBe(true);
       await context.close();
     }, 60_000);
 
