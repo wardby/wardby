@@ -48,6 +48,8 @@ An invalid setting is refused with [`review_router_invalid`](errors/review-route
 2. Otherwise the writer's (or planner's) `reviewRouter`, read when the action happens.
 3. Otherwise nothing starts.
 
+"Can run" counts a router the person owns, one a team they belong to owns, and one they were granted `execute` on. Team membership is read on every check, so someone removed from a team loses its routers at once.
+
 The router is checked again when each action happens: it must still be `router: true`, a router the document's owner set must still be one the owner can run, and a writer's `reviewRouter` one the writer's owner can run (a router recorded from the run tree needs nothing more). A router that fails the check is skipped. The document's owner can change or clear the router with `link_document` and `routerAgentId` (a router the owner can run, or `null`); a document in a set is refused, since its set's router applies. `trigger_agent` on a writer with a `reviewRouter` answers `reviewsGoTo` while it is `router: true` and you can run it, and `list_agent_links` shows a `routes_reviews` link from the writer to its router.
 
 ## Which actions route

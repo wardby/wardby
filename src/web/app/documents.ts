@@ -40,7 +40,7 @@ import {
   statusConnected,
   versionAction,
 } from "./live.js";
-import { isReopenCopy } from "./review-model.js";
+import { isReopenCopy, lockedSaveWord } from "./review-model.js";
 import { inputLinkTargets, mergeLinkTargets, planLinkTargets } from "./extensions.js";
 import { addFrontmatter } from "./frontmatter-view.js";
 import {
@@ -145,6 +145,8 @@ async function mount(
   const banner = h("div", { class: "banner", hidden: true, role: "note" });
   // Why a locked document can't be edited, and Reopen for review or Unarchive when the viewer may (review-ui.ts).
   const lockBanner = h("div", { class: "banner lock-banner", hidden: true, role: "note" });
+  /** The Read only switch's place: the right end of the editing row (ReviewPanel fills it). */
+  const readOnlySlot = h("div", { class: "ro-slot", hidden: true });
   let agentName = payload.document.agentName ?? null;
   const lossyNotice = h("div", { class: "banner", hidden: true, role: "note" }, LOSSY_NOTICE);
   const planBar = planBarHost();
@@ -249,6 +251,7 @@ async function mount(
     tb("H3", "Heading 3", (e) => e.chain().focus().toggleHeading({ level: 3 }).run()),
     tb("• List", "Bulleted list", (e) => e.chain().focus().toggleBulletList().run()),
     tb("1. List", "Numbered list", (e) => e.chain().focus().toggleOrderedList().run()),
+    tb("☐ List", "Checklist (⇧⌘9)", (e) => e.chain().focus().toggleTaskList().run()),
     tb("❝", "Quote", (e) => e.chain().focus().toggleBlockquote().run()),
     frontmatterBtn,
     h("span", { class: "sep" }),
@@ -275,12 +278,13 @@ async function mount(
         account,
       ),
       workingBar.el,
-      lockBanner,
       banner,
       changedBanner,
       lossyNotice,
       planWarnings,
-      toolbar,
+      // The editing row: the formatting toolbar, or (locked or read only) the banner saying why, and at its right
+      // end the Read only switch, in the same place either way.
+      h("div", { class: "edit-row" }, toolbar, lockBanner, readOnlySlot),
       // The plan rail (shown only on a plan's documents) is the first column, beside the page.
       h("div", { class: "main" }, planBar, stage, side),
     ),
@@ -540,7 +544,7 @@ async function mount(
         conflict = true;
         editor.setEditable(false);
         showSave(errorMessage(err), true);
-      } else if (err instanceof ApiError && err.code === "document_locked") {
+      } else if (err instanceof ApiError && (err.code === "document_locked" || err.code === "document_read_only")) {
         // Approved or archived since the edit began: not the user's fault, and retrying cannot help.
         // The edits stay unsaved; refetch so the review lock shows (a live event may not have arrived yet).
         refusedLocked = true;
@@ -567,6 +571,7 @@ async function mount(
   // ---- the review lock: an approved or archived document is read only ----
   let locked = false;
   let lockState: ReviewState = "draft";
+  let lockReadOnly = false;
   /** The live editor takes edits; the toolbar also hides while a version is being viewed. */
   const canEditText = () => editable && !lossyLocked && !locked && !conflict;
   const canEditNow = () => canEditText() && !edits.isViewing;
@@ -575,16 +580,17 @@ async function mount(
     if (locked) {
       // Edits from before the lock wait, unsaved, for a reopen.
       // The lock's own state (approved, rejected or archived), as the design page says it.
-      const word = `Read only: ${lockState}`;
+      const word = lockedSaveWord(lockState, lockReadOnly);
       return dirty ? `${word} · unsaved changes` : word;
     }
     if (editable && !lossyLocked && coedit) return "Live";
     if (editable && !lossyLocked) return dirty ? "Unsaved changes" : "Saved";
     return atLeast(viewer.access, "comment") ? "Comment only" : "Read only";
   };
-  const applyLock = (on: boolean, state: ReviewState) => {
+  const applyLock = (on: boolean, state: ReviewState, readOnly: boolean) => {
     locked = on;
     lockState = state;
+    lockReadOnly = readOnly;
     editor.setEditable(canEditText(), false);
     toolbar.hidden = !canEditNow();
     // A conflict keeps its own message (with Reload).
@@ -692,6 +698,7 @@ async function mount(
       loadLatest: () => refresh(),
       onLock: applyLock,
       lockBanner,
+      readOnlySlot,
       agentName: () => agentName,
       onState: (s) => root.querySelector(".app")?.classList.toggle("archived", s === "archived"),
     },

@@ -45,6 +45,8 @@ import {
   reviewCandidates,
   reviewDocument,
   setArchived,
+  setReadOnly,
+  assertPageEditable,
   submitForReview,
   type ReviewView,
 } from "../core/documents/review.js";
@@ -348,6 +350,7 @@ export function reviewJson(view: ReviewView) {
   const owner = view.can.submit || view.can.archive || view.can.unarchive;
   return {
     state: view.state,
+    readOnly: view.readOnly,
     currentVersion: view.currentVersion,
     progress: view.progress,
     reviewers: view.reviewers.map((r) => ({
@@ -474,6 +477,10 @@ export async function postReview(
       if (typeof body.archived !== "boolean") return invalid();
       view = await setArchived(deps.db, { documentId, viewer, archived: body.archived, cipher: deps.cipher });
       break;
+    case "read_only":
+      if (typeof body.readOnly !== "boolean") return invalid();
+      view = await setReadOnly(deps.db, { documentId, viewer, readOnly: body.readOnly, cipher: deps.cipher });
+      break;
     default:
       return invalid();
   }
@@ -545,6 +552,8 @@ export async function putContent(
   const expectedNumber = baseNumber as number;
   await requireDocumentAccess(deps.db, documentId, viewer, "write");
   if (viewer.kind !== "principal") throw new Error("document_access_denied");
+  // Read only: the page takes no edits (agents and MCP still publish).
+  await assertPageEditable(deps.db, documentId);
   const doc = await deps.db.document.findUnique({ where: { id: documentId }, select: { kind: true } });
   if (!doc) throw new Error("document_not_found");
   let content: { markdown: string } | { files: Record<string, string> };
@@ -821,6 +830,9 @@ export async function restoreVersionJson(
 ): Promise<void> {
   const baseNumber = body.baseNumber;
   if (typeof baseNumber !== "number" || !Number.isInteger(baseNumber) || baseNumber < 1) invalid();
+  // Read only: a restore from the page is a person's edit (restore_document_version over MCP still works).
+  await requireDocumentAccess(deps.db, documentId, viewer, "write");
+  await assertPageEditable(deps.db, documentId);
   const out = await restoreVersion(deps.db, deps.cipher, {
     documentId,
     viewer,

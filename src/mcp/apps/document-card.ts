@@ -181,6 +181,7 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     "h1,h2,h3{line-height:1.25}pre{white-space:pre-wrap;padding:8px;border-radius:4px;background:rgba(127,127,127,.12)}" +
     "table{border-collapse:collapse}th,td{border:1px solid rgba(127,127,127,.4);padding:4px 8px}" +
     "blockquote{margin:0;padding-left:12px;border-left:3px solid rgba(127,127,127,.4)}" +
+    "li.task-item{list-style:none}li.task-item>.task-box:first-child,li.task-item>p:first-child>.task-box:first-child{margin-left:-1.25em;display:inline-block;width:1.25em}" +
     ".fm{font-size:12px;opacity:.7;margin:0 0 8px}.fm-k{opacity:.8}</style>";
   function renderDoc(html) {
     $("doc").hidden = !html; if (!html) return;

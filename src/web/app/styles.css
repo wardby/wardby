@@ -366,6 +366,46 @@ a {
 :is(.ProseMirror, .doc-preview) [contenteditable="false"] {
   white-space: normal;
 }
+/* Task lists (Tiptap's TaskItem: li > label > input, then div): the checkbox stands where the bullet would. */
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0.25em;
+}
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
+}
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li > label {
+  flex: none;
+  user-select: none;
+}
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li > label input {
+  margin: 0;
+  width: 1em;
+  height: 1em;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* A flex item's margins do not collapse: the item carries the paragraph spacing, so items sit as a plain list's do. */
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li {
+  margin: 1em 0;
+}
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li > div > :first-child {
+  margin-top: 0;
+}
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li > div > :last-child {
+  margin-bottom: 0;
+}
+/* Readers see the boxes but cannot tick them (TaskItem also undoes a change while the editor is read-only). */
+:is(.ProseMirror[contenteditable="false"], .doc-preview) ul[data-type="taskList"] > li > label input {
+  pointer-events: none;
+  cursor: default;
+}
 :is(.ProseMirror, .doc-preview) pre {
   white-space: pre-wrap;
 }
@@ -1671,6 +1711,121 @@ a.plan-review:hover .plan-state {
 .review-banner button.rb-status:hover:not(:disabled) {
   border-color: var(--accent);
   background: var(--surface);
+}
+/* The editing row (documents.ts): the formatting toolbar or, while locked or read only, the banner saying why; the
+   Read only switch at its right end either way. The row carries the surface and the rule below it. */
+.edit-row {
+  display: flex;
+  align-items: stretch;
+}
+.edit-row:has(> :not([hidden])) {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.edit-row:has(> .lock-banner:not([hidden])) {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+.edit-row > .toolbar,
+.edit-row > .lock-banner {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+.ro-slot {
+  display: flex;
+  align-items: center;
+  flex: none;
+  margin-left: auto;
+  padding: 0 0.9rem 0 0.5rem;
+}
+.ro-slot[hidden] {
+  display: none;
+}
+/* In a design's canvas toolbar the slot is the last item, pushed right. */
+.design-toolbar .ro-slot {
+  padding: 0;
+}
+/* The Read only switch: a labelled pill with a track that fills when on. Off is an outlined track and a muted knob,
+   so it reads against the row (3:1 or more), not a faint smudge. */
+button.rb-readonly {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  height: 28px;
+  padding: 0 0.65rem 0 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+button.rb-readonly:hover:not([aria-disabled="true"]) {
+  border-color: var(--accent);
+}
+.rb-readonly .rb-track {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 1.75rem;
+  height: 1rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--muted);
+  background: transparent;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+.rb-readonly .rb-track::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0.12rem;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-top: -0.3rem;
+  border-radius: 50%;
+  background: var(--muted);
+  transition:
+    transform 0.15s,
+    background 0.15s;
+}
+.rb-readonly.on .rb-track {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.rb-readonly.on .rb-track::after {
+  background: var(--surface);
+  transform: translateX(0.75rem);
+}
+/* A phone keeps the track (its name stays for screen readers and in the title). */
+@media (max-width: 600px) {
+  .ro-slot .rb-ro-label {
+    display: none;
+  }
+  .ro-slot button.rb-readonly {
+    padding: 0 0.45rem;
+  }
+}
+/* The Review tab's Read only switch: a row under the state line. */
+.rv-readonly-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+  font-size: 0.85rem;
+}
+.rv-panel button.rv-readonly {
+  height: 26px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rb-readonly .rb-track,
+  .rb-readonly .rb-track::after {
+    transition: none;
+  }
 }
 
 /* The top bar stacks above the page, so what drops down from it (a lost race, a hint) is never under the document. */

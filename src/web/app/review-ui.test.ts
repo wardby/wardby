@@ -31,7 +31,8 @@ function setup(latest: number | null) {
   document.body.replaceChildren();
   const banner = document.createElement("div");
   const panel = document.createElement("div");
-  document.body.append(banner, panel);
+  const readOnlySlot = document.createElement("div");
+  document.body.append(banner, panel, readOnlySlot);
   const api = {
     review: vi.fn(() => Promise.reject(new ApiError("document_version_conflict", 409))),
   } as unknown as Api;
@@ -49,6 +50,7 @@ function setup(latest: number | null) {
     }),
     onLock: vi.fn(),
     onState: vi.fn(),
+    readOnlySlot,
   };
   ref.panel = new ReviewPanel(host, payload(2), 2);
   return { banner, panel, host };
@@ -96,10 +98,57 @@ describe("ReviewPanel: the lock", () => {
     panel.apply({ ...payload(2), state: "in_review" });
     panel.apply({ ...payload(2), state: "draft" });
     expect(vi.mocked(host.onLock).mock.calls).toEqual([
-      [true, "approved"],
-      [true, "archived"],
-      [false, "in_review"],
+      [true, "approved", false],
+      [true, "archived", false],
+      [false, "in_review", false],
     ]);
+  });
+
+  it("read only locks the page like the review lock: on, off, and a rewording when both apply", () => {
+    const { host } = setup(null);
+    const panel = new ReviewPanel(host, payload(2), 2);
+    expect(panel.locked).toBe(false);
+    vi.mocked(host.onLock).mockClear();
+    panel.apply({ ...payload(2), readOnly: true });
+    expect(panel.locked).toBe(true);
+    panel.apply({ ...payload(2), readOnly: true });
+    panel.apply({ ...payload(2), readOnly: true, state: "approved" });
+    panel.apply({ ...payload(2), readOnly: false, state: "approved" });
+    panel.apply({ ...payload(2), readOnly: false });
+    expect(vi.mocked(host.onLock).mock.calls).toEqual([
+      [true, "in_review", true],
+      [true, "approved", true],
+      [true, "approved", false],
+      [false, "in_review", false],
+    ]);
+  });
+
+  it("offers the Read only switch to a writer only, and a click sends the read_only action", async () => {
+    const { host } = setup(null);
+    const review = vi.mocked(host.api.review);
+    review.mockResolvedValue({
+      review: { ...payload(2), readOnly: true, can: { ...payload(2).can, setReadOnly: true } },
+    });
+    const panel = new ReviewPanel(host, { ...payload(2), can: { ...payload(2).can, setReadOnly: true } }, 2);
+    // In the editing row's slot, not the review status.
+    expect(host.banner.querySelector("button.rb-readonly")).toBeNull();
+    const slot = host.readOnlySlot!;
+    const toggle = slot.querySelector<HTMLButtonElement>("button.rb-readonly")!;
+    expect(toggle.getAttribute("role")).toBe("switch");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(host.panel.textContent).toContain("When on, people can't type");
+    // A keyboard toggle keeps focus on the same switch (updated in place, never disabled).
+    toggle.focus();
+    toggle.click();
+    await vi.waitFor(() => expect(panel.locked).toBe(true));
+    expect(review).toHaveBeenCalledWith({ action: "read_only", readOnly: true });
+    expect(slot.querySelector("button.rb-readonly")).toBe(toggle);
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(toggle);
+    expect(host.panel.textContent).toContain("On: nobody can type");
+    new ReviewPanel(host, payload(2), 2);
+    expect(slot.hidden).toBe(true);
+    expect(slot.querySelector("button.rb-readonly")).toBeNull();
   });
 });
 

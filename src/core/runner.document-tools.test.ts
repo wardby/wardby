@@ -114,6 +114,7 @@ const setting = (access: "read" | "write") => ({
   finalApproverId: null,
   maxNewPerRun: 5,
   plans: [],
+  readOnly: false,
 });
 async function loadStep(h: ReturnType<typeof harness>) {
   const existingRun = await h.db.run.findUniqueOrThrow({ where: { id: "run1" } });

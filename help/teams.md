@@ -49,6 +49,13 @@ cannot be bound to a team agent. A stranger can bind nothing. The exception is
 an org secret, which a wardby owner shared with every owner: anyone binds it to
 their own or their team's agents by name (see `org-secrets`). See `sharing-agents`.
 
+The same holds for checks made later on a member's behalf: a router the team owns
+can be set on a member's document (`link_document` `routerAgentId`) or as their
+writer's `reviewRouter`, and review actions on the document start it; a native
+writer or planner the team owns works for the member's documents the same way.
+Each check reads membership again, so once a member is removed these stop at
+their next review action or send (see `route-work-from-reviews`).
+
 A team that owns an agent also stands in for its owner on repository access:
 Wardby checks each member's linked GitHub account (the oldest 20; members
 without one are skipped) and the agent may use a repository when at least one

@@ -257,6 +257,16 @@ export class WorkApi {
   }
 
   /** Show on issue: turns the issue documents block back on after a person deleted it. */
+  /** After issue_not_tracked: the issue's project, whether this person may link it here, and agents to link it to. */
+  linkOptions(issue: string): Promise<TrackerLinkOptionsView> {
+    return this.request("GET", `${API}/link-options?${new URLSearchParams({ issue }).toString()}`);
+  }
+
+  /** Links the issue's Jira project or GitHub repository to one of this person's agents (a read link). */
+  linkProject(issue: string, agentId: string): Promise<{ provider: string; project: string; linked: boolean }> {
+    return this.request("POST", `${API}/link-project`, { issue, agentId });
+  }
+
   showOnIssue(workItemId: string): Promise<{ ok: true }> {
     return this.request("POST", `${API}/show-on-issue`, { workItemId });
   }
@@ -286,9 +296,24 @@ export class WorkApi {
   }
 }
 
+/** What the Attach dialog offers after issue_not_tracked (core/work/tracker-links.ts TrackerLinkOptions). */
+export interface TrackerLinkOptionsView {
+  provider: "jira" | "github";
+  /** The Jira project key or GitHub owner/repo. */
+  project: string;
+  /** The agents this person may link it to (empty: none). */
+  agents: { id: string; name: string }[];
+}
+
 /** The work page's own error wording; every other code falls back to the document pages' fixed text. */
 const WORK_MESSAGES: Record<string, string> = {
   issue_not_tracked: "That issue isn't in a project or repository Wardby tracks.",
+  issue_link_forbidden: "You can't link that agent here. Pick another, or reload the page.",
+  issue_link_repo_access_denied:
+    "The agent owner's linked GitHub account can't read that repository, or they haven't linked one. Ask them, or a Wardby admin.",
+  issue_link_unavailable:
+    "Wardby can't link that right now: its issue tracker isn't set up, or the check failed. Try again later.",
+  github_account_not_allowed: "Wardby's GitHub App doesn't serve that repository's account, so it can't be linked.",
   invalid_request: "That isn't an issue key. Use a Jira key such as PROJ-123, or owner/repo#12 for GitHub.",
   document_access_denied: "You need edit access to this work's documents to change its issue.",
   work_not_found: "That work isn't there any more, or you can't see it.",

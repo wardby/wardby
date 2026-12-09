@@ -27,6 +27,10 @@ tags:
     code colours,
     diff,
     visual diff,
+    checklists,
+    task lists,
+    checkboxes,
+    to-do lists,
     frontmatter,
     yaml frontmatter,
     metadata,
@@ -58,6 +62,7 @@ To link one document or design from another, use its page path in a Markdown lin
 - Sharing: `create_share_link`, `list_share_links`, `revoke_share_link`, and `grant_access` / `revoke_access` / `list_access` for people.
 - Export: `export_document` (see [Exports](document-exports.md)).
 - Review: `submit_for_review`, `review_document`, `force_approve_document`, `reject_document`, `choose_plan_option`, `reopen_document`, `archive_document`, `wait_for_review` (see [Review and approve documents](document-review.md)).
+- Read only: `set_document_read_only`, and `readOnly` on `create_document` (see Read-only documents (help article `read-only-documents`)).
 - Agents: `send_threads_to_agent` (see [Comment threads and agents](comment-threads-and-agents.md)).
 
 They need the `documents:read` and `documents:write` scopes; `send_threads_to_agent` also needs `runs:trigger`. No Wardby role is required. Define the scopes at your identity provider (see [Identity and access](identity-and-access.md)).
@@ -89,6 +94,10 @@ A Markdown document's page uses a reading width by default. **Wide view** in the
 ## Code blocks
 
 A fenced code block with a language after its opening backticks (` ```ts `, ` ```python `, ` ```sh `, ` ```json `, ` ```sql ` …) shows its code in colour on the document page, in light and dark mode, for everyone who can open the document. The common languages and their usual short names work. A block with no language, or one the page does not know, stays plain: it never guesses. A ` ```diff ` block shows a change visually: each line starting with `+` sits on a green band and each line starting with `-` on a red one, across the whole block, so a reviewer sees what a proposed edit adds and removes. A [PDF export](document-exports.md) colours code the same way, in the light-mode colours. The Markdown and the MCP tools keep the plain code block. Details: [What you get](../docs/documents.md#what-you-get).
+
+## Checklists
+
+A GitHub-style task list (`- [ ] to do`, `- [x] done`, nested items too) shows a checkbox per item. If you can edit, click a box to tick it, or use **☐ List** in the toolbar (⇧⌘9 / Ctrl+Shift+9) to turn lines into a checklist. The Markdown records a tick as `- [x]`, and in live editing everyone sees it at once. Readers and share-link guests see the boxes but cannot tick them. A PDF export and the MCP document card show ☐ and ☑. Only bulleted checklists are kept: a document with a numbered one (`1. [ ] step`), or a `- [ ]` with nothing after it, opens comment-only, with a note saying why.
 
 ## Frontmatter
 

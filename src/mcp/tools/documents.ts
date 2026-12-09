@@ -78,7 +78,7 @@ import { authorize } from "../auth/resource-server.js";
 import { linkOrigin, NO_ORIGIN_NOTE, pageLink, viewerOf } from "./document-context.js";
 import { isLocalRepository } from "../../coding/protocol.js";
 import { canonicalLocalRepository } from "../auth/repo-authorization.js";
-import { assertAgentAccess, ownsResource } from "../auth/access.js";
+import { actsForOf, assertAgentAccess, ownsResource } from "../auth/access.js";
 import {
   assertDocumentAgentOverride,
   validDesignDir,
@@ -100,6 +100,7 @@ import {
   reviewDocument,
   ReviewVersionConflictError,
   setArchived,
+  setReadOnly,
   submitForReview,
   type ReviewView,
 } from "../../core/documents/review.js";
@@ -112,8 +113,25 @@ import {
   MAX_SECTION_CHARS,
 } from "../../core/documents/limits.js";
 import { LINK_NOTE } from "../../core/documents/link-check.js";
+import {
+  addToSet,
+  type AddToSetResult,
+  checkSetForNewDocument,
+  MAX_SET_JOIN,
+  removeFromSet,
+} from "../../core/documents/set-membership.js";
 import type { McpRequestContext } from "../context.js";
 import { liveAgentWhere } from "../../core/live-agent.js";
+
+/** What a set argument means, for create_document and add_to_set. */
+const SET_ARG_NOTE =
+  "set is a set id (list_documents shows each document's set), or a name: the documents' owner's set of that name started with create_document or add_to_set, else a new set by that name owned by them (names are unique per owner; an agent's set names count only inside its run, so join an agent's set by its id).";
+/** The routerAgentId argument when joining or starting a set. */
+const SET_ROUTER_NOTE =
+  "The set's router, when the set has none yet (a new set, or one with no router): a router agent you can run. Refused with document_set_router_conflict when the set already has a different one. Without it a new set has no router: review actions then go to each document's writer's reviewRouter, if any.";
+/** The clearRouter argument when joining a set. */
+const CLEAR_ROUTER_NOTE =
+  "true: a document whose own router differs from the set's router drops it (the set's router applies). Default false: refused with document_set_router_conflict.";
 
 /** Codes whose status no suffix rule gives. */
 const EXACT_STATUS: Record<string, number> = {
@@ -137,10 +155,17 @@ const EXACT_STATUS: Record<string, number> = {
   export_renderer_unavailable: 503,
   export_format_unsupported: 400,
   document_locked: 409,
+  document_read_only: 409,
   document_review_state_invalid: 409,
   document_review_forbidden: 403,
   document_reject_not_plan_document: 409,
   document_choice_not_alternative: 409,
+  document_set_owner_mismatch: 409,
+  document_set_router_conflict: 409,
+  document_set_plan: 409,
+  document_set_approved: 409,
+  document_in_other_set: 409,
+  document_not_in_set: 409,
   issue_not_tracked: 400,
   work_not_found: 404,
 };
@@ -225,6 +250,7 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = []) {
   }
   return {
     reviewState: view.state,
+    readOnly: view.readOnly,
     currentVersion: view.currentVersion,
     progress: view.progress,
     reviewers: view.reviewers.map((r) => ({
@@ -512,7 +538,20 @@ const createDocArgs = z.object({
   repository: z.string().min(1).optional(),
   path: z.string().min(1).optional(),
   baseRef: z.string().min(1).optional(),
+  readOnly: z.boolean().optional(),
+  set: z.string().trim().min(1).max(100).optional(),
+  option: z.string().trim().min(1).max(100).optional(),
+  routerAgentId: id.optional(),
 });
+const addToSetArgs = z
+  .object({
+    documentIds: z.array(id).min(1).max(MAX_SET_JOIN),
+    set: z.string().trim().min(1).max(100),
+    routerAgentId: id.optional(),
+    clearRouter: z.boolean().optional(),
+  })
+  .strict();
+const removeFromSetArgs = z.object({ documentId: id }).strict();
 const publishArgs = z.object({
   documentId: id,
   baseNumber: z.number().int().min(1),
@@ -573,6 +612,7 @@ const chooseArgs = z.object({
   note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional(),
 });
 const archiveArgs = z.object({ documentId: id, archived: z.boolean() });
+const readOnlyArgs = z.object({ documentId: id, readOnly: z.boolean() });
 const waitArgs = z.object({
   documentId: id,
   state: z.enum(REVIEW_STATES),
@@ -683,8 +723,19 @@ async function checkedNativeWriter(
   if (input.repository !== undefined || input.path !== undefined || input.baseRef !== undefined) {
     throw new McpError(400, "document_repo_link_invalid");
   }
-  await mapped(() => assertNativeWriter(ctx.db, ctx.principal.id, input.agentId!));
+  await mapped(() => assertNativeWriter(ctx.db, actsForOf(ctx), input.agentId!));
   return true;
+}
+
+/** A routerAgentId argument names a router agent the caller can run (link_document, create_document, add_to_set). */
+async function checkedRouter(ctx: McpRequestContext, routerAgentId: string): Promise<void> {
+  const router = await ctx.db.agent.findUnique({
+    where: liveAgentWhere({ id: routerAgentId }),
+    select: { id: true, ownerId: true, router: true },
+  });
+  if (!router?.router || !(await canExecute(ctx.db, router, actsForOf(ctx)))) {
+    throw new McpError(400, "review_router_invalid: routerAgentId must name a router agent you can run.");
+  }
 }
 
 function registerContentTools(mcp: WardbyMcpServer): void {
@@ -712,11 +763,31 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         repository: { type: "string", description: "owner/name, or local:/abs/path inside the trusted roots" },
         path: { type: "string", description: "repo-relative Markdown path, or a design's directory (. for the root)" },
         baseRef: { type: "string" },
+        readOnly: {
+          type: "boolean",
+          description:
+            "true: people cannot edit it on the page (they comment and send threads to the agent); agents and publish_version still publish. Default false. set_document_read_only changes it.",
+        },
+        set: {
+          type: "string",
+          description: SET_ARG_NOTE,
+        },
+        option: {
+          type: "string",
+          description:
+            "Makes this document one of a group of alternatives a person chooses between: documents of the set whose labels share a family (wireframes-a, wireframes-b) are one group, and choosing one rejects the others of that group only. Only with set.",
+        },
+        routerAgentId: { type: "string", description: SET_ROUTER_NOTE + " Only with set." },
       },
       required: ["title"],
     },
     handler: async (args: unknown, ctx) => {
       const input = createDocArgs.parse(args);
+      // An option label and a set router describe the document's place in a set: never on their own.
+      if ((input.option ?? input.routerAgentId) !== undefined && input.set === undefined) {
+        throw new McpError(400, "document_set_invalid");
+      }
+      if (input.routerAgentId) await checkedRouter(ctx, input.routerAgentId);
       const design = input.kind === "design";
       if (!design && input.markdown === undefined) throw new McpError(400, "document_format_mismatch");
       if (!design && input.files !== undefined) throw new McpError(400, "document_format_mismatch");
@@ -726,6 +797,18 @@ function registerContentTools(mcp: WardbyMcpServer): void {
       }
       const native = await checkedNativeWriter(ctx, input);
       const { repository, path, baseRef } = native ? {} : await checkedLink(ctx, input, design);
+      // The set is checked before anything is created; the join (addToSet) checks it again under its locks.
+      if (input.set !== undefined) {
+        const set = input.set;
+        await mapped(() =>
+          checkSetForNewDocument(ctx.db, {
+            set,
+            ownerId: ctx.principal.id,
+            viewer: viewerOf(ctx),
+            ...(input.routerAgentId ? { routerAgentId: input.routerAgentId } : {}),
+          }),
+        );
+      }
       // A linked design with no files is imported from the repository at baseRef.
       let files = input.files;
       let imported = false;
@@ -749,12 +832,41 @@ function registerContentTools(mcp: WardbyMcpServer): void {
           path,
           baseRef,
           via: imported ? "import" : "mcp",
+          readOnly: input.readOnly,
         }),
       );
+      // The same join as add_to_set, so a new document follows every set rule (set-membership.ts). The set was
+      // checked above; one that changed since (approved meanwhile) leaves the document outside it, and says so.
+      let joined: AddToSetResult | null = null;
+      let setRefused: string | null = null;
+      if (input.set !== undefined) {
+        const set = input.set;
+        try {
+          joined = await mapped(() =>
+            addToSet(ctx.db, {
+              documentIds: [created.id],
+              set,
+              viewer: viewerOf(ctx),
+              ...(input.option !== undefined ? { option: input.option } : {}),
+              ...(input.routerAgentId ? { routerAgentId: input.routerAgentId } : {}),
+            }),
+          );
+        } catch (err) {
+          if (!(err instanceof McpError)) throw err;
+          setRefused = err.message;
+        }
+      }
       return textResult({
         documentId: created.id,
         versionId: created.versionId,
         kind: design ? "design" : "document",
+        ...(joined
+          ? {
+              set: { id: joined.setId, name: joined.name, created: joined.created },
+              routerAgentId: joined.routerAgentId,
+            }
+          : {}),
+        ...(setRefused ? { set: null, setRefused } : {}),
         warnings: created.warnings.map(warningText),
         ...pageLink(ctx, `/d/${created.id}`),
         ...linkNote(ctx),
@@ -805,15 +917,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
       if (input.routerAgentId !== undefined && (doc.setId !== null || doc.planSetId !== null)) {
         throw new McpError(400, "review_router_invalid: this document is in a set; its set's router applies.");
       }
-      if (input.routerAgentId) {
-        const router = await ctx.db.agent.findUnique({
-          where: liveAgentWhere({ id: input.routerAgentId }),
-          select: { id: true, ownerId: true, router: true },
-        });
-        if (!router?.router || !(await canExecute(ctx.db, router, ctx.principal.id))) {
-          throw new McpError(400, "review_router_invalid: routerAgentId must name a router agent you can run.");
-        }
-      }
+      if (input.routerAgentId) await checkedRouter(ctx, input.routerAgentId);
       let link = {
         agentId: null as string | null,
         repository: null as string | null,
@@ -856,6 +960,74 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         ...(input.routerAgentId !== undefined ? { routerAgentId: input.routerAgentId } : {}),
         ...pageLink(ctx, `/d/${input.documentId}`),
         ...linkNote(ctx),
+      });
+    },
+  });
+
+  mcp.registerTool({
+    name: "add_to_set",
+    permission: "documents:write",
+    description:
+      "Adds documents or designs to a document set, or starts a set from them: one piece of work in the work index, one stage on its issue's progress strip, and one router run per review action for the whole set. " +
+      SET_ARG_NOTE +
+      " The documents and the set must have the same owner (document_set_owner_mismatch), and you need write access to every document and to the set. " +
+      "All or nothing: every document joins, or the call is refused and nothing changes. Refused for a plan set or plan document (document_set_plan), " +
+      "an approved, rejected or archived document (document_locked), an approved set (document_set_approved) and a document in another set " +
+      "(document_in_other_set: remove_from_set first). " +
+      "A document whose own router differs from the set's is refused with document_set_router_conflict unless clearRouter is true; then the set's router applies. " +
+      "Issue links move with the documents: each document's issue links move onto the set, merged with the set's own. " +
+      "Returns the set's id and name, whether this call started it, the documents that joined, the set's router, the documents whose router was dropped and how many issue links moved onto the set.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        documentIds: { type: "array", items: { type: "string" }, description: `1 to ${MAX_SET_JOIN} documents` },
+        set: { type: "string", description: "a set id, or a set name (see the tool description)" },
+        routerAgentId: { type: "string", description: SET_ROUTER_NOTE },
+        clearRouter: { type: "boolean", description: CLEAR_ROUTER_NOTE },
+      },
+      required: ["documentIds", "set"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = addToSetArgs.parse(args);
+      if (input.routerAgentId) await checkedRouter(ctx, input.routerAgentId);
+      const out = await mapped(() =>
+        addToSet(ctx.db, {
+          documentIds: input.documentIds,
+          set: input.set,
+          viewer: viewerOf(ctx),
+          clearRouter: input.clearRouter === true,
+          ...(input.routerAgentId ? { routerAgentId: input.routerAgentId } : {}),
+        }),
+      );
+      return textResult({
+        set: { id: out.setId, name: out.name, created: out.created },
+        joined: out.joined,
+        routerAgentId: out.routerAgentId,
+        clearedRouters: out.clearedRouters,
+        issuesMoved: out.issuesMoved,
+      });
+    },
+  });
+
+  mcp.registerTool({
+    name: "remove_from_set",
+    permission: "documents:write",
+    description:
+      "Takes a document or design you own out of its document set. It gets its own copies of the set's issue links and has no router of its own (link_document routerAgentId sets one); its option label goes. A set left with no documents is deleted. " +
+      "Refused for a plan document (document_set_plan), an approved, rejected or archived document (document_locked), and a document in no set (document_not_in_set).",
+    inputSchema: {
+      type: "object",
+      properties: { documentId: { type: "string" } },
+      required: ["documentId"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = removeFromSetArgs.parse(args);
+      const out = await mapped(() => removeFromSet(ctx.db, { documentId: input.documentId, viewer: viewerOf(ctx) }));
+      return textResult({
+        documentId: out.documentId,
+        setId: out.setId,
+        setDeleted: out.setDeleted,
+        issuesCopied: out.issuesCopied,
       });
     },
   });
@@ -1319,6 +1491,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
           ...pageLink(ctx, `/d/${d.id}`, "pagePath"),
           updatedAt: d.updatedAt.toISOString(),
           reviewState: d.reviewState,
+          readOnly: d.readOnly,
           set: setOf.get(d.id) ? { id: setOf.get(d.id)!.id } : null,
           issues: issues.get(d.id) ?? [],
         })),
@@ -1617,6 +1790,28 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         reviewPayload(
           await mapped(() =>
             setArchived(ctx.db, { documentId: input.documentId, viewer: viewerOf(ctx), archived: input.archived }),
+          ),
+        ),
+      );
+    },
+  });
+
+  mcp.registerTool({
+    name: "set_document_read_only",
+    permission: "documents:write",
+    description:
+      "Turns read only on (readOnly: true) or off for a document or design you can write. While on, people cannot edit it on the page (the editor, live typing and the page's Restore): they comment and send threads to the agent. publish_version, restore_document_version and agents' edits still publish. It does not change the review state, and an approved, rejected or archived document stays locked either way. Returns the review, with readOnly.",
+    inputSchema: {
+      type: "object",
+      properties: { documentId: { type: "string" }, readOnly: { type: "boolean" } },
+      required: ["documentId", "readOnly"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = readOnlyArgs.parse(args);
+      return textResult(
+        reviewPayload(
+          await mapped(() =>
+            setReadOnly(ctx.db, { documentId: input.documentId, viewer: viewerOf(ctx), readOnly: input.readOnly }),
           ),
         ),
       );

@@ -13,6 +13,7 @@ tags:
     gone quiet,
     recently opened,
     attach to issue,
+    link and attach,
     detach,
     issue view,
     progress strip,
@@ -85,7 +86,9 @@ Work attaches to one issue, by these rules:
 2. A ticket an agent creates with `jira_create_issue` (Jira only): the work the run made goes on it, and a `/d/<id>` link in the ticket text attaches that document. Wardby has no tool that creates GitHub issues, so this rule does not apply there.
 3. A set that lists another set's documents as Inputs, made by the same router or in the same review-job chain, joins that set's issue.
 4. Runs a router starts carry the issue of the work that led to them.
-5. By hand: **Attach to issue** on the issue or work page, or `attach_issue`. You need write access to the documents, and the issue's Jira project or GitHub repository must be linked to an agent you can read: your own, a Team's you belong to, or one shared with you (otherwise [issue_not_tracked](errors/issue-not-tracked.md)). A project only someone else's agent links does not count. A GitHub repository counts only when that link is authorized (its `authorizedVia` is set: the owner's GitHub write access, an administrator's approval, or a grandfathered link); an unauthorized link does not.
+5. By hand: **Attach to issue** on the issue or work page, or `attach_issue`. You need write access to the documents, and the issue's Jira project or GitHub repository must be linked to an agent you can read: your own, a Team's you belong to, or one shared with you (otherwise [issue_not_tracked](errors/issue-not-tracked.md)). A project only someone else's agent links does not count. A GitHub repository counts only when that link is authorized (its `authorizedVia` is set: the owner's GitHub write access, an administrator's approval, or a grandfathered link); an unauthorized link does not. When the dialog says the issue is not tracked, it can link the project or repository to one of your agents and then attach, if you have write or execute access to a native agent (Jira), own one (GitHub), or have an admin role: see [Link a project from the Attach dialog](attach-link-project.md).
+
+Documents that join a set with `add_to_set` or `create_document` `set` bring their issues to the set; a document taken out with `remove_from_set` keeps a copy of the set's issues (help article `document-sets`).
 
 A link a person makes wins over the automatic ones. **Detach** (or `detach_issue`) removes it and nothing puts it back automatically. Attach again to restore it.
 

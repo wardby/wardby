@@ -19,6 +19,7 @@ import { documentAccess } from "../documents/access.js";
 import { principalNames } from "../documents/comments.js";
 import type { ReviewAction, ReviewActionHook } from "../documents/review-hooks.js";
 import { choiceNote } from "../documents/review.js";
+import { READ_ONLY_EVENT_KINDS } from "../documents/review-state.js";
 import { optionGroup } from "../documents/option-family.js";
 import { setInputIds } from "../documents/set-inputs.js";
 import { claimSetApproval } from "../documents/sets.js";
@@ -174,7 +175,8 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     set
       ? {
           routerAgentId: set.routerAgentId,
-          writerAgentId: set.agentId,
+          // A set a person started over MCP has no writer of its own: the acting document's writer's router applies.
+          writerAgentId: set.agentId ?? doc.agentId,
           ownerId: set.ownerId,
           recordedByRunId: set.createdByRunId,
         }
@@ -341,7 +343,8 @@ async function setArchiveRouted(
     createdAt: { lte: event.createdAt },
   };
   const lastOther = await db.documentReviewEvent.findFirst({
-    where: { ...inSet, kind: { not: "archived" } },
+    // Read only switched on or off is not an action of the set: it ends no run of archives.
+    where: { ...inSet, kind: { notIn: ["archived", ...READ_ONLY_EVENT_KINDS] } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { createdAt: true },
   });

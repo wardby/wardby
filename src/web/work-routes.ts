@@ -6,7 +6,7 @@
  * - Every list comes from src/core/work (rows.ts, projects.ts, visits.ts), which reads only what documentAccess
  *   lets this member read: their own principal and their Teams' (the session viewer's actsFor). A member's session is
  *   principal-only: share links never widen the index.
- * - Writes (attach, detach, show-on-issue) need Origin = the canonical origin and the session's CSRF value, as on
+ * - Writes (attach, detach, show-on-issue, link-project) need Origin = the canonical origin and the session's CSRF value, as on
  *   the document API (routes.ts handleApi).
  * - Responses carry stored titles only (redacted of secret values when written), ids, states and times; errors are
  *   fixed codes (context.ts STATUS). The one log line is the page's: when its first frame's data cannot be built it
@@ -20,6 +20,8 @@ import { showOnIssueAccess } from "../core/work/block-access.js";
 import { requestBlockWrite } from "../core/work/block-writer.js";
 import { attachIssue, detachIssue, type WorkTarget } from "../core/work/issue-links.js";
 import { parseIssueRef } from "../core/work/issue-refs.js";
+import { linkTrackerProject, trackerLinkOptions } from "../core/work/tracker-links.js";
+import { resolveStanding } from "../core/teams/standing.js";
 import { countOpenProjects, getProject, listProjects } from "../core/work/projects.js";
 import { listWork } from "../core/work/rows.js";
 import { recentFor } from "../core/work/visits.js";
@@ -90,11 +92,13 @@ export function matchWorkRoute(
     if (sub === "/projects") return read((m) => projectList(deps, m, q));
     if (sub === "/counts") return read((m) => counts(deps, m, q));
     if (sub === "/project") return read((m) => project(deps, m, q));
+    if (sub === "/link-options") return read((m) => linkOptions(deps, m, q));
     if (sub === "/events") return { page: false, run: () => openWorkStream(req, res, deps) };
   }
   if (method === "POST") {
     if (sub === "/attach") return write((m, b) => attach(deps, m, b));
     if (sub === "/detach") return write((m, b) => detach(deps, m, b));
+    if (sub === "/link-project") return write((m, b) => linkProject(deps, m, b));
     if (sub === "/show-on-issue") return write((m, b) => showOnIssue(deps, m, b));
   }
   return { page: false, run: () => Promise.reject(new Error("not_found")) };
@@ -196,6 +200,37 @@ async function attach(deps: WebDeps, m: Member, body: Record<string, unknown>) {
   if (typeof body.issue !== "string" || body.issue.length > MAX_QUERY) throw new Error("invalid_request");
   const { provider, key } = parseIssueRef(body.issue);
   return attachIssue(deps.db, deps.trackers, { target, provider, key, viewer: viewerOf(m) });
+}
+
+/**
+ * The member's wardby roles, read live: a self-hosted user's own (AuthUser.roles) and their Teams'. A role that only
+ * a delegating identity provider's signed claim grants is on bearer tokens, not on the web session, so it does not
+ * count here (the MCP tools still honour it).
+ */
+async function memberRoles(deps: WebDeps, m: Member): Promise<string[]> {
+  const user = await deps.db.authUser.findUnique({ where: { principalId: m.principalId }, select: { roles: true } });
+  return [...(await resolveStanding(deps.db, m.principalId, user?.roles ?? [])).roles];
+}
+
+/** After issue_not_tracked: the issue's project and the agents this member may link it to. */
+async function linkOptions(deps: WebDeps, m: Member, q: URLSearchParams) {
+  const issue = optional(q, "issue", MAX_QUERY);
+  if (!issue) throw new Error("invalid_request");
+  const { provider, key } = parseIssueRef(issue);
+  return trackerLinkOptions(deps.db, { provider, key, viewer: viewerOf(m), roles: await memberRoles(deps, m) });
+}
+
+/** Links the issue's Jira project or GitHub repository to one of the member's agents (core/work/tracker-links.ts). */
+async function linkProject(deps: WebDeps, m: Member, body: Record<string, unknown>) {
+  if (typeof body.issue !== "string" || body.issue.length > MAX_QUERY) throw new Error("invalid_request");
+  const agentId = optionalId(body.agentId);
+  if (!agentId) throw new Error("invalid_request");
+  const { provider, key } = parseIssueRef(body.issue);
+  return linkTrackerProject(
+    deps.db,
+    { trackers: deps.trackers, repoAccess: deps.repoAccess },
+    { provider, key, agentId, viewer: viewerOf(m), roles: await memberRoles(deps, m) },
+  );
 }
 
 async function detach(deps: WebDeps, m: Member, body: Record<string, unknown>) {

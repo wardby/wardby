@@ -22,7 +22,7 @@ Click a row to see that version read-only, with its changes against the version 
 
 ## Restore
 
-**Restore this version** (members with `write` access) asks for confirmation, then publishes that version's Markdown as a new version with the summary "Restored v<N>". Nothing is deleted, so restoring again undoes it. It runs the same checks as any publish (size limit, secret redaction, comment re-anchoring) and is refused with `document_version_conflict` when someone published after the newest version your page shows, and with `document_version_is_latest` when you pick the newest version itself. Documents that open comment-only (images, checklists or HTML) can still be restored. Readers and share-link guests see the tray and the changes, but no Restore.
+**Restore this version** (members with `write` access) asks for confirmation, then publishes that version's Markdown as a new version with the summary "Restored v<N>". Nothing is deleted, so restoring again undoes it. It runs the same checks as any publish (size limit, secret redaction, comment re-anchoring) and is refused with `document_version_conflict` when someone published after the newest version your page shows, and with `document_version_is_latest` when you pick the newest version itself. Documents that open comment-only (images, numbered checklists or HTML) can still be restored. Readers and share-link guests see the tray and the changes, but no Restore.
 
 ## Over MCP
 

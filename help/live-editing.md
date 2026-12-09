@@ -32,7 +32,7 @@ Everyone with a Markdown [document](documents.md) or a [design](designs.md) open
 
 ## What people see
 
-- **Who edits:** members with `write`. Members and guests with `comment` or `read` watch the edits arrive. An approved, rejected or archived document is read-only for everyone, at once.
+- **Who edits:** members with `write`. Members and guests with `comment` or `read` watch the edits arrive. An approved, rejected or archived document is read-only for everyone, at once, and so is a read-only (help article `read-only-documents`) one (agents' versions still arrive).
 - **Comments follow their words.** A comment keeps its place through everyone's edits, including edits inside the commented words; it is marked outdated only when its words are deleted, and opens again if that deletion is undone. A comment can cover up to 10,000 characters.
 - **Versions** are saved after 3 seconds without edits (at most every 15 seconds while edits continue), credited to whoever edited last. History, review, exports and every MCP tool keep working from versions. Only a change to the content saves one: opening a document or design, playing it, or taking in someone else's publish saves nothing. A design's editor writes a board in its own form (an inline style as a rule on a generated id, the base CSS repeated in its edits, declarations and attributes in its own order); that alone is no change.
 - **Designs** are edited live board by board: the first person to open a board builds its live copy and the others join it; changes arrive element by element, others' selections show as outlines with their names, and Undo undoes your own changes only. See [Edit together](designs.md#edit-together).
@@ -42,6 +42,8 @@ Everyone with a Markdown [document](documents.md) or a [design](designs.md) open
 `publish_version` takes the version you read as `baseNumber`. On a live document, a change based on an older version is merged with everything published since (word by word in a document, element by element in a design; a design board nobody has opened is taken as a whole file, and a publish that changes one a later version also changed is `document_version_conflict`): the saved version is the whole document with both changes, and everyone with the page open sees it arrive. Threads sent to a coding agent merge the same way. The merge needs the older version's state, kept for the 50 newest versions; an older base is [`document_base_unavailable`](errors/document-base-unavailable.md).
 
 A version with formatting the editor cannot keep (images, checklists, HTML) ends live editing for that document instead of dropping that content; such documents open comment-only, as before.
+
+After an upgrade that changes how the editor reads existing Markdown (YAML frontmatter at the top of a document, for example), a document's live copy made before it is built again from the latest version the next time it is opened, so the page shows the new form. A live copy with edits not yet saved as a version is kept as it was, so nothing typed is lost.
 
 ## Deploying
 

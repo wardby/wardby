@@ -49,6 +49,13 @@ to the team's agents and grant tool capabilities as the team (the runner honours
 them while the team still owns the agent); a member's personal secret or datastore
 cannot be bound to a team agent.
 
+Checks made later on a member's behalf, outside their request, count the team
+too: a router the team owns can be a member's document router (`link_document`
+`routerAgentId`) or their writer's `reviewRouter`, and review actions start it;
+a native writer, coding agent or planner the team owns stays linked to a
+member's documents. Membership is read again at each check, so removing a member
+stops these at their next review action or send.
+
 A team that owns an agent also stands in for its owner on repository access.
 The team has no GitHub account, so wardby checks the linked GitHub account of
 each member (the oldest 20; members without one are skipped) and the agent may

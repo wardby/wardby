@@ -57,6 +57,7 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (database)", (
       finalApproverId: null,
       maxNewPerRun: 5,
       plans: [],
+      readOnly: false,
     });
   });
 
@@ -116,6 +117,7 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (database)", (
       finalApproverId: null,
       maxNewPerRun: 5,
       plans: [],
+      readOnly: false,
     });
   });
 });
