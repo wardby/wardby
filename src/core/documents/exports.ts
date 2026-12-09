@@ -1,7 +1,8 @@
 /**
  * Document exports (spec "Export"), one path for both kinds. A design exports as a file computed on
  * request (board HTML, whole-prototype HTML) or as a rendered job (PNG of one board, PDF of all
- * boards); a Markdown document exports as a rendered PDF only. Rendered jobs run in a `Renderer`
+ * boards); a Markdown document exports as its stored Markdown (frontmatter and all, unrendered) or as a
+ * rendered PDF. Rendered jobs run in a `Renderer`
  * (the renderer service; null = not configured) and are stored in DocumentExport for an hour.
  *
  * Secrets: every input is stored content, redacted against the document agent's secret values when
@@ -22,7 +23,7 @@ import { MARKDOWN_PDF_WIDTH, markdownPrintFile, markdownToSafeHtml } from "./mar
 
 const log = logger.child({ module: "documents-exports" });
 
-export type FileExportFormat = "board-html" | "prototype";
+export type FileExportFormat = "board-html" | "prototype" | "markdown";
 export type RenderedExportFormat = "png" | "pdf";
 
 export interface Renderer {
@@ -116,6 +117,15 @@ export async function exportFile(
   input: { documentId: string; viewer: Viewer; format: FileExportFormat; board?: string; versionNumber?: number },
 ): Promise<{ filename: string; mime: string; body: string }> {
   const { doc, version, content } = await source(db, input.documentId, input.viewer, input.versionNumber);
+  if (input.format === "markdown") {
+    // Exactly the stored text of that version: frontmatter included, nothing rendered or rewritten.
+    if (doc.kind === "design" || content.format !== "markdown") throw new Error("export_format_unsupported");
+    return {
+      filename: `${exportSlug(doc.title, "document")}.md`,
+      mime: "text/markdown; charset=utf-8",
+      body: content.markdown,
+    };
+  }
   if (doc.kind !== "design") throw new Error("export_format_unsupported");
   const parts = designParts(content);
   const slug = exportSlug(doc.title);
@@ -156,7 +166,7 @@ export async function requestRenderedExport(
       throw new Error("export_format_unsupported");
     }
   } else if (input.format !== "pdf") {
-    // A Markdown document exports as PDF only.
+    // A rendered Markdown document is a PDF only (its Markdown is a file export).
     throw new Error("export_format_unsupported");
   }
   // An anonymous share-link reader (no guest session) cannot ask for a rendered file.

@@ -76,6 +76,11 @@ export class EditsTray {
     return this.viewing !== null;
   }
 
+  /** The number of the older version on screen, or null while the latest is shown. */
+  get viewingNumber(): number | null {
+    return this.viewing?.number ?? null;
+  }
+
   /** Loads the first page the first time the tray is opened. */
   async open(): Promise<void> {
     if (!this.loaded && !this.loading) await this.fetchFirst();

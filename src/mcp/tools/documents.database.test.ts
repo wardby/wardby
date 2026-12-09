@@ -1150,10 +1150,16 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
           resource: { mimeType: "application/pdf", blob: Buffer.from("PDF").toString("base64") },
         });
         expect(JSON.parse(pdf.content[1].text)).toEqual({ filename: "coffee-boards.pdf" });
-        // A Markdown document exports as PDF only.
+        // A Markdown document exports as PDF or as its stored Markdown.
         const md = (await call("create_document", { title: "Plan", markdown: "# Plan" })).json.documentId as string;
         const mdPdf = await call("export_document", { documentId: md, format: "pdf" });
         expect(JSON.parse(mdPdf.content[1].text)).toEqual({ filename: "plan.pdf" });
+        const mdFile = await call("export_document", { documentId: md, format: "markdown" });
+        expect(mdFile.json).toMatchObject({ filename: "plan.md", mime: "text/markdown; charset=utf-8" });
+        expect(mdFile.json.fileText).toContain("# Plan");
+        const noMd = await call("export_document", { documentId: docId, format: "markdown" });
+        expect(noMd.isError).toBe(true);
+        expect(noMd.text).toContain("export_format_unsupported");
         const bad = await call("export_document", { documentId: md, format: "png", board: "home" });
         expect(bad.isError).toBe(true);
         expect(bad.text).toContain("export_format_unsupported");

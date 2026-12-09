@@ -323,7 +323,7 @@ const revokeArgs = z.object({ shareLinkId: z.string().min(1) });
 
 const exportArgs = z.object({
   documentId: z.string().min(1),
-  format: z.enum(["board-html", "prototype", "png", "pdf"]),
+  format: z.enum(["board-html", "prototype", "png", "pdf", "markdown"]),
   board: z.string().min(1).max(80).optional(),
   versionNumber: z.number().int().min(1).optional(),
   exportId: z.string().min(1).max(100).optional(),
@@ -1849,12 +1849,12 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "export_document",
     permission: "documents:read",
     description:
-      "Exports a design: board-html (one board's HTML file), prototype (one HTML file with a board switcher and working links), png (one board) or pdf (all boards); a Markdown document exports as pdf only. PNG and PDF need the server's renderer (export_renderer_unavailable otherwise). A PNG or PDF call waits up to 150 seconds; if the export is still running then (a renderer waking on a cold node can take minutes), it returns { exportId, status: \"running\" } instead: call export_document again with the same arguments plus that exportId to keep waiting for the same export. File text is wrapped as untrusted tool output.",
+      "Exports a design: board-html (one board's HTML file), prototype (one HTML file with a board switcher and working links), png (one board) or pdf (all boards); a Markdown document exports as markdown (its stored text, frontmatter included, as a .md file) or pdf. PNG and PDF need the server's renderer (export_renderer_unavailable otherwise). A PNG or PDF call waits up to 150 seconds; if the export is still running then (a renderer waking on a cold node can take minutes), it returns { exportId, status: \"running\" } instead: call export_document again with the same arguments plus that exportId to keep waiting for the same export. File text is wrapped as untrusted tool output.",
     inputSchema: {
       type: "object",
       properties: {
         documentId: { type: "string" },
-        format: { type: "string", enum: ["board-html", "prototype", "png", "pdf"] },
+        format: { type: "string", enum: ["board-html", "prototype", "png", "pdf", "markdown"] },
         board: { type: "string", description: "The board id; required for png and board-html." },
         versionNumber: { type: "integer", minimum: 1 },
         exportId: {
@@ -1873,9 +1873,9 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         ...(input.board ? { board: input.board } : {}),
         ...(input.versionNumber ? { versionNumber: input.versionNumber } : {}),
       };
-      if (input.format === "board-html" || input.format === "prototype") {
+      if (input.format === "board-html" || input.format === "prototype" || input.format === "markdown") {
         const file = await mapped(() =>
-          exportFile(ctx.db, { ...base, format: input.format as "board-html" | "prototype" }),
+          exportFile(ctx.db, { ...base, format: input.format as "board-html" | "prototype" | "markdown" }),
         );
         return textResult({
           filename: file.filename,
