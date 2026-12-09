@@ -5,6 +5,7 @@ summary: Triage a run that failed, opened no pull request, or missed what you ex
 audience: operator
 tags: [debugging, triage, get_run, list_runs, get_run_text, get_run_packages, failureCategory, diagnosticId, no_changes]
 appliesTo: >=0.7.0
+group: Troubleshooting
 ---
 
 # Debug an agent run

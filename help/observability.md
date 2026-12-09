@@ -5,6 +5,7 @@ summary: Scrape private Prometheus metrics from the coding proxy and the control
 audience: operator
 tags: [observability, prometheus, grafana, metrics, logs, run.finished, spend, operations]
 appliesTo: >=0.2.1
+group: Deploy and operate
 ---
 
 # Monitor Wardby

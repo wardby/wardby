@@ -89,6 +89,7 @@ describe.skipIf(!process.env.DATABASE_URL)("loadRunDetail's request (PostgreSQL)
     await db.secret.deleteMany({ where: { id: secretId } });
     await db.agent.deleteMany({ where: { id: { in: [native, coding] } } });
     await db.principal.deleteMany({ where: { id: ownerId } });
+    await db.$disconnect();
   });
 
   it("returns a native run's task with the agent's secret values and token shapes masked", async () => {

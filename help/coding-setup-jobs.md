@@ -5,6 +5,7 @@ summary: Register a setup job (kind setup) in the service catalog and list it un
 audience: operator
 tags: [setup, migrations, seed data, services.yaml, setup jobs, liquibase, flyway, alembic, kubernetes, docker]
 appliesTo: ">=0.10.2"
+group: Coding runs
 ---
 
 # Run migrations or seed data before a coding agent starts (setup jobs)

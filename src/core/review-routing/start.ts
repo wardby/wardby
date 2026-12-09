@@ -8,6 +8,10 @@
 import type { PrismaClient } from "#prisma";
 import { dispatchRun, type DispatchTx } from "../dispatch.js";
 import { logger } from "../logger.js";
+import { DOCUMENT_ON_HOLD_OUTCOME, routerHeldBy } from "../documents/hold.js";
+import { routedStartRefused } from "../work/work-state.js";
+import { earlierStartsFor } from "./earlier-starts.js";
+import { withEarlierStartsLine } from "./task.js";
 
 const log = logger.child({ module: "review-routing" });
 
@@ -37,13 +41,18 @@ export async function startRouterRun(
   },
 ): Promise<{ runId: string } | { refused: string }> {
   const dispatch = deps.dispatch ?? dispatchRun;
-  const guard = { notRouter: false };
+  const guard = { notRouter: false, parked: false };
   // The outcome is a record, never a reason to fail the start.
-  const record = async (outcome: string, routerRunId?: string): Promise<void> => {
+  const record = async (outcome: string, routerRunId?: string, heldDocumentId?: string): Promise<void> => {
     try {
       await deps.db.reviewJob.update({
         where: { id: input.jobId },
-        data: routerRunId ? { routerRunId, outcome } : { outcome },
+        data: {
+          outcome,
+          ...(routerRunId ? { routerRunId } : {}),
+          // The held document stays named on the job (heldDocumentOf) after its hold clears.
+          ...(heldDocumentId ? { queuedDocumentIds: [heldDocumentId] } : {}),
+        },
       });
     } catch (err) {
       // The caller still gets the result; the job id and the error's name only (never its message).
@@ -53,6 +62,47 @@ export async function startRouterRun(
       );
     }
   };
+  // A document written from this input is on hold (#721 hold and rerun, hold.ts): its owner decides, so an approval
+  // of the input does not start another copy of it. Codes and ids only; a failed read never blocks the start. Read
+  // outside any transaction: see routerHeldBy for why a hold appearing at this instant slipping past is acceptable.
+  if (input.trigger === "review_action") {
+    let held: { id: string; title: string } | null = null;
+    try {
+      const job = await deps.db.reviewJob.findUnique({
+        where: { id: input.jobId },
+        select: { documentId: true, setId: true, reviewEventId: true },
+      });
+      const event = job
+        ? await deps.db.documentReviewEvent.findUnique({ where: { id: job.reviewEventId }, select: { kind: true } })
+        : null;
+      held = job
+        ? await routerHeldBy(deps.db, { documentId: job.documentId, setId: job.setId, eventKind: event?.kind ?? null })
+        : null;
+    } catch (err) {
+      log.warn({ jobId: input.jobId, errorName: err instanceof Error ? err.name : typeof err }, "hold not read");
+    }
+    if (held) {
+      await record(DOCUMENT_ON_HOLD_OUTCOME, undefined, held.id);
+      return { refused: "document_on_hold" };
+    }
+  }
+  // What this router's earlier runs on the work already started, read now (not when the action was queued), for a
+  // direct start and a drained combined one alike. Never a reason to fail the start: without it, the task as given.
+  let task: string;
+  try {
+    const line = await earlierStartsFor(deps.db, {
+      jobId: input.jobId,
+      routerAgentId: input.routerAgentId,
+      ...(deps.cipher ? { cipher: deps.cipher } : {}),
+    });
+    task = withEarlierStartsLine(input.task, line);
+  } catch (err) {
+    log.warn(
+      { jobId: input.jobId, errorName: err instanceof Error ? err.name : typeof err },
+      "earlier router starts not read",
+    );
+    task = withEarlierStartsLine(input.task, null);
+  }
   let dispatched: Awaited<ReturnType<typeof dispatchRun>>;
   try {
     // A key-only intent (no snapshot): the stored WorkItem keeps its fields.
@@ -69,12 +119,15 @@ export async function startRouterRun(
       ...(deps.selfDefects ? { selfDefects: deps.selfDefects } : {}),
       agentId: input.routerAgentId,
       trigger: input.trigger,
-      taskOverride: input.task,
+      taskOverride: task,
       triggeredById: input.triggeredById,
       ...(item ? { attribution: { source: "routed" as const, item: { ...item, snapshot: null } } } : {}),
       // Read in the run's own transaction: turning `router` off stops a start that has not committed yet.
       beforePersist: async (tx, agent) => {
         if (input.recheck) await input.recheck(tx, agent);
+        // Parked or stopped work starts nothing (#721), read in the run's own transaction: a park that commits first wins.
+        guard.parked = await routedStartRefused(tx, { jobId: input.jobId, workItemId: input.workItemId ?? null });
+        if (guard.parked) return false;
         guard.notRouter = !agent.router;
         return !guard.notRouter;
       },
@@ -93,7 +146,7 @@ export async function startRouterRun(
     throw err;
   }
   if (!dispatched) {
-    const refused = guard.notRouter ? "review_router_invalid" : "run_refused";
+    const refused = guard.parked ? "work_parked" : guard.notRouter ? "review_router_invalid" : "run_refused";
     await record(refused);
     return { refused };
   }

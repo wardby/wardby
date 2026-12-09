@@ -5,6 +5,7 @@ summary: Let coding runs on the Kubernetes, Docker or Substrate launcher start f
 audience: operator
 tags: [coding-agents, services, postgres, redis, valkey, mysql, substrate, startCommand, substrateImage, docker, docker compose, bind mount, browser, chromium, playwright, cdp, tunnel]
 appliesTo: >=0.2.1
+group: Coding runs
 ---
 
 # Give coding runs the services their tests need

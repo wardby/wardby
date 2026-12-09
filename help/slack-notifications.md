@@ -5,6 +5,7 @@ summary: Link a Slack channel to a Jira project or an agent to follow cards from
 audience: operator
 tags: [slack, notifications, channels, jira, pull-requests, link_notification_channel]
 appliesTo: >=0.6.0
+group: Tools and integrations
 ---
 
 # Send workflow updates to Slack

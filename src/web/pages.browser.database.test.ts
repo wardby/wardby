@@ -994,6 +994,29 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       return { page, context, seen, documentId };
     }
 
+    it("on a phone the design page's avatar stays at the right end of the top bar (#721 step B)", async () => {
+      const { page, context } = await open(server);
+      await page.setViewportSize({ width: 390, height: 800 });
+      const avatar = (await page.locator(".topbar .account").boundingBox())!;
+      expect(avatar.x + avatar.width).toBeGreaterThan(390 - 40);
+      await context.close();
+    }, 60_000);
+
+    it("Overview and Play sit at the canvas toolbar's right end; the page never scrolls sideways at 1000 to 1440 (#721 a4)", async () => {
+      const { page, context } = await open(server);
+      expect(await page.locator(".design-toolbar [data-action=overview]").count()).toBe(1);
+      expect(await page.locator(".design-toolbar [data-action=play]").count()).toBe(1);
+      expect(await page.locator(".topbar [data-action=overview], .topbar [data-action=play]").count()).toBe(0);
+      for (const width of [1000, 1280, 1440]) {
+        await page.setViewportSize({ width, height: 800 });
+        const [scroll, inner] = await page
+          .locator("html")
+          .evaluate((root) => [root.scrollWidth, root.ownerDocument.defaultView!.innerWidth]);
+        expect(scroll, `${width}px`).toBeLessThanOrEqual(inner);
+      }
+      await context.close();
+    });
+
     it("shows every board in Overview as an inert sandboxed tile, and a tile opens that board", async () => {
       const { page, context, seen } = await open(server);
       await page.locator("[data-action=overview]").click();
@@ -1010,6 +1033,37 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await page.locator(".overlay").count()).toBe(0);
       expect(seen.violations).toEqual([]);
       expect(seen.errors).toEqual([]);
+      await context.close();
+    }, 60_000);
+
+    it("Overview and Play are modal: the page behind is inert, Escape works after a click in the board, focus goes back to the opener (#721 4g)", async () => {
+      const { page, context } = await open(server);
+      await page.locator("[data-action=overview]").click();
+      await expect.poll(() => page.locator(".overlay.overview").count()).toBe(1);
+      for (let i = 0; i < 6; i++) await page.keyboard.press("Tab");
+      expect(await page.evaluate<boolean>("!!document.activeElement?.closest('.overlay')")).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect.poll(() => page.locator(".overlay").count()).toBe(0);
+      expect(await page.evaluate<string | null>("document.activeElement?.getAttribute('data-action')")).toBe(
+        "overview",
+      );
+      await page.locator("[data-action=play]").click();
+      await expect
+        .poll(() => page.frameLocator("iframe.play-frame").locator("h1").first().textContent())
+        .toContain("Good coffee");
+      await page.frameLocator("iframe.play-frame").locator("h1").first().click();
+      // While the pointer is over the board, focus stays in it (a board's field can be typed into).
+      await page.waitForTimeout(100);
+      expect(await page.evaluate<string>("document.activeElement?.tagName ?? ''")).toBe("IFRAME");
+      // Back on the page, focus returns to the layer, so Escape closes Play.
+      await page.mouse.move(5, 5);
+      await page.mouse.move(8, 8);
+      await expect
+        .poll(() => page.evaluate<boolean>("!!document.activeElement?.classList.contains('overlay')"))
+        .toBe(true);
+      await page.keyboard.press("Escape");
+      await expect.poll(() => page.locator(".overlay").count()).toBe(0);
+      expect(await page.evaluate<string | null>("document.activeElement?.getAttribute('data-action')")).toBe("play");
       await context.close();
     }, 60_000);
 
@@ -1162,6 +1216,62 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.close();
     }, 60_000);
 
+    it.each(["write", "comment"] as const)(
+      "Comment in the top bar keeps a selection made with the mouse (%s access)",
+      async (access) => {
+        const { documentId, cookie } = await server.design({
+          title: "Mouse Notes",
+          kind: "document",
+          markdown: "# Mouse\n\nHello there, reviewers.\n\n## Comparison\n\nSide by side.\n",
+          access,
+        });
+        const context = await browser.newContext();
+        await context.addCookies([cookie]);
+        const page = await context.newPage();
+        await page.goto(`${server.origin}/d/${documentId}`);
+        const para = page.locator(".editor p").first();
+        await expect.poll(() => para.textContent(), { timeout: 20_000 }).toBe("Hello there, reviewers.");
+        const box = (await para.boundingBox())!;
+        // From the start of the line to past its end, released outside the text (below and right of it).
+        await page.mouse.move(box.x + 1, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width + 120, box.y + box.height + 160, { steps: 8 });
+        await page.mouse.up();
+        expect(await para.evaluate((el) => el.ownerDocument.getSelection()?.toString() ?? "")).toContain("Hello");
+        const comment = page.locator(".topbar").getByRole("button", { name: "Comment" });
+        const at = (await comment.boundingBox())!;
+        await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+        await expect.poll(() => page.locator(".cpop").count()).toBe(1);
+        expect(await page.locator(".btn-hint").isVisible()).toBe(false);
+        await page.keyboard.press("Escape");
+        await expect.poll(() => page.locator(".cpop").count()).toBe(0);
+        // A selection that runs from the text out of the document (up past the page's header, as a drag upward
+        // does): the part inside the document is commented on.
+        await para.evaluate((el) => {
+          const d = el.ownerDocument;
+          d.getSelection()!.setBaseAndExtent(el.firstChild, 5, d.body, 0);
+        });
+        expect(await para.evaluate((el) => el.ownerDocument.getSelection()?.toString() ?? "")).toContain("Hello");
+        await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+        await expect.poll(() => page.locator(".cpop").count()).toBe(1);
+        expect(await page.locator(".btn-hint").isVisible()).toBe(false);
+        await page.keyboard.press("Escape");
+        await expect.poll(() => page.locator(".cpop").count()).toBe(0);
+        // A double-click in the empty part of a heading's line selects only its line break: the button says to
+        // select text. A double-click on the heading's word comments on it.
+        const heading = page.getByRole("heading", { name: "Comparison" });
+        await heading.dblclick();
+        await comment.click();
+        expect(await page.locator(".btn-hint").isVisible()).toBe(true);
+        expect(await page.locator(".cpop").count()).toBe(0);
+        await heading.dblclick({ position: { x: 20, y: 10 } });
+        await comment.click();
+        await expect.poll(() => page.locator(".cpop").count()).toBe(1);
+        await context.close();
+      },
+      60_000,
+    );
+
     it("offers Export PDF on a Markdown page only when the server can render, and downloads <slug>.pdf", async () => {
       const make = async (srv: TestWebServer) => {
         const { documentId, cookie } = await srv.design({
@@ -1234,7 +1344,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const bar = page.getByRole("navigation", { name: "Plan" });
       await expect
         .poll(() => bar.locator(".plan-count").textContent(), { timeout: 20_000 })
-        .toBe("Plan 12 · 0 of 2 approved");
+        .toBe("Plan #12 · 0 of 2 documents approved");
       // Each row: its name (the document) and its state (the document's Review tab).
       expect(await bar.locator("a.plan-chip").count()).toBe(2);
       expect(await bar.locator("a.plan-review").count()).toBe(2);
@@ -1257,9 +1367,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await forceApprove(server.db, TEST_CIPHER, { documentId: api, viewer, note: "ok" });
       await expect
         .poll(() => bar.locator(".plan-count").textContent(), { timeout: 20_000 })
-        .toBe("Plan 12 · 1 of 2 approved");
+        .toBe("Plan #12 · 1 of 2 documents approved");
       expect(await bar.locator(`a.plan-review[href="/d/${api}?tab=review"] .plan-state`).textContent()).toBe(
-        "Approved",
+        "Done · Accepted",
       );
       expect(seen.violations).toEqual([]);
       expect(seen.errors).toEqual([]);
@@ -1270,7 +1380,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const shared = await visitor.newPage();
       await shared.goto(`${server.origin}${plan.sharePath!}`);
       const sharedBar = shared.getByRole("navigation", { name: "Plan" });
-      await expect.poll(() => sharedBar.locator(".plan-count").textContent(), { timeout: 20_000 }).toBe("Plan 12");
+      await expect.poll(() => sharedBar.locator(".plan-count").textContent(), { timeout: 20_000 }).toBe("Plan #12");
       // No count, no link to any member route (not even the current chip), no unresolved-links warning.
       expect(await sharedBar.locator("a").count()).toBe(0);
       expect(await sharedBar.locator('[aria-current="page"]').getAttribute("href")).toBeNull();

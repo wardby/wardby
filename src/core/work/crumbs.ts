@@ -7,11 +7,15 @@
 import type { PrismaClient } from "#prisma";
 import { documentAccess, type Viewer } from "../documents/access.js";
 import { rootPaths, walkChains, workHref } from "./chains.js";
-import { issueHref, setLabel, type LoadedIssue } from "./loader.js";
+import { briefFeatureNameOf } from "./feature-names.js";
+import { readableSetName } from "./stage-title.js";
+import { issueHref, SET_LABEL_PLAN_SELECT, setLabelOf, type LoadedIssue } from "./loader.js";
 
 export interface Crumb {
   label: string;
   href: string | null;
+  /** The project page the document is a stage of, ended work's Reopen project (#721 R15 1.4): on one crumb at most. */
+  projectHref?: string;
 }
 
 const ISSUE_SELECT = { id: true, provider: true, key: true, title: true, parentKey: true } as const;
@@ -34,7 +38,8 @@ async function readableSet(db: PrismaClient, setId: string, viewer: Viewer) {
     select: {
       id: true,
       name: true,
-      planSet: { select: { number: true } },
+      stage: true,
+      planSet: { select: SET_LABEL_PLAN_SELECT },
       documents: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, title: true } },
       workIssueLinks: {
         where: { detachedAt: null },
@@ -56,7 +61,9 @@ async function readableSet(db: PrismaClient, setId: string, viewer: Viewer) {
   const w = set.workIssueLinks[0]?.workItem;
   return {
     id: set.id,
-    label: setLabel({ name: set.name, planNumber: set.planSet?.number ?? null }, firstTitle),
+    // The breadcrumb is for people: a set slug reads as words (#721 D1).
+    label: readableSetName(setLabelOf(set, firstTitle)),
+    stage: set.stage,
     issue: w ? toIssue(w) : null,
   };
 }
@@ -87,8 +94,10 @@ export async function crumbsFor(
   if (viewer.kind !== "principal" || (await documentAccess(db, documentId, viewer)) === "none") return [title];
   const trail: Crumb[] = [{ label: "Work", href: "/d/" }];
 
-  // The set whose trail this is: the rail's set when the viewer reads it, else the document's own.
-  let set = contextSetId && contextSetId !== doc.setId ? await readableSet(db, contextSetId, viewer) : null;
+  // The set whose trail this is: the document's own, as its rail is (#721 R16 P10: an overview reached back from a
+  // later stage names its own stage, not the one the reader came from); for a document in no set (a brief, a plain
+  // input), the rail's set when the viewer reads it.
+  let set = contextSetId && !doc.setId ? await readableSet(db, contextSetId, viewer) : null;
   const fromContext = set !== null;
   if (!set && doc.setId) set = await readableSet(db, doc.setId, viewer);
   const ownIssue = doc.workIssueLinks[0] ? toIssue(doc.workIssueLinks[0].workItem) : null;
@@ -111,7 +120,13 @@ export async function crumbsFor(
   if (issue) {
     const path = (await rootPaths(db, [issue])).get(issue.workItemId) ?? [issue];
     const root = path[path.length - 1];
-    trail.push({ label: issueLabel(root), href: issueHref(root) });
+    // The project the set is a stage of: its own issue (a child ticket's page for a child's set). Not the document's
+    // own issue, nor the rail's set's.
+    trail.push({
+      label: issueLabel(root),
+      href: issueHref(root),
+      ...(set && !ownTrail && !fromContext ? { projectHref: issueHref(issue) } : {}),
+    });
     // The child ticket: the document's own when it has one (and the trail is its own set's), else the set's issue
     // when that is not the root.
     const child =
@@ -125,11 +140,23 @@ export async function crumbsFor(
     else if (set && !ownTrail) trail.push({ label: set.label, href: `${issueHref(root)}#stage-${set.id}` });
   } else if (set && firstSetId) {
     const projectHref = workHref(firstSetId);
-    if (firstSetId !== set.id) {
+    // Work started from a brief the viewer reads is named after it (#721 proposal 1), and its sets by their stage:
+    // never the set's slug.
+    const feature = await briefFeatureNameOf(db, set.id, viewer);
+    let named = feature !== null;
+    if (feature) trail.push({ label: feature, href: projectHref });
+    else if (firstSetId !== set.id) {
       const first = await readableSet(db, firstSetId, viewer);
       if (first) trail.push({ label: first.label, href: projectHref });
+      named = first !== null;
     }
-    trail.push({ label: set.label, href: `${projectHref}#stage-${set.id}` });
+    // With the work named by a crumb before it, the stage crumb is the stage's name ("Critique"): two set names that
+    // share their words would be cut to "…" and "…critique" (#721 D-R16-6).
+    trail.push({
+      label: named && set.stage ? set.stage : set.label,
+      href: `${projectHref}#stage-${set.id}`,
+      ...(fromContext ? {} : { projectHref }),
+    });
   }
   trail.push(title);
   return trail;

@@ -45,7 +45,20 @@ describe("renderStrip", () => {
     ]);
   });
 
-  it("puts the You are here pill on the here stage only, with what it waits on", () => {
+  it("says a parked or stopped stage as parked or stopped, never not started", () => {
+    const el = renderStrip([
+      stage({ label: "QA", mark: "parked", sub: "Parked", here: true }),
+      stage({ label: "Ship", mark: "stopped", sub: "Stopped" }),
+    ]);
+    expect(el.getAttribute("aria-label")).toBe("QA parked, Ship stopped");
+    expect([...el.querySelectorAll(".stage-sub")].map((s) => s.textContent)).toEqual(["Parked", "Stopped"]);
+    expect([...el.querySelectorAll(".stage-mark")].map((m) => m.className)).toEqual([
+      "stage-mark mark-parked",
+      "stage-mark mark-stopped",
+    ]);
+  });
+
+  it("puts the Current pill on the here stage only, with what it waits on", () => {
     const el = renderStrip([
       stage({ label: "Concepts", mark: "done" }),
       stage({ label: "Stories", mark: "progress", sub: "In review 0 of 2", here: true }),
@@ -53,7 +66,7 @@ describe("renderStrip", () => {
     ]);
     const pills = [...el.querySelectorAll(".here-pill")];
     expect(pills).toHaveLength(1);
-    expect(pills[0].textContent).toBe("You are here");
+    expect(pills[0].textContent).toBe("Current");
     const here = pills[0].closest("li");
     expect(here?.textContent).toContain("Stories");
     expect(here?.textContent).toContain("In review 0 of 2");
@@ -86,22 +99,22 @@ describe("the working marker", () => {
     status,
   });
 
-  it("says who is working and for how long, starting, or that the last run failed", () => {
-    expect(workingText(mark("working", 4), NOW)).toBe("pm-stories working · 4 min");
-    expect(workingText(mark("starting", 0), NOW)).toBe("pm-stories starting");
+  it("says the work is being written and for how long, starting, or that the last run failed", () => {
+    expect(workingText(mark("working", 4), NOW)).toBe("Being written · 4 min");
+    expect(workingText(mark("starting", 0), NOW)).toBe("Starting");
     expect(workingText(mark("failed", 30), NOW)).toBe("the last run failed");
   });
 
   it("ticks its minutes from startedAt", () => {
     const host = document.createElement("div");
     host.append(workingMarker(mark("working", 4), NOW));
-    expect(host.textContent).toBe("pm-stories working · 4 min");
+    expect(host.textContent).toBe("Being written · 4 min");
     tickWorking(host, NOW + 3 * 60_000);
-    expect(host.textContent).toBe("pm-stories working · 7 min");
+    expect(host.textContent).toBe("Being written · 7 min");
   });
 
   it("shows on a stage", () => {
     const el = renderStrip([stage({ label: "Stories", mark: "progress", working: mark("working", 2) })], NOW);
-    expect(el.querySelector(".working")?.textContent).toBe("pm-stories working · 2 min");
+    expect(el.querySelector(".working")?.textContent).toBe("Being written · 2 min");
   });
 });

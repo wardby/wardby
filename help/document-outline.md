@@ -19,6 +19,7 @@ tags:
     document_section_ambiguous,
   ]
 appliesTo: ">=0.12.0"
+group: Documents and review
 ---
 
 # Read a document's outline or one section

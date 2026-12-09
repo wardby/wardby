@@ -20,6 +20,7 @@ tags:
     secret_check_unavailable,
   ]
 appliesTo: ">=0.12.0"
+group: Getting started
 ---
 
 # Call Wardby tools from your own MCP client

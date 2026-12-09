@@ -19,14 +19,17 @@ const coffee = (p: string) =>
   readFileSync(new URL(`../core/documents/boards/fixtures/coffee/${p}`, import.meta.url), "utf8");
 const KEYS = [
   "agent",
+  "declinedBy",
   "id",
   "kind",
   "latestVersion",
   "mine",
+  "outcome",
   "pagePath",
   "path",
   "repository",
   "reviewState",
+  "superState",
   "title",
   "updatedAt",
 ];
@@ -174,6 +177,31 @@ describe.skipIf(!process.env.DATABASE_URL)("viewer documents route (PostgreSQL)"
     });
     const theirs = (await (await get("", "grantee")).json()) as { documents: { id: string }[] };
     expect(theirs.documents.map((d) => d.id)).not.toContain(ids.plain);
+  });
+
+  it("carries the super state, outcome and who declined", async () => {
+    const closed = async (id: string, reviewState: string, declinedBy?: string) => {
+      await db.document.update({ where: { id }, data: { reviewState } });
+      if (declinedBy) {
+        await db.documentReviewEvent.create({
+          data: {
+            documentId: id,
+            kind: "rejected",
+            fromState: "in_review",
+            toState: "rejected",
+            versionNumber: 1,
+            declinedBy,
+          },
+        });
+      }
+    };
+    await closed(ids["linked-a"], "rejected", "choice");
+    await closed(ids["linked-b"], "finished");
+    const got = (await list()).documents;
+    const by = (n: string) => got.find((d) => d.id === ids[n]);
+    expect(by("plain")).toMatchObject({ superState: "working", outcome: null, declinedBy: null });
+    expect(by("linked-a")).toMatchObject({ superState: "closed", outcome: "declined", declinedBy: "choice" });
+    expect(by("linked-b")).toMatchObject({ superState: "closed", outcome: "finished", declinedBy: null });
   });
 
   it("filters by agent and repository", async () => {

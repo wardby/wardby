@@ -10,6 +10,7 @@
  * read only.
  */
 import "./styles.css";
+import { accountMenu } from "./account-menu.js";
 import { icon, type IconName } from "./icons.js";
 import {
   Api,
@@ -23,7 +24,7 @@ import {
 } from "./api.js";
 import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
-import { renderCrumbs, workingBarHost } from "./crumbs.js";
+import { projectHrefOf, renderCrumbs, statusRow, workingBarHost } from "./crumbs.js";
 import { pdfExportButton } from "./exports-menu.js";
 import { shareButton } from "./share-ui.js";
 import { pageWidthToggle } from "./page-width.js";
@@ -40,7 +41,7 @@ import {
   statusConnected,
   versionAction,
 } from "./live.js";
-import { isReopenCopy } from "./review-model.js";
+import { isReopenCopy, lockWord, opensOnReview, reviewMovedOnSave, viewerRoleText } from "./review-model.js";
 import { inputLinkTargets, mergeLinkTargets, planLinkTargets } from "./extensions.js";
 import {
   planBarHost,
@@ -53,10 +54,19 @@ import {
   setPlanBarChooser,
   setPlanBarTab,
 } from "./plan-bar.js";
-import { ReviewPanel } from "./review-ui.js";
+import { ReviewPanel, ROUTING_HEADING_ID } from "./review-ui.js";
 import { unresolvedLinksText } from "../../core/plans/page-payload.js";
 import { hasUnkeepableSyntax, isLosslessRoundTrip, LOSSY_NOTICE } from "./roundtrip.js";
 import { TextSurface } from "./text-surface.js";
+import { helpLink } from "./help-link.js";
+import {
+  basedOnHost,
+  inputsNotOpenedHost,
+  newVersionNote,
+  nextStageHost,
+  requestedCompare,
+  workEndOf,
+} from "./page-extras.js";
 
 const SAVE_DELAY_MS = 1500;
 
@@ -121,7 +131,8 @@ async function mount(
   const canWrite = viewer.kind === "member" && atLeast(viewer.access, "write");
 
   // ---- layout ----
-  const title = h("b", { class: "title" }, payload.document.title);
+  // The whole title on hover: a narrow top bar cuts it (styles.css .crumbs .title).
+  const title = h("b", { class: "title", attrs: { title: payload.document.title } }, payload.document.title);
   const workingBar = workingBarHost(payload.working ?? null);
   const version = h("span", { class: "badge" }, `v${baseNumber}`);
   const saveState = h("span", { class: "save", aria: { live: "polite" } });
@@ -138,12 +149,25 @@ async function mount(
   share.setAllowed(canShare());
   const exportNote = h("span", { class: "export-note", role: "status" });
   pdfExportButton(exportPdfBtn, exportNote, api);
-  const who = h("span", { class: "who-am-i" });
   const account = h("span", { class: "account" });
   const reviewBanner = h("div", { class: "review-banner", role: "status" });
   const banner = h("div", { class: "banner", hidden: true, role: "note" });
   // Why a locked document can't be edited, and Reopen for review or Unarchive when the viewer may (review-ui.ts).
   const lockBanner = h("div", { class: "banner lock-banner", hidden: true, role: "note" });
+  // A closed page's open comments: where to send them from (#721 E6), drawn by the comments panel.
+  const closedNote = h("div", { class: "banner closed-note", hidden: true, role: "note" });
+  // "Based on: <brief>" beside the title (#721 E2), and "v<n> is new: show what changed" (#721 D4, once History is there).
+  const basedOn = basedOnHost();
+  basedOn.set(payload.basedOn);
+  const nextStageEl = nextStageHost();
+  nextStageEl.set(payload.nextStage, workEndOf(payload.review));
+  // Inputs its agent could not open (#721 R6-7): a banner naming them.
+  const notOpened = inputsNotOpenedHost();
+  notOpened.set(payload.inputsNotOpened);
+  const newVersionSlot = h("span", { class: "new-version-slot" });
+  /** The viewer's verdicts on the inputs (#721 E5), from the latest payload. */
+  // Late verdict notes on its inputs (#721 change 2): one line per reviewer, drawn by the comments panel.
+  const lateNotice = h("div", { class: "banner late-notes", hidden: true, role: "note" });
   let agentName = payload.document.agentName ?? null;
   const lossyNotice = h("div", { class: "banner", hidden: true, role: "note" }, LOSSY_NOTICE);
   const planBar = planBarHost();
@@ -201,7 +225,7 @@ async function mount(
     "button",
     {
       type: "button",
-      class: "primary",
+      // A chrome button, never filled: the Review panel's next step is the page's one primary (#721 D3).
       hidden: !atLeast(viewer.access, "comment"),
       title: "Comment on the selected text (⌘⌥M)",
     },
@@ -263,15 +287,28 @@ async function mount(
         renderCrumbs(payload.crumbs ?? [], title, version),
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
-        h("div", { class: "group page-actions" }, widthBtn, exportPdfBtn, share.el, commentBtn),
+        newVersionSlot,
+        h(
+          "div",
+          { class: "group page-actions" },
+          widthBtn,
+          exportPdfBtn,
+          share.el,
+          commentBtn,
+          // What the page and its states mean (#721 D1): the help article, in a new tab.
+          helpLink("documents", "documents"),
+        ),
         exportNote,
         saveState,
         liveNote,
-        who,
         account,
       ),
-      workingBar.el,
+      // One status row under the top bar (#721 R16 3.5): the working bar, then Next and Based on, which wrap there.
+      statusRow(workingBar.el, nextStageEl.el, basedOn.el),
       lockBanner,
+      closedNote,
+      lateNotice,
+      notOpened.el,
       banner,
       changedBanner,
       lossyNotice,
@@ -297,7 +334,7 @@ async function mount(
       append(
         planWarnings,
         h("h2", {}, "Checks"),
-        h("ul", {}, h("li", {}, unresolvedLinksText(p.planSet.number, unresolved))),
+        h("ul", {}, h("li", {}, unresolvedLinksText(p.planSet.number, unresolved, p.planSet.report))),
       );
   };
   renderPlan(payload);
@@ -305,27 +342,22 @@ async function mount(
   // ---- who is viewing ----
   const renderViewer = () => {
     share.setAllowed(canShare());
-    clear(who);
     clear(account);
-    if (viewer.kind === "member") who.append(`Signed in as ${viewer.name ?? "member"}`);
-    else if (viewer.kind === "guest") who.append(`${viewer.name ?? "Guest"} (guest)`);
+    // Who is signed in, and Sign out, in the account menu (account-menu.ts): the top bar's room goes to the status.
     if (viewer.kind === "anonymous") {
       account.append(h("a", { class: "button", attrs: { href: boot.loginUrl } }, "Sign in"));
     } else {
       account.append(
-        h(
-          "button",
-          {
-            type: "button",
-            onClick: () => {
-              api
-                .logout()
-                .catch(() => undefined)
-                .finally(() => location.reload());
-            },
+        accountMenu({
+          name: viewer.name ?? (viewer.kind === "guest" ? "Guest" : "member"),
+          guest: viewer.kind === "guest",
+          onSignOut: () => {
+            api
+              .logout()
+              .catch(() => undefined)
+              .finally(() => location.reload());
           },
-          "Sign out",
-        ),
+        }),
       );
     }
     // Share-link visitors who are not signed in as members.
@@ -369,7 +401,11 @@ async function mount(
     style: "comments",
     settings: "comments",
   });
-  if (askedTray && askedTray !== "comments") showTray(askedTray);
+  // An address that names a tab wins; otherwise a reviewer who owes a verdict on this version starts on Review, and so
+  // does a link to its Routing log (#rv-routing, from Work's "See what … did": #721 R16 4.5).
+  const askedRouting = location.hash === `#${ROUTING_HEADING_ID}`;
+  const firstTray = askedTray ?? (askedRouting || opensOnReview(payload.review) ? "review" : "comments");
+  if (firstTray !== "comments") showTray(firstTray);
   // The step the work index's Choose… asked for (opened once the Review panel exists).
   const askedStep = requestedStep();
 
@@ -435,6 +471,9 @@ async function mount(
         startLive();
       },
       returnToLatest: () => edits.back(),
+      lateNotice,
+      closedNote,
+      showPanel: () => showTray("comments"),
     },
     viewer,
   );
@@ -447,8 +486,10 @@ async function mount(
   commentBtn.after(commentHint);
   let hintTimer: ReturnType<typeof setTimeout> | undefined;
   commentBtn.addEventListener("click", () => {
+    // A selection of no words (a double-click in the empty part of a line selects only its line break) is no
+    // selection either: say so, rather than starting nothing.
     const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !editorEl.contains(sel.anchorNode)) {
+    if (!sel || sel.isCollapsed || !editorEl.contains(sel.anchorNode) || sel.toString().trim() === "") {
       commentHint.hidden = false;
       clearTimeout(hintTimer);
       hintTimer = setTimeout(() => (commentHint.hidden = true), 3500);
@@ -477,8 +518,21 @@ async function mount(
     },
   });
   openHistory = () => void edits.open();
+  // A newer version than the one the viewer last saw (#721 D4): its compare in History.
+  newVersionSlot.append(
+    newVersionNote(boot.seenVersion, payload.version.number, (from, to) => {
+      showTray("history");
+      void edits.viewChanges(from, to);
+    }),
+  );
+  // Arriving from "show what changed" (#721 R16 P5): that compare, in History.
+  const askedCompare = requestedCompare();
+  if (askedCompare) {
+    showTray("history");
+    void edits.viewChanges(askedCompare.from, askedCompare.to);
+  }
   // History asked for on arrival (or picked while the editor was on its way): load it now.
-  if (!editsPanel.hidden) openHistory();
+  else if (!editsPanel.hidden) openHistory();
   comments.apply(payload);
   void comments.loadMentions();
   // The agent-run poll is a fallback for when live updates are not connected.
@@ -521,6 +575,9 @@ async function mount(
       version.textContent = `v${baseNumber}`;
       showSave(dirty ? "Unsaved changes" : "Saved");
       review.markRead(baseNumber);
+      // The save moved the review state (#721 R16 4.2: a finished brief edited is a draft again): the review is read
+      // again now, also while more edits are unsaved (a refetch would wait for them).
+      if (reviewMovedOnSave(r, reviewNow())) void reloadReview();
       // The server re-anchored the threads against the new version.
       await comments.reload().catch(() => undefined);
       void edits.refresh();
@@ -564,16 +621,20 @@ async function mount(
   const canEditText = () => editable && !lossyLocked && !locked && !conflict;
   const canEditNow = () => canEditText() && !edits.isViewing;
   /** The save state when nothing is being saved: what this viewer can do with the document now. */
+  /** The review panel, once built; before that the page's first payload (the header's role words read it). */
+  const reviewRef: { ui?: ReviewPanel } = {};
+  const reviewNow = () => reviewRef.ui?.current ?? payload.review;
   const restingSaveText = () => {
     if (locked) {
       // Edits from before the lock wait, unsaved, for a reopen.
       // The lock's own state (approved, rejected or archived), as the design page says it.
-      const word = `Read only: ${lockState}`;
+      const word = `Read only: ${lockWord(lockState, reviewNow())}`;
       return dirty ? `${word} · unsaved changes` : word;
     }
     if (editable && !lossyLocked && coedit) return "Live";
     if (editable && !lossyLocked) return dirty ? "Unsaved changes" : "Saved";
-    return atLeast(viewer.access, "comment") ? "Comment only" : "Read only";
+    // A requested reviewer can give a verdict: "Reviewer", not "Comment only" (#721 CO).
+    return viewerRoleText({ comment: atLeast(viewer.access, "comment") }, reviewNow());
   };
   const applyLock = (on: boolean, state: ReviewState) => {
     locked = on;
@@ -624,6 +685,9 @@ async function mount(
     // The plan bar follows every refetch, also while a newer version waits for unsaved edits.
     renderPlan(next);
     workingBar.set(next.working ?? null);
+    basedOn.set(next.basedOn);
+    nextStageEl.set(next.nextStage, workEndOf(next.review));
+    notOpened.set(next.inputsNotOpened);
     agentName = next.document.agentName ?? null;
     const act = versionAction({
       shown: baseNumber,
@@ -660,6 +724,18 @@ async function mount(
     }
   });
 
+  /** The review alone, read again after a save that moved its state: never the text, so unsaved edits are kept. */
+  const reloadReview = coalesce(async () => {
+    try {
+      const next = await api.load();
+      review.apply(next.review);
+      renderPlan(next);
+      nextStageEl.set(next.nextStage, workEndOf(next.review));
+    } catch {
+      /* the next event or reconnect reads it again */
+    }
+  });
+
   /** Another document of the plan set changed: only the plan bar is refetched. */
   const refreshPlan = coalesce(async () => {
     try {
@@ -670,14 +746,22 @@ async function mount(
   });
 
   // ---- the review banner and Review tab ----
-  const review = new ReviewPanel(
+  const review = (reviewRef.ui = new ReviewPanel(
     {
       api,
       banner: reviewBanner,
       planDocuments: () => planDocumentsOf(planBar),
       planKind: () => planKindOf(planBar),
+      // The Input changed popover reads the work index's route, which a signed-in member's session answers.
+      ...(viewer.kind === "member" && !boot.shareToken
+        ? { inputChanges: { documentId: boot.documentId, load: () => api.inputChanges() } }
+        : {}),
       panel: reviewPanel,
       showReviewTab: () => showTray("review"),
+      showCommentsBy: (by) => {
+        showTray("comments");
+        comments.showBy(by);
+      },
       showChanges: (from, to) => {
         showTray("history");
         void edits.viewChanges(from, to);
@@ -686,13 +770,24 @@ async function mount(
       onLock: applyLock,
       lockBanner,
       agentName: () => agentName,
+      projectHref: () => projectHrefOf(payload.crumbs),
+      // Add to the brief (#721 R6-8): the cursor at the end of the text, where an edit makes the next version.
+      editDocument: () => {
+        if (!canEditNow()) return;
+        editor.chain().focus("end").scrollIntoView().run();
+      },
       onState: (s) => root.querySelector(".app")?.classList.toggle("archived", s === "archived"),
     },
     payload.review,
     payload.version.number,
-  );
+  ));
   // Arriving from the work index's Choose…: the choice step open (the plan bar's pick, or the Review tab's).
   if (askedStep === "choose") openChoiceStep(planBar, boot.documentId, () => review.startChoose());
+  // Arriving from the work index's Approve vN… as the last reviewer on a routed document: "You're the last reviewer".
+  if (askedStep === "approve") review.startApprove();
+  // Arriving at the Routing log (#721 R16 4.5): the Review tab is open; bring the log into view.
+  if (askedRouting && firstTray === "review")
+    document.getElementById(ROUTING_HEADING_ID)?.scrollIntoView({ block: "start" });
 
   let serverHears = true;
   const showLive = (state: "connecting" | "live" | "offline" | "stopped") => {

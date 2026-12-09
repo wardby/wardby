@@ -74,7 +74,48 @@
                   "changes_requested",
                   "approved",
                   "rejected",
+                  "archived",
+                  "finished",
+                  "replaced"
+                ]
+              },
+              "superState": {
+                "type": "string",
+                "enum": [
+                  "working",
+                  "waiting",
+                  "closed",
                   "archived"
+                ]
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "accepted",
+                      "declined",
+                      "finished",
+                      "replaced"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "declinedBy": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "person",
+                      "choice"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "pagePath": {
@@ -92,6 +133,9 @@
               "updatedAt",
               "latestVersion",
               "reviewState",
+              "superState",
+              "outcome",
+              "declinedBy",
               "pagePath"
             ],
             "additionalProperties": false

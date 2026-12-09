@@ -1,10 +1,12 @@
 /**
  * After-commit review hooks, in order (#646, spec §3.2): the issue documents block's request (work/block-writer.ts),
- * the plan hook (approval, build chain), then the review action hook (the router). They run after the action's transaction commits; neither can undo or fail it.
+ * the plan hook (approval, build chain), the review action hook (the router), then the router's level memory
+ * (agent-levels.ts, #721 §11). They run after the action's transaction commits; neither can undo or fail it.
  */
 import type { PrismaClient } from "#prisma";
 import { planReviewHook } from "../plans/approval.js";
 import { requestBlockWritesForDocument } from "../work/block-writer.js";
+import { refreshLevelMemoryForDocument } from "./agent-levels.js";
 
 export interface ReviewAction {
   documentId: string;
@@ -22,6 +24,11 @@ export interface ReviewAction {
    * (runReviewActionHook), so the router starts once and sees the whole plan.
    */
   deferRouting?: boolean;
+  /**
+   * A stage close (close-stage.ts): every open document of a set closed at once. The router hears it as "stage
+   * closed" on the set, never as a choice between options.
+   */
+  stageClosed?: boolean;
   /** Set by runReviewHooks: this action completed its plan set's approval (the plan hook claimed it). */
   planApprovalClaimed?: boolean;
 }
@@ -57,4 +64,7 @@ export async function runReviewHooks(db: PrismaClient, action: ReviewAction): Pr
   } catch {
     // The action hook logs its own failures by name; a review action is never failed by it.
   }
+  // A decision on a gate document may change an agent's record (#721 §11): the router's level memory follows. Never
+  // throws.
+  await refreshLevelMemoryForDocument(db, action.documentId);
 }

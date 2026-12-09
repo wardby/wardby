@@ -5,6 +5,7 @@ summary: Wardby lists the other pull requests from the same request in each pull
 audience: operator
 tags: [github, pull-requests, multi-repo, merge-order, related, siblings, continuePriorRun, coding-agents, jira]
 appliesTo: ">=0.4.2"
+group: Coding runs
 ---
 
 # Related pull requests across repositories

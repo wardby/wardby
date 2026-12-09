@@ -9,6 +9,9 @@
  * board link opens that board), and a relative link that matches none shows
  * as plain text. Only the rendering changes; the mark keeps its href as
  * written, so the saved Markdown is unchanged.
+ *
+ * On every document, a link the page cannot open (link-open.ts linkDestination: a relative path with nothing
+ * behind it, a scheme the page does not open) shows as text, never as a link that does nothing when clicked.
  */
 import { Extension } from "@tiptap/core";
 import { DOMSerializer, type Mark } from "@tiptap/pm/model";
@@ -16,6 +19,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { editorBaseExtensions } from "../../core/documents/editor-schema.js";
 import { MermaidDiagrams } from "./diagrams.js";
 import type { PlanLinksPayload, PlanSetPayload } from "../../core/plans/page-payload.js";
+import { linkDestination } from "./link-open.js";
 import { HighlightedCodeBlock } from "./code-highlight.js";
 
 /** Href as written → the page it opens ("/d/<id>", plus "#board-<id>" for a board). */
@@ -51,9 +55,9 @@ export function mergeLinkTargets(...maps: Array<PlanLinkTargets | null>): PlanLi
 /** A relative link (no scheme, no leading `/`, not `#`-only): the only kind a plan link can be. */
 const isRelative = (href: string) => !/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^[/#]/.test(href);
 
-function planLinks(targets: () => PlanLinkTargets | null) {
+function linkRendering(targets: () => PlanLinkTargets | null) {
   return Extension.create({
-    name: "wardbyPlanLinks",
+    name: "wardbyLinkRendering",
     addProseMirrorPlugins() {
       return [
         new Plugin({
@@ -75,6 +79,11 @@ function planLinks(targets: () => PlanLinkTargets | null) {
                   span.className = "plan-link-missing";
                   return { dom: span };
                 }
+                if (!linkDestination(href, map)) {
+                  const span = document.createElement("span");
+                  span.className = "link-unopenable";
+                  return { dom: span };
+                }
                 // Any other link renders as the Link mark itself would.
                 return DOMSerializer.renderSpec(document, mark.type.spec.toDOM!(mark, inline));
               },
@@ -91,6 +100,6 @@ export function documentExtensions(targets?: () => PlanLinkTargets | null, opts:
   return [
     ...editorBaseExtensions({ ...opts, codeBlock: HighlightedCodeBlock }),
     MermaidDiagrams,
-    ...(targets ? [planLinks(targets)] : []),
+    linkRendering(targets ?? (() => null)),
   ];
 }

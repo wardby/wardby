@@ -9,6 +9,7 @@
  */
 import { ApiError, errorMessage, type Api, type FrameBoard } from "./api.js";
 import { append, clear, h } from "./dom.js";
+import { liveTimeEl } from "./time.js";
 import { openOverlay, type Overlay } from "./overlay.js";
 import { ago, describeRow, groupVersions, type EditRow, type VersionItem } from "./version-rows.js";
 
@@ -168,7 +169,7 @@ export class DesignHistory {
         isLatest ? h("span", { class: "chip" }, "latest") : null,
       ),
       h("div", { class: "t" }, parts.join(" · ")),
-      h("div", { class: "m" }, h("span", {}, ago(newest.createdAt))),
+      h("div", { class: "m" }, liveTimeEl(newest.createdAt, ago)),
     );
   }
 

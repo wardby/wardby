@@ -5,6 +5,7 @@ summary: Decide whether a task should run as a native Wardby agent or an isolate
 audience: developer
 tags: [agents, native-agents, coding-agents, codex, claude-code, schedules, set_schedule]
 appliesTo: >=0.2.1
+group: Agents
 ---
 
 # Choose a native or coding agent

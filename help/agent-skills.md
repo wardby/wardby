@@ -17,6 +17,7 @@ tags:
     coding,
   ]
 appliesTo: ">=0.10.2"
+group: Coding runs
 ---
 
 # Register skills and attach them to Claude Code agents

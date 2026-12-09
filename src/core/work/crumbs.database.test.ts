@@ -90,7 +90,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work crumbs (database)", { timeout: 
     const trail = await crumbsFor(db, second, { kind: "principal", principalId: outsiderId }, null);
     expect(trail).toEqual([
       { label: "Work", href: "/d/" },
-      { label: "Shared second", href: `/d/?work=${unnamed}#stage-${unnamed}` },
+      { label: "Shared second", href: `/d/?work=${unnamed}#stage-${unnamed}`, projectHref: `/d/?work=${unnamed}` },
       { label: "Shared second v1", href: null },
     ]);
     expect(JSON.stringify(trail)).not.toContain("Secret");
@@ -114,7 +114,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work crumbs (database)", { timeout: 
     await db.workIssueLink.create({ data: { workItemId: epic, setId: stories, source: "person" } });
     expect(await crumbsFor(db, id, me(), null)).toEqual([
       { label: "Work", href: "/d/" },
-      { label: `${key(1)} Lead-to-cash`, href: issue(1) },
+      // The project page its stage is on: ended work's Reopen project links it (#721 R15 1.4).
+      { label: `${key(1)} Lead-to-cash`, href: issue(1), projectHref: issue(1) },
       { label: "Stories", href: `${issue(1)}#stage-${stories}` },
       { label: "Story: quote to order v1", href: null },
     ]);
@@ -125,7 +126,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work crumbs (database)", { timeout: 
     await db.workIssueLink.create({ data: { workItemId: child, documentId: story2, source: "created_ticket" } });
     expect(await crumbsFor(db, story2, me(), null)).toEqual([
       { label: "Work", href: "/d/" },
-      { label: `${key(1)} Lead-to-cash`, href: issue(1) },
+      { label: `${key(1)} Lead-to-cash`, href: issue(1), projectHref: issue(1) },
       { label: `${key(2)} Quote to order`, href: issue(2) },
       { label: "Story: invoicing v1", href: null },
     ]);
@@ -165,7 +166,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work crumbs (database)", { timeout: 
     ]);
   });
 
-  it("no issue yet: Work / first set / set / title; an input opened from a set's rail uses that set's trail", async () => {
+  it("no issue yet: Work / first set / set / title; an input in no set opened from a set's rail uses that set's trail", async () => {
     const first = await newSet("Lead-to-cash concepts", true);
     const concept = await doc("Concept A", first);
     const second = await newSet("Concept B round", true);
@@ -173,21 +174,25 @@ describe.skipIf(!process.env.DATABASE_URL)("work crumbs (database)", { timeout: 
     expect(await crumbsFor(db, b, me(), null)).toEqual([
       { label: "Work", href: "/d/" },
       { label: "Lead-to-cash concepts", href: `/d/?work=${first}` },
-      { label: "Concept B round", href: `/d/?work=${first}#stage-${second}` },
+      { label: "Concept B round", href: `/d/?work=${first}#stage-${second}`, projectHref: `/d/?work=${first}` },
       { label: "Concept B v1", href: null },
     ]);
     // The first set itself: the project is the set, so it shows once.
     expect(await crumbsFor(db, concept, me(), null)).toEqual([
       { label: "Work", href: "/d/" },
-      { label: "Lead-to-cash concepts", href: `/d/?work=${first}#stage-${first}` },
+      { label: "Lead-to-cash concepts", href: `/d/?work=${first}#stage-${first}`, projectHref: `/d/?work=${first}` },
       { label: "Concept A v1", href: null },
     ]);
-    // Concept A opened from the second set's rail (?set=) shows the second set's trail.
-    expect((await crumbsFor(db, concept, me(), second)).map((c) => c.label)).toEqual([
+    // Concept A opened from the second set's rail (?set=) still shows its own stage, as its rail does (#721 R16 P10):
+    // never the stage the reader came from.
+    expect(await crumbsFor(db, concept, me(), second)).toEqual(await crumbsFor(db, concept, me(), null));
+    // A document in no set (a brief, a plain input) opened from a set's rail takes that set's trail.
+    const brief = await doc("Plain input");
+    expect((await crumbsFor(db, brief, me(), second)).map((c) => c.label)).toEqual([
       "Work",
       "Lead-to-cash concepts",
       "Concept B round",
-      "Concept A v1",
+      "Plain input v1",
     ]);
     // A ?set= the viewer cannot read is ignored.
     const foreign = (
@@ -200,5 +205,23 @@ describe.skipIf(!process.env.DATABASE_URL)("work crumbs (database)", { timeout: 
     expect((await crumbsFor(db, concept, me(), foreign)).map((c) => c.label)).not.toContain("Foreign");
     await db.document.deleteMany({ where: { setId: foreign } });
     await db.documentSet.delete({ where: { id: foreign } });
+  });
+
+  it("no project and no brief: the stage crumb is the stage's name, beside the first set's (#721 D-R16-6)", async () => {
+    const staged = (name: string, stage: string) =>
+      db.documentSet
+        .create({ data: { agentId: writer, ownerId, name, stage, routerAgentId: router }, select: { id: true } })
+        .then((x) => x.id);
+    const first = await staged(`r14-${s.slice(0, 8)}-saved-card-reminders-directions`, "Directions");
+    const overview = await doc("Directions overview", first);
+    const second = await staged(`r14-${s.slice(0, 8)}-saved-card-reminders-critique`, "Critique");
+    const critique = await doc("Critique: saved card reminders", second, `# C\n\nFrom [O](/d/${overview}).\n`);
+    const labels = (await crumbsFor(db, critique, me(), null)).map((c) => c.label);
+    expect(labels).toEqual([
+      "Work",
+      `r14 ${s.slice(0, 8)} saved card reminders directions`,
+      "Critique",
+      "Critique: saved card reminders v1",
+    ]);
   });
 });

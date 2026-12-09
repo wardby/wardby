@@ -5,6 +5,7 @@ summary: Review the isolation, credential, budget, and action-authority controls
 audience: operator
 tags: [security, isolation, credentials, budgets]
 appliesTo: >=0.2.1
+group: Security and access
 ---
 
 # Understand Wardby security boundaries

@@ -19,6 +19,7 @@ tags:
     delegating,
   ]
 appliesTo: ">=0.10.0"
+group: Getting started
 ---
 
 # Browser sign-in for document pages

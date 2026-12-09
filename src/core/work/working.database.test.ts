@@ -79,7 +79,103 @@ describe.skipIf(!process.env.DATABASE_URL)("working runs (database)", { timeout:
     await doc(runId, setId);
     const marks = await workingOnSets(db, [setId]);
     const started = (await db.run.findUniqueOrThrow({ where: { id: runId } })).startedAt;
-    expect(marks.get(setId)).toEqual({ agentName: writer, startedAt: started, status: "working" });
+    expect(marks.get(setId)).toEqual({
+      agentName: writer,
+      startedAt: started,
+      status: "working",
+      stage: { kind: "revising", agentName: writer, startedAt: started, published: false },
+    });
+  });
+
+  it("the stage comes from the run tree, not names: router deciding, the agent it started (never a subagent), gone once it published (#721 CG)", async () => {
+    // A set with no recorded router: routing used another router; its run is the set's review job's.
+    const setId = (await db.documentSet.create({ data: { agentId: writer, ownerId }, select: { id: true } })).id;
+    await doc(await run(writer, "succeeded", { finishedAt: new Date() }), setId);
+    const routerRun = await run(router, "running");
+    await db.reviewJob.create({
+      data: { reviewEventId: `ev-${randomUUID()}`, setId, routerAgentId: router, routerRunId: routerRun },
+    });
+    expect((await workingOnSets(db, [setId])).get(setId)?.stage).toMatchObject({ kind: "deciding", agentName: router });
+    // The router started the writer (the next stage); the writer's own subagent is the newest live run.
+    const started = await run(writer, "running", { parentRunId: routerRun, startedAt: new Date(Date.now() - 120_000) });
+    const startedAt = (await db.run.findUniqueOrThrow({ where: { id: started } })).startedAt;
+    await run(router, "running", { parentRunId: started });
+    const mark = (await workingOnSets(db, [setId])).get(setId);
+    expect(mark?.agentName).toBe(router);
+    // The router started the set's own writer, which has written nothing yet: it revises this set, as the Routing log
+    // says "Sent back" (routerDecisionOf writesThis, #721 R15 SC1), never "writing the next stage".
+    expect(mark?.stage).toEqual({ kind: "revising", agentName: writer, startedAt, published: false });
+    // The started agent publishes the next document (in another set): the next document exists.
+    const nextSet = await newSet();
+    await doc(started, nextSet);
+    expect((await workingOnSets(db, [setId])).get(setId)?.stage).toMatchObject({ kind: "next", published: true });
+    // Both sets in one call (a project loads its sets together): the started agent is the next set's writer too,
+    // and the reviewed set still reads it as the router's next stage, published.
+    const both = await workingOnSets(db, [setId, nextSet]);
+    expect(both.get(setId)?.stage).toEqual({ kind: "next", agentName: writer, startedAt, published: true });
+    expect(both.get(nextSet)?.stage).toMatchObject({ kind: "revising", agentName: writer, startedAt });
+  });
+
+  it("the router still running after it started an agent is not deciding: the same fact as the Routing log (#721 R15 2.1)", async () => {
+    const setId = await newSet();
+    await doc(await run(writer, "succeeded", { finishedAt: new Date() }), setId);
+    const routerRun = await run(router, "running");
+    await db.reviewJob.create({
+      data: { reviewEventId: `ev-${randomUUID()}`, setId, routerAgentId: router, routerRunId: routerRun },
+    });
+    // The agent it started finished writing the next stage while the router's own run is still ending.
+    const started = await run(writer, "succeeded", { parentRunId: routerRun, finishedAt: new Date() });
+    await doc(started, await newSet());
+    const startedAt = (await db.run.findUniqueOrThrow({ where: { id: started } })).startedAt;
+    expect((await workingOnSets(db, [setId])).get(setId)?.stage).toEqual({
+      kind: "next",
+      agentName: writer,
+      startedAt,
+      published: true,
+    });
+  });
+
+  it("stopped_stage_never_router_deciding: a stopped or done set has no working mark; a parked one keeps it", async () => {
+    const setId = await newSet();
+    await doc(await run(writer, "succeeded", { finishedAt: new Date() }), setId);
+    // The router told of the stop (its run starts after the stop) and a writer it started that could not be stopped.
+    const routerRun = await run(router, "running");
+    await db.reviewJob.create({
+      data: { reviewEventId: `ev-${randomUUID()}`, setId, routerAgentId: router, routerRunId: routerRun },
+    });
+    await run(writer, "running", { parentRunId: routerRun });
+    expect((await workingOnSets(db, [setId])).get(setId)?.status).toBe("working");
+    for (const workState of ["stopped", "completed"]) {
+      await db.documentSet.update({ where: { id: setId }, data: { workState } });
+      expect((await workingOnSets(db, [setId])).has(setId)).toBe(false);
+    }
+    // Parking pauses: a run already going carries on, and the mark says so.
+    await db.documentSet.update({ where: { id: setId }, data: { workState: "parked" } });
+    expect((await workingOnSets(db, [setId])).get(setId)?.status).toBe("working");
+    // Stopped through its issue only (the stopper could not write this set, M4): no mark either.
+    await db.documentSet.update({ where: { id: setId }, data: { workState: null } });
+    const item = await db.workItem.create({
+      data: { provider: "jira", key: `WK-${randomUUID().slice(0, 6)}`, scopeKey: "WK", workState: "stopped" },
+    });
+    await db.workIssueLink.create({ data: { workItemId: item.id, setId, source: "manual" } });
+    expect((await workingOnSets(db, [setId])).has(setId)).toBe(false);
+    await db.workIssueLink.deleteMany({ where: { workItemId: item.id } });
+    await db.workItem.delete({ where: { id: item.id } });
+  });
+
+  it("an agent the router started to revise this set's document reads as revising, not the next stage (#721 CG)", async () => {
+    const setId = await newSet();
+    const routerRun = await run(router, "running");
+    await db.reviewJob.create({
+      data: { reviewEventId: `ev-${randomUUID()}`, setId, routerAgentId: router, routerRunId: routerRun },
+    });
+    const reviser = await run(writer, "running", { parentRunId: routerRun });
+    await doc(reviser, setId);
+    expect((await workingOnSets(db, [setId])).get(setId)?.stage).toMatchObject({
+      kind: "revising",
+      agentName: writer,
+      published: false,
+    });
   });
 
   it("a router run for the set's review, and a run two levels below it, mark the set", async () => {

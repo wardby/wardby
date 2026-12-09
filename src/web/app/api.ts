@@ -10,6 +10,8 @@ import type { VersionWarning } from "../../core/documents/warnings.js";
 import type { PlanLinksPayload, PlanSetPayload } from "../../core/plans/page-payload.js";
 import type { TextAnchor } from "./anchors.js";
 import type { VersionItem } from "./version-rows.js";
+import type { InputChangesView } from "../../core/work/input-changes-view.js";
+import { DOCUMENT_ON_HOLD_TEXT, type HoldFacts } from "../../core/work/state.js";
 
 export type { ElementAnchor, TextAnchor };
 /** A thread's anchor: words in a document's text, or an element on a design board. */
@@ -30,6 +32,11 @@ export interface Bootstrap {
   logoutUrl: string;
   /** The document as load() would answer it, written into the page: the first frame is drawn without a request. */
   initial?: DocumentPayload;
+  /**
+   * The newest version that existed when the viewer last opened this page, when a newer one is current now (#721 D4):
+   * the page offers "v<n> is new: show what changed". Members only; absent otherwise.
+   */
+  seenVersion?: number;
 }
 
 export interface CommentView {
@@ -60,11 +67,51 @@ export interface ThreadView {
   /** Whether the viewer wrote the thread's first comment, deleted or not. */
   startedByMe: boolean;
   comments: ThreadCommentView[];
+  /** Where it was sent on as a comment on an input: documents the viewer can read only (server side). */
+  broughtInto?: { documentId: string; title: string; number: number; agentName: string | null; sendText?: string }[];
+  /** A resolved thread's who and where (#721 R16 4.4); absent while open or from an older server. */
+  resolution?: { by: string | null; usedIn: number | null };
 }
 
 /** A thread's live comments (no placeholders). */
 export function liveComments(t: Pick<ThreadView, "comments">): CommentView[] {
   return t.comments.filter((c): c is CommentView => !c.deleted);
+}
+
+/** An open thread on one of the document's inputs (the Comments panel's "Comments on inputs" section). */
+export interface InputThreadView {
+  id: string;
+  number: number;
+  createdAt: string;
+  input: { id: string; title: string; kind: "document" | "design" };
+  /** Where on the input (the server's anchor label). */
+  place: string;
+  comments: ThreadCommentView[];
+}
+
+/** A late verdict note on one of the document's inputs (#721 change 2), under "Comments on inputs". */
+export interface InputNoteView {
+  /** The input's reviewer id: what a send takes (with inputThreadIds). */
+  id: string;
+  input: { id: string; title: string; kind: "document" | "design" };
+  reviewer: string;
+  verdict: "approved" | "changes_requested";
+  /** Null for a late verdict change with no note. */
+  note: string | null;
+  noteAt: string;
+  /** A late verdict change (#721 recovery 2): the verdict it was changed to. Older servers leave it out. */
+  changedTo?: "approved" | "changes_requested" | null;
+}
+
+/** A reviewer of an input whose late note the page's top notice names (#721 change 2). */
+export interface LateNoteNotice {
+  id: string;
+  inputDocumentId: string;
+  reviewer: string;
+  /** The thread here it was sent in as, while no version written since exists; null until it is sent. */
+  sentAs: number | null;
+  /** A late verdict change (#721 recovery 2): the verdict it was changed to. Older servers leave it out. */
+  changedTo?: "approved" | "changes_requested" | null;
 }
 
 export interface DocumentPayload {
@@ -83,6 +130,24 @@ export interface DocumentPayload {
   version: PayloadVersion;
   me: Viewer;
   threads: ThreadView[];
+  /**
+   * Open comments on the document's inputs not yet brought in (members only; absent when there are none): the newest
+   * 50, how many in all, and why they can't be sent to this document's agent now (an error code), or null.
+   */
+  inputThreads?: {
+    threads: InputThreadView[];
+    /** Late verdict notes on the inputs, listed with the comments and counted in total. */
+    notes?: InputNoteView[];
+    total: number;
+    sendRefused: string | null;
+  };
+  /** The top notice's reviewers (late verdict notes on the inputs). Absent when there are none. */
+  lateNotes?: LateNoteNotice[];
+  /**
+   * Inputs the document's agent could not open the last time it worked on it (#721 R6-7, core input-reach.ts), the
+   * viewer's readable ones only. Absent when there are none.
+   */
+  inputsNotOpened?: { agent: string; inputs: { id: string; title: string }[] };
   /** Names for @[guest:id] mentions in these threads (this document's own guests only). */
   mentionedGuests?: { guestId: string; name: string }[];
   review: ReviewPayload;
@@ -91,13 +156,23 @@ export interface DocumentPayload {
   /** A plan document's relative links to other documents of its set (Markdown documents only). */
   planLinks?: PlanLinksPayload;
   /** The page's trail (Work / project / set / title): the last is the page itself; a guest gets that one. */
-  crumbs?: { label: string; href: string | null }[];
+  /** The trail (core crumbs.ts); `projectHref` on one crumb: the project page ended work links Reopen project to. */
+  crumbs?: { label: string; href: string | null; projectHref?: string }[];
   /** The agent working on the document's set (members only). */
   working?: { agentName: string; startedAt: string; status: "starting" | "working" | "failed" } | null;
+  /** The brief its work started from, when the viewer reads it (#721 E2): "Based on: <title>" beside the title. */
+  basedOn?: { id: string; title: string };
+  /**
+   * A closed document's next stage the viewer reads (#721 E6): the stage it was carried into, else the newest document
+   * written from it. Its open comments are sent from there (Comments on inputs).
+   */
+  nextStage?: { id: string; title: string };
 }
 
-/** A document's review state (the page shows it in the banner and the Review tab). */
-export type ReviewState = "draft" | "in_review" | "changes_requested" | "approved" | "rejected" | "archived";
+import type { ReviewState } from "../../core/documents/review-state.js";
+
+/** A document's review state (the page shows it in the banner and the Review tab); the server's definition. */
+export type { ReviewState };
 
 export interface ReviewerPayload {
   id: string;
@@ -111,6 +186,16 @@ export interface ReviewerPayload {
   /** Whether the verdict counts (given since the last reopen). */
   current: boolean;
   me: boolean;
+  /** The ids of the comments this reviewer wrote since the current version was published (the newest 200 at most). */
+  commentIds?: string[];
+  /** How many comments that is, exactly (more than commentIds holds past the cap). */
+  commentCount?: number;
+  /** The note was saved after the document written from this one (or the router) started: "added after …". */
+  noteLate?: { title: string | null; router: string | null };
+  /** A verdict changed after the document written from this one was started (#721 recovery 2). */
+  verdictLate?: { title: string | null; router: string | null; heldFor?: string | null };
+  /** The work is stopped or done (#721 R8-3): the chip says "No verdict". Older servers leave it out. */
+  ended?: boolean;
 }
 
 export interface ReviewEventPayload {
@@ -121,26 +206,195 @@ export interface ReviewEventPayload {
   toState: ReviewState;
   versionNumber: number;
   note: string | null;
+  /** On a `rejected` event: a person's Reject, or a choice of another option. */
+  declinedBy?: "person" | "choice" | null;
+  /** On an `agent_accepted` event: what the close was decided on. */
+  evidence?: GateEvidencePayload | null;
+  /** On a `replaced` event: a stage the loop carried on (#721 FR1), not a replacement. */
+  carried?: true;
+  /** A hold's Review as is or rewrite ask: History's words after the actor's name (core state.ts). */
+  text?: string;
+  /** On a brief's `finished` event: its owner's choice about the running project (#721 R16 4.3). Older servers leave it out. */
+  then?: "keep" | "redo" | "start_over";
   createdAt: string;
+}
+
+/** An agent's close of a gate (core/documents/review.ts GateEvidence). */
+export interface GateEvidencePayload {
+  gateKind: string;
+  level: number;
+  tier: number;
+  calls: number;
+  agreement: number;
+  seriousMisses: number;
+  windowDays: number;
+  rulesVersion: number;
 }
 
 export interface ReviewPayload {
   state: ReviewState;
+  /** Why a finished brief can no longer be taken back (core takeBackTooLate, #721 X3); absent otherwise. */
+  takeBackTooLate?: string | null;
+  /** How to add to a finished brief once too late to take back, and what an edit does (#721 R6-8); absent otherwise. */
+  addToBrief?: string | null;
+  /** A brief edited after its hand-off started an agent: what finishing it again does (#721 R6-8); absent otherwise. */
+  handAgainAfterEdit?: string | null;
+  /** Who declined it (while rejected): "Declined" for a person, "Not chosen" for a choice. Older servers leave it out. */
+  declinedBy?: "person" | "choice" | null;
+  /** The newer document that replaced this one (while replaced). */
+  /** carried: the loop closed this stage and carried its points into that document ("Carried into"). */
+  replacedBy?: { id: string; title: string; carried?: boolean; stage?: string | null } | null;
+  /**
+   * The one state line (#721 proposal 2, core work/state.ts documentStateLine): the label the pill, the banner and
+   * every list show, and the review panel's one sentence. Older servers leave it out.
+   */
+  stateLine?: {
+    label: string;
+    sentence: string | null;
+    super: string;
+    outcome: string | null;
+    /** Its colour (#721 R15 SC3): the pill, the banner's dot and the card read this. Older servers leave it out. */
+    tone?: "approved" | "review" | "changes" | "draft" | "ended" | "attention";
+    /** The label counts verdicts ("In review · …"): read this, never the label's words (#721 R15 review I7). */
+    countsVerdicts?: true;
+  };
+  /** Reject on an approved loop document: until when it is offered (#721 R8-3). Older servers leave it out. */
+  rejectWindow?: string;
+  /** Its work was stopped or marked done (#721 critic check G5): nothing is edited until it is reopened. */
+  workEnded?: "stopped" | "completed";
+  /** Stopped by a redo: its stage is being built again from a new version of its brief. */
+  workRebuilt?: boolean;
+  /** A stage built again, on its new copy (critic round 13): the stopped copy it replaced and the brief version. */
+  rebuiltFrom?: { documentId: string; title: string; version: number; pagePath: string };
+  /** With workRebuilt, once written: the stage's new copy. */
+  rebuiltInto?: { documentId: string; title: string; pagePath: string };
+  /** While an agent's close decides the state: who, at which level and tier. */
+  acceptedByAgent?: { agentName: string; level: number; tier: number } | null;
+  /** A draft whose set has moved on: what it is part of ("Draft · part of <this>"). */
+  partOf?: string | null;
+  /** partOf is a sibling whose review round is open: no Start review, Finish and hand or Mark finished (#721 E2). */
+  partOfRound?: boolean;
+  /** Sent back with nobody working on it yet: "Waiting · changes requested" (#721 WS). Older servers leave it out. */
+  changesWaiting?: boolean;
+  /** The loop label set on it (text). */
+  label?: string | null;
+  /** The labels its router declares that fit its state now (for people with write access). */
+  labelOptions?: string[];
+  /** Input changed (the inputs edited since it was published) and Run failed (the set's latest run). */
+  /** On hold (#721 hold and rerun, core review.ts ReviewHoldView): null or absent when not. */
+  hold?: {
+    facts: HoldFacts;
+    owner: string;
+    agent: string | null;
+    isOwner: boolean;
+    canRewrite: boolean;
+    canReviewAsIs: boolean;
+    /** Its agent's budget group, for the rewrite's confirm (only beside a rewrite you may start). */
+    budgetGroup?: string | null;
+    /** A design: its agent cannot rewrite it. */
+    design?: boolean;
+    rewriting: boolean;
+    inputs: { inputDocumentId: string; from: number; to: number }[];
+    verdictChanges: { inputDocumentId: string; lateItemId: string }[];
+  } | null;
+  flags?: {
+    /** An input the viewer cannot read has no versions here (null). */
+    inputChanged: { inputId: string; recorded: number | null; current: number | null }[];
+    runFailed: { runId: string; agentId: string; status: string } | null;
+  };
+  /** The document's set: its gate and tier, and whether it is a report set (never a gate). Null outside a set. */
+  set?: {
+    id: string;
+    gate: boolean;
+    gateKind: string | null;
+    gateTier: number | null;
+    report?: boolean;
+    /** The set's stage label (#721). */
+    stage?: string | null;
+    /** One of the set's draft options. */
+    option?: boolean;
+    /** The stage label the reviewer count names the document by: only where the work holds earlier stages. */
+    countStage?: string | null;
+  } | null;
   currentVersion: number;
   progress: { approved: number; total: number };
   reviewers: ReviewerPayload[];
+  /** The newest document written from this one the viewer reads (late-note wording). Older servers leave it out. */
+  /** notFromThis: the next stage was not written from this document, so no hold is promised (older servers omit it). */
+  writtenFrom?: { title: string; owner: string; agent: string | null; notFromThis?: boolean } | null;
+  /** Review order (#721 E3): the input still in review to do first, for a reviewer who owes a verdict. */
+  doAfter?: { documentId: string; title: string; pagePath: string } | null;
+  /** A document written from this one, on hold because of it (#721 E6): the banner shows its hold. */
+  dependentHold?: {
+    documentId: string;
+    title: string;
+    pagePath: string;
+    owner: string;
+    rewriting: string | null;
+  } | null;
+  /** The viewer's own verdict change on this version (#721 R6-5): in time or late. Older servers leave it out. */
+  myChange?: { to: "approved" | "changes_requested"; late: boolean; heldFor: string | null } | null;
+  /** The next stage written from another version of this one (#721 R6-3). Older servers leave it out. */
+  stageFrom?: {
+    title: string | null;
+    agent: string | null;
+    owner: string | null;
+    from: number;
+    status: "writing" | "held" | "rewriting" | "written";
+  } | null;
   finalApprover: { name: string; me: boolean; ref?: string } | null;
   forced: { byName: string; versionNumber: number; notes: string[] } | null;
   events: ReviewEventPayload[];
   /** Null for a share-link guest: no Routing section. */
   routing: {
     router: { id: string; name: string } | null;
+    /** False when marking it finished now would not reach the router (an alternative whose group is still open). */
+    finishRoutes?: boolean;
+    /** Finish and hand to <router> is the draft's finish, also when it asks about a running project first (#721 R16 4.2). Older servers leave it out. */
+    finishOffered?: boolean;
+    /** A draft brief whose project still runs (#721 critic check G4): its first stage; finishing asks first. */
+    finishProject?: string;
+    /** With finishProject: its stages so far, first to current, each with the brief version it was written from. */
+    finishStages?: { setId: string; label: string; briefVersion: number | null }[];
+    /** Finishes its owner redid a stage from: their event ids, each with the stage being built again. */
+    redoneFinishes?: { eventId: string; stage: string }[];
+    /** Finishes its owner kept the running project for: their event ids (no router ran). */
+    keptFinishes?: string[];
+    /** What usually follows in its router's loop (#721 change 7 item 7); null or absent without one. */
+    usuallyNext?: string | null;
+    /** The loop's last stage (#721 R15 1.2). */
+    lastStage?: true;
+    /** A finished alternative's event whose job carried its finish (its own, or the group's completing finish). */
+    finishJobEventId?: string | null;
+    /** The server's clock when the view was read. */
+    now?: string;
+    /** The verdict that completed the reviewers: settling until its router starts; mine when the viewer gave it. */
+    /** The one newest decision (core newestDecisionOf); absent from an older server. */
+    newestDecision?: string | null;
+    lastVerdict?: { settling: boolean; mine: boolean; pending?: true; started?: true; queued?: true } | null;
+    /** A finished brief's hand-off (#721 proposal 1). Older servers leave it out. */
+    handoff?: {
+      router: string;
+      routerRunId: string | null;
+      started: { setId: string; stage: string | null } | null;
+      nothing: boolean;
+      /** The agent its router started, before it wrote a stage (#721 recovery 3). */
+      agent?: { name: string } | null;
+      /** How the project it started ended, once it has (#721 R16 D-R16-7). */
+      projectEndKind?: "done" | "stopped" | "ended";
+    } | null;
     jobs: {
       at: string;
       eventId: string;
       outcome: string | null;
       routerName: string;
       started: { agentName: string; task: string | null }[];
+      /** For a verdict: the reviewers who had not given theirs yet when it was made. */
+      waitingFor?: string[];
+      /** What the run decided (#721 change 7): "Moved on: …", "Sent back: …". Older servers leave it out. */
+      decision?: string | null;
+      /** On a brief: the router asked because its owner redid this stage from that version (critic round 13). */
+      briefChanged?: { stage: string; version: number };
     }[];
   } | null;
   can: {
@@ -154,6 +408,18 @@ export interface ReviewPayload {
     choose?: boolean;
     archive: boolean;
     unarchive: boolean;
+    /** Older servers leave these out: no such control. */
+    finish?: boolean;
+    /** Hand a finished brief to its router again (#721 proposal 1). */
+    handAgain?: boolean;
+    /** Take a finished brief back to a draft, and Stop the work its router started (#721 recovery 3). */
+    takeBack?: boolean;
+    stopHandoff?: boolean;
+    /** Add to the brief (#721 R6-8): the owner of a finished brief once Take it back is too late. */
+    addToBrief?: boolean;
+    clearInputChange?: boolean;
+    replace?: boolean;
+    gate?: boolean;
   };
 }
 
@@ -165,7 +431,16 @@ export type ReviewAction =
   | { action: "reject"; note: string }
   | { action: "choose"; versionNumber: number; reject: string[]; note?: string }
   | { action: "reopen" }
-  | { action: "archive"; archived: boolean };
+  | { action: "archive"; archived: boolean }
+  | { action: "finish"; note?: string; then?: "start_over" | "keep" | "redo"; redoFrom?: string }
+  | { action: "hand_again" }
+  | { action: "take_back" }
+  | { action: "stop_handoff" }
+  | { action: "replace"; byDocumentId: string }
+  | { action: "clear_input" }
+  | { action: "label"; label: string | null }
+  | { action: "gate"; gate: boolean }
+  | { action: "gate_tier"; tier: number | null };
 
 /** The current version: a document's Markdown, or a design's board files, by `format`. */
 export type PayloadVersion = { number: number; createdAt: string; warnings?: VersionWarning[] } & (
@@ -286,6 +561,15 @@ export class Api {
     return this.request("GET", this.doc(set ? `?set=${encodeURIComponent(set)}` : ""));
   }
 
+  /**
+   * The Input changed popover's lines for this document (the work index's redacted route, GET
+   * /web/api/work/input-changes): a signed-in member's own access, never a share link's.
+   */
+  inputChanges(): Promise<InputChangesView> {
+    const p = new URLSearchParams({ documentId: this.boot.documentId });
+    return this.request("GET", `/web/api/work/input-changes?${p.toString()}`);
+  }
+
   mentions(): Promise<{ candidates: MentionEntry[] }> {
     return this.request("GET", this.doc("/mentions"));
   }
@@ -295,7 +579,8 @@ export class Api {
     return this.request("POST", this.doc("/live-ticket"), {});
   }
 
-  saveContent(markdown: string, baseNumber: number): Promise<{ version: { number: number } }> {
+  /** reviewState: the document's review state after the save (#721 R16 4.2); older servers leave it out. */
+  saveContent(markdown: string, baseNumber: number): Promise<{ version: { number: number }; reviewState?: string }> {
     return this.request("PUT", this.doc("/content"), { markdown, baseNumber });
   }
 
@@ -384,8 +669,19 @@ export class Api {
     return this.request("POST", this.doc("/share-links"), {});
   }
 
-  send(threadIds: string[]): Promise<unknown> {
-    return this.request("POST", this.doc("/send"), { threadIds });
+  /** Sends threads to the document's agent; `instruction` is the sender's optional note for it (#721 E1). */
+  send(threadIds: string[], instruction?: string): Promise<unknown> {
+    return this.request("POST", this.doc("/send"), { threadIds, ...(instruction?.trim() ? { instruction } : {}) });
+  }
+
+  /** Brings open threads on the document's inputs in as new threads here and sends them to its agent in one run. */
+  sendInputThreads(inputThreadIds: string[]): Promise<unknown> {
+    return this.request("POST", this.doc("/send"), { threadIds: [], inputThreadIds });
+  }
+
+  /** Rewrite this document on hold with its agent (#721 hold and rerun): the send, as a rewrite. */
+  rewrite(): Promise<unknown> {
+    return this.request("POST", this.doc("/send"), { threadIds: [], rewrite: true });
   }
 
   reply(threadId: string, body: string): Promise<unknown> {
@@ -441,6 +737,7 @@ const MESSAGES: Record<string, string> = {
   comment_thread_closed: "This thread is resolved. Reopen it to reply.",
   comment_too_long: "That comment is too long.",
   comment_anchor_invalid: "That selection can't be commented on.",
+  input_thread_target_unsupported: "Comments from inputs can be sent from a text document only, not a design.",
   comment_not_found: "That comment no longer exists. Reload to see the latest.",
   document_too_large: "The document is too large to save.",
   board_format_invalid: "This edit can't be saved.",
@@ -464,10 +761,28 @@ const MESSAGES: Record<string, string> = {
   document_choice_not_alternative:
     "A choice is between alternatives of one group: only those documents can be rejected by it.",
   document_review_state_invalid: "That can't be done in the document's current review state. Reload to see it.",
+  document_finish_refused:
+    "This can't be finished: only a draft you own, outside a gate or a plan, and not a status page, is finished without review.",
+  document_replace_refused:
+    "That can't replace this document: it must be in the same set or by the same agent, not a plan's or a status page, and a different document.",
+  stage_close_refused:
+    "This stage can't be closed: the set isn't one this loop can close, it is a plan's, a status page is involved, an open document was written by a person, a review is still waiting for a verdict, a document has a request for changes (it goes back for a new version; only Force approve overrides it), or the replacing document isn't a valid later stage of the same loop.",
+  input_changes_requested:
+    "This document builds on one that a reviewer asked to change: write that document's next version instead, or wait for it.",
+  label_unknown: "That label isn't one this loop declares.",
+  label_mismatch: "That label doesn't fit the document's current state.",
+  work_parked: "This work is parked or stopped. Unpark or reopen it first.",
+  document_on_hold: DOCUMENT_ON_HOLD_TEXT,
+  document_not_on_hold: "It isn't on hold any more. Reload to see it.",
+  document_not_found: "That document isn't there, or you can't see it.",
   network_error: "Can't reach the server. Check your connection.",
 };
 
 export function errorMessage(err: unknown): string {
-  const code = err instanceof ApiError ? err.code : "internal_error";
+  return codeMessage(err instanceof ApiError ? err.code : "internal_error");
+}
+
+/** The fixed text for an error code the server named (errorMessage's words). */
+export function codeMessage(code: string): string {
   return MESSAGES[code] ?? `Something went wrong (${code}).`;
 }

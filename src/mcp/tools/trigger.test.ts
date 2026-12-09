@@ -273,6 +273,32 @@ describe("trigger_agent", () => {
     await client.close();
   });
 
+  it("refuses a run on a parked or stopped issue with work_parked, without creating a run", async () => {
+    for (const workState of ["parked", "stopped"]) {
+      const db = fakeDb([{ id: "a1", name: "greeter", ownerId: "p1" }]) as any;
+      db.agentIssueProject = { findUnique: vi.fn(async () => ({ agentId: "a1" })) };
+      db.workItem = {
+        findUnique: async () => ({ id: "wi1", workState, refreshedAt: new Date(), scopeKey: "PAY" }),
+        upsert: async () => ({ id: "wi1", parentKey: null }),
+      };
+      db.runAttribution = { findUnique: async () => null, create: async () => ({}) };
+      db.runIssueStatus = { findUnique: async () => null };
+      const mcp = buildMcpServer({ providers: fakeProviders, db, config: { canonicalUri: CANONICAL_URI } });
+      mcp.setFixedContext(fakeCtx(db, "p1", ["runs:trigger"], false));
+      registerTriggerTool(mcp);
+      const client = await connectClient(mcp);
+
+      const result = await client.callTool({
+        name: "trigger_agent",
+        arguments: { agentId: "a1", issue: { provider: "jira", key: "PAY-241" } },
+      });
+      expect(result.isError).toBe(true);
+      expect((result as { content: { text: string }[] }).content[0].text).toMatch(/work_parked/);
+      expect(db.runs.size).toBe(0);
+      await client.close();
+    }
+  });
+
   it("refuses an issue in a project the agent is not linked to, without creating a run", async () => {
     const db = fakeDb([{ id: "a1", name: "greeter", ownerId: "p1" }]) as any;
     db.agentIssueProject = { findUnique: async () => null };

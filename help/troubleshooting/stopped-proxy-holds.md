@@ -5,6 +5,7 @@ summary: What happens to a model request when the coding proxy stops mid-request
 audience: operator
 tags: [budgets, coding-proxy, reservations, lease, lease_expired, reserved, uncertain, orphaned, takeover, oom]
 appliesTo: ">=0.10.2"
+group: Troubleshooting
 ---
 
 # Troubleshoot budget holds left by a stopped proxy

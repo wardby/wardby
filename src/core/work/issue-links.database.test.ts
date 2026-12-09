@@ -9,12 +9,14 @@ import { createPrismaClient } from "../db.js";
 import { createDocument, publishVersion } from "../documents/service.js";
 import { ensureNamedSet } from "../documents/sets.js";
 import { walkChains } from "./chains.js";
+import { originSetsOf } from "./earlier-sets.js";
 import {
   attachIssue,
   detachIssue,
   issueOfRun,
   issueOfSet,
   issuesOfDocument,
+  joinEarlierIssue,
   joinInputsChain,
   linkCreatedWork,
   linkFromRun,
@@ -437,5 +439,201 @@ describe.skipIf(!process.env.DATABASE_URL)("issue links (database)", { timeout: 
     await linkWork(db, { documentId }, docItem, "created_ticket");
     await linkWork(db, { setId }, setItem, "run");
     expect(await issuesOfDocument(db, documentId)).toEqual([setItem, docItem]);
+  });
+
+  describe("origin sets: a set joins the set its work was started from", () => {
+    let ev = 0;
+    /** A router run started by review actions (one lead job, the rest combined into it), and a writer run under it. */
+    const startedFrom = async (
+      jobs: { setId?: string; documentId?: string }[],
+      routerAgentId: string = router,
+    ): Promise<string> => {
+      const routerRun = await run(undefined, routerAgentId);
+      let lead: string | null = null;
+      for (const j of jobs) {
+        const row: { id: string } = await db.reviewJob.create({
+          data: {
+            reviewEventId: `wl-origin-${s}-${ev++}`,
+            routerAgentId,
+            setId: j.setId ?? null,
+            documentId: j.documentId ?? null,
+            ...(lead ? { outcome: "combined", combinedIntoId: lead } : { outcome: "started", routerRunId: routerRun }),
+          },
+        });
+        lead ??= row.id;
+      }
+      return (await db.run.create({ data: { agentId: writer, status: "running", parentRunId: routerRun } })).id;
+    };
+    const madeBy = async (runId: string, routerAgentId: string = router) =>
+      (await db.documentSet.create({ data: { agentId: writer, ownerId, routerAgentId, createdByRunId: runId } })).id;
+    const reached = async (setId: string) => (await walkChains(db, [setId])).get(setId)?.reached.sort();
+
+    it("an unlinked loop: brief, directions, critique chain by origin with no links anywhere", async () => {
+      const brief = await doc(null, "# Brief\n");
+      const directions = await madeBy(await startedFrom([{ documentId: brief }]));
+      const overview = await doc(directions, "# Overview\n");
+      const critique = await madeBy(await startedFrom([{ setId: directions, documentId: overview }]));
+      await doc(critique, "# Critique\n");
+      // The brief is outside any set: the directions set has no origin, and nothing breaks.
+      expect((await originSetsOf(db, [directions, critique])).get(directions)).toEqual([]);
+      expect(await reached(directions)).toEqual([directions]);
+      expect(await reached(critique)).toEqual([directions, critique].sort());
+      const chains = await walkChains(db, [directions, critique]);
+      expect(chains.get(critique)?.firstSetId).toBe(directions);
+      expect(chains.get(directions)?.firstSetId).toBe(directions);
+      expect(await db.workIssueLink.count({ where: { setId: { in: [directions, critique] } } })).toBe(0);
+    });
+
+    it("a router run that took several actions on one set (combined) has that set as its one origin", async () => {
+      const a = await set(router);
+      const first = await doc(a);
+      const second = await doc(a);
+      // The queue combines only actions with the same work key: the lead and the job combined into it share the set.
+      const later = await madeBy(
+        await startedFrom([
+          { setId: a, documentId: first },
+          { setId: a, documentId: second },
+        ]),
+      );
+      expect((await originSetsOf(db, [later])).get(later)).toEqual([a]);
+      expect(await reached(later)).toEqual([a, later].sort());
+    });
+
+    it("a set started from another router's set does not join it", async () => {
+      const theirs = await set(otherRouter);
+      const mine = await madeBy(await startedFrom([{ setId: theirs }]));
+      expect((await originSetsOf(db, [mine])).get(mine)).toEqual([theirs]);
+      expect(await reached(mine)).toEqual([mine]);
+    });
+
+    it("rule 3: a critique started from an issue-linked directions set joins that issue when it is made", async () => {
+      const workItemId = await freshItem();
+      const directions = await set(router);
+      const overview = await doc(directions);
+      await linkWork(db, { setId: directions }, workItemId, "person", { principalId: ownerId });
+      // The critic's run has no attribution of its own: the set joins through its origin.
+      const critic = await startedFrom([{ setId: directions, documentId: overview }]);
+      const critique = await ensureNamedSet(db, { agentId: writer, ownerId, runId: critic, name: "critique" });
+      expect((await links({ setId: critique })).map((r) => [r.workItemId, r.source])).toEqual([
+        [workItemId, "inputs_chain"],
+      ]);
+    });
+
+    it("a person-made set has no origin and joins only through its Inputs", async () => {
+      const target = await set(router);
+      const targetDoc = await doc(target);
+      const alone = await set(router);
+      await doc(alone);
+      const linking = await set(router);
+      await doc(linking, `# Notes\n\n[x](/d/${targetDoc})\n`);
+      expect(await originSetsOf(db, [alone, linking])).toEqual(
+        new Map([
+          [alone, []],
+          [linking, []],
+        ]),
+      );
+      expect(await reached(alone)).toEqual([alone]);
+      expect(await reached(linking)).toEqual([linking, target].sort());
+    });
+
+    it("a detach is a person's override: a set detached from its origin's issue is not pulled back into it", async () => {
+      const workItemId = await freshItem();
+      const d = await set(router);
+      await linkWork(db, { setId: d }, workItemId, "person", { principalId: ownerId });
+      const c = await madeBy(await startedFrom([{ setId: d }]));
+      await doc(c);
+      expect(await joinEarlierIssue(db, c)).toBe(workItemId);
+      expect((await walkChains(db, [c])).get(c)?.issue?.workItemId).toBe(workItemId);
+      await detachIssue(db, { target: { setId: c }, workItemId, viewer: ownerId });
+      // Neither the walk nor rule 3 brings the detached issue back.
+      expect((await walkChains(db, [c])).get(c)).toMatchObject({ issue: null, reached: [c] });
+      expect(await joinEarlierIssue(db, c)).toBeNull();
+      expect(await issueOfSet(db, c)).toBeNull();
+      expect((await links({ setId: c })).map((r) => [r.workItemId, r.detachedAt !== null])).toEqual([
+        [workItemId, true],
+      ]);
+    });
+
+    it("a detach also holds for work started later from the detached set", async () => {
+      const workItemId = await freshItem();
+      const o = await set(router);
+      await linkWork(db, { setId: o }, workItemId, "person", { principalId: ownerId });
+      const sSet = await madeBy(await startedFrom([{ setId: o }]));
+      await db.workIssueLink.create({
+        data: { setId: sSet, workItemId, source: "person", detachedAt: new Date() },
+      });
+      const p = await madeBy(await startedFrom([{ setId: sSet }]));
+      expect((await walkChains(db, [p])).get(p)).toMatchObject({ issue: null });
+      expect((await walkChains(db, [p])).get(p)?.reached).not.toContain(o);
+      const later = await madeBy(await startedFrom([{ setId: p }]));
+      expect(await joinEarlierIssue(db, later)).toBeNull();
+      expect(await issueOfSet(db, later)).toBeNull();
+    });
+
+    it("joinEarlierIssue: a second call is a no-op; a plan's set and another router's work never join", async () => {
+      const workItemId = await freshItem();
+      const d = await set(router);
+      await linkWork(db, { setId: d }, workItemId, "person", { principalId: ownerId });
+      const c = await madeBy(await startedFrom([{ setId: d }]));
+      expect(await joinEarlierIssue(db, c)).toBe(workItemId);
+      expect(await joinEarlierIssue(db, c)).toBeNull();
+      expect(await links({ setId: c })).toHaveLength(1);
+      // A plan's set started from the same work.
+      const planRun = await startedFrom([{ setId: d }]);
+      const planSetId = await madeBy(planRun);
+      await db.planSet.create({
+        data: {
+          agentId: writer,
+          repository: `wl-${s.slice(0, 8)}/plans`,
+          number: ev++,
+          store: "native",
+          createdByRunId: planRun,
+          setId: planSetId,
+        },
+      });
+      expect(await joinEarlierIssue(db, planSetId)).toBeNull();
+      expect(await issueOfSet(db, planSetId)).toBeNull();
+      // Another router's issue-linked set: this router's set started from it does not join.
+      const theirs = await set(otherRouter);
+      await linkWork(db, { setId: theirs }, workItemId, "person", { principalId: ownerId });
+      const mine = await madeBy(await startedFrom([{ setId: theirs }]));
+      expect(await joinEarlierIssue(db, mine)).toBeNull();
+      expect(await issueOfSet(db, mine)).toBeNull();
+    });
+
+    it("rule 3 does not cross routers through an origin", async () => {
+      const workItemId = await freshItem();
+      const theirs = await set(otherRouter);
+      const mine = await madeBy(await startedFrom([{ setId: theirs }]));
+      await linkWork(db, { setId: mine }, workItemId, "person", { principalId: ownerId });
+      expect(await joinInputsChain(db, mine, workItemId)).toEqual([]);
+      expect(await issueOfSet(db, theirs)).toBeNull();
+    });
+
+    it("an origin cycle ends", async () => {
+      // A's work was started from B, and B's from A.
+      const runA = await run(undefined, router);
+      const runB = await run(undefined, router);
+      const a = await madeBy((await db.run.create({ data: { agentId: writer, parentRunId: runA } })).id);
+      const b = await madeBy((await db.run.create({ data: { agentId: writer, parentRunId: runB } })).id);
+      for (const [routerRunId, setId] of [
+        [runA, b],
+        [runB, a],
+      ]) {
+        await db.reviewJob.create({
+          data: {
+            reviewEventId: `wl-origin-${s}-${ev++}`,
+            routerAgentId: router,
+            routerRunId,
+            setId,
+            outcome: "started",
+          },
+        });
+      }
+      expect(await reached(a)).toEqual([a, b].sort());
+      const workItemId = await freshItem();
+      await linkWork(db, { setId: a }, workItemId, "person", { principalId: ownerId });
+      expect(await joinInputsChain(db, a, workItemId)).toEqual([b]);
+    });
   });
 });

@@ -6,14 +6,20 @@
  */
 import {
   ApiError,
+  codeMessage,
   errorMessage,
   type Anchor,
   type Api,
   liveComments,
   type DocumentPayload,
+  type InputNoteView,
+  type InputThreadView,
+  type LateNoteNotice,
   type ThreadView,
   type Viewer,
 } from "./api.js";
+import { kindIcon, kindTitle } from "./kind-icon.js";
+import { isLockedState } from "./review-model.js";
 import {
   candidateFrom,
   decodeMentions,
@@ -24,16 +30,83 @@ import {
   relativeTime,
   type MentionCandidate,
 } from "./comments.js";
+import {
+  CARRIED_COMMENTS_LEAD,
+  CARRIED_COMMENTS_TAIL,
+  REPLACED_COMMENTS_LEAD,
+  REPLACED_COMMENTS_TAIL,
+} from "../../core/documents/review-state.js";
+import {
+  agentAuthorText,
+  alreadyInText,
+  broughtIntoText,
+  CLOSED_OPEN_COMMENTS_TEXT,
+  quoteMatcher,
+  RESOLVE_HELP_TEXT,
+  SEND_AGAIN_TEXT,
+  sendAgainConfirmText,
+  SEND_FROM_NEXT_LEAD,
+  SEND_FROM_NEXT_TAIL,
+  SEND_INSTRUCTION_LABEL,
+  sendSelectedTitleText,
+  sentToAgentText,
+  INPUT_THREADS_HEADING,
+  INPUT_THREADS_LEAD,
+  inputSendText,
+  inputSendWhoText,
+  inputThreadsCapText,
+  NO_OWN_COMMENTS,
+  originalLine,
+  nothingOpenText,
+  resolvedThreadText,
+} from "../../core/documents/input-thread-words.js";
+import {
+  LATE_NOTE_READ,
+  lateNoteEntryText,
+  lateNoteNoticeText,
+  lateVerdictEntryText,
+  lateVerdictNoticeText,
+  SEND_TO_AGENT_TEXT,
+} from "../../core/work/state.js";
 import { append, clear, h, placeAt, renderBody, trapFocus } from "./dom.js";
+import { liveTimeEl } from "./time.js";
 import type { AnchorSurface, DraftStart } from "./surface.js";
+
+/**
+ * A comment's body; a brought-in thread's last line ("Original: …") becomes a link titled by the document it came
+ * from (#721 E10), never a raw /d/ path.
+ */
+function commentBody(body: string, names: ReadonlyMap<string, string>): DocumentFragment {
+  const o = originalLine(body);
+  const frag = renderBody(o ? o.rest : body, names);
+  if (o)
+    frag.append(
+      h("br"),
+      "Original: ",
+      h("a", { attrs: { href: `/d/${encodeURIComponent(o.documentId)}` } }, o.title ?? "the document it came from"),
+    );
+  return frag;
+}
 
 const RANK: Record<string, number> = { none: 0, read: 1, comment: 2, write: 3, owner: 4 };
 export const atLeast = (access: string, need: string) => (RANK[access] ?? 0) >= RANK[need];
 
 /** "Mine": a thread I started (even if I deleted that comment since) or have a live comment on. */
+/** The Comments panel's heading while it shows one person's threads. */
+/** `shown` of `total` past the cap (only the newest comments' ids reach the page): says so rather than seem complete. */
+export const commentsByText = (name: string, shown?: number, total?: number): string =>
+  shown !== undefined && total !== undefined && total > shown
+    ? `Comments by ${name} on this version (the newest ${shown} of ${total})`
+    : `Comments by ${name} on this version`;
+
 const isMine = (t: ThreadView) => t.startedByMe || liveComments(t).some((c) => c.mine);
 
 type Filter = "open" | "all" | "resolved" | "sent" | "mine";
+
+/** Sent to an agent: here, or brought into another document's send (#721 R16 4.4: an input thread is sent from there). */
+export function isSent(t: Pick<ThreadView, "sentAt" | "broughtInto">): boolean {
+  return !!t.sentAt || !!t.broughtInto?.length;
+}
 const FILTERS: [Filter, string][] = [
   ["open", "Open"],
   ["all", "All"],
@@ -73,6 +146,18 @@ export interface CommentsHost {
   onViewer(viewer: Viewer): void;
   /** Leaves an earlier version shown in the Edits tray and returns to the latest, so a thread can be positioned. */
   returnToLatest?(): void;
+  /**
+   * The page's notice of late verdict notes on its inputs (#721 change 2): one line per reviewer, drawn here on every
+   * payload. Absent: no notice.
+   */
+  lateNotice?: HTMLElement;
+  /** Opens the Comments tray (the notice's "Read it" shows the note there). */
+  showPanel?(): void;
+  /**
+   * The closed page's note under the lock banner (#721 E6): its open comments go to no agent from here, and where to
+   * send them from. Drawn here on every payload. Absent: no note.
+   */
+  closedNote?: HTMLElement;
 }
 
 interface Pop {
@@ -103,6 +188,9 @@ export class CommentsUI {
   /** The document's linked agent, for the @agent entry (members only, from the page payload). */
   private agentName: string | null = null;
   private filter: Filter = "open";
+  /** Showing only the threads one person commented on (the Review tab's "Left N comments"): their name. */
+  /** "Comments by": whose, and the exact comments counted for them (Review tab, Reviewers list). */
+  private byAuthor: { name: string; ids: Set<string>; total: number } | null = null;
   private selected: string | null = null;
   private checked = new Set<string>();
   private pop: Pop | null = null;
@@ -110,6 +198,30 @@ export class CommentsUI {
   private panelError = "";
   /** True while the Edits tray shows an earlier version: no comment button, badges or new comments. */
   private suspended = false;
+  /** Open comments on the document's inputs (the "Comments on inputs" section), from the page payload. */
+  private inputThreads: NonNullable<DocumentPayload["inputThreads"]> | null = null;
+  /** The input thread being sent now (its button waits). */
+  private sendingInput: string | null = null;
+  /** The newer document that replaced this one, when the viewer can read it (the server says so): the panel's note. */
+  private replacedBy: { id: string; title: string; carried?: boolean } | null = null;
+  /** A closed document's next stage (#721 E6): where its open comments are sent from. */
+  private nextStage: { id: string; title: string } | null = null;
+  /** The document's review state is closed (locked: comments go to no agent from here, the server's canSend rule). */
+  private closed = false;
+  /** This document's title and text (#721 E13): an input comment it already quotes is marked "Already in <title>". */
+  private docTitle = "";
+  /** Whether this version's text quotes a comment (#721 E13): normalised once per version, each thread's answer kept. */
+  private quotes: ((comment: string) => boolean) | null = null;
+  private quotedThreads = new Map<string, boolean>();
+  private quotedText: string | null = null;
+  /** The input thread whose send waits for "Send again" (it is already quoted here, #721 E13). */
+  private confirmAgain: string | null = null;
+  /** Send selected's confirm is open (#721 E1), with the note typed for the agent. */
+  private sendConfirm = false;
+  private sendNote = "";
+  private sendingSelected = false;
+  /** What the last send did ("Sent 2 comments to <agent>. It will reply here."), until the next action. */
+  private sentNote = "";
 
   constructor(
     private readonly host: CommentsHost,
@@ -125,7 +237,7 @@ export class CommentsUI {
 
   /** A comment body as one line of plain text, with mentions named (badge and pin tooltips). */
   preview(body: string): string {
-    return previewText(body, this.names);
+    return previewText(originalLine(body)?.rest ?? body, this.names);
   }
 
   // ---- permissions ----------------------------------------------------------
@@ -169,10 +281,48 @@ export class CommentsUI {
     this.viewer = payload.me;
     this.canSend = payload.document.canSend;
     this.agentName = payload.document.agentName ?? null;
+    // Done · Replaced (#721 RC): the server sends replacedBy only when the viewer can read the newer document.
+    this.replacedBy = payload.review?.state === "replaced" ? (payload.review.replacedBy ?? null) : null;
+    this.nextStage = payload.nextStage ?? null;
+    this.closed = payload.review ? isLockedState(payload.review.state) : false;
+    this.docTitle = payload.document?.title ?? "";
+    const text = payload.version?.format === "markdown" ? payload.version.markdown : null;
+    if (text !== this.quotedText) {
+      this.quotedText = text;
+      this.quotes = text === null ? null : quoteMatcher(text);
+      this.quotedThreads.clear();
+    }
     this.threads = payload.threads;
+    this.inputThreads = payload.inputThreads ?? null;
+    this.renderLateNotice(payload.lateNotes ?? []);
     for (const g of payload.mentionedGuests ?? []) this.names.set(`guest:${g.guestId}`, `${g.name} (guest)`);
     for (const id of [...this.checked]) if (!this.threads.some((t) => t.id === id)) this.checked.delete(id);
+    this.renderClosedNote();
     this.render();
+  }
+
+  /** A closed document with open comments, whose next stage the viewer reads (#721 E6): where to send them from. */
+  private renderClosedNote(): void {
+    const el = this.host.closedNote;
+    if (!el) return;
+    clear(el);
+    const next = this.nextStage;
+    // A replaced or carried document's own note (tp-replaced, in the panel) already says where to go: not twice.
+    const open = this.threads.some((t) => t.status !== "resolved");
+    // Only a closed document (#721 R8-1): an open v2 in review with a Next is not closed.
+    const show = next !== null && open && this.closed && !this.replacedBy;
+    el.hidden = !show;
+    if (!next || !show) return;
+    el.append(`${CLOSED_OPEN_COMMENTS_TEXT} `, ...this.sendFromNext(next));
+  }
+
+  /** "Send it from <next>'s Comments on inputs." with the title a link to that document's Comments (#721 E6). */
+  private sendFromNext(next: { id: string; title: string }): Array<Node | string> {
+    return [
+      SEND_FROM_NEXT_LEAD,
+      h("a", { attrs: { href: `/d/${encodeURIComponent(next.id)}?tab=comments#comments-on-inputs` } }, next.title),
+      SEND_FROM_NEXT_TAIL,
+    ];
   }
 
   async loadMentions(): Promise<void> {
@@ -415,6 +565,10 @@ export class CommentsUI {
                 type: "button",
                 class: "resolvebtn",
                 data: { act: t.status === "resolved" ? "reopen" : "resolve" },
+                // What resolving does and who sees it (#721 D6): its tooltip and accessible description.
+                ...(t.status === "resolved"
+                  ? {}
+                  : { title: RESOLVE_HELP_TEXT, aria: { describedby: `resolve-help-${t.id}` } }),
                 onClick: (e) => {
                   e.stopPropagation();
                   void this.menuAction(t.status === "resolved" ? "reopen" : "resolve");
@@ -424,7 +578,10 @@ export class CommentsUI {
             )
           : null,
         menuItems.length
-          ? this.iconButton("menu", "More actions", "⋯", { haspopup: "menu", expanded: String(!!pop.menuOpen) })
+          ? this.iconButton("menu", t ? `More actions for comment #${t.number}` : "More actions", "⋯", {
+              haspopup: "menu",
+              expanded: String(!!pop.menuOpen),
+            })
           : null,
         this.iconButton("close", "Close", "✕"),
       ),
@@ -448,6 +605,19 @@ export class CommentsUI {
       pop.el.append(menu);
     }
 
+    if (t?.broughtInto?.length) {
+      // Where this thread was sent on: only documents this viewer can read reach the page (comments.ts).
+      for (const b of t.broughtInto) {
+        const link = h("a", { attrs: { href: `/d/${encodeURIComponent(b.documentId)}#thread-${b.number}` } }, b.title);
+        const [before, after] = broughtIntoText(b, "\u0000").split("\u0000");
+        pop.el.append(h("p", { class: "muted tp-sent-on" }, before, link, after));
+        // The send's run still going, or ended without succeeding (#721): fixed words from its status.
+        if (b.sendText) pop.el.append(h("p", { class: "muted tp-send-status" }, b.sendText));
+      }
+    }
+    // A closed document's open comment goes to no agent from here: where to send it from (#721 E6).
+    if (t && t.status !== "resolved" && this.nextStage)
+      pop.el.append(h("p", { class: "muted tp-send-from" }, ...this.sendFromNext(this.nextStage)));
     if (t?.comments.length) {
       const msgs = h("div", { class: "msgs" });
       for (const c of t.comments) {
@@ -464,7 +634,7 @@ export class CommentsUI {
           continue;
         }
         const agent = c.author.kind === "agent";
-        const who = agent ? `Agent · via ${c.author.viaName ?? "Former member"}` : c.author.name;
+        const who = agent ? agentAuthorText(c.author.viaName) : c.author.name;
         msgs.append(
           h(
             "div",
@@ -481,10 +651,10 @@ export class CommentsUI {
                 "div",
                 { class: "who" },
                 who,
-                h("span", { class: "t", title: c.createdAt }, relativeTime(c.createdAt)),
+                liveTimeEl(c.createdAt, relativeTime, { class: "t" }),
                 c.editedAt ? h("span", { class: "t" }, "(edited)") : null,
               ),
-              h("div", { class: "body" }, renderBody(c.body, this.names)),
+              h("div", { class: "body" }, commentBody(c.body, this.names)),
             ),
           ),
         );
@@ -517,7 +687,12 @@ export class CommentsUI {
           h(
             "div",
             { class: "actions" },
-            h("span", { class: "kbd grow" }, "This thread is resolved."),
+            // Who resolved it and where it was used (#721 R16 4.4); its agent's name stays in the thread above.
+            h(
+              "span",
+              { class: "kbd grow" },
+              t.resolution ? `${resolvedThreadText(t.resolution)}.` : "This thread is resolved.",
+            ),
             this.canResolve(t)
               ? h("button", { type: "button", onClick: () => void this.menuAction("reopen") }, "Reopen")
               : null,
@@ -527,6 +702,11 @@ export class CommentsUI {
     } else if (this.canComment) {
       pop.el.append(this.composer(isDraft, keptSend));
     }
+    // The Resolve control's line (#721 D6): what resolving does and who sees it.
+    if (t && t.status !== "resolved" && this.canResolve(t))
+      pop.el.append(
+        h("p", { class: "muted tp-resolve-help", attrs: { id: `resolve-help-${t.id}` } }, RESOLVE_HELP_TEXT),
+      );
     if (pop.error) pop.el.append(h("div", { class: "err", role: "alert" }, pop.error));
 
     const ta = pop.el.querySelector("textarea");
@@ -573,7 +753,7 @@ export class CommentsUI {
 
   private menuItems(t: ThreadView): [string, string, boolean?][] {
     const items: [string, string, boolean?][] = [];
-    if (this.canSend && t.status !== "resolved" && !this.working(t)) items.push(["send", "✦ Send to agent"]);
+    if (this.canSend && t.status !== "resolved" && !this.working(t)) items.push(["send", SEND_TO_AGENT_TEXT]);
     items.push(["link", "🔗 Copy link"]);
     if (this.lastOwn(t)) {
       items.push(["edit", "Edit my comment"]);
@@ -742,7 +922,7 @@ export class CommentsUI {
           ...(p.ref === AGENT_REF
             ? [
                 h("span", { class: "av sm av-agent", aria: { hidden: "true" } }, "✦"),
-                this.agentName ? `agent · ${this.agentName}` : "agent · send to the document's agent",
+                "agent · send to the document's agent",
               ]
             : [
                 h("span", { class: `av sm ${avatarClass(p.name)}`, aria: { hidden: "true" } }, initials(p.name)),
@@ -948,15 +1128,125 @@ export class CommentsUI {
 
   private async sendSelected(): Promise<void> {
     const ids = [...this.checked];
-    if (ids.length === 0) return;
+    if (ids.length === 0 || this.sendingSelected) return;
     this.panelError = "";
+    this.sendingSelected = true;
+    this.renderPanel();
     try {
-      await this.host.api.send(ids);
+      await this.host.api.send(ids, this.sendNote);
+      this.sendingSelected = false;
       this.checked.clear();
+      this.sendConfirm = false;
+      this.sendNote = "";
+      this.sentNote = sentToAgentText(ids.length);
       await this.reload();
     } catch (err) {
+      this.sendingSelected = false;
       this.panelError = errorMessage(err);
       this.renderPanel();
+    }
+  }
+
+  /**
+   * Send selected's confirm, in place (#721 E1): how many and which, an optional note for the agent (it goes in the
+   * run's task after the threads, redacted like comment text), then Send and Cancel. The note is kept across redraws.
+   */
+  private sendConfirmBox(): HTMLElement {
+    const picked = this.threads.filter((t) => this.checked.has(t.id));
+    const title = sendSelectedTitleText(picked.length);
+    const note = h("textarea", {
+      attrs: { rows: "3", maxlength: "2000" },
+      aria: { label: SEND_INSTRUCTION_LABEL },
+      onInput: () => (this.sendNote = note.value),
+    });
+    note.value = this.sendNote;
+    const close = () => {
+      this.sendConfirm = false;
+      this.renderPanel();
+    };
+    return h(
+      "div",
+      {
+        class: "tp-send-confirm",
+        role: "group",
+        aria: { label: title },
+        onKeyDown: (e: KeyboardEvent) => {
+          if (e.key !== "Escape") return;
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+        },
+      },
+      h("h4", {}, `${title}:`),
+      h("ul", { class: "tp-send-list" }, ...picked.map((t) => h("li", {}, `#${t.number} `, this.surface.label(t, 40)))),
+      h("label", { class: "muted" }, SEND_INSTRUCTION_LABEL, note),
+      h(
+        "div",
+        { class: "tp-bulk" },
+        h(
+          "button",
+          { type: "button", class: "primary", disabled: this.sendingSelected, onClick: () => void this.sendSelected() },
+          this.sendingSelected ? "Sending…" : "Send",
+        ),
+        h("button", { type: "button", class: "link", onClick: close }, "Cancel"),
+      ),
+    );
+  }
+
+  /** The document's agent by name where the page may show it (members), else "agent". */
+  private get agentLabel(): string {
+    return this.agentName ?? "agent";
+  }
+
+  /** Brings one input thread in as a thread here and sends it to the document's agent (one run). */
+  /**
+   * The page's top notice (#721 change 2): "<Reviewer> added a note to their verdict after this was written. It isn't
+   * reflected below." with a link to the note (under Comments on inputs) or to the thread it was sent in as. Names
+   * only. Hidden when there are none.
+   */
+  private renderLateNotice(notices: readonly LateNoteNotice[]): void {
+    const el = this.host.lateNotice;
+    if (!el) return;
+    clear(el);
+    el.hidden = notices.length === 0;
+    for (const n of notices) {
+      el.append(
+        h(
+          "p",
+          { class: "late-note-line" },
+          `${n.changedTo ? lateVerdictNoticeText(n.reviewer, n.changedTo) : lateNoteNoticeText(n.reviewer)} `,
+          n.sentAs !== null
+            ? h("a", { attrs: { href: `#thread-${n.sentAs}` } }, LATE_NOTE_READ)
+            : h("button", { type: "button", class: "link", onClick: () => this.showLateNote(n.id) }, LATE_NOTE_READ),
+        ),
+      );
+    }
+  }
+
+  /** Opens the Comments tray at a late note's entry under Comments on inputs. */
+  private showLateNote(id: string): void {
+    this.host.showPanel?.();
+    this.filter = "open";
+    this.renderPanel();
+    const row = [...this.host.panel.querySelectorAll<HTMLElement>(".tp-input-late")].find((r) => r.dataset.id === id);
+    row?.scrollIntoView({ block: "nearest" });
+    row?.focus({ preventScroll: true });
+  }
+
+  private async sendInputThread(t: { id: string }): Promise<void> {
+    if (this.sendingInput) return;
+    this.sendingInput = t.id;
+    this.panelError = "";
+    this.renderPanel();
+    try {
+      await this.host.api.sendInputThreads([t.id]);
+      this.sendingInput = null;
+      await this.reload();
+    } catch (err) {
+      this.sendingInput = null;
+      this.panelError = errorMessage(err);
+      // The thread may exist here even when the send was refused after it was made: show the current lists.
+      await this.reload().catch(() => this.renderPanel());
     }
   }
 
@@ -972,13 +1262,21 @@ export class CommentsUI {
     for (const t of this.threads) {
       if (t.status === "resolved") c.resolved++;
       else c.open++;
-      if (t.sentAt) c.sent++;
+      if (isSent(t)) c.sent++;
       if (isMine(t)) c.mine++;
     }
     return c;
   }
 
+  /** Shows only the threads holding one of `commentIds` (any state), until "Show all". */
+  showBy(by: { name: string; commentIds: readonly string[]; total?: number }): void {
+    this.byAuthor = { name: by.name, ids: new Set(by.commentIds), total: by.total ?? by.commentIds.length };
+    this.renderPanel();
+  }
+
   private visible(): ThreadView[] {
+    const by = this.byAuthor;
+    if (by !== null) return this.threads.filter((t) => liveComments(t).some((c) => by.ids.has(c.id)));
     if (this.filter === "all") return [...this.threads];
     return this.threads.filter((t) =>
       this.filter === "open"
@@ -986,7 +1284,7 @@ export class CommentsUI {
         : this.filter === "resolved"
           ? t.status === "resolved"
           : this.filter === "sent"
-            ? !!t.sentAt
+            ? isSent(t)
             : isMine(t),
     );
   }
@@ -1013,6 +1311,12 @@ export class CommentsUI {
 
   /** Opens the thread a #thread-<n> link points at. */
   openFromHash(): void {
+    // "Send it from <title>'s Comments on inputs" lands on that section (#721 E6).
+    if (location.hash === "#comments-on-inputs") {
+      this.host.showPanel?.();
+      document.getElementById("comments-on-inputs")?.scrollIntoView({ block: "start" });
+      return;
+    }
     const m = /^#thread-(\d+)$/.exec(location.hash);
     const t = m ? this.threads.find((x) => x.number === Number(m[1])) : undefined;
     if (t) this.reveal(t);
@@ -1028,13 +1332,42 @@ export class CommentsUI {
     this.scheduleLayout();
   }
 
+  /** Whether this version quotes one of an input thread's comments (#721 E13), kept per thread and its comments. */
+  private quotedThread(t: InputThreadView): boolean {
+    const test = this.quotes;
+    if (!test) return false;
+    const key = `${t.id}:${t.comments.map((c) => (c.deleted ? `-${c.id}` : `${c.id}@${c.editedAt ?? ""}`)).join(",")}`;
+    let quoted = this.quotedThreads.get(key);
+    if (quoted === undefined) {
+      quoted = t.comments.some((c) => !c.deleted && test(c.body));
+      this.quotedThreads.set(key, quoted);
+    }
+    return quoted;
+  }
+
   private renderPanel(): void {
     const { panel, count } = this.host;
     const c = this.counts();
-    count.textContent = c.open ? `(${c.open})` : "";
+    // Comments on the inputs count too (#721 C): the tab says so, so a document with none of its own still shows them.
+    const fromInputs = this.inputThreads?.total ?? 0;
+    count.textContent = fromInputs ? `(${c.open} · ${fromInputs} from inputs)` : c.open ? `(${c.open})` : "";
     clear(panel);
+    // A replaced document's comments go nowhere: once, at the top, where to comment instead (#721 RC). Text only.
+    const next = this.replacedBy;
+    if (next)
+      panel.append(
+        h(
+          "p",
+          { class: "tp-replaced muted", role: "note" },
+          next.carried ? CARRIED_COMMENTS_LEAD : REPLACED_COMMENTS_LEAD,
+          h("a", { attrs: { href: `/d/${encodeURIComponent(next.id)}` } }, next.title),
+          next.carried ? CARRIED_COMMENTS_TAIL : REPLACED_COMMENTS_TAIL,
+        ),
+      );
     const filters = h("div", { class: "tp-filters", role: "tablist", aria: { label: "Filter comments" } });
     for (const [k, label] of FILTERS) {
+      // A filter with nothing in it is left out, Open and All aside (#721 R16 4.4): never "Sent to agent 0".
+      if (c[k] === 0 && k !== "open" && k !== "all" && this.filter !== k) continue;
       filters.append(
         h(
           "button",
@@ -1045,6 +1378,7 @@ export class CommentsUI {
             aria: { selected: String(this.filter === k) },
             onClick: () => {
               this.filter = k;
+              this.byAuthor = null;
               this.renderPanel();
             },
           },
@@ -1053,39 +1387,93 @@ export class CommentsUI {
       );
     }
     panel.append(filters);
+    if (this.byAuthor !== null)
+      panel.append(
+        h(
+          "div",
+          { class: "tp-by", role: "status" },
+          commentsByText(this.byAuthor.name, this.byAuthor.ids.size, this.byAuthor.total),
+          " ",
+          h(
+            "button",
+            {
+              type: "button",
+              class: "link",
+              onClick: () => {
+                this.byAuthor = null;
+                this.renderPanel();
+              },
+            },
+            "Show all",
+          ),
+        ),
+      );
 
     const list = this.visible();
     const sendable = (t: ThreadView) => this.canSend && t.status !== "resolved" && !this.working(t);
     if (this.canSend && list.some(sendable)) {
       panel.append(
+        this.sendConfirm && this.checked.size > 0
+          ? this.sendConfirmBox()
+          : h(
+              "div",
+              { class: "tp-bulk" },
+              h(
+                "button",
+                {
+                  type: "button",
+                  class: "primary",
+                  disabled: this.checked.size === 0,
+                  onClick: () => {
+                    // A short confirm in place (#721 E1): what goes, and anything else the agent should know.
+                    this.sendConfirm = true;
+                    this.sentNote = "";
+                    this.renderPanel();
+                    this.host.panel.querySelector<HTMLTextAreaElement>(".tp-send-confirm textarea")?.focus();
+                  },
+                },
+                `✦ Send selected to agent${this.checked.size ? ` (${this.checked.size})` : ""}`,
+              ),
+            ),
+      );
+    }
+    if (this.sentNote) panel.append(h("div", { class: "tp-sent-note", role: "status" }, this.sentNote));
+    if (this.panelError) panel.append(h("div", { class: "err tp-err", role: "alert" }, this.panelError));
+
+    const rows = h("div", { class: "tp-list" });
+    if (list.length === 0 && this.filter === "open" && this.byAuthor === null && c.resolved > 0 && !fromInputs) {
+      // Nothing open but some resolved (#721 R16 4.5): one line, with a way to them, in place of the empty list.
+      rows.append(
         h(
           "div",
-          { class: "tp-bulk" },
+          { class: "tp-empty", role: "status" },
+          nothingOpenText(c.resolved),
+          " ",
           h(
             "button",
             {
               type: "button",
-              class: "primary",
-              disabled: this.checked.size === 0,
-              onClick: () => void this.sendSelected(),
+              class: "link tp-show-resolved",
+              onClick: () => {
+                this.filter = "resolved";
+                this.renderPanel();
+              },
             },
-            `✦ Send selected to agent${this.checked.size ? ` (${this.checked.size})` : ""}`,
+            "Show",
           ),
         ),
       );
-    }
-    if (this.panelError) panel.append(h("div", { class: "err tp-err", role: "alert" }, this.panelError));
-
-    const rows = h("div", { class: "tp-list" });
-    if (list.length === 0) {
+    } else if (list.length === 0) {
       rows.append(
         h(
           "div",
           { class: "tp-empty" },
           this.filter === "open"
-            ? this.canComment
-              ? `No open comments. ${this.surface.emptyHint()}`
-              : "No open comments."
+            ? fromInputs
+              ? NO_OWN_COMMENTS
+              : this.canComment
+                ? `No open comments. ${this.surface.emptyHint()}`
+                : "No open comments."
             : "Nothing here.",
         ),
       );
@@ -1123,6 +1511,7 @@ export class CommentsUI {
                 onChange: (e) => {
                   if ((e.target as HTMLInputElement).checked) this.checked.add(t.id);
                   else this.checked.delete(t.id);
+                  this.sentNote = "";
                   this.renderPanel();
                 },
               })
@@ -1130,12 +1519,13 @@ export class CommentsUI {
           h("span", { class: "n" }, String(t.number)),
           this.surface.label(t, 40),
         ),
-        h("div", { class: "t" }, first ? previewText(first.body, this.names) : ""),
+        // A brought-in thread's "Original: …" line is a link in the thread itself, never a raw path here (#721 E10).
+        h("div", { class: "t" }, first ? previewText(originalLine(first.body)?.rest ?? first.body, this.names) : ""),
         h(
           "div",
           { class: "m" },
           h("span", {}, `${live.length} message${live.length === 1 ? "" : "s"}`),
-          last ? h("span", {}, `· ${relativeTime(last.createdAt)}`) : null,
+          last ? h("span", {}, "· ", liveTimeEl(last.createdAt, relativeTime)) : null,
           t.sentAt
             ? h(
                 "span",
@@ -1143,16 +1533,23 @@ export class CommentsUI {
                 this.working(t) ? "✦ working" : this.replied(t) ? "✦ replied" : "✦ sent",
               )
             : null,
+          t.broughtInto?.length ? h("span", { class: "chip sent" }, "✦ sent on") : null,
           t.status === "outdated" || (t.status === "open" && !located)
             ? h("span", { class: "chip out" }, "outdated")
             : null,
         ),
+        // Resolved: who and where it was used (#721 R16 4.4), as the thread's footer line.
+        t.status === "resolved" && t.resolution
+          ? h("div", { class: "tp-resolved muted" }, resolvedThreadText(t.resolution))
+          : null,
       );
       const box = row.querySelector<HTMLInputElement>("input[type=checkbox]");
       if (box) box.checked = this.checked.has(t.id);
       rows.append(row);
     }
     panel.append(rows);
+    const inputSection = this.renderInputThreads();
+    if (inputSection) panel.append(inputSection);
     panel.append(
       h(
         "div",
@@ -1160,6 +1557,183 @@ export class CommentsUI {
         this.canComment
           ? `${this.surface.keysHint()} · J / K: next / previous · Esc: close`
           : "J / K: next / previous · Esc: close",
+      ),
+    );
+  }
+
+  /**
+   * "Comments on inputs (N)": the open comments on the document's inputs, each with its input, place and comments, a link to
+   * it on the input, and Send to the agent when this document can be sent to (else one line saying why). None when
+   * there are none.
+   */
+  private renderInputThreads(): HTMLElement | null {
+    const list = this.inputThreads;
+    if (!list || list.total === 0) return null;
+    const refused = list.sendRefused;
+    const section = h(
+      "section",
+      // The id is what a "Send it from <title>'s Comments on inputs" link lands on (#721 E6).
+      { class: "tp-inputs", attrs: { id: "comments-on-inputs" }, aria: { label: INPUT_THREADS_HEADING } },
+      h("h3", { class: "tp-inputs-h" }, `${INPUT_THREADS_HEADING} (${list.total})`),
+      h("p", { class: "muted tp-inputs-note" }, INPUT_THREADS_LEAD),
+    );
+    const notes = list.notes ?? [];
+    const shown = list.threads.length + notes.length;
+    if (list.total > shown) {
+      section.append(h("p", { class: "muted tp-inputs-note" }, inputThreadsCapText(shown, list.total)));
+    }
+    section.append(
+      h(
+        "p",
+        { class: "muted tp-inputs-note", ...(refused ? { role: "note" } : {}) },
+        refused
+          ? refused === "document_access_denied"
+            ? inputSendWhoText()
+            : codeMessage(refused)
+          : inputSendText(notes.length > 0),
+      ),
+    );
+    const rows = h("div", { class: "tp-list" });
+    for (const t of list.threads) {
+      const sending = this.sendingInput === t.id;
+      // Already quoted in this document (#721 E13): marked as carried, and sending it again asks first.
+      const quoted = this.quotedThread(t);
+      const asking = this.confirmAgain === t.id;
+      rows.append(
+        h(
+          "div",
+          { class: "tp-row tp-input", data: { id: t.id } },
+          h(
+            "div",
+            { class: "a" },
+            kindIcon(t.input.kind),
+            h("span", { attrs: { title: kindTitle(t.input.kind, t.input.title) } }, t.input.title),
+          ),
+          h(
+            "div",
+            { class: "m" },
+            t.place,
+            quoted ? h("span", { class: "chip carried tp-already-in" }, alreadyInText(this.docTitle)) : null,
+          ),
+          ...t.comments.map((c) =>
+            c.deleted
+              ? h("div", { class: "t muted" }, "Comment deleted")
+              : h(
+                  "div",
+                  { class: "tp-input-c" },
+                  h("strong", {}, `${c.author.name}${c.author.viaName ? ` via ${c.author.viaName}` : ""}: `),
+                  commentBody(c.body, this.names),
+                ),
+          ),
+          h(
+            "div",
+            { class: "tp-input-acts" },
+            h(
+              "a",
+              { attrs: { href: `/d/${encodeURIComponent(t.input.id)}#thread-${t.number}` } },
+              `Open in ${t.input.title}`,
+            ),
+            refused || asking
+              ? null
+              : h(
+                  "button",
+                  {
+                    type: "button",
+                    class: quoted ? "neutral" : "primary",
+                    disabled: this.sendingInput !== null,
+                    onClick: () => {
+                      if (!quoted) return void this.sendInputThread(t);
+                      this.confirmAgain = t.id;
+                      this.renderPanel();
+                    },
+                  },
+                  sending ? "Sending…" : SEND_TO_AGENT_TEXT,
+                ),
+          ),
+          asking && !refused
+            ? h(
+                "div",
+                { class: "tp-send-again", role: "group", aria: { label: SEND_AGAIN_TEXT } },
+                h("p", {}, sendAgainConfirmText(this.docTitle)),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    class: "primary",
+                    disabled: this.sendingInput !== null,
+                    onClick: () => {
+                      this.confirmAgain = null;
+                      void this.sendInputThread(t);
+                    },
+                  },
+                  SEND_AGAIN_TEXT,
+                ),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    class: "link",
+                    onClick: () => {
+                      this.confirmAgain = null;
+                      this.renderPanel();
+                    },
+                  },
+                  "Cancel",
+                ),
+              )
+            : null,
+        ),
+      );
+    }
+    for (const n of notes) rows.append(this.lateNoteRow(n, refused));
+    section.append(rows);
+    return section;
+  }
+
+  /**
+   * A late verdict note under Comments on inputs (#721 change 2): its input, "<Reviewer> added a note to their verdict
+   * (<verdict>) after this was written:", the note, "Open in <input>" (its Review tab) and Send, as a comment's.
+   */
+  private lateNoteRow(n: InputNoteView, refused: string | null): HTMLElement {
+    const sending = this.sendingInput === n.id;
+    return h(
+      "div",
+      { class: "tp-row tp-input tp-input-late", tabIndex: -1, data: { id: n.id } },
+      h(
+        "div",
+        { class: "a" },
+        kindIcon(n.input.kind),
+        h("span", { attrs: { title: kindTitle(n.input.kind, n.input.title) } }, n.input.title),
+      ),
+      h(
+        "div",
+        { class: "tp-input-c" },
+        h(
+          "strong",
+          {},
+          // A late verdict change (#721 recovery 2) is listed as a late note is, in its own words.
+          n.changedTo
+            ? lateVerdictEntryText(n.reviewer, n.changedTo, n.note !== null)
+            : lateNoteEntryText(n.reviewer, n.verdict),
+        ),
+      ),
+      n.note !== null ? h("div", { class: "tp-input-c tp-input-note" }, n.note) : null,
+      h(
+        "div",
+        { class: "tp-input-acts" },
+        h("a", { attrs: { href: `/d/${encodeURIComponent(n.input.id)}?tab=review` } }, `Open in ${n.input.title}`),
+        refused
+          ? null
+          : h(
+              "button",
+              {
+                type: "button",
+                class: "primary",
+                disabled: this.sendingInput !== null,
+                onClick: () => void this.sendInputThread(n),
+              },
+              sending ? "Sending…" : SEND_TO_AGENT_TEXT,
+            ),
       ),
     );
   }

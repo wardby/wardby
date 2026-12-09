@@ -5,6 +5,7 @@ summary: Low power mode: scale the coding proxy, native gateway and optional exp
 audience: operator
 tags: [gke, cost, low-power, renderer, document-exports, scale-to-zero, kubernetes, autoscaling, idle, power_sleep, power_status, sleep now, power:manage, mcp, coding-agents]
 appliesTo: ">=0.6.0"
+group: Deploy and operate
 ---
 
 # Low-power mode on GKE

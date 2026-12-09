@@ -5,6 +5,7 @@ summary: Download a design board or prototype as HTML, or get a PNG or PDF of a 
 audience: operator
 tags: [documents, designs, export, export_document, pdf, png, prototype, renderer, WARDBY_RENDERER_URL]
 appliesTo: ">=0.10.0"
+group: Documents and review
 ---
 
 # Exporting designs and documents

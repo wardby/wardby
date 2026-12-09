@@ -9,6 +9,8 @@
  */
 import type { VersionContent } from "../../core/documents/content.js";
 import type { ReviewView } from "../../core/documents/review.js";
+import { docStateWords, offersSubmit, reviewersApprovedText } from "../../core/documents/review-state.js";
+import { listedStateMarks } from "../../core/documents/state-facts.js";
 import { chooseCandidates, type SetKind } from "../../core/documents/choose-candidates.js";
 import { reviewerChip } from "../../core/documents/reviewer-chip.js";
 import { markdownToSafeHtml } from "../../core/documents/markdown-export.js";
@@ -25,9 +27,13 @@ export interface DocumentCard {
   kind: "document" | "design";
   /** The review state key (in_review, changes_requested, approved, rejected, draft, archived …). */
   state: string;
+  /** The state's wording for people (review-state.ts stateBadge): a send-back, a choice and an agent's close included. */
+  stateText: string;
   versionNumber: number;
   currentVersion: number;
   progress: { approved: number; total: number };
+  /** The count in the page banner's words (review-state.ts reviewersApprovedText), the stage named as the page does. */
+  progressText: string;
   /** Review buttons: the person may review and this is the current version. */
   canReview: boolean;
   /** The person's own verdict on the current version, or null (Task 5 shows "You approved vN"). */
@@ -51,11 +57,23 @@ export interface DocumentCard {
   pageUrl: string | null;
   set: {
     name: string;
-    members: { id: string; label: string; title: string; state: string; current: boolean }[];
+    members: { id: string; label: string; title: string; state: string; stateText: string; current: boolean }[];
   } | null;
   choose: { candidates: { id: string; title: string; label: string; ticked: boolean }[] } | null;
   bodyHtml?: string;
   boards?: { name: string; width: number; html: string }[];
+}
+
+/** listedStateMarks for a set's members, each with its own set (a plan's members can sit in different sets). */
+async function membersMarks(ctx: McpRequestContext, members: readonly PlanSetDocumentView[]) {
+  const rows = await ctx.db.document.findMany({
+    where: { id: { in: members.map((d) => d.id) } },
+    select: { id: true, setId: true, reviewState: true },
+  });
+  return listedStateMarks(
+    ctx.db,
+    rows.map((d) => ({ id: d.id, setId: d.setId, state: d.reviewState })),
+  );
 }
 
 interface CardDocument {
@@ -99,26 +117,35 @@ export async function documentCard(
       : [];
   // The set bar lists members still in the set: removed ones first left out, then at least two needed.
   const members = (set?.documents ?? []).filter((d) => !d.removed);
+  // The words every list uses (#721 WS, FR1): a send-back that waits, a stage carried on.
+  const marks =
+    members.length >= 2
+      ? await membersMarks(ctx, members)
+      : { changesWaiting: new Set<string>(), carried: new Set<string>(), labels: new Map<string, string>() };
   const mine = review.reviewers.find((r) => r.me && r.current && r.verdict !== "none")?.verdict;
   const card: DocumentCard = {
     documentId: doc.id,
     title: doc.title,
     kind: content.format === "boards-v1" ? "design" : "document",
     state: review.state,
+    // The page's badge: the one state line (#721 proposal 2, work/state.ts documentStateLine).
+    stateText: review.stateLine.label,
     versionNumber: number,
     currentVersion: review.currentVersion,
     progress: { approved: review.progress.approved, total: review.progress.total },
+    progressText: reviewersApprovedText(review.progress.approved, review.progress.total, review.set?.countStage),
     canReview: review.can.review && onCurrent,
     myVerdict: mine === "approved" || mine === "changes_requested" ? mine : null,
     reviewers: review.reviewers.map((r) => ({
       name: r.name,
-      chip: reviewerChip(r),
+      chip: reviewerChip({ ...r, ended: Boolean(review.workState) }),
       me: r.me,
       verdict: r.verdict,
       older: r.verdict !== "none" && !r.current,
     })),
     finalApprover: review.finalApprover?.name ?? null,
-    canSubmit: review.can.submit,
+    // The page's rule (#721 E2): never for a brief already handed to its router, nor a draft part of one in review.
+    canSubmit: offersSubmit(review),
     pageUrl: pageLink(ctx, `/d/${doc.id}`).url ?? null,
     set:
       set && members.length >= 2
@@ -129,6 +156,12 @@ export async function documentCard(
               label: d.path,
               title: d.title,
               state: d.reviewState,
+              stateText:
+                marks.labels.get(d.id) ??
+                docStateWords(d.reviewState, {
+                  changesWaiting: marks.changesWaiting.has(d.id),
+                  carried: marks.carried.has(d.id),
+                }),
               current: d.id === doc.id,
             })),
           }
@@ -160,11 +193,18 @@ export interface WorkCardRow {
   /** The issue key only (never the tracker's title or url). */
   issue: string | null;
   agent: string | null;
+  /** Parked, stopped or marked done by a person (#721); the reason is text and is not here. */
+  workState: "parked" | "stopped" | "completed" | null;
   documents: {
     id: string;
     title: string;
     kind: string;
     state: string;
+    /** The state's wording for people (review-state.ts stateBadge), an agent's close included. */
+    stateText: string;
+    /** Fixed enums (review-state.ts); the loop label is text and is not here. */
+    superState: string;
+    outcome: string | null;
     option: string | null;
     canApprove: boolean;
     canChoose: boolean;
@@ -189,11 +229,22 @@ const workCardRow = (r: WorkRow): WorkCardRow => ({
   waitingOn: r.waitingOn,
   issue: r.issue ? r.issue.key : null,
   agent: r.agentName,
+  workState: r.workState,
   documents: r.documents.map((d) => ({
     id: d.id,
     title: d.title,
     kind: d.kind,
     state: d.state,
+    stateText:
+      d.stateLabel ??
+      docStateWords(d.state, {
+      acceptedByAgent: d.acceptedByAgent ?? null,
+      partOf: d.partOf ?? null,
+      changesWaiting: d.changesWaiting === true,
+      carried: d.carried === true,
+    }),
+    superState: d.superState,
+    outcome: d.outcome,
     option: d.option,
     canApprove: d.canApprove,
     canChoose: d.canChoose,

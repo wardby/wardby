@@ -5,6 +5,7 @@ summary: Investigate coding-worker setup, isolation preflight, and safe failure 
 audience: operator
 tags: [coding-agents, command_too_large, run_command, get_run, request, requestUnavailable, quota, coding_queue_timeout, docker, kubernetes, isolation, services, debug-trace, debugTraceMinutes, debugTraceMaxMb, maxOutputTokens, output-tokens, claude-code, codex, memory, CODING_MEMORY_MB, CODING_CPUS, memoryMb, cpus, coding_failure_out_of_memory, out-of-memory, command-timeout, timeout_ms, exit-code-124, CODING_BASH_DEFAULT_TIMEOUT_MS, CODING_BASH_MAX_TIMEOUT_MS, package-registry, coding-proxy, wardby_package_limit, wardby_plan_in_progress, wardby_package_not_allowed, proxy-restart]
 appliesTo: >=0.2.1
+group: Troubleshooting
 ---
 
 # Troubleshoot coding workers
@@ -74,7 +75,7 @@ restores the default) with `update_agent`, for example
 coding proxy reserves `maxOutputTokens` × the model's output price against the
 run's budget for every model request, so a higher value needs a larger
 `budgetUsd`; a request whose reservation does not fit ends the run as
-`budget_exhausted` (see the help article `errors/budget-exhausted`), so a small
+`budget_exhausted` (see [Run stopped out of budget (budget_exhausted)](../errors/budget-exhausted.md)), so a small
 budget runs out sooner. Codex agents refuse the
 setting. The default and the setting need a Claude Code worker image from
 Wardby 0.7.0 or later: an older pinned image still caps replies at 4096 tokens

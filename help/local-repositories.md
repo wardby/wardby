@@ -5,6 +5,7 @@ summary: Point coding and review agents at a git folder on the wardby host (loca
 audience: operator
 tags: [local, local-repo, worktree, git, quickstart, review, coding, LOCAL_REPO_ROOTS]
 appliesTo: ">=0.5.0"
+group: Tools and integrations
 ---
 
 # Use local git repositories without a GitHub App

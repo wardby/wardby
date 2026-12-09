@@ -5,6 +5,7 @@ summary: Authorize repository access and configure Wardby coding or review agent
 audience: operator
 tags: [github, repositories, coding-agents, code-review, WARDBY_GITHUB_ALLOWED_ACCOUNTS]
 appliesTo: >=0.2.1
+group: Tools and integrations
 ---
 
 # Connect GitHub repositories

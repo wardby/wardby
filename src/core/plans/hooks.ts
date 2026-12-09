@@ -42,6 +42,8 @@ export function planRunFinishedHook(
           if (revision) return;
           const published = await publishPlanFromRun(db, { cipher, origin }, runId);
           if (!published || !postIssueNotice) return;
+          // Stopped or parked work posts nothing anywhere (#721 X1): not even a "not published" line on its issue.
+          if ("error" in published && published.error === "work_parked") return;
           const run = await db.run.findUnique({
             where: { id: runId },
             select: {

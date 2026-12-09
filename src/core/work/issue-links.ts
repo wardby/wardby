@@ -19,18 +19,26 @@ import { causeCodeOf } from "../error-code.js";
 import { LIVE_AGENT } from "../live-agent.js";
 import { logger } from "../logger.js";
 import { requestBlockWrite } from "./block-writer.js";
+import { walkChains } from "./chains.js";
+import {
+  CHAIN_DEPTH,
+  CHAIN_SETS,
+  earlierSetsOf,
+  inSomeChain,
+  rootJobsOfSets,
+  sameWorkChain,
+  type ChainKey,
+} from "./earlier-sets.js";
 import { accessViewer, workViewer, type WorkViewer, type WorkWho } from "./loader.js";
 import { grantedIds, ownedByWhere } from "../grants.js";
 
 const log = logger.child({ module: "work-issue-links" });
 
+export { CHAIN_DEPTH, CHAIN_SETS, inSomeChain, rootJobsOfSets, sameWorkChain, type ChainKey };
+
 export type LinkSource = "run" | "created_ticket" | "inputs_chain" | "routed" | "person";
 export type WorkTarget = { setId: string } | { documentId: string };
 export type LinkResult = "linked" | "exists" | "tombstoned";
-
-/** The Inputs chain walk's bounds (spec §1 rule 3). */
-export const CHAIN_DEPTH = 10;
-export const CHAIN_SETS = 50;
 
 type Tx = Prisma.TransactionClient;
 
@@ -59,6 +67,43 @@ async function lockTarget(tx: Tx, target: WorkTarget): Promise<{ single: boolean
 
 const whereTarget = (target: WorkTarget) =>
   "setId" in target ? { setId: target.setId } : { documentId: target.documentId };
+
+/**
+ * A set linked to a parked or stopped issue starts in that state (#721 design §6), marked as the issue's
+ * (`parkedByIssueId`) so reopening the issue reopens it; a set a person already parked on its own is left alone.
+ * The set gets no reason of its own (see below). Writes no review event: the work was never active here, so there is nothing to tell a router.
+ */
+async function parkLikeIssue(tx: Tx, setId: string, workItemId: string): Promise<void> {
+  const item = await tx.workItem.findUnique({
+    where: { id: workItemId },
+    select: { workState: true, workStateById: true, workStateAt: true },
+  });
+  if (!item?.workState) return;
+  await tx.documentSet.updateMany({
+    where: { id: setId, OR: [{ workState: null }, { parkedByIssueId: { not: null } }] },
+    data: {
+      workState: item.workState,
+      workStateById: item.workStateById,
+      workStateAt: item.workStateAt,
+      // The issue's reason was redacted against the agents of the sets linked when it was written, not this set's:
+      // no cipher is reachable here, so the set keeps none rather than a reason a secret of its agent could be in.
+      workStateReason: null,
+      parkedByIssueId: workItemId,
+    },
+  });
+}
+
+/**
+ * New work on a parked or stopped issue: the copies of the issue's reason on the sets it parked were redacted only
+ * against the agents linked at park time, not the new work's, so they are cleared (no cipher is reachable here). The
+ * issue's own reason stays: every read of it redacts again against everything linked now (projects.ts).
+ */
+async function clearIssueReasonCopies(tx: Tx, workItemId: string): Promise<void> {
+  await tx.documentSet.updateMany({
+    where: { parkedByIssueId: workItemId, workStateReason: { not: null } },
+    data: { workStateReason: null },
+  });
+}
 
 /** Every new live link asks for the issue's documents block to be rewritten (Task 13 fills the writer in). */
 async function onWorkLinked(db: PrismaClient, workItemId: string): Promise<void> {
@@ -120,6 +165,8 @@ export async function linkWork(
           },
         });
       }
+      if ("setId" in target) await parkLikeIssue(tx, target.setId, workItemId);
+      await clearIssueReasonCopies(tx, workItemId);
       return "linked";
     });
   } catch (err) {
@@ -160,7 +207,9 @@ export function workLinkErrorCode(err: unknown): string {
  */
 export async function linkCreatedWork(db: PrismaClient, target: WorkTarget, runId: string | null): Promise<void> {
   try {
-    await linkFromRun(db, target, runId);
+    const result = await linkFromRun(db, target, runId);
+    // A set its run's attribution does not place: an earlier set of the same work may have an issue (rule 3).
+    if (result === null && runId && "setId" in target) await joinEarlierIssue(db, target.setId);
   } catch (err) {
     log.warn({ ...whereTarget(target), runId, code: workLinkErrorCode(err) }, "work issue link not recorded");
   }
@@ -192,88 +241,38 @@ export async function linkPlanSet(
   }
 }
 
-/** How far up Run.parentRunId a set's creating run is traced to its root (as review-routing/lineage.ts). */
-const MAX_RUN_DEPTH = 32;
-
 /**
- * The root review jobs each set's work came from: the set's creating run (DocumentSet.createdByRunId, else the run
- * that wrote version 1 of its earliest document) traced up Run.parentRunId to its root run, then the ReviewJobs that
- * started that root run as their router run, each by its root job (rootJobId, else itself). Batched per call.
+ * Rule 3's Inputs, as they have always been read: each set's documents' links (setInputIds: at most SET_INPUTS_MAX,
+ * never a document of the same set or plan), as the sets of those documents, in first-linked order.
  */
-export async function rootJobsOfSets(db: PrismaClient, setIds: readonly string[]): Promise<Map<string, Set<string>>> {
-  const out = new Map<string, Set<string>>();
-  if (setIds.length === 0) return out;
-  const sets = await db.documentSet.findMany({
-    where: { id: { in: [...setIds] } },
-    select: { id: true, createdByRunId: true },
-  });
-  const runOf = new Map<string, string>();
-  for (const row of sets) if (row.createdByRunId) runOf.set(row.id, row.createdByRunId);
-  const missing = sets.filter((row) => !row.createdByRunId).map((row) => row.id);
-  if (missing.length > 0) {
-    const docs = await db.document.findMany({
-      where: { setId: { in: missing } },
-      orderBy: { createdAt: "asc" },
-      select: { setId: true, versions: { where: { number: 1 }, select: { runId: true } } },
-    });
-    for (const d of docs) {
-      const runId = d.versions[0]?.runId;
-      if (d.setId && runId && !runOf.has(d.setId)) runOf.set(d.setId, runId);
+async function rule3InputSets(db: PrismaClient, setIds: readonly string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  for (const current of setIds) {
+    const members = await db.document.findMany({ where: { setId: current }, select: { id: true } });
+    const inputs = await setInputIds(
+      db,
+      members.map((m) => m.id),
+    );
+    const sets: string[] = [];
+    if (inputs.length > 0) {
+      const inputDocs = await db.document.findMany({
+        where: { id: { in: inputs } },
+        select: { id: true, setId: true },
+      });
+      const setOf = new Map(inputDocs.map((d) => [d.id, d.setId]));
+      for (const id of inputs) {
+        const s = setOf.get(id);
+        if (s && s !== current && !sets.includes(s)) sets.push(s);
+      }
     }
-  }
-  // Walk every set's run to its root together, one query per level.
-  const rootOf = new Map<string, string>(runOf);
-  let open = [...new Set(rootOf.values())];
-  for (let i = 0; open.length > 0 && i < MAX_RUN_DEPTH; i++) {
-    const rows = await db.run.findMany({ where: { id: { in: open } }, select: { id: true, parentRunId: true } });
-    const parentOf = new Map(rows.map((r) => [r.id, r.parentRunId]));
-    for (const [setId, runId] of rootOf) {
-      const parent = parentOf.get(runId);
-      if (parent) rootOf.set(setId, parent);
-    }
-    open = [...new Set(rows.map((r) => r.parentRunId).filter((p): p is string => p !== null))];
-  }
-  const roots = [...new Set(rootOf.values())];
-  if (roots.length === 0) return out;
-  const jobs = await db.reviewJob.findMany({
-    where: { routerRunId: { in: roots } },
-    select: { id: true, rootJobId: true, routerRunId: true },
-  });
-  const jobsOfRun = new Map<string, Set<string>>();
-  for (const job of jobs) {
-    if (!job.routerRunId) continue;
-    const set = jobsOfRun.get(job.routerRunId) ?? new Set<string>();
-    set.add(job.rootJobId ?? job.id);
-    jobsOfRun.set(job.routerRunId, set);
-  }
-  for (const [setId, rootRun] of rootOf) {
-    const found = jobsOfRun.get(rootRun);
-    if (found) out.set(setId, found);
+    out.set(current, sets);
   }
   return out;
 }
 
-/** What decides whether two sets came from the same work: their router and their root review jobs. */
-export interface ChainKey {
-  routerAgentId: string | null;
-  rootJobs?: ReadonlySet<string>;
-}
-
 /**
- * The Inputs chain's join rule (spec §1 rule 3), shared by rule 3 here and the project walk (chains.ts walkChains):
- * the same router (both set and equal), or work under the same root review-job chain.
- */
-export function sameWorkChain(a: ChainKey, b: ChainKey): boolean {
-  if (a.routerAgentId && a.routerAgentId === b.routerAgentId) return true;
-  return !!a.rootJobs && !!b.rootJobs && [...a.rootJobs].some((x) => b.rootJobs!.has(x));
-}
-
-/** Whether a set can be in a chain at all: it has a router, or root review jobs. */
-export const inSomeChain = (k: ChainKey): boolean => !!k.routerAgentId || !!k.rootJobs;
-
-/**
- * Rule 3: walks the set's Inputs back, breadth first. An input document's set joins the issue when it has no live
- * issue and came from the same router's work: DocumentSet.routerAgentId equal (both set), or both sets made under the
+ * Rule 3: walks the set's earlier sets back (its Inputs and the sets its work was started from, earlierSetsOf),
+ * breadth first. An earlier set joins the issue when it has no live issue and came from the same router's work: DocumentSet.routerAgentId equal (both set), or both sets made under the
  * same root review-job chain (rootJobsOfSets). A shared reference set made by unrelated work meets neither. A plan's
  * shared set never joins, nor does a set an earlier set already reached. The walk goes on only from sets that joined,
  * at most CHAIN_DEPTH levels and CHAIN_SETS joined sets. Returns the joined set ids, nearest first.
@@ -281,32 +280,22 @@ export const inSomeChain = (k: ChainKey): boolean => !!k.routerAgentId || !!k.ro
 export async function joinInputsChain(db: PrismaClient, setId: string, workItemId: string): Promise<string[]> {
   const start = await db.documentSet.findUnique({ where: { id: setId }, select: { routerAgentId: true } });
   if (!start) return [];
+  const caches = { origins: new Map<string, string[]>(), runs: new Map<string, string | null>() };
   const startKey: ChainKey = {
     routerAgentId: start.routerAgentId,
-    rootJobs: (await rootJobsOfSets(db, [setId])).get(setId),
+    rootJobs: (await rootJobsOfSets(db, [setId], caches.runs)).get(setId),
   };
   if (!inSomeChain(startKey)) return [];
   const joined: string[] = [];
   const seen = new Set([setId]);
   let level = [setId];
   for (let depth = 0; depth < CHAIN_DEPTH && level.length > 0 && joined.length < CHAIN_SETS; depth++) {
-    // Every set this level's sets take as Inputs, in first-linked order.
+    // Every set this level's sets came after (Inputs, then origin sets), in order, batched for the level.
+    const earlier = await earlierSetsOf(db, level, caches, (sets) => rule3InputSets(db, sets));
     const candidates: string[] = [];
     for (const current of level) {
-      const members = await db.document.findMany({ where: { setId: current }, select: { id: true } });
-      const inputs = await setInputIds(
-        db,
-        members.map((m) => m.id),
-      );
-      if (inputs.length === 0) continue;
-      const inputDocs = await db.document.findMany({
-        where: { id: { in: inputs } },
-        select: { id: true, setId: true },
-      });
-      const setOf = new Map(inputDocs.map((d) => [d.id, d.setId]));
-      for (const id of inputs) {
-        const candidate = setOf.get(id);
-        if (candidate && !seen.has(candidate)) {
+      for (const candidate of earlier.get(current) ?? []) {
+        if (!seen.has(candidate)) {
           seen.add(candidate);
           candidates.push(candidate);
         }
@@ -322,7 +311,9 @@ export async function joinInputsChain(db: PrismaClient, setId: string, workItemI
       sameWorkChain(startKey, { routerAgentId: r.routerAgentId });
     const others = open.filter((r) => !byRouter(r)).map((r) => r.id);
     const jobs =
-      startKey.rootJobs && others.length > 0 ? await rootJobsOfSets(db, others) : new Map<string, Set<string>>();
+      startKey.rootJobs && others.length > 0
+        ? await rootJobsOfSets(db, others, caches.runs)
+        : new Map<string, Set<string>>();
     const eligible = new Set(
       open
         .filter((r) => sameWorkChain(startKey, { routerAgentId: r.routerAgentId, rootJobs: jobs.get(r.id) }))
@@ -340,6 +331,27 @@ export async function joinInputsChain(db: PrismaClient, setId: string, workItemI
     level = next;
   }
   return joined;
+}
+
+/**
+ * Rule 3, forward: a set with no live issue joins the issue of the nearest earlier set of the same work that has one
+ * (walkChains: Inputs and origin sets, the same join rule and bounds), then carries it back along its own chain. A
+ * plan's shared set never joins; a detached issue stays detached (linkWork). Returns the issue joined, or null.
+ */
+export async function joinEarlierIssue(db: PrismaClient, setId: string): Promise<string | null> {
+  const set = await db.documentSet.findUnique({
+    where: { id: setId },
+    select: {
+      planSet: { select: { id: true } },
+      workIssueLinks: { where: { detachedAt: null }, select: { id: true } },
+    },
+  });
+  if (!set || set.planSet || set.workIssueLinks.length > 0) return null;
+  const issue = (await walkChains(db, [setId])).get(setId)?.issue;
+  if (!issue) return null;
+  if ((await linkWork(db, { setId }, issue.workItemId, "inputs_chain")) !== "linked") return null;
+  await joinInputsChain(db, setId, issue.workItemId);
+  return issue.workItemId;
 }
 
 /**

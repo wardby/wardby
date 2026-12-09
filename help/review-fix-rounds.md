@@ -5,6 +5,7 @@ summary: Let wardby fix its own review's findings on pull requests its coding ru
 audience: operator
 tags: [github, code-review, review_fix, autofix, fix-round, pull-requests, pr-description, description, linked-issue]
 appliesTo: ">=0.4.2"
+group: Work and projects
 ---
 
 # Automatic review fix rounds

@@ -25,6 +25,7 @@ import {
   AGENT_EDITED_NO_REPLY,
   AGENT_NO_REPLY,
   AGENT_RUN_FAILED_REPLY,
+  WORK_HELD_EDIT_REPLY,
   DOCUMENT_SWEEP_GRACE_MS,
   EDIT_NOT_APPLIED_NOTE,
   MAX_SEND_MARKDOWN_CHARS,
@@ -33,6 +34,7 @@ import {
   parseThreadReplies,
   reconcileFailedReply,
   reconcilingReply,
+  SENDER_NOTE_HEADING,
   sendThreadsToAgent,
   startReconcileRun,
   sweepUnansweredDocumentRuns,
@@ -261,6 +263,57 @@ describe.skipIf(!process.env.DATABASE_URL)("send threads to a coding agent (data
     }
   });
 
+  it("the sender's note (#721 E1) goes after the threads in the untrusted context, redacted by exact value", async () => {
+    const docId = await linkedDoc();
+    const t1 = await thread(docId, "hello", "Warmer please");
+    const { runId } = await sendThreadsToAgent(db, deps, {
+      documentId: docId,
+      viewer: asWriter(),
+      threadIds: [t1.threadId],
+      instruction: `  Keep the British spelling; key ${SECRET}.  `,
+    });
+    const run = await db.run.findUniqueOrThrow({ where: { id: runId }, include: { codingRun: true } });
+    const task = run.codingRun!.request!;
+    const [instructions, context] = task.split(`<${UNTRUSTED_CONTEXT_TAG}>`);
+    expect(instructions).not.toContain("British spelling");
+    expect(context).toContain(`${SENDER_NOTE_HEADING}\nKeep the British spelling; key `);
+    expect(context.indexOf(SENDER_NOTE_HEADING)).toBeGreaterThan(context.indexOf("Warmer please"));
+    expect(task).not.toContain(SECRET);
+    // Not posted on the thread.
+    const comments = await db.comment.findMany({ where: { threadId: t1.threadId } });
+    expect(JSON.stringify(comments)).not.toContain("British spelling");
+  });
+
+  it("threads too long for the task are cut, never the note: its room is kept first", async () => {
+    const docId = await linkedDoc();
+    const ids: string[] = [];
+    for (let i = 0; i < 8; i++)
+      ids.push((await thread(docId, "hello", `Thread ${i} ${"long words ".repeat(900)}`)).threadId);
+    const { runId } = await sendThreadsToAgent(db, deps, {
+      documentId: docId,
+      viewer: asWriter(),
+      threadIds: ids,
+      instruction: `Keep the British spelling. ${"x".repeat(1900)}`,
+    });
+    const task = (await db.codingRun.findUniqueOrThrow({ where: { runId } })).request!;
+    expect(task).toContain("[comment threads cut to fit the task]");
+    expect(task).toContain(`${SENDER_NOTE_HEADING}\nKeep the British spelling. ${"x".repeat(1900)}`);
+    expect(task.indexOf(SENDER_NOTE_HEADING)).toBeGreaterThan(task.indexOf("[comment threads cut to fit the task]"));
+  });
+
+  it("a blank note adds nothing to the task", async () => {
+    const docId = await linkedDoc();
+    const t1 = await thread(docId, "hello", "Warmer please");
+    const { runId } = await sendThreadsToAgent(db, deps, {
+      documentId: docId,
+      viewer: asWriter(),
+      threadIds: [t1.threadId],
+      instruction: "   ",
+    });
+    const run = await db.run.findUniqueOrThrow({ where: { id: runId }, include: { codingRun: true } });
+    expect(run.codingRun!.request).not.toContain(SENDER_NOTE_HEADING);
+  });
+
   describe("a document linked to an agent with a plan setting is a plain linked-document send", () => {
     /** A document linked to the planner agent at `path`; optionally one of its repository-store plan sets. */
     async function plannerDoc(asPlanDocument: boolean) {
@@ -380,6 +433,41 @@ describe.skipIf(!process.env.DATABASE_URL)("send threads to a coding agent (data
     expect(seen).toEqual([["document-send", docId, MAX_SENDS_PER_DOCUMENT_HOUR]]);
     expect(MAX_SENDS_PER_DOCUMENT_HOUR).toBe(30);
     expect((await db.commentThread.findUniqueOrThrow({ where: { id: open.threadId } })).sentRunId).toBeNull();
+  });
+
+  it("stopped_work_send_finish_publishes_nothing: an edit finishing after its work was stopped is not applied (#721 X1)", async () => {
+    const docId = await linkedDoc();
+    const t1 = await thread(docId, "hello", "Warmer");
+    const { runId } = await sendThreadsToAgent(db, deps, {
+      documentId: docId,
+      viewer: asWriter(),
+      threadIds: [t1.threadId],
+    });
+    // The person stops the work while the external agent's run cannot be stopped; then it finishes.
+    const doc = await db.document.findUniqueOrThrow({ where: { id: docId }, select: { agentId: true, ownerId: true } });
+    const set = await db.documentSet.create({
+      data: { agentId: doc.agentId!, ownerId: doc.ownerId, workState: "stopped" },
+    });
+    await db.document.update({ where: { id: docId }, data: { setId: set.id } });
+    const replies = [{ thread: t1.number, reply: "Warmed it up.", resolved: true }];
+    const sha = await finish(
+      runId,
+      "succeeded",
+      `Edited.\n\n\`\`\`wardby-thread-replies\n${JSON.stringify(replies)}\n\`\`\``,
+    );
+    files.set(`${sha}:${path}`, "hello lovely world");
+    const readsBefore = reads.length;
+
+    await onDocumentRunFinished(db, deps, runId);
+
+    expect(reads.length).toBe(readsBefore);
+    expect(await db.documentVersion.count({ where: { documentId: docId } })).toBe(1);
+    expect(await db.run.count({ where: { parentRunId: runId } })).toBe(0);
+    const [t] = await listThreads(db, { documentId: docId, viewer: asWriter(), filter: "all" });
+    expect(t.status).toBe("open");
+    expect(liveComments(t).at(-1)!.body).toBe(WORK_HELD_EDIT_REPLY);
+    await db.document.update({ where: { id: docId }, data: { setId: null } });
+    await db.documentSet.delete({ where: { id: set.id } });
   });
 
   it("on success publishes the file at the run's head, posts redacted replies and resolves only flagged threads", async () => {

@@ -12,6 +12,7 @@
  */
 import "grapesjs/dist/css/grapes.min.css";
 import "./styles.css";
+import { accountMenu } from "./account-menu.js";
 import "./designs.css";
 import { icon } from "./icons.js";
 import { warningText, type VersionWarning } from "../../core/documents/warnings.js";
@@ -39,7 +40,16 @@ import { drawOutlines } from "./live-board/outlines.js";
 import { startDesignSession, type DesignSession } from "./live-board/session.js";
 import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
-import { renderCrumbs, workingBarHost } from "./crumbs.js";
+import { projectHrefOf, renderCrumbs, statusRow, workingBarHost } from "./crumbs.js";
+import { helpLink } from "./help-link.js";
+import {
+  basedOnHost,
+  inputsNotOpenedHost,
+  newVersionNote,
+  nextStageHost,
+  requestedCompare,
+  workEndOf,
+} from "./page-extras.js";
 import { measureFidelity } from "./fidelity.js";
 import { DesignSurface } from "./design-surface.js";
 import { DesignHistory } from "./design-history.js";
@@ -68,7 +78,7 @@ import {
   setPlanBarTab,
 } from "./plan-bar.js";
 import { ReviewPanel } from "./review-ui.js";
-import { isLockedState, isReopenCopy } from "./review-model.js";
+import { isLockedReview, isReopenCopy, lockWord, opensOnReview, viewerRoleText } from "./review-model.js";
 
 const SAVE_DELAY_MS = 1500;
 /** After a writer's own save, the new version's fidelity check waits for this long with no edits. */
@@ -369,7 +379,7 @@ async function mount(
   // An approved or archived design opens read-only. A page opened editable that is locked while open
   // turns read-only in place (the review panel's onLock below); a page opened locked and then
   // reopened asks for a reload.
-  const startLocked = isLockedState(payload.review.state);
+  const startLocked = isLockedReview(payload.review);
   const canEdit = canWrite && !startLocked;
   /** The server says approved or archived: nothing is saved from this page. */
   let lockedNow = startLocked;
@@ -378,12 +388,12 @@ async function mount(
   let lockState: string = payload.review.state;
 
   // ---- layout ----
-  const title = h("b", { class: "title" }, payload.document.title);
+  // The whole title on hover: a narrow top bar cuts it (styles.css .crumbs .title).
+  const title = h("b", { class: "title", attrs: { title: payload.document.title } }, payload.document.title);
   const workingBar = workingBarHost(payload.working ?? null);
   const version = h("span", { class: "badge version" }, `design · v${baseNumber}`);
   const saveState = h("span", { class: "save", aria: { live: "polite" } });
   const liveNote = h("span", { class: "live-note", hidden: true, role: "status" });
-  const who = h("span", { class: "who-am-i" });
   const account = h("span", { class: "account" });
   const banner = h("div", { class: "banner", hidden: true, role: "note" });
   const changedBanner = h(
@@ -394,8 +404,22 @@ async function mount(
   );
   // Why a locked design can't be edited, and Reopen for review or Unarchive when the viewer may (review-ui.ts).
   const lockBanner = h("div", { class: "banner lock-banner", hidden: true, role: "note" });
+  // Late verdict notes on its inputs (#721 change 2): one line per reviewer, drawn by the comments panel.
+  const lateNotice = h("div", { class: "banner late-notes", hidden: true, role: "note" });
   // A design opened read-only and reopened while open: Reload to edit it.
   const reopenBanner = h("div", { class: "banner reopen-banner", hidden: true, role: "note" });
+  // A closed page's open comments: where to send them from (#721 E6), drawn by the comments panel.
+  const closedNote = h("div", { class: "banner closed-note", hidden: true, role: "note" });
+  // "Based on: <brief>" beside the title (#721 E2), and "v<n> is new: show what changed" (#721 D4, once History is there).
+  const basedOn = basedOnHost();
+  basedOn.set(payload.basedOn);
+  const nextStageEl = nextStageHost();
+  nextStageEl.set(payload.nextStage, workEndOf(payload.review));
+  // Inputs its agent could not open (#721 R6-7): a banner naming them.
+  const notOpened = inputsNotOpenedHost();
+  notOpened.set(payload.inputsNotOpened);
+  const newVersionSlot = h("span", { class: "new-version-slot" });
+  /** The viewer's verdicts on the inputs (#721 E5), from the latest payload. */
   let agentName = payload.document.agentName ?? null;
   const reviewBanner = h("div", { class: "review-banner", role: "status" });
   const planBar = planBarHost();
@@ -432,7 +456,8 @@ async function mount(
   share.setAllowed(canShare());
   const commentBtn = h(
     "button",
-    { type: "button", class: "primary", data: { action: "comment" } },
+    // A chrome button, never filled: the Review panel's next step is the page's one primary (#721 D3).
+    { type: "button", data: { action: "comment" } },
     icon("comment"),
     "Comment",
   );
@@ -522,7 +547,8 @@ async function mount(
   // Arriving from another document of the plan: open the tab that was open there; Style and Settings
   // only for someone who can edit.
   const askedTab = requestedTab(canEdit ? TABS : (["comments", "review", "history"] as const));
-  showTab(askedTab ?? (canEdit ? "style" : "comments"));
+  // An address that names a tab wins; otherwise a reviewer who owes a verdict on this version starts on Review.
+  showTab(askedTab ?? (opensOnReview(payload.review) ? "review" : canEdit ? "style" : "comments"));
   // The step the work index's Choose… asked for (opened once the Review panel exists).
   const askedStep = requestedStep();
 
@@ -584,23 +610,37 @@ async function mount(
         renderCrumbs(payload.crumbs ?? [], title, version),
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
-        h("div", { class: "group page-actions" }, overviewBtn, playBtn, exportBtn, share.el, commentBtn),
+        newVersionSlot,
+        h(
+          "div",
+          { class: "group page-actions" },
+          exportBtn,
+          share.el,
+          commentBtn,
+          // What the page and its states mean (#721 D1): the help article, in a new tab.
+          helpLink("designs", "designs"),
+        ),
         saveState,
         liveNote,
-        who,
         account,
       ),
-      workingBar.el,
+      // One status row under the top bar (#721 R16 3.5): the working bar, then Next and Based on, which wrap there.
+      statusRow(workingBar.el, nextStageEl.el, basedOn.el),
       // The editing row: what the canvas shows (device width, for everyone) and, for editors, undo and redo.
       h(
         "div",
         { class: "toolbar design-toolbar", role: "toolbar", aria: { label: "Canvas" } },
         h("div", { class: "group", role: "group", aria: { label: "Device" } }, ...deviceButtons),
         undoGroup,
+        // Ways to view the whole design, at the toolbar's right end: the top bar keeps room for the title (#721 a4).
+        h("div", { class: "group canvas-view" }, overviewBtn, playBtn),
       ),
       banner,
       changedBanner,
       lockBanner,
+      closedNote,
+      lateNotice,
+      notOpened.el,
       reopenBanner,
       saveBanner,
       h(
@@ -639,27 +679,22 @@ async function mount(
   // ---- who is viewing ----
   const renderViewer = () => {
     share.setAllowed(canShare());
-    clear(who);
     clear(account);
-    if (viewer.kind === "member") who.append(`Signed in as ${viewer.name ?? "member"}`);
-    else if (viewer.kind === "guest") who.append(`${viewer.name ?? "Guest"} (guest)`);
+    // Who is signed in, and Sign out, in the account menu (account-menu.ts): the top bar's room goes to the status.
     if (viewer.kind === "anonymous") {
       account.append(h("a", { class: "button", attrs: { href: boot.loginUrl } }, "Sign in"));
     } else {
       account.append(
-        h(
-          "button",
-          {
-            type: "button",
-            onClick: () => {
-              api
-                .logout()
-                .catch(() => undefined)
-                .finally(() => location.reload());
-            },
+        accountMenu({
+          name: viewer.name ?? (viewer.kind === "guest" ? "Guest" : "member"),
+          guest: viewer.kind === "guest",
+          onSignOut: () => {
+            api
+              .logout()
+              .catch(() => undefined)
+              .finally(() => location.reload());
           },
-          "Sign out",
-        ),
+        }),
       );
     }
     // Share-link visitors who are not signed in as members.
@@ -949,6 +984,9 @@ async function mount(
       panel: commentsPanel,
       count,
       returnToLatest: () => designHistory.back(),
+      lateNotice,
+      closedNote,
+      showPanel: () => showTab("comments"),
       onViewer: (v) => {
         viewer = v;
         renderViewer();
@@ -983,6 +1021,21 @@ async function mount(
     },
     onRestored: () => void refresh(),
   });
+  // A newer version than the one the viewer last saw (#721 D4): its compare in History.
+  newVersionSlot.append(
+    newVersionNote(boot.seenVersion, payload.version.number, (from, to) => {
+      showTab("history");
+      void designHistory.open();
+      void designHistory.view(to, from);
+    }),
+  );
+  // Arriving from "show what changed" (#721 R16 P5): that compare, in History.
+  const askedCompare = requestedCompare();
+  if (askedCompare) {
+    showTab("history");
+    void designHistory.open();
+    void designHistory.view(askedCompare.to, askedCompare.from);
+  }
   /**
    * The canvas, its comment pins and others' outlines take input only when the canvas shows the board the list marks:
    * not under the preview, during a fidelity pass, or under an older version (#692).
@@ -1194,11 +1247,15 @@ async function mount(
   /** Unsaved edits that may be saved now: none while the design is locked. */
   const canSaveNow = () => dirty() && !lockedNow;
   /** The save state when nothing is being saved: what this viewer can do with the design now. */
+  /** The review panel, once built; before that the page's first payload (the header's role words read it). */
+  const reviewRef: { ui?: ReviewPanel } = {};
+  const reviewNow = () => reviewRef.ui?.current ?? payload.review;
   const restingSaveText = () => {
-    if (lockedNow) return `Read only: ${lockState}${dirty() ? " · unsaved changes" : ""}`;
+    if (lockedNow) return `Read only: ${lockWord(lockState, reviewNow())}${dirty() ? " · unsaved changes" : ""}`;
     if (canEdit && session) return "Live";
     if (canEdit) return dirty() ? "Unsaved changes" : "Saved";
-    return atLeast(viewer.access, "comment") ? "Comment only" : "Read only";
+    // A requested reviewer can give a verdict: "Reviewer", not "Comment only" (#721 CO).
+    return viewerRoleText({ comment: atLeast(viewer.access, "comment") }, reviewNow());
   };
 
   /** Refetches threads and this version's warnings without touching the boards. */
@@ -1501,6 +1558,9 @@ async function mount(
     renderPlanBar(planBar, next.planSet);
     syncLeft();
     workingBar.set(next.working ?? null);
+    basedOn.set(next.basedOn);
+    nextStageEl.set(next.nextStage, workEndOf(next.review));
+    notOpened.set(next.inputsNotOpened);
     const act = versionAction({
       shown: baseNumber,
       latest: next.version.number,
@@ -1554,14 +1614,22 @@ async function mount(
       h("button", { type: "button", onClick: () => location.reload() }, "Reload"),
     );
   };
-  const review = new ReviewPanel(
+  const review = (reviewRef.ui = new ReviewPanel(
     {
       api,
       banner: reviewBanner,
       planDocuments: () => planDocumentsOf(planBar),
       planKind: () => planKindOf(planBar),
+      // The Input changed popover reads the work index's route, which a signed-in member's session answers.
+      ...(viewer.kind === "member" && !boot.shareToken
+        ? { inputChanges: { documentId: boot.documentId, load: () => api.inputChanges() } }
+        : {}),
       panel: reviewPanelEl,
       showReviewTab: () => showTab("review"),
+      showCommentsBy: (by) => {
+        showTab("comments");
+        comments.showBy(by);
+      },
       showChanges: (from, to) => {
         showTab("history");
         void designHistory.open();
@@ -1609,12 +1677,15 @@ async function mount(
       onState: (s) => root.querySelector(".app")?.classList.toggle("archived", s === "archived"),
       lockBanner,
       agentName: () => agentName,
+      projectHref: () => projectHrefOf(payload.crumbs),
     },
     payload.review,
     payload.version.number,
-  );
+  ));
   // Arriving from the work index's Choose…: the choice step open (the plan bar's pick, or the Review tab's).
   if (askedStep === "choose") openChoiceStep(planBar, boot.documentId, () => review.startChoose());
+  // Arriving from the work index's Approve vN… as the last reviewer on a routed document: "You're the last reviewer".
+  if (askedStep === "approve") review.startApprove();
 
   let serverHears = true;
   type LiveState = "connecting" | "live" | "offline" | "stopped";

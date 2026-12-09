@@ -42,6 +42,7 @@ import type { Executor } from "../../providers/executor/types.js";
 import { loadPlanFiles } from "../../coding/plan-files/store.js";
 import { RepositoryChoiceRefusedError } from "../coding-repository.js";
 import { dispatchRun, type DispatchRunOptions } from "../dispatch.js";
+import { runInputGrantIds } from "./input-reach.js";
 import { atLeast, accessFor } from "../grants.js";
 import { TERMINAL_RUN_STATUSES } from "../host-status.js";
 import { logger } from "../logger.js";
@@ -58,6 +59,7 @@ import {
   REPLIES_FENCE,
   THREADS_HEADING,
   UNDONE_REPLY_NOTE,
+  ANSWER_BY_NAME_NOTE,
   type AgentEditFormat,
   type EarlierEditForm,
 } from "./agent-formats.js";
@@ -70,7 +72,6 @@ import {
 } from "./agent-link.js";
 import { authorLabel, HAS_LIVE_COMMENT, listThreads, postAgentReply } from "./comments.js";
 import { contentHash, type VersionContent } from "./content.js";
-import { notifyDocumentChange } from "./events.js";
 import { holdsVersionState } from "./live/store.js";
 import { loadContent } from "./files.js";
 import { mergeContent } from "./merge.js";
@@ -80,6 +81,8 @@ import { getDocument, publishVersion } from "./service.js";
 import { withHtmlEscapedForms } from "./formats/boards.js";
 import { formatFor, type DocumentFormat } from "./formats/index.js";
 import { liveAgentWhere } from "../live-agent.js";
+import { assertRoutedRunWritable, assertWorkWritable } from "../work/work-state.js";
+import { notifyThreadChange } from "./dependents.js";
 
 export { currentDocumentHeading, MAX_SEND_MARKDOWN_CHARS, REPLIES_FENCE } from "./agent-formats.js";
 
@@ -93,8 +96,27 @@ export const SEND_RATE_BUCKET = "document-send";
 const SEND_RATE_WINDOW_MS = 60 * 60 * 1000;
 /** Threads one send may carry. */
 export const MAX_THREADS_PER_SEND = 50;
+/** The longest note a sender may add to a send ("Anything else it should know?", #721 E1). */
+export const MAX_SEND_INSTRUCTION_CHARS = 2000;
+/** Where the sender's note sits in the run's task: after the threads, in the untrusted context (#721 E1). */
+export const SENDER_NOTE_HEADING = "Note from the person who sent these threads:";
 
 export const AGENT_RUN_FAILED_REPLY = "The agent run failed; the document was not changed.";
+/** The reply when a send's run finished after its work was parked or stopped (#721 X1): nothing is published. */
+export const WORK_HELD_EDIT_REPLY =
+  "The work was parked, stopped or marked done while the agent worked, so its edit was not applied; the document was not changed.";
+
+/** Whether a send run's edit lands in work parked or stopped meanwhile (the document's own, or the run's routed work). */
+async function sendWorkHeld(db: PrismaClient, runId: string, documentId: string): Promise<boolean> {
+  try {
+    await assertWorkWritable(db, { documentId });
+    await assertRoutedRunWritable(db, runId);
+    return false;
+  } catch (err) {
+    if (err instanceof Error && err.message === "work_parked") return true;
+    throw err;
+  }
+}
 export const AGENT_NO_REPLY = "The agent did not reply to this thread.";
 /** The reply when the agent's edit was published but its summary had no reply for the thread (it stays open). */
 export const AGENT_EDITED_NO_REPLY = "The agent edited the document but did not reply to this thread.";
@@ -212,18 +234,23 @@ function buildTask(
   threads: Awaited<ReturnType<typeof listThreads>>,
   agentInstructions: string,
   redact: (text: string) => string,
+  /** The sender's note (#721 E1): after the threads, redacted with them. */
+  note: string | null = null,
 ): string {
   const task = redact(instructions);
   const documentPart = redact(`${documentText}\n\n${THREADS_HEADING}\n`);
   const used = byteLength(composeTaskOverride(task, documentPart)) + byteLength(agentInstructions.trim());
-  const room = MAX_CODING_TASK_BYTES - TASK_RESERVE_BYTES - used;
+  // The note's room is kept first (#721 E1): long threads are cut, never the note the page said was sent.
+  const notePart = note ? redact(`\n\n${SENDER_NOTE_HEADING}\n${note}`) : "";
+  const room = MAX_CODING_TASK_BYTES - TASK_RESERVE_BYTES - used - byteLength(notePart);
   if (room < MIN_THREADS_BYTES) throw new Error("document_too_large_for_agent");
   const text = redact(threadsText(threads, formatFor(kind)));
-  const byChars = text.length > MAX_UNTRUSTED_BODY_CHARS ? text.slice(0, MAX_UNTRUSTED_BODY_CHARS) : text;
+  const maxChars = MAX_UNTRUSTED_BODY_CHARS - notePart.length;
+  const byChars = text.length > maxChars ? text.slice(0, maxChars) : text;
   const fitted = truncateText(byChars, room, byteLength, THREADS_CUT_MARKER);
   const threadsPart =
     fitted === text ? text : fitted.endsWith(THREADS_CUT_MARKER) ? fitted : `${fitted}${THREADS_CUT_MARKER}`;
-  return composeTaskOverride(task, `${documentPart}${threadsPart}`);
+  return composeTaskOverride(task, `${documentPart}${threadsPart}${notePart}`);
 }
 
 /** composeCodingTask's refusal (dispatch): the agent's own instructions plus this task do not fit. */
@@ -370,6 +397,7 @@ export function nativeSendTask(documentId: string, versionNumber: number, thread
     "Publish one revision with doc_publish_version (baseNumber = the version you read), then reply to each thread with doc_reply_to_thread.",
     "If doc_publish_version reports document_version_conflict, read the document again and retry once; if it still fails, say so in your replies.",
     UNDONE_REPLY_NOTE,
+    ANSWER_BY_NAME_NOTE,
   ].join("\n");
 }
 
@@ -396,7 +424,15 @@ async function taskSecretValues(db: PrismaClient, cipher: Cipher, agentId: strin
 async function startDocumentRun(
   db: PrismaClient,
   deps: DocumentAgentDeps,
-  input: { link: SendableLink; ids: string[]; versionNumber: number; task: string; reconcileOf: string | null },
+  input: {
+    link: SendableLink;
+    ids: string[];
+    versionNumber: number;
+    task: string;
+    reconcileOf: string | null;
+    /** The person sending, as their viewer (teams included); the link's sender id alone when absent. */
+    sender?: Viewer;
+  },
 ): Promise<{ id: string; status: string }> {
   const { link, ids, versionNumber, reconcileOf } = input;
   const { doc, senderId } = link;
@@ -426,6 +462,17 @@ async function startDocumentRun(
     throw err;
   }
 
+  // A native writer reads its document's Inputs with its doc_* tools (#721 R6-7): a run started here has no parent run
+  // to inherit a router's grant from, so it is granted read on exactly the Inputs its owner and its sender both read.
+  const inputGrants =
+    link.kind === "native"
+      ? await runInputGrantIds(db, {
+          documentId: doc.id,
+          ownerId: doc.ownerId,
+          sender: input.sender ?? { kind: "principal", principalId: senderId },
+        })
+      : [];
+
   let dispatched: Awaited<ReturnType<typeof dispatchRun>>;
   try {
     dispatched = await dispatchRun({
@@ -445,8 +492,14 @@ async function startDocumentRun(
             codingRepository: link.doc.repository,
             ...(link.baseRef ? { codingBaseRef: link.baseRef } : {}),
           }),
-      // In the run's own transaction: the threads are marked sent only with the run.
+      // In the run's own transaction: the threads are marked sent only with the run, and its Inputs granted with it.
       afterPersist: async (tx, run) => {
+        if (inputGrants.length > 0) {
+          await tx.runDocumentGrant.createMany({
+            data: inputGrants.map((documentId) => ({ runId: run.id, documentId })),
+            skipDuplicates: true,
+          });
+        }
         let marked: { count: number };
         if (reconcileOf === null) {
           // Only while still open, and only when no earlier run of theirs is still going or still to be answered.
@@ -503,23 +556,26 @@ async function startDocumentRun(
   }
   if (!dispatched) throw new Error("document_send_failed");
   // The threads are marked sent (committed with the run).
-  await notifyDocumentChange(db, doc.id, "thread");
+  await notifyThreadChange(db, doc.id, "thread");
   return dispatched.run;
 }
 
-export async function sendThreadsToAgent(
+/**
+ * The threads a send names, checked as the send checks them (before it reads the document): 1 to
+ * MAX_THREADS_PER_SEND threads of this document with a live comment (else comment_not_found), none in a run still
+ * going (comment_thread_already_sent: an earlier run whose answer is still due is answered first), all open
+ * (comment_thread_closed).
+ */
+export async function checkThreadsSendable(
   db: PrismaClient,
   deps: DocumentAgentDeps,
-  input: { documentId: string; viewer: Viewer; threadIds: string[] },
-): Promise<{ runId: string; status: string }> {
-  const link = await sendableLink(db, input.documentId, input.viewer);
-  const { doc } = link;
-
-  const ids = [...new Set(input.threadIds)];
+  documentId: string,
+  ids: readonly string[],
+): Promise<void> {
   if (ids.length === 0 || ids.length > MAX_THREADS_PER_SEND) throw new Error("comment_not_found");
   const select = { id: true, status: true, sentRunId: true, answeredRunId: true } as const;
   // A thread whose comments were all deleted is not found, like an unknown one.
-  const where = { id: { in: ids }, documentId: doc.id, ...HAS_LIVE_COMMENT };
+  const where = { id: { in: [...ids] }, documentId, ...HAS_LIVE_COMMENT };
   let rows = await db.commentThread.findMany({ where, select });
   if (rows.length !== ids.length) throw new Error("comment_not_found");
   const previous = await stillSent(db, rows);
@@ -532,6 +588,56 @@ export async function sendThreadsToAgent(
     if ((await stillSent(db, rows)).running) throw new Error("comment_thread_already_sent");
   }
   if (rows.some((r) => r.status !== "open")) throw new Error("comment_thread_closed");
+}
+
+/**
+ * Refuses with comment_send_rate_limited when the document's hourly sends are used up, counting nothing (the
+ * limiter's peek; a limiter without one is only consulted when the send counts).
+ */
+export async function assertSendAllowance(
+  db: PrismaClient,
+  deps: DocumentAgentDeps,
+  documentId: string,
+): Promise<void> {
+  try {
+    await (deps.rateLimiter ?? defaultLimiter(db)).peek?.(SEND_RATE_BUCKET, documentId, MAX_SENDS_PER_DOCUMENT_HOUR);
+  } catch (err) {
+    if (err instanceof RateLimitError) throw new Error("comment_send_rate_limited", { cause: err });
+    throw err;
+  }
+}
+
+/** Whether a run status is final (the run is over: refused, failed, succeeded, …). */
+export const isTerminalRunStatus = (status: string): boolean => TERMINAL.has(status);
+
+/**
+ * Refuses, with the same code a send would, when `viewer` may not send this document's threads to its agent now
+ * (sendableLink: write access, not locked, a sendable agent link). Reads nothing else and starts nothing.
+ */
+export async function assertSendable(db: PrismaClient, documentId: string, viewer: Viewer): Promise<void> {
+  await sendableLink(db, documentId, viewer);
+  await assertWorkWritable(db, { documentId });
+}
+
+export async function sendThreadsToAgent(
+  db: PrismaClient,
+  deps: DocumentAgentDeps,
+  input: {
+    documentId: string;
+    viewer: Viewer;
+    threadIds: string[];
+    /** The sender's note ("Anything else it should know?", #721 E1): in the task after the threads, redacted. */
+    instruction?: string;
+  },
+): Promise<{ runId: string; status: string }> {
+  const link = await sendableLink(db, input.documentId, input.viewer);
+  const { doc } = link;
+  // Parked, stopped or done work starts no agent run (#721 X1: stopped work never restarts itself), after the access
+  // check above so a refusal confirms nothing.
+  await assertWorkWritable(db, { documentId: doc.id });
+
+  const ids = [...new Set(input.threadIds)];
+  await checkThreadsSendable(db, deps, doc.id, ids);
 
   const { version, content } = await getDocument(db, doc.id);
 
@@ -541,12 +647,20 @@ export async function sendThreadsToAgent(
   );
   if (threads.length !== ids.length) throw new Error("comment_thread_closed");
   // A native writer reads the threads and the document itself with its doc_* tools.
+  const note = sendInstruction(input.instruction);
   const task =
     link.kind === "native"
-      ? nativeSendTask(doc.id, version.number, ids)
-      : await codingSendTask(db, deps, link, { number: version.number, content }, threads);
+      ? await nativeTaskWithNote(db, deps, doc.agentId, nativeSendTask(doc.id, version.number, ids), note)
+      : await codingSendTask(db, deps, link, { number: version.number, content }, threads, note);
 
-  const run = await startDocumentRun(db, deps, { link, ids, versionNumber: version.number, task, reconcileOf: null });
+  const run = await startDocumentRun(db, deps, {
+    link,
+    ids,
+    versionNumber: version.number,
+    task,
+    reconcileOf: null,
+    sender: input.viewer,
+  });
   // Refused or failed at dispatch: the run is already over, so the threads get their reply now.
   if (TERMINAL.has(run.status)) await onDocumentRunFinished(db, deps, run.id);
   return { runId: run.id, status: run.status };
@@ -559,6 +673,7 @@ async function codingSendTask(
   link: CodingSendableLink,
   version: { number: number; content: VersionContent },
   threads: Awaited<ReturnType<typeof listThreads>>,
+  note: string | null = null,
 ): Promise<string> {
   const { doc, ef, path, baseRef } = link;
   const context = await ef.sendContext(deps, { repository: doc.repository, path, baseRef }, version);
@@ -575,7 +690,31 @@ async function codingSendTask(
     threads,
     link.agent.systemPrompt,
     (text) => redactExactSecretValues(text, secretValues),
+    note,
   );
+}
+
+/** A send's note as given: trimmed, empty as none, cut to MAX_SEND_INSTRUCTION_CHARS. */
+function sendInstruction(text: string | undefined): string | null {
+  const t = text?.trim() ?? "";
+  return t === "" ? null : t.slice(0, MAX_SEND_INSTRUCTION_CHARS);
+}
+
+/**
+ * A native writer's task with the sender's note (#721 E1): the note is a person's words, like a comment, so it goes in
+ * the untrusted context after the fixed task, redacted by exact value against the agent's secret values (the task is
+ * stored in the run record). No note: the task as it is.
+ */
+async function nativeTaskWithNote(
+  db: PrismaClient,
+  deps: DocumentAgentDeps,
+  agentId: string | null,
+  task: string,
+  note: string | null,
+): Promise<string> {
+  if (!note) return task;
+  const secretValues = agentId ? await taskSecretValues(db, deps.cipher, agentId) : [];
+  return composeTaskOverride(task, redactExactSecretValues(`${SENDER_NOTE_HEADING}\n${note}`, secretValues));
 }
 
 /** The note posted on each thread when a reconcile run starts on version `n`. */
@@ -639,6 +778,8 @@ export async function startReconcileRun(
       { number: version.number, content },
     );
     const secretValues = await taskSecretValues(db, deps.cipher, doc.agentId);
+    // The re-apply run carries no sender's note (#721 E1): the note is not stored with the send (it lives only in the
+    // first run's task), and the earlier edit already followed it. help/comment-threads-and-agents.md says so.
     const taskWith = (form: EarlierEditForm) => {
       const earlier = ef.earlierEdit({ path }, input.base, input.ours, input.sentVersion, form);
       return buildTask(
@@ -783,6 +924,13 @@ export async function onDocumentRunFinished(db: PrismaClient, deps: DocumentAgen
       return;
     }
 
+    // Stopped work never restarts itself (#721 X1): an edit that finishes after its work was parked or stopped (the
+    // document's set or issue, or the work the run was routed for) is not published, merged or reconciled, and the
+    // rest of a revised plan is not published either.
+    if (await sendWorkHeld(db, runId, threads[0].documentId)) {
+      for (const t of threads) await reply(t, WORK_HELD_EDIT_REPLY);
+      return;
+    }
     const planSetId = await revisedPlanSet(db, threads[0].documentId);
     let edit: RunEdit | undefined;
     try {
@@ -900,7 +1048,7 @@ async function answerEdit(
         where: { id: t.id, status: { in: ["open", "outdated"] } },
         data: { status: "resolved", resolvedById: null },
       });
-      if (resolved.count > 0) await notifyDocumentChange(db, t.documentId, "thread");
+      if (resolved.count > 0) await notifyThreadChange(db, t.documentId, "thread");
     }
   }
 }

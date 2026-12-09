@@ -14,7 +14,9 @@ const WARDBY = "Wardby <wardby@users.noreply.github.com>";
 
 const cleanup: string[] = [];
 afterEach(async () => {
-  await Promise.all(cleanup.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  await Promise.all(
+    cleanup.splice(0).map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })),
+  );
 });
 
 let home = "";
@@ -143,7 +145,7 @@ async function collect(f: Fixture, prepared: PreparedWorkspace): Promise<string>
     prepared.historyBase!,
     ...prepared.remoteTips!,
   ]);
-  await rm(join(prepared.workspacePath, ".git"), { recursive: true, force: true });
+  await rm(join(prepared.workspacePath, ".git"), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   return bundle;
 }
 
@@ -158,7 +160,7 @@ async function collectFastForward(f: Fixture, prepared: PreparedWorkspace): Prom
   await mkdir(dirname(bundle), { recursive: true, mode: 0o700 });
   await agent(prepared, ["update-ref", "refs/wardby/bundle-head", "HEAD"]);
   await agent(prepared, ["bundle", "create", "-q", bundle, "refs/wardby/bundle-head", "--not", prepared.historyBase!]);
-  await rm(join(prepared.workspacePath, ".git"), { recursive: true, force: true });
+  await rm(join(prepared.workspacePath, ".git"), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   return bundle;
 }
 
@@ -432,7 +434,7 @@ describe("finalizing a history run from its result bundle (real git, #536)", { t
     const f = await fixture();
     const prepared = await f.provider.prepareWorkspace(input(f));
     await write(prepared.workspacePath, { "b.txt": "b\n" });
-    await rm(join(prepared.workspacePath, ".git"), { recursive: true });
+    await rm(join(prepared.workspacePath, ".git"), { recursive: true, maxRetries: 5, retryDelay: 100 });
     const finalized = await f.provider.finalizeChanges(prepared);
     const pushed = (finalized as { commitSha: string }).commitSha;
     expect(await git(f.fork, ["rev-list", "--parents", "-n", "1", pushed])).toBe(`${pushed} ${prepared.baseCommit}`);

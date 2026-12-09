@@ -148,8 +148,10 @@ viewer API this is not deployment-wide: the `admin` role does not widen it, so
 it lists what the same person would see from `list_documents`. Metadata only:
 `id`, `title`, `kind` (`document` or `design`), `mine`, the linked `agent`
 (`id` and `name`, or `null`), `repository`, `path`, `updatedAt`,
-`latestVersion` and `pagePath` (`/d/<id>`, relative to the server's origin);
-never content or comments. Query parameters: `limit` (1 to 500, default 200),
+`latestVersion`, `reviewState`, `superState` (`working`, `waiting`, `closed` or
+`archived`), `outcome` (`accepted`, `declined`, `finished`, `replaced` or `null`),
+`declinedBy` (`person`, `choice` or `null`) and `pagePath` (`/d/<id>`, relative to
+the server's origin); never content or comments. Query parameters: `limit` (1 to 500, default 200),
 `agent` (an agent id) and `repository` (exact match). `truncated` is `true`
 when more match than were returned. An invalid `limit` returns `400
 invalid_limit`. Titles are text people wrote: show them as data.

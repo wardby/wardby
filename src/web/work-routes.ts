@@ -14,14 +14,20 @@
  * - Issue titles and urls are tracker text, emitted as stored: see projects.ts ProjectRow for why they are not
  *   redacted by exact value.
  */
+import { isWaitingSort } from "../core/work/waiting-sort.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { MAX_LABEL_CHARS } from "../core/documents/labels.js";
 import { principalNames } from "../core/documents/comments.js";
 import { showOnIssueAccess } from "../core/work/block-access.js";
 import { requestBlockWrite } from "../core/work/block-writer.js";
 import { attachIssue, detachIssue, type WorkTarget } from "../core/work/issue-links.js";
 import { parseIssueRef } from "../core/work/issue-refs.js";
+import { completeSpotCheck } from "../core/documents/spot-checks.js";
+import { pinDocument } from "../core/work/pins.js";
+import { setWorkState } from "../core/work/work-state.js";
 import { countOpenProjects, getProject, listProjects } from "../core/work/projects.js";
-import { listWork } from "../core/work/rows.js";
+import { indexLanding, listWork } from "../core/work/rows.js";
+import { inputChangesFor } from "../core/work/input-changes.js";
 import { recentFor } from "../core/work/visits.js";
 import { workViewerOf, type WorkViewer } from "../core/work/loader.js";
 import { logger } from "../core/logger.js";
@@ -90,12 +96,17 @@ export function matchWorkRoute(
     if (sub === "/projects") return read((m) => projectList(deps, m, q));
     if (sub === "/counts") return read((m) => counts(deps, m, q));
     if (sub === "/project") return read((m) => project(deps, m, q));
+    if (sub === "/input-changes") return read((m) => inputChanges(deps, m, q));
     if (sub === "/events") return { page: false, run: () => openWorkStream(req, res, deps) };
   }
   if (method === "POST") {
     if (sub === "/attach") return write((m, b) => attach(deps, m, b));
     if (sub === "/detach") return write((m, b) => detach(deps, m, b));
     if (sub === "/show-on-issue") return write((m, b) => showOnIssue(deps, m, b));
+    if (sub === "/work-state") return write((m, b) => workState(deps, m, b));
+    if (sub === "/resume") return write((m, b) => resume(deps, m, b));
+    if (sub === "/spot-check") return write((m, b) => spotCheck(deps, m, b));
+    if (sub === "/pin") return write((m, b) => pin(deps, m, b));
   }
   return { page: false, run: () => Promise.reject(new Error("not_found")) };
 }
@@ -143,14 +154,21 @@ function workList(deps: WebDeps, m: Member, q: URLSearchParams) {
   const agentId = optional(q, "agent", 64);
   const repository = optional(q, "repo", MAX_QUERY);
   const search = optional(q, "q", MAX_QUERY);
+  const label = optional(q, "label", MAX_LABEL_CHARS);
   const cursor = optional(q, "cursor", MAX_CURSOR);
+  // Waiting for me's order (waiting-sort.ts), as list_work takes it; the page also sorts the rows it has.
+  const sort = q.get("sort");
+  if (sort !== null && !isWaitingSort(sort)) throw new Error("invalid_request");
   return listWork(deps.db, viewerOf(m), {
     tab: tab as "waiting" | "active" | "approved",
+    ...(sort ? { sort } : {}),
     ...(issue ? { issue: parseIssueRef(issue) } : {}),
     ...(agentId ? { agentId } : {}),
     ...(repository ? { repository } : {}),
+    ...(label ? { label } : {}),
     ...(search ? { q: search } : {}),
     ...(cursor ? { cursor } : {}),
+    cipher: deps.cipher,
   });
 }
 
@@ -183,10 +201,22 @@ function projectRef(q: URLSearchParams): { issue: { provider: string; key: strin
   return null;
 }
 
+/**
+ * The Input changed popover (`?documentId=` or `?setId=`, exactly one): asked for when a person opens it, never with
+ * a list. Titles, version numbers, names and times of the inputs this member can read; the rest only counted.
+ */
+function inputChanges(deps: WebDeps, m: Member, q: URLSearchParams) {
+  const documentId = optional(q, "documentId", 64);
+  const setId = optional(q, "setId", 64);
+  const id = documentId ?? setId;
+  if (!id || (documentId && setId) || !ID.test(id)) throw new Error("invalid_request");
+  return inputChangesFor(deps.db, viewerOf(m), documentId ? { documentId } : { setId: setId! });
+}
+
 async function project(deps: WebDeps, m: Member, q: URLSearchParams) {
   const ref = projectRef(q);
   if (!ref) throw new Error("invalid_request");
-  const found = await getProject(deps.db, viewerOf(m), ref);
+  const found = await getProject(deps.db, viewerOf(m), ref, deps.cipher, m.viewer);
   if (!found) throw new Error("work_not_found");
   return found;
 }
@@ -222,6 +252,71 @@ async function showOnIssue(deps: WebDeps, m: Member, body: Record<string, unknow
   return { ok: true };
 }
 
+/**
+ * Park, Stop or Reopen (state `open`) a set (`setId`) or an issue and every set linked to it (`workItemId`). A person's
+ * reason is required to park or stop and is at most 500 characters (setWorkState checks both); it is stored redacted.
+ */
+async function workState(deps: WebDeps, m: Member, body: Record<string, unknown>) {
+  const setId = optionalId(body.setId);
+  const workItemId = optionalId(body.workItemId);
+  // `work`: issue-less work by its first set's id, every stage of it (Mark project done, #721).
+  const work = optionalId(body.work);
+  if ([setId, workItemId, work].filter(Boolean).length !== 1) throw new Error("invalid_request");
+  const target = setId ? { setId } : workItemId ? { workItemId } : { work: work as string };
+  const state = body.state;
+  if (state !== "parked" && state !== "stopped" && state !== "completed" && state !== "open")
+    throw new Error("invalid_request");
+  if (body.reason !== undefined && typeof body.reason !== "string") throw new Error("invalid_request");
+  const runs = await setWorkState(
+    deps.db,
+    deps.cipher,
+    {
+      target,
+      state: state === "open" ? null : state,
+      ...(state !== "open" && typeof body.reason === "string" ? { reason: body.reason } : {}),
+      viewer: m.viewer,
+    },
+    { runStopper: deps.runStopper },
+  );
+  // A stop, or a project's wrap-up (#721 R6-1), says how many of the work's runs it stopped, and how many still run
+  // (the dialog shows both).
+  return { ok: true, ...(state === "stopped" || (state === "completed" && !setId) ? runs : {}) };
+}
+
+/** Resume stage: starts the failed stage of a set again (resume-stage.ts), started by this person. */
+async function resume(deps: WebDeps, m: Member, body: Record<string, unknown>) {
+  const setId = optionalId(body.setId);
+  if (!setId) throw new Error("invalid_request");
+  if (!deps.resumeStage) throw new Error("resume_not_available");
+  const result = await deps.resumeStage({ setId, viewer: m.viewer });
+  // The refusal code as it is (run_refused, run_failed, review_route_limit, work_parked, review_router_invalid).
+  if ("refused" in result) throw new Error(result.refused);
+  return { runId: result.runId };
+}
+
+/** Marks a spot check OK (`agreed: true`); disagreeing is Reopen on the document (reopenDocument marks it). */
+async function spotCheck(deps: WebDeps, m: Member, body: Record<string, unknown>) {
+  const spotCheckId = optionalId(body.spotCheckId);
+  if (!spotCheckId || body.agreed !== true) throw new Error("invalid_request");
+  await completeSpotCheck(deps.db, { spotCheckId, viewer: m.viewer, agreed: true });
+  return { ok: true };
+}
+
+/** Pin or unpin a document on an issue (display only). */
+async function pin(deps: WebDeps, m: Member, body: Record<string, unknown>) {
+  const documentId = optionalId(body.documentId);
+  const workItemId = optionalId(body.workItemId);
+  if (!documentId || !workItemId || typeof body.pinned !== "boolean") throw new Error("invalid_request");
+  if (body.note !== undefined && typeof body.note !== "string") throw new Error("invalid_request");
+  return pinDocument(deps.db, deps.cipher, {
+    documentId,
+    workItemId,
+    pinned: body.pinned,
+    ...(typeof body.note === "string" && body.note.trim() ? { note: body.note } : {}),
+    viewer: m.viewer,
+  });
+}
+
 // ---- the page -------------------------------------------------------------------
 
 async function workPage(req: IncomingMessage, res: ServerResponse, url: URL, deps: WebDeps): Promise<void> {
@@ -246,7 +341,7 @@ async function workPage(req: IncomingMessage, res: ServerResponse, url: URL, dep
   // The first frame's data; if building it fails, the page fetches it.
   try {
     bootstrap.initial = ref
-      ? { project: await getProject(deps.db, viewerOf(ctx), ref) }
+      ? { project: await getProject(deps.db, viewerOf(ctx), ref, deps.cipher, ctx.viewer) }
       : await indexInitial(deps, ctx);
   } catch (err) {
     workLog.warn(
@@ -257,11 +352,8 @@ async function workPage(req: IncomingMessage, res: ServerResponse, url: URL, dep
   sendWorkPage(res, { bootstrap, ...assets });
 }
 
-/** The index's first tab (Waiting for me when it has rows, else Active) and Recently opened. */
+/** The index's first tab (rows.ts indexLanding: Waiting for me when it has anything to show, else Active) and Recently opened. */
 async function indexInitial(deps: WebDeps, m: Member) {
-  const waiting = await listWork(deps.db, viewerOf(m), { tab: "waiting" });
-  const list =
-    "rows" in waiting && waiting.rows.length === 0 ? await listWork(deps.db, viewerOf(m), { tab: "active" }) : waiting;
-  const tab = list === waiting ? "waiting" : "active";
+  const { tab, list } = await indexLanding(deps.db, viewerOf(m), deps.cipher);
   return { tab, work: list, recent: { rows: await recentFor(deps.db, viewerOf(m)) } };
 }

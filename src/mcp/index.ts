@@ -35,7 +35,8 @@ import { liveAdvertiseAddress } from "../web/live/address.js";
 import { loadLiveConfig } from "../web/live/config.js";
 import { createLiveServer } from "../web/live/server.js";
 import { createOidcLogin } from "../web/oidc-login.js";
-import { sendThreadsToAgent } from "../core/documents/agent-loop.js";
+import { sendWithInputThreads } from "../core/documents/input-threads.js";
+import { resumeStage } from "../core/work/resume-stage.js";
 import { createDocumentEventBus } from "../core/documents/events.js";
 import type { WebDeps } from "../web/routes.js";
 import { prisma } from "../core/db.js";
@@ -679,11 +680,23 @@ export async function startMcp(options: StartMcpOptions = {}): Promise<McpServer
       : {}),
     ...(providers.issueTrackers ? { trackers: providers.issueTrackers } : {}),
     ...(providers.exports ? { exports: providers.exports } : {}),
-    // The callers have required write on the document; sendThreadsToAgent checks it again.
+    // The callers have required write on the document; sendWithInputThreads checks it again.
     sendThreads: (input) =>
-      sendThreadsToAgent(
+      sendWithInputThreads(
         prisma,
         {
+          executor: providers.executor,
+          cipher: providers.secrets,
+          selfDefects: { db: prisma, issueTrackers: providers.issueTrackers },
+        },
+        input,
+      ),
+    runStopper: providers.executor,
+    resumeStage: (input) =>
+      resumeStage(
+        prisma,
+        {
+          db: prisma,
           executor: providers.executor,
           cipher: providers.secrets,
           selfDefects: { db: prisma, issueTrackers: providers.issueTrackers },

@@ -9,9 +9,9 @@
  * A Team member's execute counts: access resolves through the caller's actsFor.
  */
 import { z } from "zod";
-import { atLeast } from "../../core/grants.js";
-import { stopRun } from "../../core/stop-run.js";
-import { agentAccess, agentAccessResolver, insufficientAgentAccess } from "../auth/access.js";
+import { STOP_RUN_LEVEL, mayStopRunOf, stopRun } from "../../core/stop-run.js";
+import { actsForOf, insufficientAgentAccess } from "../auth/access.js";
+import { isOwnerAll } from "../auth/resource-server.js";
 import { McpError } from "../errors.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
@@ -63,13 +63,17 @@ export function registerStopRunTool(mcp: WardbyMcpServer): void {
         select: { id: true, ownerId: true },
       });
       if (!agent) throw notFound;
-      const access = await agentAccess(ctx, agent);
-      const isTriggerer = run.triggeredById !== null && run.triggeredById === ctx.principal.id;
-      // Visible to execute-level readers (own grants, never an everyone grant) and the run's triggerer,
-      // exactly as get_run (a Team member's execute counts).
-      const runAccess = (await agentAccessResolver(ctx, ctx.db, { excludeEveryone: true }))(agent);
-      if (!atLeast("agent", runAccess, "execute") && !isTriggerer) throw notFound;
-      if (!atLeast("agent", access, "execute")) throw insufficientAgentAccess(agent.id, "execute", access);
+      // One rule for who may stop a run, shared with a stop of work (core/work/stop-runs.ts): visible (execute through
+      // the caller's own grants, never an everyone grant, or the run's triggerer, as get_run), then execute.
+      const decision = await mayStopRunOf(ctx.db, agent, actsForOf(ctx), {
+        operator: ctx.operator === true || isOwnerAll(ctx),
+        triggeredById: run.triggeredById,
+        principalId: ctx.principal.id,
+      });
+      if (!decision.allowed) {
+        if (decision.reason === "not_found") throw notFound;
+        throw insufficientAgentAccess(agent.id, STOP_RUN_LEVEL, decision.access);
+      }
 
       const result = await stopRun({
         db: ctx.db,

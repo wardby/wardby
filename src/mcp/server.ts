@@ -37,6 +37,7 @@ import type { Agent, PrismaClient, Principal } from "#prisma";
 import type { McpRequestContext, McpProviders } from "./context.js";
 import { effectiveScopes, parseOwnerAllRoleOnly, authorize } from "./auth/resource-server.js";
 import { McpError, mapPrismaError } from "./errors.js";
+import { normalizeDocumentIdArgs, withIdAlias } from "./tools/document-id-alias.js";
 import {
   MCP_APP_MIME,
   TASKS_EXTENSION_ID,
@@ -331,7 +332,8 @@ export function buildMcpServer(opts: BuildMcpServerOptions): WardbyMcpServer {
         spec.name,
         {
           description: spec.description,
-          inputSchema: spec.inputSchema ? fromJsonSchema(spec.inputSchema) : undefined,
+          // documentId's alias id (#721 change 7): one rule for every tool (tools/document-id-alias.ts).
+          inputSchema: spec.inputSchema ? fromJsonSchema(withIdAlias(spec.inputSchema)) : undefined,
           // Ruling (#683): the tool definition's _meta (e.g. ui.resourceUri) is static for every client, since tools
           // are registered before initialize and a client without the extension ignores unknown _meta. Only the
           // result's card data is gated, on ctx.clientSupportsApps.
@@ -350,7 +352,7 @@ export function buildMcpServer(opts: BuildMcpServerOptions): WardbyMcpServer {
           };
           authorize(ctx, ...requiredPermissions);
           try {
-            return await spec.handler(args as never, ctx);
+            return await spec.handler(normalizeDocumentIdArgs(spec.inputSchema, args) as never, ctx);
           } catch (err) {
             // A raw Prisma error would reach the client verbatim (the SDK
             // renders any thrown error's message) -- see mapPrismaError.

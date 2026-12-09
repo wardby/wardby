@@ -40,10 +40,10 @@ const BROKER_COMPAT =
 
 /** Script-free toggle: the fields after the checkbox show only while it is checked. */
 const BROKER_STYLE = `
-.broker-toggle { display: inline-block; margin: 0 0 12px 6px; color: var(--ink); }
+.broker-toggle { display: inline-block; margin: 0 0 12px 6px; color: var(--text); }
 .broker-fields { display: none; }
 #brokered:checked ~ .broker-fields { display: block; }
-.warning { border-left: 3px solid #b45309; padding-left: 8px; color: var(--ink); }
+.warning { border-left: 3px solid #b45309; padding-left: 8px; color: var(--text); }
 .broker-fields input, .broker-fields textarea, .broker-fields select, input[name="confirm"] {
   display: block;
   width: 100%;
@@ -51,16 +51,16 @@ const BROKER_STYLE = `
   padding: 10px 12px;
   font: inherit;
   font-size: 14px;
-  color: var(--ink);
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
 code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 code { overflow-wrap: anywhere; }
-pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
 .hint { margin: 4px 0 12px; }
-.broker-summary { margin: 0 0 12px; padding: 10px 10px 10px 28px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; color: var(--ink); }
+.broker-summary { margin: 0 0 12px; padding: 10px 10px 10px 28px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); }
 .broker-summary li { margin: 2px 0; }
 /* Show only the selected placement's fields; browsers without :has() show them all. */
 @supports selector(:has(*)) {

@@ -5,6 +5,7 @@ summary: A scheduled coding agent merges upstream into a fork with git merge (gi
 audience: operator
 tags: [fork sync, upstream, coding-agents, recipe, upstream-sync, git history, remote link]
 appliesTo: ">=0.9.13"
+group: Coding runs
 ---
 
 # Keep a fork in sync with its upstream

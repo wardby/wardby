@@ -5,6 +5,7 @@ summary: Grant one person or everyone signed in access to an agent, including a 
 audience: operator
 tags: [sharing, grant_access, public, access-control, agents]
 appliesTo: ">=0.7.0"
+group: Agents
 ---
 
 # Share an agent, or make it public

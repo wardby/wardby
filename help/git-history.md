@@ -5,6 +5,7 @@ summary: Turn on codingProfile.gitHistory so a coding agent gets a real .git, ca
 audience: operator
 tags: [git history, gitHistory, coding-agents, remote link, link_repository, merge, fork sync]
 appliesTo: ">=0.9.13"
+group: Coding runs
 ---
 
 # Git history in coding runs

@@ -1,9 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
+  docStateWords,
+  offersFinish,
+  offersSubmit,
+  replacedByText,
+  stateBadge,
+  stateBadgeDetail,
   approvedCount,
   computeReviewState,
   forceCounts,
+  hasReviewWork,
   isLocked,
+  outcome,
+  stateText,
+  superState,
+  REVIEW_STATES,
   overriddenReviewerIds,
   overrideSentence,
   type RuleInput,
@@ -25,7 +36,7 @@ const input = (over: Partial<RuleInput>): RuleInput => ({
 });
 
 describe("review state rule", () => {
-  it("locks approved, rejected and archived only", () => {
+  it("locks approved, rejected, replaced and archived only", () => {
     expect(["draft", "in_review", "changes_requested", "approved", "rejected", "archived"].map(isLocked)).toEqual([
       false,
       false,
@@ -34,6 +45,31 @@ describe("review state rule", () => {
       true,
       true,
     ]);
+    expect(isLocked("finished")).toBe(false);
+    expect(isLocked("replaced")).toBe(true);
+  });
+
+  it("maps every stored state to a super state and outcome", () => {
+    expect(REVIEW_STATES.map((s) => [s, superState(s), outcome(s)])).toEqual([
+      ["draft", "working", null],
+      ["in_review", "waiting", null],
+      ["changes_requested", "working", null],
+      ["approved", "closed", "accepted"],
+      ["rejected", "closed", "declined"],
+      ["archived", "archived", null],
+      ["finished", "closed", "finished"],
+      ["replaced", "closed", "replaced"],
+    ]);
+  });
+
+  it("words the state for people", () => {
+    expect(stateText("rejected", "choice")).toBe("Done · Not chosen");
+    expect(stateText("rejected", "person")).toBe("Done · Declined");
+    expect(stateText("finished", null)).toBe("Finished by author");
+    expect(stateBadgeDetail("finished", null)).toBe("Its author finished it without asking for review.");
+    expect(stateBadgeDetail("approved", null)).toBeNull();
+    expect(stateText("in_review", null)).toBe("Waiting");
+    expect(stateText("draft", null)).toBe("Working");
   });
 
   it("is in_review until every reviewer approved the current version", () => {
@@ -95,5 +131,41 @@ describe("review state rule", () => {
       "Sam had requested changes on v4",
     );
     expect(overrideSentence(null, null, 4)).toBe("A removed reviewer had not reviewed v4");
+  });
+});
+
+describe("hasReviewWork", () => {
+  it("is true only for Waiting and for Working with changes requested", () => {
+    const open = REVIEW_STATES.filter((s) => hasReviewWork(s));
+    expect(open).toEqual(["in_review", "changes_requested"]);
+  });
+});
+
+describe("list words (#721 WS, FR1)", () => {
+  it("say Waiting for a send-back nobody works on and Carried forward for a carried stage", () => {
+    expect(docStateWords("changes_requested")).toBe("Working · changes requested");
+    expect(docStateWords("changes_requested", { changesWaiting: true })).toBe("Waiting · changes requested");
+    expect(docStateWords("replaced")).toBe("Done · Replaced");
+    expect(docStateWords("replaced", { carried: true })).toBe("Carried forward");
+    expect(stateBadge("approved", { carried: true })).toBe("Done · Accepted");
+    expect(docStateWords("mystery")).toBe("mystery");
+  });
+  it("name the replacement where it is known", () => {
+    expect(replacedByText({ title: "Critique", carried: true })).toBe("Carried into Critique");
+    expect(replacedByText({ title: "Plan v2", carried: false })).toBe("Done · Replaced by Plan v2");
+  });
+});
+
+describe("actions that don't apply are not offered (#721 E2)", () => {
+  it("no submit for a brief handed to its router, nor for a draft part of a document in review", () => {
+    const can = { submit: true, finish: true };
+    expect(offersSubmit({ state: "draft", can })).toBe(true);
+    expect(offersSubmit({ state: "draft", can, partOfRound: true })).toBe(false);
+    expect(offersSubmit({ state: "finished", can, routing: { handoff: { router: "r" } } })).toBe(false);
+    expect(offersSubmit({ state: "finished", can, routing: { handoff: null } })).toBe(true);
+    expect(offersSubmit({ state: "draft", can: { submit: false } })).toBe(false);
+    expect(offersFinish({ state: "draft", can })).toBe(true);
+    expect(offersFinish({ state: "draft", can, partOfRound: true })).toBe(false);
+    expect(offersFinish({ state: "in_review", can })).toBe(false);
   });
 });

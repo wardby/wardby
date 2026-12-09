@@ -5,6 +5,7 @@ summary: Protect remote MCP access with an OAuth/OIDC provider and restrict sens
 audience: operator
 tags: [identity, oauth, oidc, access-control, mcp]
 appliesTo: >=0.2.1
+group: Security and access
 ---
 
 # Configure identity and privileged access
@@ -78,4 +79,4 @@ Read [`docs/getting-started-identity-provider.md`](../docs/getting-started-ident
 for the required claims, scope list, role mapping, provider examples, and
 client registration.
 
-From Wardby 0.7.0, to share an agent with one person or with everyone signed in, see the help article `sharing-agents`.
+From Wardby 0.7.0, to share an agent with one person or with everyone signed in, see [Share an agent, or make it public](sharing-agents.md).

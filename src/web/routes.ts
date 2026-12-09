@@ -38,7 +38,6 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { logger } from "../core/logger.js";
 import { documentAccess, type Viewer } from "../core/documents/access.js";
-import { notifyDocumentChange } from "../core/documents/events.js";
 import { principalNames } from "../core/documents/comments.js";
 import { registerGuest, resolveShareToken } from "../core/documents/share-links.js";
 import { readCookie } from "../mcp/auth/self-hosted/cookies.js";
@@ -78,7 +77,15 @@ import {
   type WebDeps,
 } from "./context.js";
 import { clearLoginStateCookie } from "./oidc-login.js";
-import { sendDiagramFrame, sendDocumentPage, sendErrorPage, type PageBootstrap, type PageViewer } from "./page.js";
+import {
+  sendDiagramFrame,
+  sendDocumentPage,
+  sendDocumentUnavailablePage,
+  sendErrorPage,
+  sendPageNotFound,
+  type PageBootstrap,
+  type PageViewer,
+} from "./page.js";
 import { GUEST_RATE_LIMITS, WEB_RATE_BUCKETS, webRateLimiter } from "./rate-limits.js";
 import { isSafeReturnTo, loginUrl } from "./return-to.js";
 import { assertCsrf, assertSameOrigin, DIAGRAM_FRAME_PATH } from "./security.js";
@@ -94,6 +101,17 @@ import { postLiveTicket } from "./live/ticket.js";
 import { DEFAULT_ASSETS_ROOT, readPageAssets, serveStatic, STATIC_PREFIX } from "./static.js";
 import { matchWorkRoute } from "./work-routes.js";
 import { recordVisit } from "../core/work/visits.js";
+import { notifyThreadChange } from "../core/documents/dependents.js";
+import {
+  HELP_ANY,
+  HELP_ERRORS,
+  HELP_INDEX,
+  HELP_PAGE,
+  sendHelpErrors,
+  sendHelpIndex,
+  sendHelpNotFound,
+  sendHelpPage,
+} from "./help-page.js";
 
 const routesLog = logger.child({ module: "web" });
 
@@ -161,7 +179,7 @@ export async function handleWebRequest(
   // The work index (/d, /d/, /web/api/work…): handlers in work-routes.ts.
   const work = matchWorkRoute(req, res, url, method, body, deps);
   if (work) {
-    await (work.page ? guardPage(res, work.run) : guardJson(res, work.run));
+    await (work.page ? guardPage(res, work.run, undefined, undefined, deps.assetsRoot) : guardJson(res, work.run));
     return true;
   }
   if (!WEB_PREFIXES.test(path)) return false;
@@ -183,19 +201,50 @@ export async function handleWebRequest(
     return true;
   }
   if (method === "GET" && (m = DOC_PAGE.exec(path))) {
-    await guardPage(res, () => documentPage(req, res, m![1], deps, contextSet(url)));
+    await guardPage(
+      res,
+      () => documentPage(req, res, m![1], deps, contextSet(url)),
+      undefined,
+      "document",
+      deps.assetsRoot,
+    );
     return true;
   }
   if (method === "GET" && (m = SHARE_PAGE.exec(path))) {
-    await guardPage(res, () => sharePage(req, res, m![1], deps));
+    await guardPage(res, () => sharePage(req, res, m![1], deps), undefined, undefined, deps.assetsRoot);
     return true;
   }
   if (method === "POST" && (m = SHARE_GUEST.exec(path))) {
     await guardJson(res, () => registerGuestRoute(req, res, m![1], body, deps));
     return true;
   }
+  // The bundled help as pages (#721 D1): the "Help" links on the document page and the review panel.
+  if (method === "GET" && HELP_INDEX.test(path)) {
+    await guardPage(
+      res,
+      () => sendHelpIndex(res, url.searchParams.get("q") ?? "", deps.assetsRoot),
+      undefined,
+      undefined,
+      deps.assetsRoot,
+    );
+    return true;
+  }
+  if (method === "GET" && HELP_ERRORS.test(path)) {
+    await guardPage(res, () => sendHelpErrors(res, deps.assetsRoot), undefined, undefined, deps.assetsRoot);
+    return true;
+  }
+  if (method === "GET" && (m = HELP_PAGE.exec(path))) {
+    const id = m[1];
+    await guardPage(res, () => sendHelpPage(res, id, deps.assetsRoot), undefined, undefined, deps.assetsRoot);
+    return true;
+  }
+  if (method === "GET" && (m = HELP_ANY.exec(path))) {
+    const rest = m[1];
+    await guardPage(res, () => sendHelpNotFound(res, rest, deps.assetsRoot), undefined, undefined, deps.assetsRoot);
+    return true;
+  }
   if (method === "GET" && path === "/web/login") {
-    await guardPage(res, () => login(req, res, url, deps), "web_login_failed");
+    await guardPage(res, () => login(req, res, url, deps), "web_login_failed", undefined, deps.assetsRoot);
     return true;
   }
   if (method === "GET" && path === "/web/callback" && deps.authMode === "delegating") {
@@ -210,9 +259,18 @@ export async function handleWebRequest(
     await guardJson(res, () => whoami(req, res, deps));
     return true;
   }
+  // A browser asking for a page that does not exist gets the app's error page (#721 D-R16-9); the JSON API and other
+  // clients keep the JSON answer.
+  if (method === "GET" && !path.startsWith("/d/api/") && acceptsHtml(req)) {
+    await sendPageNotFound(res, deps.assetsRoot);
+    return true;
+  }
   sendWebJson(res, 404, { error: "not_found" });
   return true;
 }
+
+/** The request asks for an HTML page (a browser's navigation), not JSON. */
+const acceptsHtml = (req: IncomingMessage): boolean => /\btext\/html\b/i.test(req.headers.accept ?? "");
 
 async function guardJson(res: ServerResponse, run: () => Promise<void>): Promise<void> {
   try {
@@ -231,7 +289,14 @@ async function guardJson(res: ServerResponse, run: () => Promise<void>): Promise
   }
 }
 
-async function guardPage(res: ServerResponse, run: () => Promise<void>, fallback?: "web_login_failed"): Promise<void> {
+async function guardPage(
+  res: ServerResponse,
+  run: () => Promise<void>,
+  fallback?: "web_login_failed",
+  page?: "document",
+  /** Where the web assets are: an error page links their stylesheet (#721 4g). */
+  assetsRoot?: string,
+): Promise<void> {
   try {
     await run();
   } catch (err) {
@@ -240,7 +305,10 @@ async function guardPage(res: ServerResponse, run: () => Promise<void>, fallback
       return;
     }
     const { code, status } = errorCode(err, fallback);
-    sendErrorPage(res, status, code);
+    // A document page that can't be opened reads the same whether the document is missing or not yours to read.
+    if (page === "document" && code === "document_not_found")
+      await sendDocumentUnavailablePage(res, status, code, assetsRoot);
+    else await sendErrorPage(res, status, code, {}, assetsRoot);
   }
 }
 
@@ -277,7 +345,14 @@ async function documentPage(
 ): Promise<void> {
   const ctx = await resolveContext(req, deps);
   if (ctx.kind === "none") return sendRedirect(res, loginUrl(`/d/${id}`));
-  if ((await documentAccess(deps.db, id, ctx.viewer)) === "none") throw new Error("document_not_found");
+  if ((await documentAccess(deps.db, id, ctx.viewer)) === "none") {
+    // The reason and a way forward (#721 R16 4.8), with the member's own name: shared with another account of theirs
+    // is a reason too. The same page for a missing document, so it never confirms one exists.
+    const me = ctx.kind === "member" ? (await principalNames(deps.db, [ctx.principalId])).get(ctx.principalId) : null;
+    return sendDocumentUnavailablePage(res, 404, "document_not_found", deps.assetsRoot, me ?? null);
+  }
+  // The version the member saw when they last opened the page (#721 D4), read before this visit is recorded.
+  const seenVersion = ctx.kind === "member" ? await seenVersionOf(deps, ctx.principalId, id) : null;
   // Recently opened (work index): members only, after the access check; a failed write never fails the page.
   if (ctx.kind === "member") {
     await recordVisit(deps.db, ctx.principalId, id).catch((err: unknown) =>
@@ -294,6 +369,7 @@ async function documentPage(
     viewer: await describeViewer(deps, id, ctx.viewer),
     loginUrl: loginUrl(`/d/${id}`),
     logoutUrl: LOGOUT_URL,
+    ...(seenVersion !== null ? { seenVersion } : {}),
   };
   // The document itself, for the first frame; if building it fails, the page fetches it as before.
   try {
@@ -308,6 +384,41 @@ async function documentPage(
     );
   }
   sendDocumentPage(res, { title: doc.title, bootstrap, bundle, ...assets });
+}
+
+/**
+ * The newest version of the document that existed at the member's last visit, or one they wrote themselves since
+ * (#721 D4), when the current version is newer than that; null otherwise (no earlier visit, nothing new). A failed
+ * read never fails the page.
+ */
+async function seenVersionOf(deps: WebDeps, principalId: string, documentId: string): Promise<number | null> {
+  try {
+    const visit = await deps.db.documentVisit.findUnique({
+      where: { principalId_documentId: { principalId, documentId } },
+      select: { visitedAt: true },
+    });
+    if (!visit) return null;
+    const seen = await deps.db.documentVersion.findFirst({
+      where: { documentId, createdAt: { lte: visit.visitedAt } },
+      orderBy: { number: "desc" },
+      select: { number: true },
+    });
+    if (!seen) return null;
+    // Versions since then that this member wrote are not news to them.
+    const newer = await deps.db.documentVersion.findFirst({
+      where: {
+        documentId,
+        number: { gt: seen.number },
+        OR: [{ createdById: null }, { createdById: { not: principalId } }],
+      },
+      orderBy: { number: "desc" },
+      select: { number: true },
+    });
+    return newer ? seen.number : null;
+  } catch (err) {
+    routesLog.warn({ errorName: err instanceof Error ? err.name : typeof err }, "could not read the last visit");
+    return null;
+  }
 }
 
 const linkLevel = (permission: string) =>
@@ -390,7 +501,7 @@ async function registerGuestRoute(
   if (own && guestId === own.guestId) {
     const guest = await deps.db.documentGuest.findUnique({ where: { id: guestId }, select: { name: true } });
     // Open pages redraw the threads, so the guest's earlier comments show the new name.
-    await notifyDocumentChange(deps.db, resolved.document.id, "thread");
+    await notifyThreadChange(deps.db, resolved.document.id, "thread");
     sendWebJson(res, 200, { csrf: own.csrf, me: { kind: "guest", name: guest?.name ?? name, access: "comment" } });
     return;
   }
@@ -440,6 +551,8 @@ async function callback(req: IncomingMessage, res: ServerResponse, deps: WebDeps
       sendRedirect(res, done.returnTo);
     },
     "web_login_failed",
+    undefined,
+    deps.assetsRoot,
   );
 }
 

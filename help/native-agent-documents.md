@@ -3,8 +3,21 @@ id: native-agent-documents
 title: Documents from native agents
 summary: Turn on documentTools for a native agent so a run can list, read, create and revise Wardby documents and designs with doc_* tools, reply to comment threads and submit for review, within the access you give it.
 audience: operator
-tags: [documents, designs, native-agents, doc_create, documentTools, doc_get, doc_publish_version, maxNewPerRun]
+tags:
+  [
+    documents,
+    designs,
+    native-agents,
+    doc_create,
+    documentTools,
+    doc_get,
+    doc_publish_version,
+    maxNewPerRun,
+    inputs,
+    inputsNotOpened,
+  ]
 appliesTo: ">=0.10.2"
+group: Documents and review
 ---
 
 # Documents from native agents
@@ -61,7 +74,7 @@ Names starting with `doc_` are reserved for these tools. `create_tool` and
 `wardby tool create` refuse a new tool with such a name, an import skips one
 with a warning, and `attach_mcp_server` refuses a server whose exposed tool
 names start with `doc_`. A tool created under such a name before the upgrade
-keeps working and can still be attached. But if its name is one of the ten
+keeps working and can still be attached. But if its name is one of the
 built-in names below and the agent has `documentTools`, every call to that
 name goes to the built-in document tool and your tool is never reached. Before
 turning `documentTools` on, create the tool again under another name, attach
@@ -69,18 +82,25 @@ it, and detach the old one.
 
 ## The tools
 
-| Tool                    | Needs   | What it does                                                                                                                                                                                                                                              |
-| ----------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `doc_list`              | read    | The documents and designs the agent can reach (for a router, also those the agents it started made), with access, review state, latest version, set, option label and the `issues` they are on (`limit` 1-100; `set`, a set's name or id, keeps one set). |
-| `doc_get`               | read    | One document or design: content (Markdown, or files by path; `paths` for a few files of a design), a document's `outline` (headings with line ranges; `section` reads one section), review state, reviewers' verdicts and notes.                          |
-| `doc_search`            | read    | Finds plain text in a document or in every file of a design (CSS too); each match's path, line, exact text (ready for an edit's `find`) and context. See the help article `document-search`.                                                              |
-| `doc_list_threads`      | read    | A document's comment threads (`open`, `resolved` or `all`).                                                                                                                                                                                               |
-| `doc_get_thread`        | read    | One thread with all its comments.                                                                                                                                                                                                                         |
-| `doc_create`            | write   | A new document or design linked to the agent, first version, in draft.                                                                                                                                                                                    |
-| `doc_publish_version`   | write   | A new version of a document the agent can write. Needs `baseNumber`; `merge` sends only a design's changed files.                                                                                                                                         |
-| `doc_reply_to_thread`   | comment | A reply to a thread on a document the agent can comment on.                                                                                                                                                                                               |
-| `doc_resolve_thread`    | write   | Marks a thread resolved.                                                                                                                                                                                                                                  |
-| `doc_submit_for_review` | write   | Submits a document the agent can write to the setting's reviewers.                                                                                                                                                                                        |
+| Tool                    | Needs   | What it does                                                                                                                                                                                                                                                                                          |
+| ----------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `doc_list`              | read    | The documents and designs the agent can reach (for a router, also those the agents it started made), with access, review state, latest version, set, option label, `basedOn` (the brief the set started from) and the `issues` they are on (`limit` 1-100; `set`, a set's name or id, keeps one set). |
+| `doc_get`               | read    | One document or design: content (Markdown, or files by path; `paths` for a few files of a design), a document's `outline` (headings with line ranges; `section` reads one section), review state, reviewers' verdicts and notes.                                                                      |
+| `doc_search`            | read    | Finds plain text in a document or in every file of a design (CSS too); each match's path, line, exact text (ready for an edit's `find`) and context. See the help article `document-search`.                                                                                                          |
+| `doc_list_threads`      | read    | A document's comment threads (`open`, `resolved` or `all`).                                                                                                                                                                                                                                           |
+| `doc_get_thread`        | read    | One thread with all its comments.                                                                                                                                                                                                                                                                     |
+| `doc_create`            | write   | A new document or design linked to the agent, first version, in draft. Also `set`, `option`, `replaces` (older documents it replaces), and from a router `gate`, `gateKind`, `gateTier`, `stage` and `statusPage`: see "gates-and-status-pages", "loop-stages" and "finish-and-replace-documents".    |
+| `doc_publish_version`   | write   | A new version of a document the agent can write. Needs `baseNumber`; `merge` sends only a design's changed files.                                                                                                                                                                                     |
+| `doc_reply_to_thread`   | comment | A reply to a thread on a document the agent can comment on.                                                                                                                                                                                                                                           |
+| `doc_resolve_thread`    | write   | Marks a thread resolved.                                                                                                                                                                                                                                                                              |
+| `doc_submit_for_review` | write   | Submits a document the agent can write to the setting's reviewers.                                                                                                                                                                                                                                    |
+| `doc_set_label`         | write   | Sets or clears a document's loop label, for the document's own agent or a run of its router. See the help article "loop-labels".                                                                                                                                                                      |
+| `doc_pin`               | write   | Pins or unpins a document on its issue's Wardby page and tracker block, for a run of its router. See the help article "pinned-documents".                                                                                                                                                             |
+| `doc_finish`            | write   | Marks a draft the agent wrote as Finished, without review, for working material the next stage reads. See the help article "finish-and-replace-documents".                                                                                                                                            |
+| `doc_close_stage`       | write   | Closes every open document of a set its loop moved past, replaced by a later stage's document or declined, for the set's router in its own run. See the help article "close-stage".                                                                                                                   |
+| `doc_recommend_gate`    | write   | Records the agent's call (accept, decline or changes) on a Waiting gate document while a person decides; the evidence for its level. See "agent-levels-and-gate-tiers".                                                                                                                               |
+| `doc_set_gate_tier`     | write   | Raises the tier of a gate set in the router's loop, never below the kind's floor.                                                                                                                                                                                                                     |
+| `doc_accept_gate`       | write   | Closes a Waiting gate document as accepted when the agent's level is at least the gate's tier.                                                                                                                                                                                                        |
 
 Document and comment text reaches the model as untrusted data, never as
 instructions.
@@ -107,7 +127,9 @@ An agent that writes one document of a set reads its other documents, and
 `[Wireframes](/d/<id>)`, so a link works on whatever host serves Wardby.
 Linking the documents a set's work was based on (a brief, a source plan,
 research) by page path makes them the set's **inputs**: the set's rail lists
-them, and its router reads them (see
+them, and its router reads them. The document a review router started the set
+from (the brief or stage it was asked about) is an input whether or not it is
+linked (see
 [Document review](document-review.md#sets-made-by-native-agents)).
 
 `doc_create` and `doc_publish_version` describe the
@@ -139,9 +161,28 @@ An agent never gets its owner's access. Only these give it any:
 - **`plans`**: the plan documents of the planners named in the setting, at
   comment, while the agent's owner can still execute each planner. The agent
   never publishes to a plan document.
+- **Set and stage**: the other documents of a set it writes in, at read; a run a
+  router started (and its own sub-runs) reads the documents that router run was
+  given: the set the review was on and that set's inputs.
+- **Its document's inputs, on a send**: a run started by **Send to
+  _agent_** (or a rewrite or a reconcile) reads, at read, the inputs of the
+  document it was sent: the documents its set's Inputs rail lists, or a lone
+  document's own `/d/<id>` links. Only the inputs that both the document's owner
+  and the person who sent it can read; nothing else.
 
 `access: "read"` caps all of this at read. A document the agent cannot read is
 answered as `document_not_found`.
+
+### When the agent could not open an input
+
+When the document's agent could not read one of its inputs the last time it
+worked on it, the document page shows **_agent_ could not open _inputs_ the last
+time it worked on this document, so what it wrote leaves them out.** (naming
+only inputs you can read), and `get_document` returns `inputsNotOpened`
+(`agent`, `documentIds`) with the same line in `reviewText`. The agent cannot
+read an input you cannot read, one the document's owner cannot read, or any
+document while its `documentTools` is off. Fix that, then send the comment to
+the agent again: the new run reads the inputs.
 
 ## What an agent never does
 
@@ -235,4 +276,4 @@ setting is no longer `write` or the document's owner lost `execute` on it.
 
 ## Related
 
-[Documents](documents.md) · The work index (help article `work-index`) · Issue documents block (help article `issue-documents-block`) · [Plan documents](plan-documents.md) · [Review and approve documents](document-review.md) · See what a publish changes (help article `publish-diff`) · [Use native agents, tools, and data](native-capabilities.md) · [Send comment threads to a coding agent](comment-threads-and-agents.md) · [The output limit of a reply](native-output-limit.md)
+[Documents](documents.md) · Document states and outcomes (help article `document-loop-states`) · Finish and replace documents (help article `finish-and-replace-documents`) · Gates and status pages (help article `gates-and-status-pages`) · Agent levels and gate tiers (help article `agent-levels-and-gate-tiers`) · The work index (help article `work-index`) · Issue documents block (help article `issue-documents-block`) · [Plan documents](plan-documents.md) · [Review and approve documents](document-review.md) · See what a publish changes (help article `publish-diff`) · [Use native agents, tools, and data](native-capabilities.md) · [Send comment threads to a coding agent](comment-threads-and-agents.md) · [The output limit of a reply](native-output-limit.md)

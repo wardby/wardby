@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import semver from "semver";
-import { buildHelpCatalog } from "./catalog.js";
+import { buildHelpCatalog, HELP_GROUPS } from "./catalog.js";
 import { searchHelp } from "./search.js";
 import { SERVICE_REFUSAL_CODES, SERVICE_UNREADY_CATEGORY } from "../coding/services/wording.js";
 import { PROTECTED_PATH_CATEGORY } from "../coding/protected-path-wording.js";
@@ -57,6 +57,14 @@ describe("buildHelpCatalog", () => {
         }),
       ],
     });
+  });
+
+  it("an optional group names the help index's heading for the article (#721 e4)", async () => {
+    const root = await corpus({ "getting-started.md": page('group: "Getting started"\n') });
+    const [grouped] = (await buildHelpCatalog(root)).pages;
+    expect(grouped.group).toBe("Getting started");
+    const plain = await corpus({ "getting-started.md": page() });
+    expect((await buildHelpCatalog(plain)).pages[0]).not.toHaveProperty("group");
   });
 
   it("rejects duplicate ids and invalid internal links", async () => {
@@ -438,5 +446,44 @@ describe("buildHelpCatalog", () => {
         ]),
       );
     }
+  });
+
+  it("an article named in code (article `id`) is a link wherever the release allows one (#721 e7)", async () => {
+    const version = (
+      JSON.parse(await readFile(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }
+    ).version;
+    const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
+    const byId = new Map(catalog.pages.map((p) => [p.id, p]));
+    const inRelease = (appliesTo: string) => semver.satisfies(version, appliesTo);
+    const shouldLink: string[] = [];
+    for (const page of catalog.pages)
+      for (const m of page.markdown.matchAll(/article `([a-z0-9/_-]+)`/g)) {
+        const target = byId.get(m[1]);
+        // A page in this release may not link one that is not (the build refuses it): that one stays in code.
+        if (target && !(inRelease(page.appliesTo) && !inRelease(target.appliesTo)))
+          shouldLink.push(`${page.sourcePath}: ${m[1]}`);
+      }
+    expect(shouldLink).toEqual([]);
+  });
+
+  it("every article outside errors/ names one of the help index's groups (#721 step B)", async () => {
+    const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
+    const wrong = catalog.pages
+      .filter((p) => !p.id.startsWith("errors/") && !(HELP_GROUPS as readonly string[]).includes(p.group ?? ""))
+      .map((p) => `${p.id}: ${p.group ?? "(none)"}`);
+    expect(wrong).toEqual([]);
+  });
+
+  it("help uses roles, never the test personas' names (#721 e8)", async () => {
+    const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
+    const persona = /\b(Dana|Priya|Sam|Lee|Frank|Frankie|Marla|Charli|Angie)\b/;
+    const named = catalog.pages.flatMap((p) =>
+      p.markdown
+        .split("\n")
+        .map((line, i) => ({ line, i }))
+        .filter(({ line }) => persona.test(line))
+        .map(({ i, line }) => `${p.sourcePath}:${i + 1}: ${line.match(persona)![0]}`),
+    );
+    expect(named).toEqual([]);
   });
 });

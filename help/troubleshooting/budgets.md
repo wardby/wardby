@@ -5,6 +5,7 @@ summary: Diagnose run refusals caused by an exhausted agent, shared budget group
 audience: operator
 tags: [budgets, reservations, refusals, scheduling]
 appliesTo: >=0.2.1
+group: Troubleshooting
 ---
 
 # Troubleshoot budgets and reservations
@@ -43,7 +44,7 @@ made and how many are waiting for budget.
 For a shared-group refusal, read [Budget group exhausted](../errors/budget-group-exhausted.md).
 
 To see exactly which limit stopped a run and with what numbers, read
-`budgetEvents` in `get_run`; see the help article `errors/budget-exhausted`.
+`budgetEvents` in `get_run`; see [Run stopped out of budget (budget_exhausted)](../errors/budget-exhausted.md).
 A lead and the sub-agents it starts in the same budget group hold the lead's
 budget once (or its live sub-agent runs' unspent holds, if the lead's overrun
 let them be topped up past it), and `get_budget_group` reports `heldRuns` for

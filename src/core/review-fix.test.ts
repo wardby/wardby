@@ -59,6 +59,7 @@ function setup(
     authorized?: boolean;
     check?: object | null;
     inFlightRun?: object | null;
+    workState?: string | null;
   } = {},
 ) {
   vi.mocked(dispatchRun).mockClear();
@@ -99,6 +100,7 @@ function setup(
       agentRepository: { findFirst: vi.fn(async () => link) },
       runHostCheck: { findUnique: findUniqueCheck },
       run: { findFirst: findFirstRun },
+      workItem: { findUnique: vi.fn(async () => ({ workState: opts.workState ?? null })) },
     } as never,
     executor: {} as never,
     hosts: { github: host },
@@ -200,6 +202,25 @@ describe("startReviewFixRound", () => {
       RESPONSE_PATH_SNAPSHOT_BUDGET,
     );
     expect(vi.mocked(dispatchRun).mock.calls[0][0].attribution).toBe(attribution);
+  });
+
+  it("skips a pull request linked to a parked or stopped issue before the round is counted (#721)", async () => {
+    for (const workState of ["parked", "stopped"]) {
+      vi.mocked(linkedPullRequestAttribution).mockResolvedValueOnce({
+        source: "linked_pr",
+        item: { provider: "jira", key: "PAY-1", scopeKey: "PAY", snapshot: null },
+      });
+      const { deps, addLabel } = setup({ workState });
+      expect(await startReviewFixRound(REQ, deps)).toEqual({ kind: "skipped", reason: "work_parked" });
+      expect(addLabel).not.toHaveBeenCalled();
+      expect(dispatchRun).not.toHaveBeenCalled();
+    }
+  });
+
+  it("maps a park that lands between the check and the dispatch to work_parked", async () => {
+    const { deps } = setup();
+    vi.mocked(dispatchRun).mockRejectedValueOnce(new Error("work_parked", { cause: "parked" }));
+    expect(await startReviewFixRound(REQ, deps)).toEqual({ kind: "skipped", reason: "work_parked" });
   });
 
   it("skips while the fix agent already has an unfinished run on this PR: no label, no dispatch", async () => {

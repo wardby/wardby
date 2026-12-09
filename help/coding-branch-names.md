@@ -5,6 +5,7 @@ summary: How wardby names the branch a coding run pushes (a name you pass, the i
 audience: operator
 tags: [branches, branch-name, pull-requests, continue, same-pull-request, coding-agents, jira, trigger_agent]
 appliesTo: ">=0.10.2"
+group: Coding runs
 ---
 
 # Coding branch names

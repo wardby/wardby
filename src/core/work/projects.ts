@@ -9,15 +9,17 @@
  */
 import type { PrismaClient } from "#prisma";
 import { showOnIssueAccess } from "./block-access.js";
-import { optionGroup } from "../documents/option-family.js";
-import { isReviewState } from "../documents/review-state.js";
+import { memberOption, optionGroup } from "../documents/option-family.js";
+import { asWorkHold, isEndedWork, isReviewState, outcome, stateBadge, superState } from "../documents/review-state.js";
 import { inputsOfSets, rootPaths, walkChains, workHref, type ChainResult, type SetInfo } from "./chains.js";
 import {
   canArchiveAll,
   issueHref,
   loadWork,
   pageByTime,
-  setLabel,
+  inProgress,
+  SET_LABEL_PLAN_SELECT,
+  setLabelOf,
   workViewer,
   type LoadedIssue,
   type LoadedRow,
@@ -25,9 +27,44 @@ import {
   type WorkViewer,
   type WorkWho,
 } from "./loader.js";
-import { coarseChild, setState, type SetState } from "./state.js";
-import { buildStrip, coarseStrip, type StripChild, type StripInputStage, type StripStage } from "./strip.js";
+import { pinsFor, statusDocsFor, type PinnedDoc, type StatusDoc } from "./pins.js";
+import { issueAgentIds, redactReasons } from "./park-reason.js";
+import { canChangeIssueWork, completionBlockers } from "./work-state.js";
+import type { Viewer } from "../documents/access.js";
+import type { Cipher } from "../documents/review.js";
+import { coarseChild, setState, waitingOnText, withWorkState, type SetState, type WaitingOn } from "./state.js";
+import {
+  buildStrip,
+  coarseStrip,
+  lastOpenStage,
+  workingOnRebuilt,
+  type StripChild,
+  type StripInputStage,
+  type StripStage,
+} from "./strip.js";
+import { REDO_REASON } from "../documents/brief-addition-words.js";
+import { rebuiltCopyOf } from "../documents/next-stage.js";
+import { isOverdue } from "./waiting-age.js";
+import { issueViewTitle, stageIndex } from "./stage-title.js";
+import { liveAgentWhere } from "../live-agent.js";
+import { nextStageOf, type MovingFeature } from "./waiting-summary-text.js";
+import { parseLoopStages } from "../review-routing/loop-rules.js";
+
+/** A stored loopStages value as declared; one that no longer parses reads as none. */
+function lenientStages(raw: unknown): string[] {
+  try {
+    return parseLoopStages(raw);
+  } catch {
+    return [];
+  }
+}
 import { workingOnItems, workingOnSets } from "./working.js";
+import { briefHandoffs, briefsOfRootRuns } from "../documents/brief-handoff.js";
+import { handoffFacts } from "../documents/state-facts.js";
+import { rootRunsOfSets } from "./earlier-sets.js";
+import { briefStage } from "./briefs.js";
+import { briefFeatureName, documentStateLine } from "./state.js";
+import { changesWaitingDocs } from "../documents/review-round.js";
 
 export interface ProjectRow {
   id: string;
@@ -46,6 +83,17 @@ export interface ProjectRow {
   waitingOn: string;
   updatedAt: Date;
   href: string;
+  /**
+   * Mark project done for issue-less work (#721, work started from a brief): the viewer may write every set of its
+   * chain (work-state.ts chainScope, `complete_work` with `work`) and one has not ended yet (#721 R6-1).
+   * Absent for an issue's project (its page's park.canComplete) and when it does not apply.
+   */
+  canComplete?: true;
+  /**
+   * Reopen for issue-less work that a person stopped or marked done (#721 critic check G5): every stage of it ended and
+   * the viewer may write each (`work` state open, as Mark project done's scope). Absent otherwise.
+   */
+  canReopen?: true;
 }
 
 /** The issue documents block as the project view shows it (spec §3). `lastError` is a code and HTTP status only. */
@@ -58,7 +106,29 @@ export interface BlockView {
   canShow: boolean;
 }
 
-export type ProjectView = ProjectDetail & { block: BlockView | null };
+/**
+ * One project's page (#721 §4, §12): `status` the readable status pages with an excerpt of each, newest first (an
+ * issue-less project's too), and `pinned` the issue's pins in pin order (never on a project with no issue). The
+ * excerpt is document content: shown only to people who can read the document.
+ */
+export type ProjectView = ProjectDetail & {
+  block: BlockView | null;
+  pinned: PinnedDoc[];
+  status: StatusDoc[];
+  /** The issue's own Parked or Stopped mark and its reason (people's text, as written); null for a project with no issue. */
+  park: {
+    workItemId: string;
+    state: "parked" | "stopped" | "completed" | null;
+    reason: string | null;
+    /** Park…, Stop… or Reopen is the viewer's to use: write on every set and document linked (work-state.ts). */
+    canChange: boolean;
+    /**
+     * Mark project done (#721 recovery 4, R6-1): canChange and the issue not parked, stopped or done. Whatever is
+     * still open in it does not keep it back: the wrap-up stops its runs and asks no one any more.
+     */
+    canComplete: boolean;
+  } | null;
+};
 
 export type ProjectDetail = ProjectRow & { sets: WorkRow[]; children: (StripChild & { strip: StripStage[] })[] };
 
@@ -99,7 +169,12 @@ async function issuelessSetsOf(db: PrismaClient, routers: readonly string[]): Pr
  */
 async function membership(db: PrismaClient, rows: LoadedRow[], focus?: LoadedIssue): Promise<Membership> {
   const inputs = new Map<string, string[]>();
-  const caches = { inputs, sets: new Map<string, SetInfo>() };
+  const caches = {
+    inputs,
+    origins: new Map<string, string[]>(),
+    runs: new Map<string, string | null>(),
+    sets: new Map<string, SetInfo>(),
+  };
   const chains = new Map<string, ChainResult>();
   const walk = async (ids: string[]) => {
     const todo = [...new Set(ids)].filter((id) => !chains.has(id));
@@ -250,7 +325,10 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
             id: true,
             name: true,
             createdAt: true,
-            planSet: { select: { number: true } },
+            workState: true,
+            stage: true,
+            routerAgentId: true,
+            planSet: { select: SET_LABEL_PLAN_SELECT },
             documents: {
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
               select: {
@@ -258,7 +336,9 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
                 title: true,
                 kind: true,
                 reviewState: true,
+                statusPage: true,
                 option: true,
+                planPath: true,
                 updatedAt: true,
                 currentVersion: { select: { number: true } },
               },
@@ -269,7 +349,36 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
     inputsOfSets(db, [...stageIds], m.inputs),
     workingOnSets(db, [...stageIds]),
   ]);
-  const stageInfo = new Map<string, { name: string; state: SetState; createdAt: Date; readable: boolean }>();
+  // Each stage router's current loopStages (#721): a set with a stage it still declares takes that place on the strip.
+  const stageRouters = [...new Set(stageSets.flatMap((s) => (s.stage && s.routerAgentId ? [s.routerAgentId] : [])))];
+  const loopStagesOf = new Map(
+    stageRouters.length
+      ? (
+          await db.agent.findMany({
+            where: liveAgentWhere({ id: { in: stageRouters } }),
+            select: { id: true, loopStages: true },
+          })
+        ).map((a) => [a.id, lenientStages(a.loopStages)] as const)
+      : [],
+  );
+  const stageInfo = new Map<
+    string,
+    {
+      name: string;
+      state: SetState;
+      createdAt: Date;
+      readable: boolean;
+      workState: "parked" | "stopped" | "completed" | null;
+      stageOrder: number | null;
+      /** The set's own name (or a plan's number), for a project named after its first set. */
+      setName: string;
+    }
+  >();
+  // Sent back with nobody working on it yet: "Waiting · changes requested" on the strip too (#721 WS).
+  const changesWaiting = await changesWaitingDocs(
+    db,
+    stageSets.flatMap((s) => s.documents.map((d) => ({ id: d.id, setId: s.id, state: d.reviewState }))),
+  );
   for (const s of stageSets) {
     const row = rowBySet.get(s.id);
     // The mark comes from every document of the set, so every viewer sees the same strip; only the name, the link
@@ -280,19 +389,28 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
         title: d.title,
         kind: d.kind === "design" ? "design" : "document",
         state: toDocState(d.reviewState),
-        option: d.option,
+        option: memberOption(d),
         version: d.currentVersion?.number ?? 0,
         updatedAt: d.updatedAt,
         readable: true,
+        statusPage: d.statusPage,
+        changesWaiting: changesWaiting.has(d.id),
       })),
       optionGroup,
     );
-    const state = row ? { ...whole, summary: row.row.state.summary } : whole;
+    const workState = asWorkHold(s.workState);
+    const state = row ? { ...whole, summary: row.row.state.summary } : withWorkState(whole, workState);
+    const setName = row?.row.title ?? setLabelOf(s, "");
     stageInfo.set(s.id, {
-      name: row?.row.title ?? setLabel({ name: s.name, planNumber: s.planSet?.number ?? null }, ""),
+      // The stage label replaces the set name on the strip (stage-title.ts); only a readable stage shows either.
+      name: issueViewTitle({ title: setName, stage: s.stage }).title,
+      setName,
+      // Only a readable stage orders by its label (strip.ts orderStages): an unreadable one orders as unstaged.
+      stageOrder: row ? stageIndex(s.stage, (s.routerAgentId && loopStagesOf.get(s.routerAgentId)) || []) : null,
       state,
       createdAt: s.createdAt,
       readable: !!row,
+      workState,
     });
   }
 
@@ -356,17 +474,74 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
           name: info.name,
           readable: info.readable,
           state: info.state,
+          workState: info.workState,
           createdAt: info.createdAt,
+          stageOrder: info.stageOrder,
           inputs: ins.get(id) ?? [],
           href: `${projectHref}#stage-${id}`,
         },
       ];
     });
   // The agent's name and start time only on stages the viewer can read (spec §2c: anyone who can read the set).
+  // Stages a redo stopped (start-over.ts): the work before each is for it (critic round 12).
+  const rebuilt = new Set(
+    (
+      await db.documentSet.findMany({
+        where: { id: { in: [...stageInfo.keys()] }, workState: "stopped", workStateReason: REDO_REASON },
+        select: { id: true },
+      })
+    ).map((x) => x.id),
+  );
+  // Of those, the ones whose new copy is written: their stage reads Built again, not Being built again (round 13).
+  const copied = new Set<string>();
+  for (const id of rebuilt) if (await rebuiltCopyOf(db, id)) copied.add(id);
   const withWorking = (stages: StripStage[]) =>
-    stages.map((s) =>
-      s.setId && stageInfo.get(s.setId)?.readable ? { ...s, working: working.get(s.setId) ?? null } : s,
+    workingOnRebuilt(
+      stages.map((s) =>
+        s.setId && stageInfo.get(s.setId)?.readable ? { ...s, working: working.get(s.setId) ?? null } : s,
+      ),
+      rebuilt,
+      copied,
     );
+
+  // The brief each project started from (#721 proposal 1, brief-handoff.ts: its first set's root run is the run of a
+  // job on the brief): the brief is the strip's first stage, and issue-less work is named after it.
+  const firstSetOf = (e: (typeof entries)[number]): string | null => {
+    if (e.key.kind === "chain") return e.key.firstSetId;
+    const ids = (setsOfIssue.get(e.key.root.workItemId) ?? []).filter((id) => stageInfo.has(id));
+    return ids.sort((a, b) => stageInfo.get(a)!.createdAt.getTime() - stageInfo.get(b)!.createdAt.getTime())[0] ?? null;
+  };
+  const firstSets = [...new Set(entries.flatMap((e) => firstSetOf(e) ?? []))];
+  const briefOfSet = await briefsOfRootRuns(db, await rootRunsOfSets(db, firstSets));
+  const briefIds = [...new Set(briefOfSet.values())];
+  const briefRows = briefIds.length
+    ? await db.document.findMany({
+        where: { id: { in: briefIds } },
+        select: { id: true, reviewState: true, setId: true, planSetId: true },
+      })
+    : [];
+  const briefHand = await briefHandoffs(db, briefRows);
+  const readableDoc = new Map(
+    readable.flatMap((r) => (r.setId === null ? r.row.documents.map((d) => [d.id, { r, d }] as const) : [])),
+  );
+  const briefStageOf = (setId: string | null): { stage: StripStage; name: string | null } | null => {
+    const briefId = setId ? briefOfSet.get(setId) : undefined;
+    if (!briefId) return null;
+    const row = briefRows.find((b) => b.id === briefId);
+    const hand = briefHand.get(briefId);
+    // Once its hand-off started a stage, the brief is simply done (#721 R7-6): "✓ Brief", the next stage beside it
+    // says what started. Before that, what the hand-off is doing.
+    const sub =
+      row && !hand?.started
+        ? documentStateLine({
+            state: isReviewState(row.reviewState) ? row.reviewState : "draft",
+            handoff: hand ? handoffFacts(hand) : null,
+          }).label
+        : "";
+    const seen = readableDoc.get(briefId);
+    // A brief the viewer cannot read keeps its place and mark, not its link or its title.
+    return { stage: briefStage(seen ? seen.d.pagePath : null, seen ? sub : ""), name: seen ? seen.d.title : null };
+  };
 
   const out: ProjectDetail[] = [];
   for (const e of entries) {
@@ -410,7 +585,8 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
     }
 
     const built = buildStrip({ stages: stagesOf(stageSetIds, href), children: kids.map(({ strip: _, ...k }) => k) });
-    const strip = { ...built, stages: withWorking(built.stages) };
+    const brief = briefStageOf(firstSetOf(e));
+    const strip = { ...built, stages: [...(brief ? [brief.stage] : []), ...withWorking(built.stages)] };
     // Archiving every set of a project removes it.
     if (strip.stages.length === 0 && e.rows.every((r) => r.row.state.archived)) continue;
 
@@ -419,10 +595,16 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
       ? ""
       : hereStage.setId
         ? (rowBySet.get(hereStage.setId)?.row.waitingOn ?? "")
-        : `children · ${hereStage.sub}`;
+        : waitingOnText({ on: "children", detail: hereStage.sub });
     const name = issue
       ? (issue.title ?? issue.key)
-      : (strip.stages.find((s) => s.label !== null)?.label ?? e.rows[0].row.title);
+      : brief?.name
+        ? // Work started from a brief the viewer reads is named after it (#721 proposal 1), never the set's slug.
+          briefFeatureName(brief.name)
+        : // Otherwise after its first set: its name, never its stage label.
+          (strip.stages.flatMap((s) =>
+            s.label !== null && s.setId ? [stageInfo.get(s.setId)?.setName ?? s.label] : [],
+          )[0] ?? e.rows[0].row.title);
     const rows = [...e.rows].sort((a, b) => a.firstDocCreatedAt.getTime() - b.firstDocCreatedAt.getTime());
     out.push({
       id: issue ? issue.workItemId : (e.key as { firstSetId: string }).firstSetId,
@@ -441,8 +623,6 @@ async function assemble(db: PrismaClient, m: Membership, readable: LoadedRow[]):
   return out;
 }
 
-const IN_REVIEW_STATES = new Set(["in_review", "changes_requested"]);
-
 /** One readable document linked to an issue, as its own row (a lone-document row of that issue's view). */
 function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: LoadedIssue, viewer: WorkViewer): WorkRow {
   // The row actions the set's row computed for this document (none for a rejected one, which that row leaves out).
@@ -454,23 +634,41 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         title: d.title,
         kind: d.kind,
         state: d.state,
-        option: d.option,
+        option: memberOption(d),
         version: d.version,
         updatedAt: d.updatedAt,
         readable: true,
+        statusPage: d.statusPage,
+        changesWaiting: listed?.changesWaiting === true,
       },
     ],
     optionGroup,
   );
   // What this one document waits on: its set's line when the set waits on review too; otherwise its writer.
-  const waitingOn =
-    state.done || state.archived
-      ? ""
+  const own = r.row.waitingFor;
+  const waitingFor: WaitingOn | null =
+    state.done || state.archived || r.row.workState
+      ? null
       : state.tone === "review" || state.tone === "choose"
-        ? r.row.state.tone === state.tone
-          ? r.row.waitingOn
-          : `${state.tone === "choose" ? "choice" : "review"} · reviewers`
-        : `${state.tone === "changes" ? "changes" : "draft"} · ${r.row.agentName ?? "its owner"}`;
+        ? r.row.state.tone === state.tone && own
+          ? own
+          : { on: state.tone === "choose" ? "choice" : "review", who: [] }
+        : // Sent back while reviewers still owe this document a verdict: its own line (the router waits for them).
+          state.tone === "changes" && r.verdictsOf.get(d.id)
+          ? r.verdictsOf.get(d.id)!
+          : {
+              on: "author",
+              who: r.row.agentName ?? "its owner",
+              changesRequested: state.tone === "changes",
+              // Who asked for changes: the set's names, when this is the set's only document sent back.
+              requestedBy:
+                state.tone === "changes" &&
+                own?.on === "author" &&
+                r.row.documents.filter((x) => x.state === "changes_requested").length === 1
+                  ? (own.requestedBy ?? [])
+                  : [],
+            };
+  const waitingOn = waitingFor ? waitingOnText(waitingFor) : "";
   return {
     id: d.id,
     kind: "document",
@@ -491,6 +689,7 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
     repository: d.repository ?? r.row.repository,
     state,
     waitingOn,
+    waitingFor,
     updatedAt: d.updatedAt,
     approvedAt: state.done ? d.updatedAt : null,
     documents: [
@@ -500,19 +699,66 @@ function loneDocumentRow(r: LoadedRow, d: LoadedRow["docs"][number], issue: Load
         kind: d.kind,
         state: d.state,
         option: d.option,
+        label: d.label,
+        superState: superState(d.state),
+        outcome: outcome(d.state),
         version: d.version,
         pagePath: `/d/${d.id}`,
         canApprove: listed?.canApprove ?? false,
+        approveHandsTo: listed?.approveHandsTo ?? null,
         canOpenReview: listed?.canOpenReview ?? false,
         canChoose: listed?.canChoose ?? false,
+        asksYou: listed?.asksYou ?? false,
+        othersWaitOnYou: listed?.othersWaitOnYou ?? false,
+        waitingDays: listed?.waitingDays ?? null,
+        waitingSince: listed?.waitingSince ?? null,
+        inputChanged: listed?.inputChanged ?? false,
+        inputChangeCount: listed?.inputChangeCount ?? 0,
+        onHold: listed?.onHold ?? false,
+        statusPage: d.statusPage,
+        acceptedByAgent: listed?.acceptedByAgent ?? null,
+        ...(listed?.partOf ? { partOf: listed.partOf } : {}),
+        ...(listed?.changesWaiting ? { changesWaiting: true as const } : {}),
+        ...(listed?.carried ? { carried: true as const } : {}),
+        // The set row's label for it (the one state line); a rejected document the set row leaves out reads its own.
+        stateLabel: listed?.stateLabel ?? stateBadge(d.state, { acceptedByAgent: listed?.acceptedByAgent ?? null }),
       },
     ],
     rejectedCount: 0,
     canArchive: canArchiveAll([d], viewer.actsFor),
     archiveIds: d.state === "archived" ? [] : [d.id],
+    canHold: false,
+    canComplete: false,
     working: null,
-    ask: IN_REVIEW_STATES.has(d.state) ? r.row.ask : null,
-    askedAt: IN_REVIEW_STATES.has(d.state) ? r.row.askedAt : null,
+    ...(() => {
+      // A review or choice the row asks of a Waiting document; else this document's own spot checks (#721 §11).
+      const spotChecks = r.row.spotChecks.filter((c) => c.documentId === d.id);
+      const reviewAsk = d.state === "in_review" && r.row.ask !== "spot_check" ? r.row.ask : null;
+      const ask = reviewAsk ?? (spotChecks.length ? ("spot_check" as const) : null);
+      return {
+        ask,
+        askedAt: ask ? r.row.askedAt : null,
+        othersWaitOnYou: ask !== null && (listed?.othersWaitOnYou ?? false),
+        spotChecks,
+      };
+    })(),
+    workState: r.row.workState,
+    workStateReason: r.row.workStateReason,
+    workStateBy: r.row.workStateBy,
+    parkedWith: r.row.parkedWith,
+    gate: false,
+    gateTier: null,
+    stage: null,
+    waitingDays: listed?.waitingDays ?? null,
+    waitingSince: listed?.waitingSince ?? null,
+    waitingThresholdDays: r.row.waitingThresholdDays,
+    overdue: isOverdue(listed?.waitingDays ?? null, r.row.waitingThresholdDays),
+    inputChanged: listed?.inputChanged ?? false,
+    inputChangeCount: listed?.inputChangeCount ?? 0,
+    onHold: listed?.onHold ?? false,
+    // A document row is no set: there is no stage to resume on it.
+    runFailed: null,
+    canResume: false,
   };
 }
 
@@ -572,9 +818,213 @@ async function documentProject(
 
 const toProjectRow = ({ sets: _s, children: _c, ...row }: ProjectDetail): ProjectRow => row;
 
-async function allProjects(db: PrismaClient, rows: LoadedRow[]): Promise<ProjectDetail[]> {
-  return assemble(db, await membership(db, rows), rows);
+/**
+ * Whether issue-less work can be marked done as a whole (#721 Mark project done, chain scope): it has sets, the viewer
+ * may change each (canHold, the rule setWorkState checks), and at least one of them has not ended yet (not stopped or
+ * finished). Open stages do not keep it back (#721 R6-1): the project's wrap-up ends them, stopping their runs
+ * (work-state.ts setWorkState). The server checks the write again.
+ */
+function chainCompletable(p: ProjectDetail, viewerMayAct: boolean): boolean {
+  if (p.issue || !viewerMayAct) return false;
+  const sets = p.sets.filter((r) => r.kind === "set" && !r.state.archived);
+  // Only while the project is open (#721 R7-1): a project that has ended (every stage done, nothing at work) has nothing
+  // to wrap up, so Mark project done is never offered on it.
+  return (
+    projectOpen(p) && sets.length > 0 && sets.every((r) => r.canHold) && sets.some((r) => !isEndedWork(r.workState))
+  );
 }
+/**
+ * Whether ended issue-less work can be reopened as a whole: the project has ended, a person stopped or marked done at
+ * least one stage of it, and each stage is the viewer's to change. A stage its reviewers finished counts as ended too
+ * (#721 R15 1.4, D7): stopping the last open stage after others were done ends the project, and Reopen project brings
+ * it back; reopen_work then reopens the stopped stages and leaves the done ones as they are.
+ */
+function chainReopenable(p: ProjectDetail, viewerMayAct: boolean): boolean {
+  if (p.issue || !viewerMayAct || projectOpen(p)) return false;
+  const sets = p.sets.filter((r) => r.kind === "set" && !r.state.archived);
+  return (
+    sets.some((r) => isEndedWork(r.workState)) &&
+    sets.every((r) => r.canHold && (isEndedWork(r.workState) || r.state.done))
+  );
+}
+const withCompletable = (p: ProjectDetail, viewerMayAct: boolean): ProjectDetail =>
+  chainCompletable(p, viewerMayAct)
+    ? { ...p, canComplete: true }
+    : chainReopenable(p, viewerMayAct)
+      ? { ...p, canReopen: true }
+      : p;
+
+/**
+ * Every project of a load's rows, assembled once per rows list (#721 R16 SC4): the feature card, the held ask's
+ * Mark project done and the counts name a project from the same assembly, never a second walk that could differ.
+ */
+const projectsOfRows = new WeakMap<LoadedRow[], Promise<ProjectDetail[]>>();
+async function allProjects(db: PrismaClient, rows: LoadedRow[]): Promise<ProjectDetail[]> {
+  let made = projectsOfRows.get(rows);
+  if (!made) {
+    made = (async () => assemble(db, await membership(db, rows), rows))();
+    projectsOfRows.set(rows, made);
+    // A failed assembly is not kept: the next caller tries again.
+    made.catch(() => projectsOfRows.delete(rows));
+  }
+  return made;
+}
+
+/** Marks the set whose Stop ends the project (#721 R15 1.4, D7): its one stage still open, while the project is. */
+function withStopEnds(p: ProjectDetail): ProjectDetail {
+  const last = projectOpen(p) ? lastOpenStage(p.strip.stages) : null;
+  if (!last) return p;
+  return { ...p, sets: p.sets.map((r) => (r.id === last && r.kind === "set" ? { ...r, stopEndsProject: true } : r)) };
+}
+
+/** The sets of these rows whose Stop ends their project (#721 R15 1.4): the Work index's Stop dialogs say so. */
+export async function stopEndingSets(db: PrismaClient, rows: LoadedRow[]): Promise<Set<string>> {
+  const ids = new Set<string>();
+  for (const p of await allProjects(db, rows))
+    for (const r of withStopEnds(p).sets) if (r.stopEndsProject) ids.add(r.id);
+  return ids;
+}
+
+/** The states of a stage's document that leads it: the one in review (or decided), ahead of its drafts. */
+const OVERVIEW_STATES = new Set(["in_review", "changes_requested", "approved"]);
+
+/**
+ * Waiting for me's "Your features" (#721 X, proposal 1): the open projects (as the Projects tab builds them, from the same
+ * loaded rows as the tab's list) that the viewer owns and that ask nothing of them, newest activity first. A project
+ * is the viewer's when they own a document of its first stage (the set it started with, e.g. its brief): the
+ * narrowest reading of "a feature the viewer owns" (not any stage they own a document of, and not a team they act
+ * for). Stopped or archived work, and a project with any row asking the viewer, are left out. Each row's stages stop
+ * at the current one: the product does not know the plan, so no stage still to come is drawn.
+ */
+export async function movingFeatures(
+  db: PrismaClient,
+  rows: LoadedRow[],
+  principalId: string,
+): Promise<MovingFeature[]> {
+  // A moving feature starts at a row of theirs that asks nothing of them: with none among the rows no project can
+  // be one, and no chain needs walking (most viewers on most loads).
+  if (!rows.some((r) => r.row.ask === null && r.docs.some((d) => d.ownerId === principalId))) return [];
+  const bySet = new Map(rows.flatMap((r) => (r.setId ? [[r.setId, r] as const] : [])));
+  const out: MovingFeature[] = [];
+  // The viewer's own documents on hold (#721 E6): an owner item (Waiting for me's held rows), so never a feature
+  // that needs nothing from them. A hold its agent is rewriting asks nothing of them yet (held.ts skips it too), so
+  // its feature stays here.
+  const heldMine = new Set(
+    rows
+      .flatMap((l) =>
+        l.row.documents.filter(
+          (d) => d.onHold && !d.holdRewriting && l.docs.some((x) => x.id === d.id && x.ownerId === principalId),
+        ),
+      )
+      .map((d) => d.id),
+  );
+  for (const p of await allProjects(db, rows)) {
+    if (p.sets.some((r) => r.ask !== null || r.documents.some((d) => heldMine.has(d.id)))) continue;
+    // An agent at work on one of its sets now (#721 CG): the newest live mark. While one works the feature is moving
+    // even when every set so far is done (a finished brief whose router is deciding, or the agent it started).
+    const liveSet = p.sets
+      .filter((r) => r.working !== null && r.working.status !== "failed")
+      .sort((a, b) => b.working!.startedAt.getTime() - a.working!.startedAt.getTime())[0];
+    // The run tree says whether it is the router deciding or the agent it started (working.ts stage, #721 CG).
+    const nextStage = liveSet ? nextStageOf(liveSet.working) : null;
+    if (!nextStage && p.strip.done) continue;
+    // Nothing left moving: every set ended, stopped or parked (parked work waits on a person, not on the chain).
+    if (!nextStage && p.sets.every((r) => r.state.archived || r.state.done || r.workState !== null)) continue;
+    const first = p.strip.stages.find((st) => st.setId !== null);
+    const firstRow = first?.setId ? bySet.get(first.setId) : undefined;
+    // Theirs through its brief too (#721 proposal 1): the brief, the strip's first stage, is a document they own.
+    const lead = p.strip.stages[0];
+    const ownsBrief =
+      lead !== undefined &&
+      lead.setId === null &&
+      lead.href !== null &&
+      rows.some(
+        (r) =>
+          r.setId === null &&
+          r.row.documents.some((d) => d.pagePath === lead.href) &&
+          r.docs.some((d) => d.ownerId === principalId),
+      );
+    if (!firstRow || !(ownsBrief || firstRow.docs.some((d) => d.ownerId === principalId))) continue;
+    const hereAt = p.strip.stages.findIndex((st) => st.here);
+    const here = hereAt >= 0 ? p.strip.stages[hereAt] : undefined;
+    const stages = here ? p.strip.stages.slice(0, hereAt + 1) : p.strip.stages.filter((st) => st.mark !== "todo");
+    const hereRow = here?.setId ? bySet.get(here.setId) : undefined;
+    // "Open <stage>" opens the stage's document in review (the overview), not its first draft (#721 proposal 1).
+    const docs = hereRow?.row.documents ?? [];
+    const doc =
+      docs.find((d) => !d.statusPage && OVERVIEW_STATES.has(d.state)) ??
+      docs.find((d) => !d.statusPage && !d.partOf) ??
+      docs.find((d) => !d.statusPage) ??
+      docs[0];
+    out.push({
+      id: p.id,
+      name: p.name,
+      setName: firstRow.row.title !== p.name ? firstRow.row.title : null,
+      href: p.href,
+      stages,
+      waitingOn: p.waitingOn,
+      // The stage's label names the link; a stage with none (a set no stage kind names) falls back to its set's title.
+      open: doc && hereRow ? { stage: here?.label ?? hereRow.row.title, pagePath: doc.pagePath } : null,
+      nextStage,
+      ...(await wrapUpOf(db, p, principalId)),
+      updatedAt: p.updatedAt,
+    });
+  }
+  return out.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id));
+}
+
+/**
+ * Mark project done on a document on hold (#721 R16 4.6): its feature's card gives way to the hold item on Waiting for
+ * me (movingFeatures leaves a project with a held document of the viewer's out), so the item carries the wrap-up, the
+ * same as the card would (wrapUpOf). By held document id; only those with a wrap-up to offer.
+ */
+export async function heldWrapUps(
+  db: PrismaClient,
+  rows: LoadedRow[],
+  principalId: string,
+  held: readonly { documentId: string }[],
+): Promise<
+  Map<string, { projectId: string; projectName: string; canComplete: true; complete: MovingFeature["complete"] }>
+> {
+  const out = new Map<
+    string,
+    { projectId: string; projectName: string; canComplete: true; complete: MovingFeature["complete"] }
+  >();
+  if (held.length === 0) return out;
+  const wanted = new Set(held.map((a) => a.documentId));
+  for (const p of await allProjects(db, rows)) {
+    const ids = p.sets.flatMap((r) => r.documents.filter((d) => wanted.has(d.id)).map((d) => d.id));
+    if (ids.length === 0) continue;
+    const wrap = await wrapUpOf(db, p, principalId);
+    if (!wrap.canComplete || !wrap.complete) continue;
+    for (const id of ids)
+      out.set(id, { projectId: p.id, projectName: p.name, canComplete: true, complete: wrap.complete });
+  }
+  return out;
+}
+
+/**
+ * Mark project done on a feature card (#721 R6-1): the owner's, as on the project page (chainCompletable for work with
+ * no issue; for an issue, write on everything linked to it and the issue not parked, stopped or done), with the
+ * target complete_work takes. Empty when it does not apply.
+ */
+async function wrapUpOf(
+  db: PrismaClient,
+  p: ProjectDetail,
+  principalId: string,
+): Promise<Pick<MovingFeature, "canComplete" | "complete">> {
+  if (!p.issue) return chainCompletable(p, true) ? { canComplete: true, complete: { work: p.id } } : {};
+  const item = await db.workItem.findUnique({ where: { id: p.id }, select: { workState: true } });
+  if (!item || item.workState !== null || !(await canChangeIssueWork(db, p.id, principalId, false))) return {};
+  return { canComplete: true, complete: { issue: `${p.issue.provider}:${p.issue.key}` } };
+}
+
+/**
+ * An open project: its strip not done, or an agent at work on it now (its router deciding what starts next, or the
+ * agent it started), or a brief of it still with its router (#721 K1): never Finished while that run is live.
+ */
+export const projectOpen = (p: Pick<ProjectDetail, "strip" | "sets">): boolean =>
+  !p.strip.done || p.sets.some(inProgress);
 
 /**
  * The Projects count alone, for the badge on the index's other tabs: the open projects the viewer can see, never
@@ -582,18 +1032,19 @@ async function allProjects(db: PrismaClient, rows: LoadedRow[]): Promise<Project
  */
 export async function countOpenProjects(db: PrismaClient, who: WorkWho): Promise<number> {
   const { rows } = await loadWork(db, who);
-  return (await allProjects(db, rows)).filter((p) => !p.strip.done).length;
+  return (await allProjects(db, rows)).filter(projectOpen).length;
 }
 
 /** The Projects tab: open projects (or the Done group), newest change first, paged by a cursor on (updatedAt, id). */
 export async function listProjects(
   db: PrismaClient,
   who: WorkWho,
-  opts: { done: boolean; cursor?: string; limit?: number },
-): Promise<{ rows: ProjectRow[]; next: string | null; openCount: number }> {
+  /** `viewerMayAct`: false for a caller who may never change work (an agent, a share link): no canComplete. */
+  opts: { done: boolean; cursor?: string; limit?: number; viewerMayAct?: boolean },
+): Promise<{ rows: ProjectRow[]; next: string | null; openCount: number; doneCount: number }> {
   const { rows } = await loadWork(db, who);
   const all = await allProjects(db, rows);
-  const projects = all.filter((p) => p.strip.done === opts.done);
+  const projects = all.filter((p) => projectOpen(p) !== opts.done);
   const { page, next } = pageByTime(
     projects,
     (p) => p.updatedAt,
@@ -602,7 +1053,14 @@ export async function listProjects(
     opts.limit ?? PROJECTS_PAGE,
   );
   // The Projects tab's count (open projects the viewer can see), computed only here: the other tabs leave it null.
-  return { rows: page.map(toProjectRow), next, openCount: all.filter((p) => !p.strip.done).length };
+  // doneCount is the Done projects fold's count (#721 4d), shown before the fold is opened.
+  const openCount = all.filter(projectOpen).length;
+  return {
+    rows: page.map((p) => toProjectRow(withCompletable(p, opts.viewerMayAct !== false))),
+    next,
+    openCount,
+    doneCount: all.length - openCount,
+  };
 }
 
 /**
@@ -614,9 +1072,13 @@ export async function getProject(
   db: PrismaClient,
   who: WorkWho,
   ref: { issue: { provider: string; key: string } } | { work: string },
+  /** Redacts the park reasons on read, the issue's and each set's; without one every reason is left out. */
+  cipher?: Cipher,
+  /** The caller as the server checks them (an agent or a share link can never park, stop or reopen: park.canChange). */
+  actor?: Viewer,
 ): Promise<ProjectView | null> {
   const viewer = workViewer(who);
-  const { rows } = await loadWork(db, viewer);
+  const { rows } = await loadWork(db, viewer, cipher);
   if ("issue" in ref) {
     const item = await db.workItem.findUnique({
       where: { provider_key: { provider: ref.issue.provider, key: ref.issue.key } },
@@ -625,15 +1087,81 @@ export async function getProject(
     if (!item) return null;
     const focus = { workItemId: item.id, ...item };
     const found = await assemble(db, await membership(db, rows, focus), rows);
-    const project = found.find((p) => p.id === item.id) ?? (await documentProject(db, rows, focus, viewer));
-    return project ? { ...project, block: await blockView(db, item.id, viewer) } : null;
+    const issueProject = found.find((p) => p.id === item.id);
+    const project = issueProject ? withStopEnds(issueProject) : await documentProject(db, rows, focus, viewer);
+    return project ? { ...project, ...(await pageExtras(db, project, item.id, viewer, cipher, actor)) } : null;
   }
   const projects = await allProjects(db, rows);
   const chain =
     projects.find((p) => (!p.issue && p.id === ref.work) || p.strip.stages.some((s) => s.setId === ref.work)) ??
     projects.find((p) => p.sets.some((r) => r.id === ref.work)) ??
     null;
-  return chain ? { ...chain, block: null } : null;
+  const mayAct = !actor || (actor.kind === "principal" && !actor.shareLinkId);
+  return chain
+    ? { ...withCompletable(withStopEnds(chain), mayAct), ...(await pageExtras(db, chain, null, viewer, cipher, actor)) }
+    : null;
+}
+
+/** The block, the pins and the status pages of a project's page: computed for the one project only. */
+async function pageExtras(
+  db: PrismaClient,
+  project: ProjectDetail,
+  workItemId: string | null,
+  viewer: WorkViewer,
+  cipher: Cipher | undefined,
+  actor: Viewer | undefined,
+): Promise<Pick<ProjectView, "block" | "pinned" | "status" | "park">> {
+  const setIds = [
+    ...new Set([
+      ...project.strip.stages.flatMap((s) => (s.setId ? [s.setId] : [])),
+      ...project.sets.flatMap((r) => (r.kind === "set" ? [r.id] : [])),
+    ]),
+  ];
+  const [block, pinned, status, item] = await Promise.all([
+    workItemId ? blockView(db, workItemId, viewer) : null,
+    workItemId ? pinsFor(db, { workItemId, viewer }) : [],
+    statusDocsFor(db, { workItemId, setIds, viewer }),
+    workItemId
+      ? db.workItem.findUnique({ where: { id: workItemId }, select: { workState: true, workStateReason: true } })
+      : null,
+  ]);
+  const state = asWorkHold(item?.workState);
+  const park: ProjectView["park"] = workItemId
+    ? {
+        workItemId,
+        state,
+        reason: state ? await parkReason(db, cipher, workItemId, item?.workStateReason ?? null) : null,
+        canChange: await canChangeIssueWork(db, workItemId, viewer, state !== null, actor),
+        canComplete: false,
+      }
+    : null;
+  // The project's wrap-up (#721 R6-1): offered whatever is still open in it; it stops the runs still going.
+  // Never on a project that has already ended (#721 R7-1): offered while its strip is open, an agent works on it, or
+  // anything linked to the issue (a lone document too) still waits on someone.
+  if (
+    park &&
+    state === null &&
+    park.canChange &&
+    (projectOpen(project) || (await completionBlockers(db, setIds, { workItemId })) > 0)
+  )
+    park.canComplete = true;
+  return { block, pinned, status, park };
+}
+
+/**
+ * The issue's park reason as a viewer reads it: redacted again, on every read, against the agent of every set and
+ * document live-linked to the issue now (it was redacted only against those linked when it was written). No cipher,
+ * no reason.
+ */
+async function parkReason(
+  db: PrismaClient,
+  cipher: Cipher | undefined,
+  workItemId: string,
+  stored: string | null,
+): Promise<string | null> {
+  if (stored === null || !cipher) return null;
+  const [reason] = await redactReasons(db, cipher, [{ text: stored, agentIds: await issueAgentIds(db, workItemId) }]);
+  return reason;
 }
 
 async function blockView(db: PrismaClient, workItemId: string, viewer: WorkViewer): Promise<BlockView | null> {

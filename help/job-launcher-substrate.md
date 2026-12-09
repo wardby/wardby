@@ -17,6 +17,7 @@ tags:
     startCommand,
   ]
 appliesTo: ">=0.9.15"
+group: Coding runs
 ---
 
 # Run coding agents on Substrate (experimental)

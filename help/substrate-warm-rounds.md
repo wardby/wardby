@@ -5,6 +5,7 @@ summary: SUBSTRATE_WARM_ROUNDS keeps a succeeded coding round's Substrate actors
 audience: operator
 tags: [substrate, dependency cache, reused_workspace, warm rounds, resume round, continuePriorRun, SuspendActor]
 appliesTo: ">=0.9.15"
+group: Coding runs
 ---
 
 # Warm rounds on Substrate

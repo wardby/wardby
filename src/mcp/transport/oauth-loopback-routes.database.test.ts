@@ -403,3 +403,8 @@ describe.skipIf(!process.env.DATABASE_URL).each(["http", "stdio"] as const)(
     }
   },
 );
+
+// The shared client outlives both transport passes above; close it once at the end of the file.
+afterAll(async () => {
+  await db.$disconnect();
+});

@@ -21,6 +21,7 @@ tags:
     diagram error,
   ]
 appliesTo: ">=0.12.0"
+group: Documents and review
 ---
 
 # Diagrams in documents

@@ -5,6 +5,7 @@ summary: A procedure an MCP assistant follows to build a custom coding worker im
 audience: operator
 tags: [worker-image, custom-image, workerImageRef, toolchain, other-language, go, java, rust, ruby, codex, substrate]
 appliesTo: ">=0.5.3"
+group: Coding runs
 ---
 
 # Build a custom worker image for another language

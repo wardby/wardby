@@ -7,6 +7,7 @@
  */
 import "./styles.css";
 import "./work.css";
+import { accountMenu } from "./account-menu.js";
 import { append, clear, h } from "./dom.js";
 import { coalesce, HiddenStopper, LiveConnection, type LiveState } from "./live.js";
 import { workFaviconHref } from "../favicon.js";
@@ -38,7 +39,7 @@ function routeOf(loc: Location): Route {
   return {
     kind: "index",
     tab: q.get("tab"),
-    query: { q: param("q", 200), agent: param("agent", 64), repo: param("repo", 200) },
+    query: { q: param("q", 200), agent: param("agent", 64), repo: param("repo", 200), label: param("label", 60) },
   };
 }
 
@@ -62,30 +63,37 @@ function main(): void {
   // ---- the shell ----
   const crumbs = h("nav", { class: "crumbs", aria: { label: "Breadcrumbs" } });
   const liveState = h("span", { class: "live-state", role: "status" });
-  const who = h("span", { class: "who-am-i" }, `Signed in as ${boot.viewer.name ?? "member"}`);
-  const signOut = h(
-    "button",
-    {
-      type: "button",
-      onClick: () => {
+  // Who is signed in, and Sign out, in the account menu (account-menu.ts), as on the document pages.
+  const account = h(
+    "span",
+    { class: "account" },
+    accountMenu({
+      name: boot.viewer.name ?? "member",
+      guest: false,
+      onSignOut: () => {
         api
           .logout()
           .catch(() => undefined)
           .finally(() => location.reload());
       },
-    },
-    "Sign out",
+    }),
   );
   const main = h("main", { class: "work-main" });
   clear(root);
-  append(
-    root,
-    h("div", { class: "work-page" }, h("header", { class: "topbar" }, crumbs, liveState, who, signOut), main),
-  );
+  append(root, h("div", { class: "work-page" }, h("header", { class: "topbar" }, crumbs, liveState, account), main));
 
   let route = routeOf(location);
   const nav: WorkNav = {
     go: (href) => {
+      // Only the index and project views are this page's: a document's own page (a row's or a section's title,
+      // Open <stage>) is another page, loaded as a plain link would.
+      if (new URL(href, location.href).pathname !== "/d/") {
+        // As for an in-page move: the entry and page being left keep where they were, for Back.
+        markEntry();
+        save();
+        location.assign(href);
+        return;
+      }
       // The entry and page being left keep where they were, for Back and the next arrival.
       markEntry();
       save();

@@ -156,6 +156,59 @@ describe.skipIf(!process.env.DATABASE_URL)("plan settings (PostgreSQL)", () => {
     expect(accepted.isError).toBeFalsy();
   });
 
+  it("report mode (review none): saved and returned without reviewers; reviewers, an approver, a build or pin on a plan refused", async () => {
+    const target = await codingAgent(owner.id);
+    const builder = await codingAgent(owner.id, { buildFromPlan: true });
+    const mcp = await connect(owner);
+    const refusals: [Record<string, unknown>, RegExp][] = [
+      [{ store: "wardby", review: "none", reviewers: [owner.id] }, /plan_settings_invalid: .*no reviewers/],
+      [{ store: "wardby", review: "none", finalApproverId: owner.id }, /plan_settings_invalid: .*no finalApproverId/],
+      [
+        { store: "wardby", review: "none", onApproved: "build", builderAgentId: builder.id },
+        /plan_settings_invalid: .*builder/,
+      ],
+      [{ store: "wardby", pin: true }, /plan_settings_invalid: pin applies only/],
+    ];
+    for (const [planDocument, message] of refusals) {
+      const refused = await mcp.call("update_agent", { id: target.id, codingProfile: { planDocument } });
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0].text).toMatch(message);
+    }
+    const saved = await mcp.call("update_agent", {
+      id: target.id,
+      codingProfile: { planDocument: { store: "wardby", review: "none", pin: true } },
+    });
+    expect(saved.isError).toBeFalsy();
+    const row = await db.codingAgentProfile.findUnique({ where: { agentId: target.id } });
+    expect(row?.planDocument).toMatchObject({ store: "wardby", review: "none", pin: true });
+    expect(row?.planDocument).not.toHaveProperty("reviewers");
+    const got = await mcp.call("get_agent", { id: target.id });
+    expect(got.content[0].text).toContain('"review":"none"');
+    const admin = await connect(owner, true);
+    const created = await admin.call("create_agent", {
+      name: `plan-settings-${randomUUID()}`,
+      systemPrompt: "x",
+      model: "gpt-5.6-luna",
+      budgetUsd: 1,
+      kind: "coding",
+      codingProfile: { repository: "o/r", planDocument: { store: "wardby", review: "none" } },
+      repositoryAdminOverride: true,
+    });
+    await admin.close();
+    expect(created.isError, created.content[0].text).toBeFalsy();
+    // The default is unchanged: a planner without review is reviewed, its reviewers defaulting to the owner.
+    const plain = await mcp.call("update_agent", {
+      id: target.id,
+      codingProfile: { planDocument: { store: "wardby" } },
+    });
+    await mcp.close();
+    expect(plain.isError).toBeFalsy();
+    const after = await db.codingAgentProfile.findUnique({ where: { agentId: target.id } });
+    expect(after?.planDocument).toMatchObject({ review: "required", reviewers: [owner.id] });
+    const createdId = /"id":\s*"([^"]+)"/.exec(created.content[0].text)?.[1];
+    if (createdId) agentIds.push(createdId);
+  });
+
   it("checks reviewers on create_agent: only the creator passes", async () => {
     const mcp = await connect(owner);
     const refused = await mcp.call("create_agent", {
@@ -266,7 +319,8 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
 
   it("create_agent on a native agent stores the defaults and get_agent shows them", async () => {
     const mcp = await connect(owner);
-    const created = await mcp.call("create_agent", {
+    const admin = await connect(owner, true);
+    const created = await admin.call("create_agent", {
       name: `dt-${randomUUID()}`,
       systemPrompt: "x",
       model: "gpt-5.6-luna",
@@ -369,12 +423,94 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
     expect((await db.agent.findUnique({ where: { id: writer.id } }))?.reviewRouterId).toBeNull();
   });
 
+  it("waitingThresholdDays is set from 1 to 60, shown, and cleared with null", async () => {
+    const router = await agent(owner.id, { description: "routes" });
+    const mcp = await connect(owner);
+    const set = await mcp.call("update_agent", {
+      id: router.id,
+      router: true,
+      documentTools: { access: "read" },
+      waitingThresholdDays: 3,
+    });
+    expect(set.isError).toBeFalsy();
+    expect(JSON.parse((await mcp.call("get_agent", { id: router.id })).content[0].text).waitingThresholdDays).toBe(3);
+    for (const bad of [0, 61, 1.5]) {
+      const refused = await mcp.call("update_agent", { id: router.id, waitingThresholdDays: bad });
+      expect(refused.isError).toBe(true);
+    }
+    const cleared = await mcp.call("update_agent", { id: router.id, waitingThresholdDays: null });
+    await mcp.close();
+    expect(cleared.isError).toBeFalsy();
+    expect((await db.agent.findUnique({ where: { id: router.id } }))?.waitingThresholdDays).toBeNull();
+  });
+
+  it("loopLabels are set, shown, trimmed, refused with a rule, and cleared with null", async () => {
+    const router = await agent(owner.id, { description: "routes" });
+    const mcp = await connect(owner);
+    const labels = [
+      { name: " QA: Fail ", superState: "closed", outcome: "finished" },
+      { name: "Working", superState: "working" },
+    ];
+    const set = await mcp.call("update_agent", {
+      id: router.id,
+      router: true,
+      documentTools: { access: "read" },
+      loopLabels: labels,
+    });
+    expect(set.isError).toBeFalsy();
+    expect((await db.agent.findUnique({ where: { id: router.id } }))?.loopLabels).toEqual([
+      { name: "QA: Fail", superState: "closed", outcome: "finished" },
+      { name: "Working", superState: "working", outcome: null },
+    ]);
+    expect(JSON.parse((await mcp.call("get_agent", { id: router.id })).content[0].text).loopLabels).toHaveLength(2);
+    const bad: [unknown[], string][] = [
+      [[{ name: "A", superState: "closed" }], "outcome is required"],
+      [[{ name: "A", superState: "archived" }], "superState"],
+      [
+        [
+          { name: "A", superState: "working" },
+          { name: "a", superState: "waiting" },
+        ],
+        "unique",
+      ],
+      [[{ name: "x".repeat(61), superState: "working" }], "1 to 60"],
+      [Array.from({ length: 101 }, (_, i) => ({ name: `L${i}`, superState: "working" })), "at most 100"],
+    ];
+    for (const [value, rule] of bad) {
+      const refused = await mcp.call("update_agent", { id: router.id, loopLabels: value });
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0].text).toContain("loop_labels_invalid");
+      expect(refused.content[0].text).toContain(rule);
+    }
+    const admin = await connect(owner, true);
+    const created = await admin.call("create_agent", {
+      name: `lbl-${randomUUID()}`,
+      systemPrompt: "p",
+      model: "gpt-5.6-luna",
+      budgetUsd: 1,
+      loopLabels: [{ name: "A", superState: "waiting" }],
+    });
+    const cleared = await mcp.call("update_agent", { id: router.id, loopLabels: null });
+    await mcp.close();
+    expect(created.isError).toBeFalsy();
+    const made = JSON.parse(created.content[0].text);
+    agentIds.push(made.id);
+    expect(made.loopLabels).toEqual([{ name: "A", superState: "waiting", outcome: null }]);
+    expect(cleared.isError).toBeFalsy();
+    expect((await db.agent.findUnique({ where: { id: router.id } }))?.loopLabels).toBeNull();
+  });
+
   it("router settings are owner-only: a write grantee gets 403 for each, the owner succeeds", async () => {
     const target = await agent(owner.id, { description: "d" });
     const router = await agent(owner.id, { router: true, description: "routes" });
     await grant(target.id, stranger.id, "write");
     const guest = await connect(stranger);
-    for (const change of [{ router: false }, { reviewRouter: router.id }, { maxStartsPerDecision: 5 }]) {
+    for (const change of [
+      { router: false },
+      { reviewRouter: router.id },
+      { maxStartsPerDecision: 5 },
+      { waitingThresholdDays: 3 },
+    ]) {
       const result = await guest.call("update_agent", { id: target.id, ...change });
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toMatch(/only its owner can change/);
@@ -386,6 +522,131 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
     const ok = await mcp.call("update_agent", { id: target.id, maxStartsPerDecision: 5, reviewRouter: router.id });
     await mcp.close();
     expect(ok.isError).toBeFalsy();
+  });
+
+  it("loop rules (#721 §11): owner only, versioned with the author, refused with a rule", async () => {
+    const router = await agent(owner.id, { router: true, description: "routes" });
+    const rules = [{ level: 1, minCalls: 5, minAgreement: 0.8, maxSeriousMisses: 0, windowDays: 30 }];
+    await grant(router.id, stranger.id, "write");
+    const guest = await connect(stranger);
+    for (const change of [
+      { levelRules: rules },
+      { gateKinds: { design: { floor: 1 } } },
+      { spotCheckRates: { "1": 1 } },
+    ]) {
+      const result = await guest.call("update_agent", { id: router.id, ...change });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toMatch(/only its owner can change/);
+    }
+    await guest.close();
+    const mcp = await connect(owner);
+    const ok = await mcp.call("update_agent", {
+      id: router.id,
+      documentTools: { access: "read" },
+      levelRules: rules,
+      gateKinds: { design: { floor: 2, closeRequires: ["no_run_failed"] } },
+      spotCheckRates: { "2": 0.5 },
+    });
+    expect(ok.isError).toBeFalsy();
+    const refused = await mcp.call("update_agent", { id: router.id, levelRules: [{ ...rules[0], minAgreement: 1.5 }] });
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toContain("level_rules_invalid: minAgreement must be from 0 to 1");
+    const cleared = await mcp.call("update_agent", { id: router.id, spotCheckRates: null });
+    await mcp.close();
+    expect(cleared.isError).toBeFalsy();
+    const stored = await db.agent.findUniqueOrThrow({ where: { id: router.id } });
+    expect(stored.levelRules).toEqual(rules);
+    expect(stored.gateKinds).toEqual({ design: { floor: 2, closeRequires: ["no_run_failed"] } });
+    expect(stored.spotCheckRates).toBeNull();
+    const versions = await db.loopRulesVersion.findMany({
+      where: { routerAgentId: router.id },
+      orderBy: { number: "asc" },
+    });
+    expect(versions.map((v) => [v.number, v.createdById, v.via])).toEqual([
+      [1, owner.id, "update"],
+      [2, owner.id, "update"],
+    ]);
+    expect(versions[0].spotCheckRates).toEqual({ "2": 0.5 });
+  });
+
+  it("loopStages (#721): owner only, versioned, shown by get_agent, refused with a rule, cleared with null", async () => {
+    const router = await agent(owner.id, { router: true, description: "routes" });
+    await grant(router.id, stranger.id, "write");
+    const guest = await connect(stranger);
+    const denied = await guest.call("update_agent", { id: router.id, loopStages: ["Epic"] });
+    await guest.close();
+    expect(denied.isError).toBe(true);
+    expect(denied.content[0].text).toMatch(/only its owner can change/);
+    const mcp = await connect(owner);
+    try {
+      const ok = await mcp.call("update_agent", {
+        id: router.id,
+        documentTools: { access: "read" },
+        loopStages: ["Epic", " Design ", "QA"],
+      });
+      expect(ok.isError).toBeFalsy();
+      const got = JSON.parse((await mcp.call("get_agent", { id: router.id })).content[0].text);
+      expect(got.loopStages).toEqual(["Epic", "Design", "QA"]);
+      const refused = await mcp.call("update_agent", { id: router.id, loopStages: ["QA", "qa"] });
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0].text).toContain("loop_stages_invalid: stage labels must be unique, ignoring case");
+      const long = await mcp.call("update_agent", { id: router.id, loopStages: ["x".repeat(41)] });
+      expect(long.content[0].text).toContain("loop_stages_invalid: each stage label must be 1 to 40 printable");
+      const cleared = await mcp.call("update_agent", { id: router.id, loopStages: null });
+      expect(cleared.isError).toBeFalsy();
+      expect((await db.agent.findUniqueOrThrow({ where: { id: router.id } })).loopStages).toBeNull();
+      const versions = await db.loopRulesVersion.findMany({
+        where: { routerAgentId: router.id },
+        orderBy: { number: "asc" },
+      });
+      expect(versions.map((v) => [v.createdById, v.loopStages])).toEqual([
+        [owner.id, ["Epic", "Design", "QA"]],
+        [owner.id, null],
+      ]);
+    } finally {
+      await mcp.close();
+      await db.loopRulesVersion.deleteMany({ where: { routerAgentId: router.id } });
+    }
+  });
+
+  it("loop rules saved through update_agent refresh the router's level memory", async () => {
+    const router = await agent(owner.id, {
+      router: true,
+      description: "routes",
+      memoryEnabled: true,
+      documentTools: { access: "read" },
+    });
+    const judge = await agent(owner.id);
+    const doc = await db.document.create({ data: { ownerId: owner.id, title: "Gate doc" } });
+    try {
+      await db.gateRecommendation.create({
+        data: {
+          documentId: doc.id,
+          versionNumber: 1,
+          agentId: judge.id,
+          runId: `run-${randomUUID()}`,
+          routerAgentId: router.id,
+          gateKind: "design",
+          verdict: "accept",
+        },
+      });
+      const mcp = await connect(owner);
+      const ok = await mcp.call("update_agent", {
+        id: router.id,
+        levelRules: [{ level: 1, minCalls: 1, minAgreement: 0.5, maxSeriousMisses: 0, windowDays: 30 }],
+        gateKinds: { design: {} },
+      });
+      await mcp.close();
+      expect(ok.isError).toBeFalsy();
+      const entry = await db.agentMemory.findFirst({
+        where: { agentId: router.id, key: `wardby/level/${judge.name}/design` },
+      });
+      expect(entry).not.toBeNull();
+    } finally {
+      await db.agentMemory.deleteMany({ where: { agentId: router.id } });
+      await db.loopRulesVersion.deleteMany({ where: { routerAgentId: router.id } });
+      await db.document.deleteMany({ where: { id: doc.id } });
+    }
   });
 
   it("router: true is refused on a coding agent and on a native agent without documentTools", async () => {

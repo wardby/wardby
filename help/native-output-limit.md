@@ -5,6 +5,7 @@ summary: Each native model reply has an output limit (16,000 tokens for Claude b
 audience: operator
 tags: [agents, native, maxOutputTokens, output limit, max_tokens, length, output_capped, designs, documents]
 appliesTo: ">=0.11.0"
+group: Agents
 ---
 
 # The output limit of a native agent's reply

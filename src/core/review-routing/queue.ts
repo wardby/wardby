@@ -10,6 +10,9 @@ import { logger } from "../logger.js";
 import { combinedRouterTask } from "./task.js";
 import { routedIssue } from "./jobs.js";
 import type { StartRouter } from "./hook.js";
+import { workStateOf } from "../work/work-state.js";
+import { isWorkLevel } from "../documents/review-state.js";
+import { SETTLE_LEASED, type RoutingScope } from "./settle.js";
 
 const log = logger.child({ module: "review-routing" });
 
@@ -20,7 +23,15 @@ export const MAX_COMBINED_ACTIONS = 20;
 
 type QueueDb = Pick<
   PrismaClient,
-  "$transaction" | "reviewJob" | "$queryRaw" | "$executeRaw" | "document" | "workIssueLink"
+  | "$transaction"
+  | "reviewJob"
+  | "$queryRaw"
+  | "$executeRaw"
+  | "document"
+  | "workIssueLink"
+  | "documentSet"
+  | "workItem"
+  | "documentReviewEvent"
 >;
 
 /** Whether the work (by its set or document id) has a router run starting or running, or actions already waiting. */
@@ -40,23 +51,29 @@ const lockWork = (tx: Pick<PrismaClient, "$executeRaw">, key: string) =>
 
 /**
  * Reserves the work's router slot for `jobId` ("start": its outcome becomes "starting"), or queues the job with its
- * task and grants ("queued") when the work is busy.
+ * task and grants ("queued") when the work is busy. Only a job not yet decided (no outcome) or a settled verdict the
+ * leader leased (settle.ts) is reserved: one another path already decided (superseded meanwhile, say) is "gone", and
+ * starts nothing.
  */
 export async function reserveRouterSlot(
   db: QueueDb,
   input: { jobId: string; key: string; task: string; documentIds: string[] },
-): Promise<"start" | "queued"> {
+): Promise<"start" | "queued" | "gone"> {
   return db.$transaction(async (tx) => {
     await lockWork(tx, input.key);
+    const open = { id: input.jobId, OR: [{ outcome: null }, { outcome: SETTLE_LEASED }] };
     if (await busy(tx, input.key, input.jobId)) {
-      await tx.reviewJob.update({
-        where: { id: input.jobId },
-        data: { outcome: "queued", queuedTask: input.task, queuedDocumentIds: input.documentIds },
+      const queued = await tx.reviewJob.updateMany({
+        where: open,
+        data: { outcome: "queued", queuedTask: input.task, queuedDocumentIds: input.documentIds, settleUntil: null },
       });
-      return "queued";
+      return queued.count === 1 ? "queued" : "gone";
     }
-    await tx.reviewJob.update({ where: { id: input.jobId }, data: { outcome: "starting" } });
-    return "start";
+    const reserved = await tx.reviewJob.updateMany({
+      where: open,
+      data: { outcome: "starting", settleUntil: null },
+    });
+    return reserved.count === 1 ? "start" : "gone";
   });
 }
 
@@ -103,12 +120,16 @@ export async function settleStaleStartingJobs(db: QueueDb): Promise<number> {
  * scheduler leader's tick), after settling stale reservations. Returns the number of router runs started. Never
  * throws.
  */
-export async function drainQueuedReviewJobs(db: QueueDb, startRouter: StartRouter): Promise<number> {
+export async function drainQueuedReviewJobs(
+  db: QueueDb,
+  startRouter: StartRouter,
+  scope?: RoutingScope,
+): Promise<number> {
   let started = 0;
   try {
     await settleStaleStartingJobs(db);
     const queued = await db.reviewJob.findMany({
-      where: { outcome: "queued" },
+      where: { outcome: "queued", ...(scope ? { routerAgentId: { in: [...scope.routerAgentIds] } } : {}) },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: { setId: true, documentId: true },
       take: 500,
@@ -138,10 +159,32 @@ async function drainWork(db: QueueDb, key: string, startRouter: StartRouter): Pr
         queuedDocumentIds: true,
         setId: true,
         documentId: true,
+        reviewEventId: true,
       },
     });
     if (jobs.length === 0) return null;
-    const [lead] = jobs;
+    // A park, stop or reopen is never combined with other actions: the router hears it on its own, and what the
+    // parked work's other actions would start is refused (#721), so a queued action never rides in on the park.
+    const events = await tx.documentReviewEvent.findMany({
+      where: { id: { in: jobs.map((j) => j.reviewEventId) } },
+      select: { id: true, kind: true },
+    });
+    const kindOf = new Map(events.map((e) => [e.id, e.kind]));
+    const workLevelJob = (j: { reviewEventId: string }) => isWorkLevel(kindOf.get(j.reviewEventId) ?? "");
+    let eligible = jobs;
+    if (await workStateOf(tx, { setId: key })) {
+      const told = jobs.filter((j) => ["parked", "stopped"].includes(kindOf.get(j.reviewEventId) ?? ""));
+      const refused = jobs.filter((j) => !told.includes(j));
+      if (refused.length > 0) {
+        await tx.reviewJob.updateMany({
+          where: { id: { in: refused.map((j) => j.id) } },
+          data: { outcome: "work_parked" },
+        });
+      }
+      if (told.length === 0) return null;
+      eligible = told;
+    }
+    const [lead] = eligible;
     // Checked as a new action would be, the lead aside: another router run, or a reservation, waits for its end.
     const others = await tx.$queryRaw<{ one: number }[]>`
       SELECT 1 AS one FROM "ReviewJob" j LEFT JOIN "Run" r ON r."id" = j."routerRunId"
@@ -151,7 +194,9 @@ async function drainWork(db: QueueDb, key: string, startRouter: StartRouter): Pr
       LIMIT 1`;
     if (others.length > 0) return null;
     // One router: queued jobs for another router (the set's router changed) wait for their own run.
-    const same = jobs.filter((j) => j.routerAgentId === lead.routerAgentId);
+    const same = eligible.filter(
+      (j) => j.routerAgentId === lead.routerAgentId && workLevelJob(j) === workLevelJob(lead),
+    );
     await tx.reviewJob.update({ where: { id: lead.id }, data: { outcome: "starting" } });
     if (same.length > 1) {
       await tx.reviewJob.updateMany({

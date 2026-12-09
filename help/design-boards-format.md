@@ -26,6 +26,7 @@ tags:
     create_document,
   ]
 appliesTo: ">=0.10.0"
+group: Documents and review
 ---
 
 # Design board format v1

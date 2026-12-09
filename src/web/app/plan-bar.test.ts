@@ -23,6 +23,64 @@ const doc = (path: string, reviewState: string, removed = false): PlanSetPayload
 });
 
 describe("renderPlanBar", () => {
+  it("on a phone the set is one line, its count and where you are; a tap opens the whole list (#721 c5)", () => {
+    const host = document.createElement("nav");
+    const plan = {
+      kind: "options" as const,
+      name: "saved card reminders · Directions",
+      number: 0,
+      approved: 1,
+      counted: 4,
+      documents: [{ ...doc("a.md", "approved"), path: "Direction A", current: true }, doc("b.md", "in_review")],
+    };
+    renderPlanBar(host, plan);
+    const toggle = host.querySelector<HTMLButtonElement>("button.plan-phone-toggle")!;
+    expect(toggle.textContent).toBe(
+      "saved card reminders · Directions · 1 of 4 documents approved ▸ You are on: Direction A",
+    );
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(host.classList.contains("phone-shut")).toBe(true);
+    toggle.click();
+    expect(host.classList.contains("phone-shut")).toBe(false);
+    // It stays open when the rail is drawn again.
+    renderPlanBar(host, plan);
+    expect(host.querySelector("button.plan-phone-toggle")?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("a row's colour is the state line's tone from the server, and a set a person stopped says Stopped, never an approval count (Impeccable b2, b3)", () => {
+    const host = document.createElement("nav");
+    // The server sends the state line's label and tone together (documentStateLine): the row never reads the words.
+    const stopped = { ...doc("a.md", "approved"), stateLabel: "Stopped", stateTone: "ended" as const };
+    renderPlanBar(host, {
+      kind: "options",
+      name: "directions",
+      number: 0,
+      approved: 1,
+      counted: 2,
+      workState: "stopped",
+      documents: [stopped, doc("b.md", "in_review")],
+    });
+    expect(host.querySelector(".plan-count")?.textContent).toBe("directions · Stopped");
+    // A long name is cut to two lines: its whole text is the tooltip (#721 c3).
+    expect(host.querySelector(".plan-count")?.getAttribute("title")).toBe("directions · Stopped");
+    const rows = [...host.querySelectorAll(".plan-row")];
+    expect(rows[0].querySelector(".plan-state")?.textContent).toBe("Stopped");
+    expect(rows[0].classList.contains("tone-ended")).toBe(true);
+    expect(rows[0].classList.contains("tone-approved")).toBe(false);
+    expect(rows[1].classList.contains("tone-review")).toBe(true);
+    // A set marked done reads Done.
+    renderPlanBar(host, {
+      kind: "options",
+      name: "d",
+      number: 0,
+      approved: 0,
+      counted: 1,
+      workState: "completed",
+      documents: [doc("c.md", "draft")],
+    });
+    expect(host.querySelector(".plan-count")?.textContent).toBe("d · Done");
+  });
+
   it("labels a rejected document Rejected and a removed one Removed, both struck through", () => {
     const host = document.createElement("nav");
     renderPlanBar(host, {
@@ -36,13 +94,49 @@ describe("renderPlanBar", () => {
         doc("old.md", "in_review", true),
       ],
     });
-    expect(host.querySelector(".plan-count")?.textContent).toBe("Plan 7 · 2 of 2 approved");
+    expect(host.querySelector(".plan-count")?.textContent).toBe("Plan #7 · 2 of 2 documents approved");
     const states = [...host.querySelectorAll(".plan-state")].map((s) => s.textContent);
-    expect(states).toEqual(["Approved", "Approved", "Rejected", "Removed"]);
+    expect(states).toEqual(["Done · Accepted", "Done · Accepted", "Done · Declined", "Removed"]);
     expect([...host.querySelectorAll(".plan-chips s .plan-title")].map((t) => t.textContent)).toEqual([
       "option-a/",
       "old.md",
     ]);
+  });
+
+  it("a set closed without approvals shows its outcome as its Work row does, not 0 of N approved", () => {
+    const host = document.createElement("nav");
+    const bar = (documents: ReturnType<typeof doc>[]) => {
+      renderPlanBar(host, {
+        kind: "options",
+        name: "directions",
+        number: 0,
+        approved: 0,
+        counted: documents.length,
+        documents,
+      });
+      return host.querySelector(".plan-count")?.textContent;
+    };
+    expect(bar([doc("a.md", "replaced"), doc("b.md", "replaced"), doc("c.md", "finished")])).toBe("directions · Done");
+    expect(bar([doc("brief.md", "finished")])).toBe("directions · Done");
+    expect(bar([doc("a.md", "rejected"), doc("b.md", "replaced")])).toBe("directions · Done · nothing accepted");
+    // A report keeps its own count: it is its outcome.
+    renderPlanBar(host, { number: 4, report: true, approved: 0, counted: 1, documents: [doc("plan.md", "finished")] });
+    expect(host.querySelector(".plan-count")?.textContent).toBe("Report #4 · 1 of 1 finished");
+    // Still open: the approval count, as before.
+    expect(bar([doc("a.md", "replaced"), doc("b.md", "in_review")])).toBe("directions · 0 of 2 documents approved");
+  });
+
+  it("a report says Report N and counts finished documents, not approvals", () => {
+    const host = document.createElement("nav");
+    renderPlanBar(host, {
+      number: 4,
+      report: true,
+      approved: 0,
+      counted: 2,
+      documents: [doc("plan.md", "finished"), doc("map.md", "draft"), doc("old.md", "finished", true)],
+    });
+    expect(host.querySelector(".plan-count")?.textContent).toBe("Report #4 · 1 of 2 finished");
+    expect(host.querySelector(".plan-out summary")?.textContent).toBe("Out of the report (1)");
   });
 
   it("carries the open side-panel tab in its links, set before or after rendering", () => {
@@ -182,7 +276,7 @@ describe("Pick an option", () => {
     button(host, /^Approve and reject/)!.click();
     await vi.waitFor(() => expect(host.querySelector(".plan-result")).not.toBeNull());
     expect(host.querySelector(".plan-result span")!.textContent).toBe(
-      "You chose option-a/. Rejected: option-b/ and option-c/. Still waiting: screens/.",
+      "You chose option-a/. Not chosen: option-b/ and option-c/. Still waiting: screens/.",
     );
     expect(host.querySelector(".plan-pick")).toBeNull();
     button(host, "Dismiss")!.click();
@@ -291,7 +385,9 @@ describe("the plan rail's outline", () => {
     expect(host.querySelector("a.plan-chip")!.getAttribute("href")).toBe("/d/plan.md?tab=history");
     const review = host.querySelector("a.plan-review")!;
     expect(review.getAttribute("href")).toBe("/d/plan.md?tab=review");
-    expect(review.querySelector(".plan-state")!.textContent).toBe("In review");
+    expect(review.querySelector(".plan-state")!.textContent).toBe("Waiting");
+    // A narrow rail cuts a long state with an ellipsis: its whole text is on hover (#721).
+    expect(review.querySelector(".plan-state")!.getAttribute("title")).toBe("Waiting");
   });
 });
 
@@ -390,7 +486,7 @@ describe("a native set's bar", () => {
   it("is titled by the set's name and lists each option by its label", () => {
     const host = document.createElement("nav");
     renderPlanBar(host, { ...SET, documents: [...SET.documents, opt("c", "concept-c", "rejected", true)] });
-    expect(host.querySelector(".plan-count")?.textContent).toBe("landing · 0 of 2 approved");
+    expect(host.querySelector(".plan-count")?.textContent).toBe("landing · 0 of 2 documents approved");
     expect([...host.querySelectorAll(".plan-group-head h3")].map((x) => x.textContent)).toEqual(["Concept options"]);
     expect([...host.querySelectorAll(".plan-title")].map((t) => t.textContent)).toEqual([
       "concept-a",
@@ -414,7 +510,7 @@ describe("a native set's bar", () => {
         { id: "tokens", title: "Design tokens", kind: "design", reviewState: "draft", pagePath: "/d/tokens" },
       ],
     });
-    expect(host.querySelector(".plan-count")?.textContent).toBe("landing · 0 of 2 approved");
+    expect(host.querySelector(".plan-count")?.textContent).toBe("landing · 0 of 2 documents approved");
     const inputs = [...host.querySelectorAll(".plan-group")].find(
       (g) => g.querySelector("h3")?.textContent === "Inputs",
     )!;
@@ -422,7 +518,10 @@ describe("a native set's bar", () => {
       "Feature brief",
       "Design tokens",
     ]);
-    expect([...inputs.querySelectorAll(".plan-state")].map((t) => t.textContent)).toEqual(["Approved", "Draft"]);
+    expect([...inputs.querySelectorAll(".plan-state")].map((t) => t.textContent)).toEqual([
+      "Done · Accepted",
+      "Working",
+    ]);
     expect(inputs.querySelector("a.plan-chip")?.getAttribute("href")).toBe("/d/brief");
     expect(inputs.querySelector("button")).toBeNull();
     // Opened with the set: the input's page keeps this rail.
@@ -489,7 +588,7 @@ describe("a native set's bar", () => {
     button(host, /^Approve and reject/)!.click();
     await vi.waitFor(() => expect(host.querySelector(".plan-result")).not.toBeNull());
     expect(chooser).toHaveBeenCalledWith("b", { action: "choose", versionNumber: 2, reject: ["a"] });
-    expect(host.querySelector(".plan-result span")!.textContent).toBe("You chose concept-b. Rejected: concept-a.");
+    expect(host.querySelector(".plan-result span")!.textContent).toBe("You chose concept-b. Not chosen: concept-a.");
   });
 
   it("lists a work set's own documents beside its groups of alternatives", () => {

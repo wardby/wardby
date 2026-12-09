@@ -6,13 +6,24 @@ import { setWorkflowEventSink, type WorkflowEventInput } from "./workflow-events
 import { PlanRefusedError } from "./plans/refusal.js";
 import { planRefusedReply } from "./plans/wording.js";
 
-const { txStub } = vi.hoisted(() => ({ txStub: { runIssueStatus: { create: vi.fn(async () => undefined) } } }));
+const { txStub } = vi.hoisted(() => ({
+  txStub: {
+    runIssueStatus: { create: vi.fn(async () => undefined) },
+  },
+}));
 vi.mock("./dispatch.js", () => ({
-  dispatchRun: vi.fn(async (opts: { agentId: string; afterPersist?: (tx: unknown, run: unknown) => Promise<void> }) => {
-    const run = { id: `run-${opts.agentId}` };
-    await opts.afterPersist?.(txStub, run);
-    return { run };
-  }),
+  dispatchRun: vi.fn(
+    async (opts: {
+      agentId: string;
+      beforePersist?: (tx: unknown, agent: unknown) => Promise<boolean>;
+      afterPersist?: (tx: unknown, run: unknown) => Promise<void>;
+    }) => {
+      if (opts.beforePersist && !(await opts.beforePersist(txStub, {}))) return null;
+      const run = { id: `run-${opts.agentId}` };
+      await opts.afterPersist?.(txStub, run);
+      return { run };
+    },
+  ),
 }));
 import { dispatchRun } from "./dispatch.js";
 vi.mock("./related-pull-requests.js", async (orig) => ({
@@ -122,6 +133,17 @@ describe("routeIssueEvent", () => {
       markdown: expect.stringContaining("`plan_not_approved`"),
     });
     expect(vi.mocked(tracker.comment).mock.calls[0][1].markdown).not.toContain("secret values");
+  });
+
+  it("skips a run refused on a parked or stopped issue (work_parked) without a comment or a status row", async () => {
+    const { deps, tracker } = setup([{ triggers: ["created"] }]);
+    vi.mocked(dispatchRun).mockRejectedValueOnce(new Error("work_parked", { cause: "parked" }));
+    const r = await routeIssueEvent(event({}), deps);
+    expect(vi.mocked(dispatchRun)).toHaveBeenCalledTimes(1);
+    expect(r.runIds).toEqual([]);
+    expect(r.followUps).toEqual([]);
+    expect(txStub.runIssueStatus.create).not.toHaveBeenCalled();
+    expect(tracker.comment).not.toHaveBeenCalled();
   });
 
   it("dispatches a created trigger with the subject as untrusted context", async () => {

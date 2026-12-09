@@ -17,6 +17,8 @@ export interface HelpPage {
   audience: HelpAudience;
   tags: string[];
   appliesTo: string;
+  /** The help index's group for this article (optional `group` frontmatter, one of HELP_GROUPS); "Other" when absent. */
+  group?: string;
   sourcePath: string;
   markdown: string;
   plainText: string;
@@ -34,14 +36,32 @@ interface ParsedPage {
 }
 
 const REQUIRED_FIELDS = ["id", "title", "summary", "audience", "tags", "appliesTo"] as const;
-const ALLOWED_FIELDS = new Set<string>(REQUIRED_FIELDS);
+/**
+ * The help index's groups, in the order it lists them (#721 step B). Every article outside errors/ names one in its
+ * `group` field (a lint test holds it); one that does not is listed under "Other".
+ */
+export const HELP_GROUPS = [
+  "Getting started",
+  "Documents and review",
+  "Work and projects",
+  "Agents",
+  "Coding runs",
+  "Tools and integrations",
+  "Security and access",
+  "Deploy and operate",
+  "Troubleshooting",
+] as const;
+
+/** Optional: `group`, the heading the help index lists the article under (one of HELP_GROUPS). */
+const ALLOWED_FIELDS = new Set<string>([...REQUIRED_FIELDS, "group"]);
 const MARKDOWN_LINK = /!?\[[^\]]*\]\(([^)\s]+)(?:\s+[^)]*)?\)/g;
 
 function failure(sourcePath: string, message: string): Error {
   return new Error(`Invalid help page ${sourcePath}: ${message}`);
 }
 
-function slugify(value: string): string {
+/** A heading's anchor: the id help links use (`article.md#slug`), and the web page's heading id. */
+export function slugify(value: string): string {
   return value
     .trim()
     .toLowerCase()
@@ -144,6 +164,7 @@ function parsePage(root: string, filePath: string, markdown: string): ParsedPage
       audience,
       tags: parseTags(sourcePath, fields.get("tags")!),
       appliesTo: parseAppliesTo(sourcePath, fields.get("appliesTo")!),
+      ...(fields.get("group") ? { group: fields.get("group")!.replace(/^"(.*)"$/, "$1") } : {}),
       sourcePath,
       markdown: body,
       plainText: plainText(body),

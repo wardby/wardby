@@ -144,6 +144,12 @@ function fakeDb(
       },
     },
     workItem: {
+      // The parked-issue check (#721): an item's workState, null when never set.
+      findUnique: async ({ where }: any) => {
+        const { provider, key } = where.provider_key;
+        const row = workItems.get(`wi_${provider}_${key}`);
+        return row ? { workState: row.workState ?? null } : null;
+      },
       upsert: async ({ where, create, update }: any) => {
         const { provider, key } = where.provider_key;
         const exists = workItems.has(`wi_${provider}_${key}`);

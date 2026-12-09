@@ -5,6 +5,7 @@ summary: Link a read-only review agent to a repository for pull-request checks a
 audience: operator
 tags: [github, code-review, draft, reviewDrafts, reviewOnPush, review-on-push, reviewOnOpen, review-on-open, review-on-request, mention-only, no-automatic-review, manual-review, skip-push-review, skipped-review, budget-stopped-draft, continue-draft, follow-up, pull-requests, webhooks, ci, checks, waitForCi, markReadyWhenPassing, repo_issue_read, issues, mentions, code-spans, contributor, acceptance-criteria, jira, large-pull-request, truncated, patchCursor, unread_files]
 appliesTo: >=0.2.1
+group: Coding runs
 ---
 
 # Run GitHub code-review agents

@@ -10,6 +10,17 @@ import { requireAgentAccess } from "../auth/access.js";
 import { textResult } from "./text-result.js";
 import { SecretInValueError, SecretCheckUnavailableError } from "../../core/secret-guard.js";
 import { McpError } from "../errors.js";
+import { isReservedMemoryKey, RESERVED_MEMORY_PREFIX } from "../../core/memory-tools.js";
+
+/** Wardby's own entries (#721 §11): nobody sets or deletes them through a tool. */
+function refuseReserved(key: string): void {
+  if (isReservedMemoryKey(key)) {
+    throw new McpError(
+      400,
+      `memory_key_reserved: keys starting with "${RESERVED_MEMORY_PREFIX}" are written by Wardby only.`,
+    );
+  }
+}
 
 export function registerMemoryTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
@@ -52,6 +63,7 @@ export function registerMemoryTools(mcp: WardbyMcpServer): void {
     },
     handler: async (args: { agentId: string; key: string; content: string }, ctx) => {
       await requireAgentAccess(ctx, args.agentId, "owner");
+      refuseReserved(args.key);
       try {
         await ctx.providers.memory.set(args.agentId, args.key, args.content);
       } catch (err) {
@@ -74,6 +86,7 @@ export function registerMemoryTools(mcp: WardbyMcpServer): void {
     },
     handler: async (args: { agentId: string; key: string }, ctx) => {
       await requireAgentAccess(ctx, args.agentId, "owner");
+      refuseReserved(args.key);
       await ctx.providers.memory.delete(args.agentId, args.key);
       return textResult({ ok: true });
     },

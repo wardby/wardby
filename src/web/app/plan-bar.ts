@@ -1,29 +1,63 @@
 /**
- * The plan bar under the review banner (spec §5b): "Plan 12 · 2 of 3 approved", then one chip per
+ * The plan bar under the review banner (spec §5b): "Plan 12 · 2 of 3 documents approved", then one chip per
  * document of the set the viewer can read, each a link to that document's page. The current page's
  * chip is marked; removed documents come last, struck through. Titles are set as text (dom.ts h()).
  * The chips carry the side-panel tab open on this page (`?tab=`), so moving between a plan's documents
  * keeps the reviewer on Review (or whichever tab they were on); the next page opens it if it has it.
- * A native option set (`kind: "options"`) shows in the same bar: "<set name> · 1 of 2 approved", one chip per
+ * A native option set (`kind: "options"`) shows in the same bar: "<set name> · 1 of 2 documents approved", one chip per
  * option by its label, all of them one set of alternatives to pick between. Under the set's documents, "Inputs"
  * lists what they link to outside the set (set-inputs.ts), uncounted. An input opens with `?set=<id>`, and its page
  * shows this rail read-only (`asInput`), the input marked under Inputs.
  */
-import type { PlanSetPayload } from "../../core/plans/page-payload.js";
+import { draftPartOfText } from "../../core/documents/draft-part-of.js";
+import { planNoun, type PlanSetPayload } from "../../core/plans/page-payload.js";
 import { append, clear, h } from "./dom.js";
 import {
   alternativeSets,
   choiceResult,
   chooseCandidates,
   optionSetWords,
-  STATE_LABEL,
+  docStateText,
   type SetKind,
 } from "./review-model.js";
-import { errorMessage, type ReviewAction, type ReviewState } from "./api.js";
+import { errorMessage, type ReviewAction } from "./api.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon } from "./icons.js";
+import { detailBadge } from "./detail-badge.js";
+import {
+  documentsApprovedText,
+  isReviewState,
+  stateBadgeDetail,
+  WORK_STATE_LABELS,
+} from "../../core/documents/review-state.js";
+import { optionGroup } from "../../core/documents/option-family.js";
+import { setState, stateTone } from "../../core/work/state.js";
 
-const stateLabel = (s: string) => STATE_LABEL[s as ReviewState] ?? s;
+/**
+ * A set's outcome once it has one, as its Work row reads it (core setState's summary): "Done", "Done · chose b", "Done ·
+ * nothing accepted" (#721 R7-7: one word, no count once ended). Null while open.
+ */
+export function outcomeText(
+  docs: readonly { id: string; title: string; kind: "document" | "design"; reviewState: string; option?: string }[],
+): string | null {
+  const state = setState(
+    docs.map((d) => ({
+      id: d.id,
+      title: d.title,
+      kind: d.kind,
+      state: isReviewState(d.reviewState) ? d.reviewState : "draft",
+      option: d.option ?? null,
+      version: 0,
+      updatedAt: new Date(0),
+      readable: true,
+      statusPage: false,
+    })),
+    optionGroup,
+  );
+  return state.done ? state.summary : null;
+}
+
+const stateLabel = docStateText;
 
 /** The plan each bar last rendered, for the Review tab's "Choose this option" checklist. */
 const shown = new WeakMap<HTMLElement, PlanSetPayload | undefined>();
@@ -117,7 +151,7 @@ function pickPanel(
         { class: "rv-pick" },
         radio,
         h("span", {}, d.path),
-        h("span", { class: "muted" }, ` · ${stateLabel(d.reviewState)}`),
+        h("span", { class: "muted" }, ` · ${stateLabel(d.reviewState, d)}`),
       ),
     );
   }
@@ -209,6 +243,9 @@ export function planKindOf(host: HTMLElement): SetKind {
   return kindOf(shown.get(host));
 }
 
+/** Rails a person opened on a phone (#721 c5): kept open across redraws. */
+const phoneOpen = new WeakSet<HTMLElement>();
+
 /** Renders the bar into `host`, or hides it when the document is not in a plan set. */
 export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefined): void {
   clear(host);
@@ -234,7 +271,13 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
       // An option set's chip names the option by its label (the title when it has none, api.ts).
       h("span", { class: "plan-title" }, kind === "options" ? d.path : d.title),
     );
-    const stateText = d.removed ? (d.reviewState === "rejected" ? "Rejected" : "Removed") : stateLabel(d.reviewState);
+    const stateText = d.removed
+      ? d.reviewState === "rejected"
+        ? stateLabel("rejected")
+        : "Removed"
+      : d.partOf && d.reviewState === "draft" && !d.stateLabel
+        ? draftPartOfText(d.partOf)
+        : stateLabel(d.reviewState, d);
     const state = h(
       d.pagePath ? "a" : "span",
       {
@@ -242,10 +285,18 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
         attrs: d.pagePath ? { href: withTab(d.pagePath, "review") } : {},
         title: d.pagePath ? `Review of ${d.path}` : "",
       },
-      h("span", { class: "plan-state" }, stateText),
+      (() => {
+        const detail = !d.removed && isReviewState(d.reviewState) ? stateBadgeDetail(d.reviewState, null) : null;
+        const badge = detailBadge("plan-state", stateText, detail);
+        // A narrow rail cuts a long state (styles.css): its whole text on hover (#721).
+        if (!detail) badge.title = stateText;
+        return badge;
+      })(),
       d.pagePath ? h("span", { class: "plan-more", aria: { hidden: "true" } }, "›") : null,
     );
-    const body = h("div", { class: `plan-row state-${d.reviewState}${d.current ? " current" : ""}` }, link, state);
+    // The colour is the state line's own (#721 R15 SC3), never read from the words: "Stopped" is never green.
+    const tone = d.removed ? "ended" : (d.stateTone ?? stateTone(d.reviewState));
+    const body = h("div", { class: `plan-row tone-${tone}${d.current ? " current" : ""}` }, link, state);
     return h("li", {}, d.removed ? h("s", {}, body) : body);
   };
   // The plan as an outline: plan.md, the alternatives (when the plan offers some), the other documents, and
@@ -271,10 +322,42 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
           title ? h("div", { class: "plan-group-head" }, h("h3", {}, title), extra ?? null) : null,
           h("ul", { class: "plan-chips" }, ...docs.map(row)),
         );
-  const name = kind === "options" ? plan.name || "Set" : `Plan ${plan.number}`;
-  host.append(
-    h("div", { class: "plan-count" }, plan.partial ? name : `${name} · ${plan.approved} of ${plan.counted} approved`),
+  const name = kind === "options" ? plan.name || "Set" : `${planNoun(plan.report)} #${plan.number}`;
+  // A set with an outcome that is not every document approved (closed as finished, replaced or declined) shows the
+  // outcome in the Work row's words ("Done · nothing accepted", "Done"), never "0 of 4 documents approved".
+  // A report is read, not approved: its count is of finished documents.
+  const count =
+    // A person's hold on the work says it in the Work row's word: "Stopped", "Parked", "Done" (Impeccable b3).
+    (plan.workState ? WORK_STATE_LABELS[plan.workState] : null) ??
+    // A report already counts its outcome ("2 of 2 finished").
+    (!plan.report && plan.approved < plan.counted ? outcomeText(plan.documents.filter((d) => !d.removed)) : null) ??
+    (plan.report
+      ? `${live.filter((d) => d.reviewState === "finished").length} of ${plan.counted} finished`
+      : documentsApprovedText(plan.approved, plan.counted));
+  // Cut to two lines by CSS (#721 c3): the whole line is its tooltip.
+  const countLine = plan.partial ? name : `${name} · ${count}`;
+  // On a phone (styles.css, ≤600px) the set is this one line until tapped; the list then opens in the page's flow
+  // (#721 c5). Wider screens never show it.
+  const here = plan.documents.find((d) => d.current);
+  const opened = phoneOpen.has(host);
+  host.classList.toggle("phone-shut", !opened);
+  const phoneToggle = h(
+    "button",
+    {
+      type: "button",
+      class: "plan-phone-toggle",
+      aria: { expanded: String(opened) },
+      onClick: () => {
+        const nowOpen = !phoneOpen.has(host);
+        if (nowOpen) phoneOpen.add(host);
+        else phoneOpen.delete(host);
+        host.classList.toggle("phone-shut", !nowOpen);
+        phoneToggle.setAttribute("aria-expanded", String(nowOpen));
+      },
+    },
+    here ? `${countLine} ▸ You are on: ${kind === "options" ? here.path : here.title}` : countLine,
   );
+  host.append(phoneToggle, h("div", { class: "plan-count", attrs: { title: countLine } }, countLine));
   const pickSlots = new Map(sets.map((s) => [s.family, h("span", { class: "plan-pick-slot" })]));
   append(
     host,
@@ -299,7 +382,11 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
     const fold = h(
       "details",
       { class: "plan-group plan-out" },
-      h("summary", {}, `Out of the ${kind === "options" ? "set" : "plan"} (${out.length})`),
+      h(
+        "summary",
+        {},
+        `Out of the ${kind === "options" ? "set" : planNoun(plan.report).toLowerCase()} (${out.length})`,
+      ),
       h("ul", { class: "plan-chips" }, ...out.map(row)),
     );
     // Open while the current page is one of them, so "you are here" is never folded away.
@@ -395,16 +482,16 @@ export function requestedTab<T extends string>(tabs: readonly T[], aliases: Reco
 }
 
 /**
- * The step the work index's Choose… asked for (`?step=choose`), dropped from the address bar as `?tab=` is. Anything
- * else is ignored.
+ * The step the work index asked for (`?step=choose` from Choose…, `?step=approve` from the last reviewer's Approve vN…),
+ * dropped from the address bar as `?tab=` is. Anything else is ignored.
  */
-export function requestedStep(): "choose" | undefined {
+export function requestedStep(): "choose" | "approve" | undefined {
   const url = new URL(location.href);
   const asked = url.searchParams.get("step");
   if (asked === null) return undefined;
   url.searchParams.delete("step");
   history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
-  return asked === "choose" ? "choose" : undefined;
+  return asked === "choose" || asked === "approve" ? asked : undefined;
 }
 
 /**

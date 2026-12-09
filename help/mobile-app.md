@@ -5,6 +5,7 @@ summary: Let admins sign in to the wardby mobile app for a read-only live view o
 audience: operator
 tags: [mobile, ios, android, sign-in, oauth, WARDBY_MOBILE_ENABLED]
 appliesTo: ">=0.6.0"
+group: Getting started
 ---
 
 # Use the wardby mobile app

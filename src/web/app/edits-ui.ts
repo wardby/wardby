@@ -10,6 +10,7 @@
 import type { Editor } from "@tiptap/core";
 import { errorMessage, ApiError, type Api } from "./api.js";
 import { append, clear, h } from "./dom.js";
+import { liveTimeEl } from "./time.js";
 import { createVersionViewer } from "./editor.js";
 import { ago, describeRow, groupVersions, parseMarkdown, plainOf, type EditRow, type VersionItem } from "./history.js";
 
@@ -159,52 +160,58 @@ export class EditsTray {
     const threads = [...new Set(row.items.flatMap((v) => v.answeredThreads))];
     const on = this.viewing && this.viewing.row.first === row.first && this.viewing.row.last === row.last;
     const label = `${versions} · ${parts.join(" · ")}`;
+    // The row shows its change: its own button holds the version, what changed and when, and a click anywhere on
+    // the row but a thread control does the same. A thread the edit answered is a separate control, named as one,
+    // outside that button (#721 R8-6): never a control inside a control.
     return h(
       "div",
       {
         class: `tp-row ed-row${on ? " on" : ""}`,
-        role: "button",
-        tabIndex: 0,
-        aria: { label: `${label}, ${ago(newest.createdAt)}` },
         onClick: (e) => {
-          if ((e.target as Element).closest("button")) return;
+          if ((e.target as Element).closest(".ed-thread")) return;
           void this.view(row);
-        },
-        onKeyDown: (e) => {
-          if (e.target !== e.currentTarget) return;
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            void this.view(row);
-          }
         },
       },
       h(
-        "div",
-        { class: "a" },
-        h("span", { class: "vn" }, versions),
-        isLatest ? h("span", { class: "chip" }, "latest") : null,
-      ),
-      h("div", { class: "t" }, parts.join(" · ")),
-      h(
-        "div",
-        { class: "m" },
-        h("span", {}, ago(newest.createdAt)),
-        ...threads.map((n) =>
-          h(
-            "button",
-            {
-              type: "button",
-              class: "link",
-              aria: { label: `Open thread ${n}` },
-              onClick: () => {
-                this.back();
-                this.host.openThread(n);
-              },
-            },
-            `for thread #${n}`,
-          ),
+        "button",
+        {
+          type: "button",
+          class: "ed-show",
+          aria: { label: `${label}, ${ago(newest.createdAt)}` },
+          onClick: (e) => {
+            e.stopPropagation();
+            void this.view(row);
+          },
+        },
+        h(
+          "span",
+          { class: "a" },
+          h("span", { class: "vn" }, versions),
+          isLatest ? h("span", { class: "chip" }, "latest") : null,
         ),
+        h("span", { class: "t" }, parts.join(" · ")),
+        h("span", { class: "m" }, liveTimeEl(newest.createdAt, ago)),
       ),
+      threads.length
+        ? h(
+            "div",
+            { class: "m ed-threads" },
+            ...threads.map((n) =>
+              h(
+                "button",
+                {
+                  type: "button",
+                  class: "link ed-thread",
+                  onClick: () => {
+                    this.back();
+                    this.host.openThread(n);
+                  },
+                },
+                `Open thread #${n}`,
+              ),
+            ),
+          )
+        : null,
     );
   }
 

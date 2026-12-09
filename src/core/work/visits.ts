@@ -6,6 +6,7 @@
 import type { PrismaClient } from "#prisma";
 import { documentAccess } from "../documents/access.js";
 import { accessViewer, workViewer, type WorkWho } from "./loader.js";
+import { briefFeatureNames } from "./feature-names.js";
 
 /** A visit newer than this is not written again. */
 export const VISIT_THROTTLE_MS = 60_000;
@@ -49,7 +50,16 @@ export async function recentFor(
   db: PrismaClient,
   who: WorkWho,
 ): Promise<
-  { documentId: string; setId: string | null; title: string; kind: string; issueKey: string | null; visitedAt: Date }[]
+  {
+    documentId: string;
+    setId: string | null;
+    title: string;
+    kind: string;
+    issueKey: string | null;
+    visitedAt: Date;
+    /** The project (brief) its set's work started from, as the Work rows name it (#721 R15 3.3); null for none. */
+    feature: string | null;
+  }[]
 > {
   const person = workViewer(who);
   const viewer = accessViewer(person);
@@ -85,6 +95,8 @@ export async function recentFor(
     (doc.setId ? links.find((l) => l.setId === doc.setId) : undefined)?.workItem.key ??
     links.find((l) => l.documentId === doc.id)?.workItem.key ??
     null;
+  // The same feature source as the Work rows (feature-names.ts): one name for a project everywhere.
+  const featureOf = await briefFeatureNames(db, setIds, viewer);
   return shown.map((v) => ({
     documentId: v.document.id,
     setId: v.document.setId,
@@ -92,5 +104,6 @@ export async function recentFor(
     kind: v.document.kind === "design" ? "design" : "document",
     issueKey: keyOf(v.document),
     visitedAt: v.visitedAt,
+    feature: v.document.setId ? (featureOf.get(v.document.setId) ?? null) : null,
   }));
 }

@@ -17,7 +17,7 @@ const MAX_EXPANDED = 200;
 
 const TAB_IDS: readonly Tab[] = ["waiting", "active", "approved", "projects"];
 
-export const NO_QUERY: WorkQuery = { q: "", agent: "", repo: "" };
+export const NO_QUERY: WorkQuery = { q: "", agent: "", repo: "", label: "" };
 
 /** The index address for a tab and its narrowing (the Projects tab is never narrowed). */
 export function indexHref(tab: Tab, query: WorkQuery = NO_QUERY): string {
@@ -26,6 +26,7 @@ export function indexHref(tab: Tab, query: WorkQuery = NO_QUERY): string {
     if (query.q) p.set("q", query.q);
     if (query.agent) p.set("agent", query.agent);
     if (query.repo) p.set("repo", query.repo);
+    if (query.label) p.set("label", query.label);
   }
   return `/d/?${p.toString()}`;
 }
@@ -45,7 +46,13 @@ function parse(raw: string): SavedView | null {
   if (!q || !isString(q.q) || !isString(q.agent) || !isString(q.repo)) return null;
   return {
     tab: v.tab as Tab,
-    query: { q: q.q.slice(0, 200), agent: q.agent.slice(0, 64), repo: q.repo.slice(0, 200) },
+    query: {
+      q: q.q.slice(0, 200),
+      agent: q.agent.slice(0, 64),
+      repo: q.repo.slice(0, 200),
+      // A view saved before labels existed has none.
+      label: isString(q.label) ? q.label.slice(0, 60) : "",
+    },
   };
 }
 
@@ -76,13 +83,14 @@ export function writeSaved(storage: () => Storage, view: SavedView): void {
 export function restorePlan(search: string, saved: SavedView | null): { href: string | null; view: SavedView } | null {
   if (!saved) return null;
   const p = new URLSearchParams(search);
-  const named = ["tab", "q", "agent", "repo"].some((k) => p.has(k));
+  const named = ["tab", "q", "agent", "repo", "label"].some((k) => p.has(k));
   if (!named) return { href: indexHref(saved.tab, saved.query), view: saved };
   const target = indexHref(saved.tab, saved.query);
   const here = indexHref((p.get("tab") ?? "") as Tab, {
     q: p.get("q") ?? "",
     agent: p.get("agent") ?? "",
     repo: p.get("repo") ?? "",
+    label: p.get("label") ?? "",
   });
   return here === target ? { href: null, view: saved } : null;
 }
@@ -102,7 +110,8 @@ export const MAX_PAGES = 50;
 /** One page's place: its open rows, open folds and scroll. */
 export interface PageState {
   expanded: string[];
-  folds: { quiet: boolean; done: boolean };
+  /** `stopped`: the Done tab's Stopped fold (absent in a page saved before it existed). */
+  folds: { quiet: boolean; done: boolean; stopped?: boolean };
   scrollY: number;
 }
 
@@ -122,7 +131,11 @@ function parsePage(v: unknown): PageState | null {
   if (typeof p.scrollY !== "number" || !Number.isFinite(p.scrollY)) return null;
   return {
     expanded: p.expanded.slice(0, MAX_EXPANDED),
-    folds: { quiet: p.folds.quiet, done: p.folds.done },
+    folds: {
+      quiet: p.folds.quiet,
+      done: p.folds.done,
+      ...(typeof p.folds.stopped === "boolean" ? { stopped: p.folds.stopped } : {}),
+    },
     scrollY: Math.max(0, p.scrollY),
   };
 }

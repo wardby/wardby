@@ -38,6 +38,23 @@ model Agent {
   /// Built-in doc_* tools for native agents (#625): { access, reviewers, finalApproverId, maxNewPerRun, plans }.
   /// Null = off. Validated at save (src/core/documents/tools-setting.ts).
   documentTools         Json?
+  /// On a router (#721): the loop labels its documents may carry, a list of { name, superState, outcome? }
+  /// (at most 100; src/core/documents/labels.ts). Null or empty = the default labels (DEFAULT_LOOP_LABELS).
+  loopLabels            Json?
+  /// On a router (#721): whole working days (1-60) a Waiting document may wait before its row shows as overdue
+  /// (src/core/work/waiting-age.ts isOverdue: past it, not at it). Null = no threshold, never overdue.
+  waitingThresholdDays  Int?
+  /// On a router (#721 §11): up to 5 level rules { level, minCalls, minAgreement, maxSeriousMisses, windowDays }.
+  /// Set only by the owner, through loop-rules.ts saveLoopRules (versioned in LoopRulesVersion).
+  levelRules            Json?
+  /// On a router (#721 §11): { [gateKind]: { floor?, peopleOnly?, closeRequires? } }. Owner only, versioned.
+  gateKinds             Json?
+  /// On a router (#721 §11): { "<tier>": 0-1 }, the share of agent acceptances sent for a spot check. Owner only.
+  spotCheckRates        Json?
+  /// On a router (#721): its ordered stage labels for the sets its loops make, e.g. ["Epic", "Design"] (1-20,
+  /// each 1-40 characters, unique ignoring case; loop-rules.ts parseLoopStages). Owner only, versioned.
+  loopStages            Json?
+  loopRulesVersions     LoopRulesVersion[]
   documentGrants        ResourceGrant[]      @relation("AgentResourceGrants")
 
   // Phase 2: scheduling. `schedule` is a cron expression; null = manual-only.
@@ -384,14 +401,14 @@ model AgentTool {
 
   /// Who created the attachment. Audit only: plain text, no FK (same
   /// convention as AgentRepository.authorizedById).
-  attachedById            String?
+  attachedById             String?
   /// The principal whose consent the four capability fields above carry.
   /// The runner honours them only while this equals the agent's CURRENT
   /// ownerId (resource-sharing grants spec §3.4.2): a write-grantee's
   /// attachment, a make_owner transfer, or a pre-grants row nobody vouched
   /// for runs with no secrets, no datastore and no fetch until the owner
   /// re-grants with attach_tool. Plain text, no FK.
-  capabilitiesGrantedById String?
+  capabilitiesGrantedById  String?
   /// The tool's declared `requires` as the agent owner accepted it; honoured only while
   /// requirementsAcceptedById equals the agent's current owner. Null = nothing accepted.
   acceptedRequirements     Json?
@@ -2464,27 +2481,33 @@ model RunIssueStatus {
 /// Linear). Shared by every run attributed to it; titles are refreshed by the
 /// next snapshot, so reports always show current names.
 model WorkItem {
-  id             String               @id @default(cuid())
+  id              String               @id @default(cuid())
   /// "jira" | "linear" | ...
-  provider       String
+  provider        String
   /// PAY-241, ENG-123
-  key            String
-  title          String?
-  type           String?
-  url            String?
+  key             String
+  title           String?
+  type            String?
+  url             String?
   /// Jira project / Linear team.
-  scopeKey       String
+  scopeKey        String
   /// The current parent (epic or parent issue), refreshed on each snapshot.
-  parentKey      String?
+  parentKey       String?
   /// "epic" | "parent" | ...
-  parentKind     String?
+  parentKind      String?
   /// Last successful snapshot; null = key-only (never snapshotted).
-  refreshedAt    DateTime?
-  createdAt      DateTime             @default(now())
-  updatedAt      DateTime             @updatedAt
-  attributions   RunAttribution[]
-  workIssueLinks WorkIssueLink[]
-  documentBlock  IssueDocumentsBlock?
+  refreshedAt     DateTime?
+  /// Work-level state set by a person (#721); null = none.
+  workState       String?
+  workStateById   String?
+  workStateAt     DateTime?
+  workStateReason String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  attributions    RunAttribution[]
+  workIssueLinks  WorkIssueLink[]
+  documentBlock   IssueDocumentsBlock?
+  pins            DocumentPin[]
 
   @@unique([provider, key])
   @@index([provider, parentKey])
@@ -2903,7 +2926,7 @@ model Document {
   /// repo-relative Markdown file (documents) or design directory (designs)
   path                     String?
   baseRef                  String?
-  /// draft | in_review | changes_requested | approved | archived (src/core/documents/review-state.ts)
+  /// draft | in_review | changes_requested | approved | rejected | finished | replaced | archived (src/core/documents/review-state.ts)
   reviewState              String                     @default("draft")
   /// the state when it was archived; unarchive returns to it
   reviewStateBeforeArchive String?
@@ -2921,6 +2944,8 @@ model Document {
   dryRuns                  DocumentDryRun[]
   reviewers                DocumentReviewer[]
   reviewEvents             DocumentReviewEvent[]
+  gateRecommendations      GateRecommendation[]
+  spotChecks               SpotCheck[]
   liveState                DocumentLiveState?
   liveVersionStates        DocumentLiveVersionState[]
   liveLease                DocumentLiveLease?
@@ -2938,6 +2963,19 @@ model Document {
   option                   String?
   workIssueLinks           WorkIssueLink[]
   visits                   DocumentVisit[]
+  pins                     DocumentPin[]
+  /// A short name for the document within a loop (#721).
+  label                    String?
+  /// The document that replaced this one; null when it was not replaced (#721).
+  replacedById             String?
+  replacedBy               Document?                  @relation("DocumentReplacement", fields: [replacedById], references: [id], onDelete: SetNull)
+  replaces                 Document[]                 @relation("DocumentReplacement")
+  /// A status page: a document that reports progress rather than asking for review (#721).
+  statusPage               Boolean                    @default(false)
+  /// { [documentId]: versionNumber }: the input versions an operator cleared a changed-input flag for (#721).
+  inputVersionsCleared     Json?
+  inputChangeClearedAt     DateTime?
+  inputChangeClearedById   String?
 
   /// One document per plan path in a set. Postgres treats NULLs as distinct, so documents outside a set are unaffected.
   @@unique([planSetId, planPath])
@@ -2946,6 +2984,7 @@ model Document {
   @@index([planSetId])
   @@index([routerAgentId])
   @@index([setId])
+  @@index([replacedById])
 }
 
 /// A planner's plan for one repository and number (docs/private spec §4): its documents are Documents with planSetId.
@@ -3008,33 +3047,37 @@ model AgentPromptVersion {
 }
 
 model DocumentVersion {
-  id          String         @id @default(cuid())
-  documentId  String
-  document    Document       @relation("DocumentVersions", fields: [documentId], references: [id], onDelete: Cascade)
-  number      Int
+  id            String         @id @default(cuid())
+  documentId    String
+  document      Document       @relation("DocumentVersions", fields: [documentId], references: [id], onDelete: Cascade)
+  number        Int
   /// "markdown" | "boards-v1"
-  format      String         @default("markdown")
+  format        String         @default("markdown")
   /// Markdown versions only (<= 1 MiB, checked in code); design versions keep their files in DocumentFile
-  markdown    String?
+  markdown      String?
   /// kind check, sanitiser, size and fidelity warnings (src/core/documents/warnings.ts)
-  warnings    Json?
-  files       DocumentFile[]
+  warnings      Json?
+  files         DocumentFile[]
   /// sha256 hex of the content (see src/core/documents/content.ts)
-  contentHash String
+  contentHash   String
   /// "editor" | "agent" | "mcp" | "import" | "review"
-  via         String
-  createdById String?
-  runId       String?
-  summary     String?
+  via           String
+  createdById   String?
+  runId         String?
+  summary       String?
   /// The version the writer read (its expectedNumber); null for version 1 and writes without one.
   /// Live editing merges a publish into the live document from this version's state.
-  baseNumber  Int?
-  createdAt   DateTime       @default(now())
-  currentOf   Document?      @relation("CurrentVersion")
+  baseNumber    Int?
+  /// { [documentId]: versionNumber }: the input documents' versions this version was written from (#721).
+  inputVersions Json?
+  createdAt     DateTime       @default(now())
+  currentOf     Document?      @relation("CurrentVersion")
 
   @@unique([documentId, number])
   /// doc_create counts a run's new documents by runId (#625).
   @@index([runId])
+  /// An input's new version finds the documents built on it ("inputVersions" ? id, input-changed.ts) (#721).
+  @@index([inputVersions(ops: JsonbOps)], type: Gin)
 }
 
 /// A document's live (co-editing) state: the Yjs document people edit together. Created from the latest
@@ -3166,9 +3209,9 @@ model DocumentExport {
 }
 
 model CommentThread {
-  id                String    @id @default(cuid())
+  id                String            @id @default(cuid())
   documentId        String
-  document          Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  document          Document          @relation(fields: [documentId], references: [id], onDelete: Cascade)
   /// per-document display number (#1, #2...)
   number            Int
   /// version it was created on
@@ -3176,7 +3219,7 @@ model CommentThread {
   /// see src/core/documents/anchors.ts TextAnchor
   anchor            Json
   /// open | resolved | outdated
-  status            String    @default("open")
+  status            String            @default("open")
   sentAt            DateTime?
   sentById          String?
   sentRunId         String?
@@ -3187,13 +3230,25 @@ model CommentThread {
   /// set when sentRunId is a reconcile run: the earlier run whose conflicted edit it re-applies (one reconcile per send)
   reconcileOfRunId  String?
   resolvedById      String?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  /// the input document's thread this one was brought in from (a person sent it to this document's agent)
+  fromThreadId      String?
+  fromThread        CommentThread?    @relation("CommentThreadFrom", fields: [fromThreadId], references: [id], onDelete: SetNull)
+  broughtInto       CommentThread[]   @relation("CommentThreadFrom")
+  /// the input reviewer whose late verdict note this thread brought in, and that note's noteAt (#721)
+  fromReviewerId    String?
+  fromReviewer      DocumentReviewer? @relation("CommentThreadFromNote", fields: [fromReviewerId], references: [id], onDelete: SetNull)
+  fromNoteAt        DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
   comments          Comment[]
 
   @@unique([documentId, number])
+  @@unique([documentId, fromThreadId])
+  @@unique([documentId, fromReviewerId, fromNoteAt])
   @@index([documentId, status])
   @@index([sentRunId])
+  @@index([fromThreadId])
+  @@index([fromReviewerId])
 }
 
 model Comment {
@@ -3250,21 +3305,25 @@ model DocumentGuest {
 }
 
 model DocumentReviewer {
-  id            String         @id @default(cuid())
+  id            String          @id @default(cuid())
   documentId    String
-  document      Document       @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  document      Document        @relation(fields: [documentId], references: [id], onDelete: Cascade)
   /// exactly one of principalId and guestId is set (hand-written CHECK DocumentReviewer_one_reviewer)
   principalId   String?
   guestId       String?
-  guest         DocumentGuest? @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  guest         DocumentGuest?  @relation(fields: [guestId], references: [id], onDelete: Cascade)
   /// none | approved | changes_requested
-  verdict       String         @default("none")
+  verdict       String          @default("none")
   /// the version the verdict was given on
   versionNumber Int?
   /// redacted against the document agent's secret values before it is stored
   note          String?
   verdictAt     DateTime?
-  createdAt     DateTime       @default(now())
+  /// when the note was last set (with the verdict or by Save note); null when there is none, and on rows from before it
+  noteAt        DateTime?
+  createdAt     DateTime        @default(now())
+  /// threads that brought this reviewer's late note into a document written from this one
+  broughtInto   CommentThread[] @relation("CommentThreadFromNote")
 
   @@unique([documentId, principalId])
   @@unique([documentId, guestId])
@@ -3274,14 +3333,14 @@ model DocumentReviewer {
 
 /// Append-only review history: ids, states, version numbers and notes, never document content.
 model DocumentReviewEvent {
-  id               String   @id @default(cuid())
+  id               String     @id @default(cuid())
   documentId       String
-  document         Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  document         Document   @relation(fields: [documentId], references: [id], onDelete: Cascade)
   actorPrincipalId String?
   actorGuestId     String?
   /// The run when an agent acted (doc_submit_for_review); actorPrincipalId is then null.
   actorRunId       String?
-  /// submitted | reviewers_changed | revised | approved | changes_requested | force_approved | reopened | archived | unarchived
+  /// submitted | reviewers_changed | revised | updated | approved | changes_requested | force_approved | agent_accepted | rejected | reworked | finished | replaced | parked | stopped | work_reopened | input_change_cleared | reopened | archived | unarchived | brief_changed
   kind             String
   fromState        String
   toState          String
@@ -3290,7 +3349,12 @@ model DocumentReviewEvent {
   note             String?
   /// force_approved only: DocumentReviewer ids that had not approved the current version
   overridden       Json?
-  createdAt        DateTime @default(now())
+  /// rejected events: "person" (someone declined it) | "choice" (declined because another option was chosen) | "stage" (a stage close declined it: never a judgement of the document) (#721). replaced events: "stage" when a stage close carried the document's points into the replacing one (#721 CI); null for Mark replaced by.
+  declinedBy       String?
+  /// agent_accepted events (#721 §11): { gateKind, level, tier, calls, agreement, seriousMisses, windowDays, rulesVersion }. brief_changed events: { briefId, version }. finished events of a brief whose project still ran: { then: "keep" | "redo" | "start_over" } (#721 R16 4.3).
+  evidence         Json?
+  createdAt        DateTime   @default(now())
+  spotCheck        SpotCheck?
 
   @@index([documentId, createdAt])
 }
@@ -3450,24 +3514,39 @@ model SubstrateRelayEvent {
 
 /// A set of documents reviewed together: a plan set's documents or a native writer's options (spec §6).
 model DocumentSet {
-  id             String          @id @default(cuid())
+  id              String          @id @default(cuid())
   /// The writer or planner whose run made the set.
-  agentId        String
-  agent          Agent           @relation("DocumentSetAgent", fields: [agentId], references: [id], onDelete: Cascade)
-  ownerId        String?
+  agentId         String
+  agent           Agent           @relation("DocumentSetAgent", fields: [agentId], references: [id], onDelete: Cascade)
+  ownerId         String?
   /// A native writer's set name (unique per creating run); null for plan sets.
-  name           String?
-  routerAgentId  String?
-  routerAgent    Agent?          @relation("DocumentSetRouter", fields: [routerAgentId], references: [id], onDelete: SetNull)
-  createdByRunId String?
+  name            String?
+  routerAgentId   String?
+  routerAgent     Agent?          @relation("DocumentSetRouter", fields: [routerAgentId], references: [id], onDelete: SetNull)
+  createdByRunId  String?
   /// Set when the last counted document became approved; cleared by a reopen.
-  approvedAt     DateTime?
-  approvedById   String?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  documents      Document[]
-  planSet        PlanSet?
-  workIssueLinks WorkIssueLink[]
+  approvedAt      DateTime?
+  approvedById    String?
+  /// A gate: the set holds its loop until it is approved (#721).
+  gate            Boolean         @default(false)
+  /// Work-level state set by a person (#721); null = none.
+  workState       String?
+  workStateById   String?
+  workStateAt     DateTime?
+  workStateReason String?
+  /// The WorkItem whose park parked this set; null when parked on its own (#721).
+  parkedByIssueId String?
+  /// How risky the gate is, 1-5 (#721 §11); null = people only. A person sets any; the router only raises it.
+  gateTier        Int?
+  /// The loop's name for this kind of gate (#721 §11); levels are per agent, router and gate kind.
+  gateKind        String?
+  /// The set's stage label (#721), one of its router's loopStages in the declared spelling; set once at doc_create.
+  stage           String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  documents       Document[]
+  planSet         PlanSet?
+  workIssueLinks  WorkIssueLink[]
 
   @@unique([createdByRunId, name])
   @@index([agentId])
@@ -3476,27 +3555,31 @@ model DocumentSet {
 
 /// One review action that reached a router: once per action; counts the agents its work starts (spec §2, §4).
 model ReviewJob {
-  id                String   @id @default(cuid())
-  reviewEventId     String   @unique
+  id                String    @id @default(cuid())
+  reviewEventId     String    @unique
   documentId        String?
   setId             String?
   routerAgentId     String
-  routerAgent       Agent    @relation(fields: [routerAgentId], references: [id], onDelete: Cascade)
+  routerAgent       Agent     @relation(fields: [routerAgentId], references: [id], onDelete: Cascade)
   routerRunId       String?
   /// The person's job this one continues (an agent's own action inside routed work); null for a person's action.
   rootJobId         String?
-  startsUsed        Int      @default(0)
+  startsUsed        Int       @default(0)
   startedById       String?
   /// "started", "starting" (a router run is being started), "queued" (waiting for the set's running router run),
-  /// "combined" (started as part of combinedIntoId's run), or a refusal code (review_router_invalid, run_refused, ...).
+  /// "combined" (started as part of combinedIntoId's run), "settling" (the last verdict, starting at settleUntil),
+  /// "awaiting_verdicts" (a verdict while reviewers still owed one: no run), "superseded" (a newer verdict on the
+  /// document took its place before it started), or a refusal code (review_router_invalid, run_refused, ...).
   outcome           String?
+  /// A settling job starts once this has passed (the scheduler leader's tick); a note or verdict change moves it.
+  settleUntil       DateTime?
   /// A queued job's router task and document grants, kept until the set's next router run takes it.
   queuedTask        String?
-  queuedDocumentIds String[] @default([])
+  queuedDocumentIds String[]  @default([])
   /// The queued job whose one router run this job's action was combined into.
   combinedIntoId    String?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   @@index([routerRunId])
   @@index([rootJobId])
@@ -3540,6 +3623,24 @@ model WorkIssueLink {
   @@index([documentId])
 }
 
+/// A document pinned to an issue's Wardby page and documents block (#721 §12): display only, at most 10 per issue.
+/// `pinnedByPrincipalId` and `pinnedByRunId` are plain text, like WorkIssueLink.createdById. `note` is stored redacted.
+model DocumentPin {
+  id                  String   @id @default(cuid())
+  workItemId          String
+  workItem            WorkItem @relation(fields: [workItemId], references: [id], onDelete: Cascade)
+  documentId          String
+  document            Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  position            Int
+  pinnedByPrincipalId String?
+  pinnedByRunId       String?
+  note                String?
+  createdAt           DateTime @default(now())
+
+  @@unique([workItemId, documentId])
+  @@index([documentId])
+}
+
 /// Recently opened (spec §2): one row per person and document, private to that person.
 model DocumentVisit {
   principalId String
@@ -3577,4 +3678,68 @@ model IssueDocumentsBlock {
 
   @@index([nextAttemptAt])
   @@index([agentId])
+}
+
+/// An agent's call on a Waiting gate document while a person decides (#721 §11): evidence for its level. One per
+/// agent per document version; a later call replaces it. The note is redacted before it is stored.
+model GateRecommendation {
+  id            String   @id @default(cuid())
+  documentId    String
+  document      Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  versionNumber Int
+  agentId       String
+  runId         String
+  /// The loop (router) and gate kind the call was made in, as they were then.
+  routerAgentId String
+  gateKind      String
+  /// accept | decline | changes
+  verdict       String
+  note          String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([documentId, versionNumber, agentId])
+  @@index([agentId, routerAgentId, gateKind, createdAt])
+  @@index([routerAgentId])
+}
+
+/// Append-only history of a router's loop rules (levelRules, gateKinds, spotCheckRates, loopStages), like AgentPromptVersion.
+model LoopRulesVersion {
+  id             String   @id @default(cuid())
+  routerAgentId  String
+  routerAgent    Agent    @relation(fields: [routerAgentId], references: [id], onDelete: Cascade)
+  number         Int
+  levelRules     Json?
+  gateKinds      Json?
+  spotCheckRates Json?
+  loopStages     Json?
+  /// "create" | "update"
+  via            String
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  @@unique([routerAgentId, number])
+}
+
+/// A spot check of one agent acceptance (#721 §11), assigned to the router's owner.
+model SpotCheck {
+  id            String              @id @default(cuid())
+  eventId       String              @unique
+  event         DocumentReviewEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  documentId    String
+  document      Document            @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  routerAgentId String
+  /// The agent that accepted.
+  agentId       String
+  tier          Int
+  /// A principal id (plain text, like DocumentVersion.createdById).
+  assigneeId    String
+  createdAt     DateTime            @default(now())
+  doneAt        DateTime?
+  doneById      String?
+  /// true: marked OK; false: the gate was reopened.
+  agreed        Boolean?
+
+  @@index([assigneeId, doneAt])
+  @@index([documentId])
 }

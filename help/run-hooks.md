@@ -5,6 +5,7 @@ summary: Tie a sandbox tool to an agent's events (run_completed and more) so war
 audience: operator
 tags: [hooks, run hook, run_completed, create_run_hook, test_run_hook, slack, email, notifications]
 appliesTo: ">=0.9.8"
+group: Tools and integrations
 ---
 
 # Run hooks

@@ -478,6 +478,8 @@ plan. The short version is the help article `plan-documents`.
 | `planDocument.finalApproverId` | Optional person who may force an approval.                                                                                                                                                           |
 | `planDocument.onApproved`      | On approval: `notify` (default) posts a notice on the issue; `build` starts the builder on ticket 1, then the chain.                                                                                 |
 | `planDocument.builderAgentId`  | The coding agent started by `build` or `build ticket <t>`; it needs `buildFromPlan`.                                                                                                                 |
+| `planDocument.review`          | `required` (default): documents go to review. `none`: report mode, documents are published Finished by author with no review and are never built from.                                               |
+| `planDocument.pin`             | Report mode only: pin the report's `plan.md` to its issue's project page.                                                                                                                            |
 | `buildFromPlan`                | Build only from an approved plan: a run with an issue or `planNumber` is refused while that plan has unapproved documents (`plan_not_approved`). A run with neither is not checked against any plan. |
 
 Set `planDocument` and `buildFromPlan` with `update_agent` on a coding agent you
@@ -488,7 +490,9 @@ refuse it with `plan_reviewer_invalid` (a reviewer or the final approver does
 not exist or can't read the agent), `plan_builder_invalid` (the builder is not a
 coding agent with `buildFromPlan`, the planner's owner can't execute it or give
 it a task, or the builder's owner can't execute the planner) or
-`plan_settings_invalid` (the setting could not be checked). A new agent has no
+`plan_settings_invalid` (the setting could not be checked, or a report-mode
+setting names reviewers, a final approver or a build hand-off, or `pin` is set
+without report mode; the refusal names the cause). A new agent has no
 grants yet, so with `create_agent` only its owner can be a reviewer or the final
 approver, and the builder must be one the owner owns; add others with
 `update_agent` after sharing the planner.
@@ -515,6 +519,22 @@ Comments sent to the agent are revised by the plan's own planner, which gets the
 current version of every document still in the plan (removed ones are left out).
 Anyone with a grant on the triggered agent, and its owner, can comment on the
 plan's documents (see [Documents](documents.md#plan-sets)).
+
+**Report mode.** With `review: "none"` the agent publishes knowledge rather
+than a plan to approve: a code search, an architecture map, an audit. The
+folder, layout, numbering, store and versions work as above, but no reviewers
+are added and nothing is submitted: every document is published **Done ·
+Finished** and stays finished when a later run versions it. A report never
+waits in anyone's Waiting list, is never approved, so a `buildFromPlan` builder
+refuses it with `plan_not_approved`, and has no `onApproved` hand-off. Its set
+cannot be made a gate. The reply and the document rail say "Report N", and the work index, project
+page and breadcrumb name its set "Report #N". With
+`pin: true`, a run that answers an issue pins `plan.md` to the issue's project
+page; a failed pin (such as the pin limit) never fails the publish, and the
+reply names the code. Report mode is read from the agent's setting at each
+publish: after a change, the next publish follows the new setting, and
+documents already in review keep their review. Runs on parked or stopped issues
+are refused (`work_parked`) as for any run.
 
 **Building.** A run of a `buildFromPlan` builder that has an issue or a
 `planNumber` looks up the plan for its repository (matched exactly, ignoring

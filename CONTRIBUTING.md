@@ -9,7 +9,12 @@ portable deployment enhancements.
 2. Run `npm ci`.
 3. Copy `.env.example` to `.env` and use test-only credentials.
 4. Start PostgreSQL with `npm run db:up` and apply migrations with
-   `npm run prisma:migrate`.
+   `npm run prisma:migrate`. The local server allows 200 connections, and the
+   test setup caps each test client's pool at 4 (`connection_limit` on
+   `DATABASE_URL`, unless the URL already sets one). If tests fail with "too
+   many clients already" on a container created before this limit, recreate it
+   with `docker compose -f deploy/local/docker-compose.yml up -d --force-recreate`
+   (the data volume is kept).
 5. `npm ci` already generated the Prisma client (the `prepare` script) into
    `src/generated/prisma`, which is git-ignored. Regenerate it with
    `npm run prisma:generate` after any `prisma/schema.prisma` change, before

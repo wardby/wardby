@@ -21,7 +21,7 @@ import { rewriteLinksForBuilder } from "./links.js";
 import { versionPlanFiles } from "./revision.js";
 import type { SecretCipher } from "./publish.js";
 import { PlanRefusedError } from "./refusal.js";
-import { defuseNotice, shownPlanPath } from "./wording.js";
+import { buildPlanHeader, defuseNotice, shownPlanPath } from "./wording.js";
 
 export interface BuildPlan {
   planSetId: string;
@@ -260,17 +260,13 @@ async function composeBuildPlan(
     }
     throw err;
   }
-  const scope =
-    plan.ticket !== undefined
-      ? `Build exactly ticket ${plan.ticket} from this approved plan.`
-      : "Build exactly what the request asks (for example ticket 2) from this approved plan.";
   const versions = documents.map((d) => ({
     documentId: d.id,
     path: d.path,
     kind: d.kind,
     versionNumber: d.version.number,
   }));
-  const header = `Approved plan ${plan.number}. ${scope} Do not widen the scope.`;
+  const header = buildPlanHeader(plan.number, plan.ticket);
   const fits = (section: string) => byteLength(section) <= MAX_CODING_TASK_BYTES / 2;
   // R9: what goes in the stored request is never cut. A plan that fits goes in whole.
   const whole = [

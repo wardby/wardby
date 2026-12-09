@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Principal, RunStatus } from "#prisma";
 import { createPrismaClient } from "../db.js";
-import { submitForReview } from "../documents/review.js";
+import { reviewDocument, submitForReview } from "../documents/review.js";
 import { createDocument, publishVersion } from "../documents/service.js";
 import { principalGranteeKey } from "../grants.js";
 import { attachSecret, createSecret } from "../secrets.js";
@@ -163,6 +163,56 @@ describe.skipIf(!process.env.DATABASE_URL)("publishing a plan set (database)", (
     const reviewers = await db.documentReviewer.findMany({ where: { documentId: docs[0].id } });
     expect(reviewers.map((r) => r.principalId)).toEqual([owner.id]);
     expect(await marker(runId)).toBe("published");
+  });
+
+  it("a plan is never published from a loop document sent back for changes (#721 R8-5)", async () => {
+    const router = await makeAgent("native");
+    await db.agent.update({ where: { id: router }, data: { router: true } });
+    const writer = await makeAgent("native");
+    const dirs = (
+      await db.documentSet.create({
+        data: { agentId: writer, ownerId: owner.id, name: `pp-dirs-${s}`, routerAgentId: router },
+      })
+    ).id;
+    const overview = (
+      await createDocument(db, cipher, {
+        ownerId: owner.id,
+        title: "Overview",
+        markdown: "# O",
+        agentId: writer,
+        setId: dirs,
+      })
+    ).id;
+    await submitForReview(db, cipher, {
+      documentId: overview,
+      viewer: { kind: "principal", principalId: owner.id },
+      reviewers: [reviewer.id],
+    });
+    await reviewDocument(db, cipher, {
+      documentId: overview,
+      viewer: { kind: "principal", principalId: reviewer.id },
+      verdict: "request_changes",
+      versionNumber: 1,
+    });
+    const agentId = await planner();
+    const runId = await makeRun(agentId, [
+      { path: "plan.md", content: `# The plan\n\nFrom [the overview](/d/${overview}).\n` },
+    ]);
+    const out = await publishPlanFromRun(db, deps, runId).catch((err: unknown) => err);
+    expect(JSON.stringify(out instanceof Error ? out.message : out)).toContain("input_changes_requested");
+    expect(await db.document.count({ where: { agentId } })).toBe(0);
+    // A later file that links it refuses the whole plan before anything is written (final review I1): never a plan
+    // published with that document missing.
+    const later = await planner();
+    const laterRun = await makeRun(later, [
+      { path: "plan.md", content: "# The plan\n\nNo links here.\n" },
+      { path: "api.md", content: `# API\n\nFrom [the overview](/d/${overview}).\n` },
+    ]);
+    const second = await publishPlanFromRun(db, deps, laterRun).catch((err: unknown) => err);
+    expect(JSON.stringify(second instanceof Error ? second.message : second)).toContain("input_changes_requested");
+    expect(await db.document.count({ where: { agentId: later } })).toBe(0);
+    await db.document.deleteMany({ where: { setId: dirs } });
+    await db.documentSet.delete({ where: { id: dirs } });
   });
 
   it("a later run: a changed file is the next version, the same file unchanged, a gone file removed", async () => {
@@ -339,6 +389,39 @@ describe.skipIf(!process.env.DATABASE_URL)("publishing a plan set (database)", (
       option: "ui.md",
     });
     expect(await db.documentSet.count({ where: { agentId } })).toBe(1);
+  });
+
+  it("stopped_work_inflight_planner_publishes_nothing: a planner routed for work stopped meanwhile asks nobody (#721 X1)", async () => {
+    const router = await makeAgent("native");
+    await db.agent.update({ where: { id: router }, data: { router: true, description: "routes" } });
+    const routerRun = await db.run.create({ data: { agentId: router, status: "running", trigger: "manual" } });
+    // The work the router was told about (an approval of its set), stopped while the planner it started still ran.
+    const stopped = await db.documentSet.create({ data: { agentId: router, ownerId: owner.id, workState: "stopped" } });
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: `evt-${randomUUID()}`,
+        setId: stopped.id,
+        routerAgentId: router,
+        routerRunId: routerRun.id,
+      },
+    });
+    const agentId = await planner([owner.id, reviewer.id]);
+    await grantRead(agentId, reviewer.id);
+    const runId = await makeRun(agentId, [{ path: "plan.md", content: "# P" }], { parentRunId: routerRun.id });
+    expect(await publishPlanFromRun(db, deps, runId)).toEqual({ number: 12, error: "work_parked" });
+    expect(await db.planSet.count({ where: { agentId } })).toBe(0);
+    expect(await db.document.count({ where: { agentId } })).toBe(0);
+    expect(await db.documentReviewer.count({ where: { principalId: reviewer.id } })).toBe(0);
+    // Marked done instead: the planner writes into a new set of its own, so it still publishes (#721 I5 ruling).
+    await db.documentSet.update({ where: { id: stopped.id }, data: { workState: "completed" } });
+    published(await publishPlanFromRun(db, deps, runId));
+    // Its own plan's set stopped: a later run publishes nothing into it.
+    const plan = await db.planSet.findFirstOrThrow({ where: { agentId } });
+    await db.documentSet.update({ where: { id: plan.setId! }, data: { workState: "stopped" } });
+    const later = await makeRun(agentId, [{ path: "plan.md", content: "# P2" }]);
+    expect(await publishPlanFromRun(db, deps, later)).toEqual({ number: 12, error: "work_parked" });
+    await db.reviewJob.deleteMany({ where: { routerRunId: routerRun.id } });
+    await db.documentSet.delete({ where: { id: stopped.id } });
   });
 
   it("work index rule 1: a new plan's shared set links to the issue the plan answers, once", async () => {
@@ -614,6 +697,13 @@ describe.skipIf(!process.env.DATABASE_URL)("publishing a plan set (database)", (
     await hook(bad);
     expect(notices).toHaveLength(2);
     expect(notices[1].text).toBe(planSummaryLines({ number: 12, error: "plan_too_large" }).join("\n"));
+    // Its own plan's set stopped meanwhile: the refused publish posts nothing on the issue (#721 X1).
+    const plan = await db.planSet.findFirstOrThrow({ where: { agentId } });
+    await db.documentSet.update({ where: { id: plan.setId! }, data: { workState: "stopped" } });
+    const afterStop = await makeRun(agentId, [{ path: "plan.md", content: "# Plan 2\n" }]);
+    await hook(afterStop);
+    expect(await publishPlanFromRun(db, deps, afterStop)).toEqual({ number: 12, error: "work_parked" });
+    expect(notices).toHaveLength(2);
   });
 
   it("R10e: a secret in a stored output file or a document version never reaches the delegate result or the reply lines", async () => {

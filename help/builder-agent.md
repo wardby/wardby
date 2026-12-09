@@ -5,6 +5,7 @@ summary: The system prompts for the builder coding agent and the mention router 
 audience: operator
 tags: [builder, router, mention, prompts, coding-agents, recipes, test-first, expected_failure]
 appliesTo: >=0.4.0
+group: Agents
 ---
 
 # Builder and router prompts

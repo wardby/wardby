@@ -5,6 +5,7 @@ summary: Ask a coding agent to keep working on the branch of one of its earlier 
 audience: operator
 tags: [coding-agents, trigger_agent, continuePriorRun, continuation, follow-up, local, pull-requests]
 appliesTo: ">=0.9.15"
+group: Coding runs
 ---
 
 # Continue a coding run with trigger_agent

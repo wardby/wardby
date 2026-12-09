@@ -8,10 +8,14 @@
   display: flex;
   flex-direction: column;
 }
+/* The selected device: tonal blue, as every other selected control (#721 a5). */
 .design-toolbar .group button.on {
-  background: var(--text);
-  color: var(--surface);
-  border-color: var(--text);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.design-toolbar .canvas-view {
+  margin-left: auto;
 }
 .banner.bad {
   color: var(--bad);

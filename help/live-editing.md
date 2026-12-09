@@ -24,6 +24,7 @@ tags:
     document_base_unavailable,
   ]
 appliesTo: ">=0.10.2"
+group: Documents and review
 ---
 
 # Live editing

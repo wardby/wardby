@@ -43,7 +43,40 @@ export function openOverlay(
     if (opts.swallowKeys !== false) e.stopPropagation();
   };
   document.addEventListener("keydown", trap, true);
+  // A modal layer is modal for real: the page behind it leaves the tab order and the screen reader, focus
+  // moves in, and goes back to whatever opened it on close. A frame inside the layer (a board) swallows
+  // keys, so when focus slips into it, the window's blur puts it back on the layer so Escape still works.
+  const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const behind = region
+    ? []
+    : [...root.children].filter((c): c is HTMLElement => c instanceof HTMLElement && !c.hasAttribute("inert"));
+  for (const c of behind) c.setAttribute("inert", "");
   root.append(el);
+  if (!region) el.tabIndex = -1;
+  // Focus in a frame inside the layer (a board) stays there while the pointer is over it, so a click into a board's
+  // field can be typed into. Once the pointer is back on the page (the page sees pointer moves only outside a frame),
+  // focus returns to the layer and Escape closes it again.
+  const backToLayer = () => {
+    document.removeEventListener("pointermove", backToLayer, true);
+    const active = document.activeElement;
+    if (open && active instanceof HTMLIFrameElement && el.contains(active)) el.focus({ preventScroll: true });
+  };
+  const onBlur = () =>
+    setTimeout(() => {
+      const active = document.activeElement;
+      if (open && active instanceof HTMLIFrameElement && el.contains(active))
+        document.addEventListener("pointermove", backToLayer, true);
+    }, 0);
+  if (!region) {
+    window.addEventListener("blur", onBlur);
+    queueMicrotask(() => {
+      if (!open || el.contains(document.activeElement)) return;
+      const first = el.querySelector<HTMLElement>(
+        "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
+      );
+      (first ?? el).focus({ preventScroll: true });
+    });
+  }
   let open = true;
   return {
     el,
@@ -51,7 +84,13 @@ export function openOverlay(
       if (!open) return;
       open = false;
       document.removeEventListener("keydown", trap, true);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("pointermove", backToLayer, true);
+      const hadFocus = el.contains(document.activeElement);
       el.remove();
+      for (const c of behind) c.removeAttribute("inert");
+      if (opener?.isConnected && (hadFocus || document.activeElement === document.body))
+        opener.focus({ preventScroll: true });
     },
   };
 }

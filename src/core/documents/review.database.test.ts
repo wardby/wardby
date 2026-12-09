@@ -19,6 +19,7 @@ import {
   forceApprove,
   getReviewView,
   reopenDocument,
+  REVIEWER_COMMENT_IDS,
   reviewCandidates,
   reviewDocument,
   ReviewVersionConflictError,
@@ -216,7 +217,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     ]);
   });
 
-  it("a repeat of the verdict that counts now changes nothing and writes no event", async () => {
+  it("a repeat of the verdict that counts now writes no event; with a note it sets that verdict's note", async () => {
     const id = await doc();
     await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
     const approve = (p: Principal, note?: string) =>
@@ -229,11 +230,27 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       });
     await approve(ann, "First");
     const [before] = await db.documentReviewer.findMany({ where: { documentId: id, principalId: ann.id } });
+    // Without a note: nothing changes.
+    await approve(ann);
+    // A note added after the verdict: on the same verdict (same version, same time), in Reviewers and History.
     const v = await approve(ann, "Second");
-    expect(v.reviewers.find((r) => r.me)).toMatchObject({ verdict: "approved", versionNumber: 1, note: "First" });
+    expect(v.reviewers.find((r) => r.me)).toMatchObject({ verdict: "approved", versionNumber: 1, note: "Second" });
     const [after] = await db.documentReviewer.findMany({ where: { documentId: id, principalId: ann.id } });
     expect(after.verdictAt?.getTime()).toBe(before.verdictAt?.getTime());
     expect((await eventsOf(id)).map((e) => e.kind)).toEqual(["submitted", "approved"]);
+    expect((await eventsOf(id)).find((e) => e.kind === "approved")!.note).toBe("Second");
+    // An empty note clears it.
+    await reviewDocument(db, cipher, {
+      documentId: id,
+      viewer: as(ann),
+      verdict: "approve",
+      versionNumber: 1,
+      note: "",
+    });
+    expect((await eventsOf(id)).find((e) => e.kind === "approved")!.note).toBeNull();
+    expect((await db.documentReviewer.findFirstOrThrow({ where: { documentId: id, principalId: ann.id } })).note).toBe(
+      null,
+    );
     // Approved: the approval that made it so, repeated, still changes nothing.
     await approve(ben);
     await approve(ben);
@@ -797,10 +814,151 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     }
   });
 
+  it("each reviewer's entry counts their comments since the current version was published", async () => {
+    const id = await doc();
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
+    const v1 = await db.documentVersion.findFirstOrThrow({ where: { documentId: id, number: 1 } });
+    const thread = await db.commentThread.create({
+      data: { documentId: id, number: 1, versionId: v1.id, anchor: { quote: "hello" } },
+    });
+    const comment = (authorId: string, extra: { deletedAt?: Date; createdAt?: Date } = {}) =>
+      db.comment.create({ data: { threadId: thread.id, authorId, body: "x", ...extra } });
+    // On v1: counted while v1 is current.
+    const counted = await comment(ann.id);
+    await comment(ann.id, { deletedAt: new Date() });
+    const v = await getReviewView(db, id, as(owner));
+    expect(v.reviewers.find((r) => r.ref === ann.id)!.commentCount).toBe(1);
+    // The ids of exactly the comments counted: what the Comments panel's "Comments by" shows.
+    expect(v.reviewers.find((r) => r.ref === ann.id)!.commentIds).toEqual([counted.id]);
+    expect(v.reviewers.find((r) => r.ref === ben.id)!.commentIds).toEqual([]);
+    expect(v.reviewers.find((r) => r.ref === ben.id)!.commentCount).toBe(0);
+    // A new version: only comments made since it count.
+    await publishVersion(db, cipher, { documentId: id, markdown: "v2", via: "mcp" });
+    await comment(ben.id);
+    const after = await getReviewView(db, id, as(owner));
+    expect(after.reviewers.find((r) => r.ref === ann.id)!.commentCount).toBe(0);
+    expect(after.reviewers.find((r) => r.ref === ben.id)!.commentCount).toBe(1);
+    expect(after.reviewers.find((r) => r.ref === ann.id)!.commentIds).toEqual([]);
+  });
+
+  it("past the cap, the count stays exact and the ids are the newest REVIEWER_COMMENT_IDS", async () => {
+    const id = await doc();
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
+    const v1 = await db.documentVersion.findFirstOrThrow({ where: { documentId: id, number: 1 } });
+    const thread = await db.commentThread.create({
+      data: { documentId: id, number: 1, versionId: v1.id, anchor: { quote: "hello" } },
+    });
+    const base = Date.now();
+    const total = REVIEWER_COMMENT_IDS + 5;
+    await db.comment.createMany({
+      data: Array.from({ length: total }, (_, i) => ({
+        threadId: thread.id,
+        authorId: ann.id,
+        body: "x",
+        createdAt: new Date(base + i * 1000),
+      })),
+    });
+    const ben1 = await db.comment.create({ data: { threadId: thread.id, authorId: ben.id, body: "x" } });
+    const v = await getReviewView(db, id, as(owner));
+    const a = v.reviewers.find((r) => r.ref === ann.id)!;
+    expect(a.commentCount).toBe(total);
+    expect(a.commentIds).toHaveLength(REVIEWER_COMMENT_IDS);
+    const newest = await db.comment.findMany({
+      where: { threadId: thread.id, authorId: ann.id },
+      orderBy: { createdAt: "desc" },
+      take: REVIEWER_COMMENT_IDS,
+      select: { id: true },
+    });
+    expect(new Set(a.commentIds)).toEqual(new Set(newest.map((c) => c.id)));
+    // Another reviewer's ids are their own, never crowded out.
+    expect(v.reviewers.find((r) => r.ref === ben.id)).toMatchObject({ commentCount: 1, commentIds: [ben1.id] });
+  });
+
+  it("the count names the document by its stage only where its work holds an earlier stage", async () => {
+    const set = (stage: string) =>
+      db.documentSet.create({ data: { agentId, ownerId: owner.id, name: `Loop ${stage}`, stage } });
+    const brief = await set("Brief");
+    const critique = await set("Critique");
+    const a = (
+      await createDocument(db, cipher, { ownerId: owner.id, title: "Brief", markdown: "# Brief\n", setId: brief.id })
+    ).id;
+    // The critique links to the brief: the brief's set is its Input, an earlier stage.
+    const b = (
+      await createDocument(db, cipher, {
+        ownerId: owner.id,
+        title: "Critique",
+        markdown: `# Critique\n\nOf [the brief](/d/${a})\n`,
+        setId: critique.id,
+      })
+    ).id;
+    try {
+      expect((await getReviewView(db, b, as(owner))).set).toMatchObject({ stage: "Critique", countStage: "Critique" });
+      expect((await getReviewView(db, a, as(owner))).set).toMatchObject({ stage: "Brief", countStage: null });
+    } finally {
+      await db.document.deleteMany({ where: { id: { in: [a, b] } } });
+      await db.documentSet.deleteMany({ where: { id: { in: [brief.id, critique.id] } } });
+    }
+  });
+
+  it("a guest reviewer's comments are counted under them, keyed by guest", async () => {
+    const id = await doc();
+    const link = await createShareLink(db, { documentId: id, viewer: as(owner), permission: "comment" });
+    const { guestId } = await registerGuest(db, { shareLinkId: link.id, name: "Gail" });
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [`guest:${guestId}`, ann.id] });
+    const v1 = await db.documentVersion.findFirstOrThrow({ where: { documentId: id, number: 1 } });
+    const thread = await db.commentThread.create({
+      data: { documentId: id, number: 1, versionId: v1.id, anchor: { quote: "hello" } },
+    });
+    const c = await db.comment.create({ data: { threadId: thread.id, guestId, body: "x" } });
+    const v = await getReviewView(db, id, as(owner));
+    expect(v.reviewers.find((r) => r.kind === "guest")).toMatchObject({ commentCount: 1, commentIds: [c.id] });
+    expect(v.reviewers.find((r) => r.ref === ann.id)!.commentIds).toEqual([]);
+  });
+
+  it("a verdict's job names the reviewers who had not given theirs yet when it was made", async () => {
+    const id = await doc();
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
+    const verdict = (p: Principal) =>
+      reviewDocument(db, cipher, { documentId: id, viewer: as(p), verdict: "approve", versionNumber: 1 });
+    await verdict(ann);
+    await verdict(ben);
+    const [first, second] = (await eventsOf(id)).filter((e) => e.kind === "approved");
+    // A reviewer added after both verdicts was not waited for by either of them.
+    await db.documentReviewer.create({
+      data: { documentId: id, principalId: owner.id, createdAt: new Date(Date.now() + 1000) },
+    });
+    const routerId = `rv-waiting-router-${s}`;
+    await db.agent.create({
+      data: {
+        id: routerId,
+        name: "Wait router",
+        systemPrompt: "t",
+        model: "t",
+        budgetUsd: 1,
+        ownerId: owner.id,
+        router: true,
+      },
+    });
+    try {
+      for (const e of [first, second])
+        await db.reviewJob.create({
+          data: { reviewEventId: e.id, documentId: id, routerAgentId: routerId, outcome: "started" },
+        });
+      const view = await getReviewView(db, id, as(owner));
+      const benName = view.reviewers.find((r) => r.ref === ben.id)!.name;
+      const byEvent = new Map(view.routing!.jobs.map((j) => [j.eventId, j.waitingFor]));
+      expect(byEvent.get(first.id)).toEqual([benName]);
+      expect(byEvent.get(second.id)).toEqual([]);
+    } finally {
+      await db.reviewJob.deleteMany({ where: { routerAgentId: routerId } });
+      await db.agent.deleteMany({ where: { id: routerId } });
+    }
+  });
+
   it("the view shows the routing: the router now, each job's outcome, and the agents it started with their task's first line", async () => {
     const id = await doc();
     const none = await getReviewView(db, id, as(owner));
-    expect(none.routing).toEqual({ router: null, jobs: [] });
+    expect(none.routing).toMatchObject({ router: null, finishRoutes: false, finishJobEventId: null, jobs: [] });
 
     const routerId = `rv-router-${s}`;
     const childAgent = `rv-child-${s}`;
@@ -922,6 +1080,17 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       choose: false,
       archive: true,
       unarchive: false,
+      // In review: only a draft is finished (finish.database.test.ts covers Finish).
+      finish: false,
+      handAgain: false,
+      takeBack: false,
+      stopHandoff: false,
+      addToBrief: false,
+      clearInputChange: false,
+      // A person who can write it may mark it replaced, whatever its review state (replace.database.test.ts).
+      replace: true,
+      // No set: no gate to toggle.
+      gate: false,
     });
     expect((await getReviewView(db, id, as(ann))).can).toEqual({
       submit: false,
@@ -932,6 +1101,14 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       choose: false,
       archive: false,
       unarchive: false,
+      finish: false,
+      handAgain: false,
+      takeBack: false,
+      stopHandoff: false,
+      addToBrief: false,
+      clearInputChange: false,
+      replace: false,
+      gate: false,
     });
     expect((await getReviewView(db, id, as(cat))).can.force).toBe(true);
     await expect(getReviewView(db, id, as(outsider))).rejects.toThrow("document_not_found");

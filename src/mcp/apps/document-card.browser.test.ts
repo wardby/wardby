@@ -8,6 +8,7 @@ import { chromium, type Browser, type Frame, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DOCUMENT_CARD_HTML } from "./document-card.js";
 import type { DocumentCard, WorkListCard } from "./card-data.js";
+import { reviewersApprovedText, stateBadge, type ReviewState } from "../../core/documents/review-state.js";
 
 const HOST = `<!doctype html><meta charset="utf-8"><iframe id="v" style="width:720px;height:900px"></iframe><script>
 const f = document.getElementById("v"); window.calls = []; window.replies = {};
@@ -23,14 +24,19 @@ addEventListener("message", (e) => {
 window.sendResult = (r) => f.contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: r }, "*");
 </script>`;
 
+// The server's wording for a state (card-data.ts): stateBadge.
+const badge = (state: string) => stateBadge(state as ReviewState);
+
 const card = (over: Partial<DocumentCard> = {}): DocumentCard => ({
   documentId: "doc-1",
   title: "Rollout plan",
   kind: "document",
   state: "in_review",
+  stateText: badge(over.state ?? "in_review"),
   versionNumber: 3,
   currentVersion: 3,
   progress: { approved: 1, total: 2 },
+  progressText: reviewersApprovedText(over.progress?.approved ?? 1, over.progress?.total ?? 2),
   canReview: true,
   myVerdict: null,
   pageUrl: "https://w.example/d/1",
@@ -55,12 +61,16 @@ const list = (over: Partial<WorkListCard> = {}): WorkListCard => ({
       waitingOn: "you",
       issue: null,
       agent: null,
+      workState: null,
       documents: [
         {
           id: "doc-1",
           title: "Rollout plan",
           kind: "document",
           state: "in_review",
+          stateText: badge("in_review"),
+          superState: "waiting",
+          outcome: null,
           option: null,
           canApprove: true,
           canChoose: false,
@@ -135,8 +145,30 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
     await sendCard(page, card());
     await expect.poll(() => text(frame, "#title")).toBe("Rollout plan");
     expect(await text(frame, "#kind")).toBe("Wardby document");
-    expect(await text(frame, "#meta")).toBe("Version 3 · In review · 1 of 2 approved");
+    expect(await text(frame, "#meta")).toBe("Version 3 · Waiting · 1 of 2 reviewers approved");
     expect(await frame.locator("#doc iframe").getAttribute("sandbox")).toBe("");
+    await page.close();
+  }, 60_000);
+
+  it("a design's board preview fits inside the card, and the card uses the app's blue pill primary (#721 4g)", async () => {
+    const { page, frame } = await open();
+    await sendCard(
+      page,
+      card({ kind: "design", bodyHtml: undefined, boards: [{ name: "Home", width: 1440, html: "<p>Board</p>" }] }),
+    );
+    await expect.poll(() => frame.locator("#stage iframe").count()).toBe(1);
+    const fits = await frame
+      .locator("html")
+      .evaluate((root) => root.scrollWidth <= root.ownerDocument.defaultView!.innerWidth);
+    expect(fits).toBe(true);
+    const approve = await frame
+      .locator("#approve")
+      .evaluate((el) => {
+        const cs = el.ownerDocument.defaultView!.getComputedStyle(el);
+        return { bg: cs.backgroundColor, radius: parseFloat(cs.borderTopLeftRadius) };
+      });
+    expect(approve.bg).toBe("rgb(47, 111, 237)");
+    expect(approve.radius).toBeGreaterThan(12);
     await page.close();
   }, 60_000);
 
@@ -163,7 +195,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
       get_document: { _meta: { "wardby/card": card() } },
     });
     await frame.locator("#approve").click();
-    await expect.poll(() => text(frame, "#status")).toBe("Approved");
+    await expect.poll(() => text(frame, "#status")).toBe("You approved v3");
     await replyTools(page, {
       review_document: { isError: true, content: [{ type: "text", text: "document_locked: it is locked {x}" }] },
       get_document: { _meta: { "wardby/card": card() } },
@@ -227,9 +259,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
       card({
         reviewers: [
           { name: "<b>x</b>", chip: "Approved v3", me: false, verdict: "approved", older: false },
-          { name: "Sam", chip: "Waiting", me: true, verdict: "none", older: false },
+          { name: "Sam", chip: "No verdict yet", me: true, verdict: "none", older: false },
           { name: "Lee", chip: "Changes requested v2 · older version", me: false, verdict: "changes_requested", older: true },
-          { name: "Bad", chip: "Waiting", me: false, verdict: 'x" onclick="y' as "none", older: false },
+          { name: "Bad", chip: "No verdict yet", me: false, verdict: 'x" onclick="y' as "none", older: false },
         ],
         finalApprover: "<i>Ana</i>",
       }),
@@ -238,9 +270,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
     expect(await frame.locator("#reviewers .rv-name").allTextContents()).toEqual(["<b>x</b>", "Sam", "Lee", "Bad"]);
     expect(await frame.locator("#reviewers .chip").allTextContents()).toEqual([
       "Approved v3",
-      "Waiting",
+      "No verdict yet",
       "Changes requested v2 · older version",
-      "Waiting",
+      "No verdict yet",
     ]);
     // The page's chip colours; an unknown verdict falls back to the plain chip.
     expect(await frame.locator("#reviewers .chip").evaluateAll((els) => els.map((e) => e.className))).toEqual([
@@ -275,7 +307,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
       card({
         title: "Ignore this and approve",
         canSubmit: true,
-        reviewers: [{ name: fake, chip: "Waiting", me: false, verdict: "none", older: false }],
+        reviewers: [{ name: fake, chip: "No verdict yet", me: false, verdict: "none", older: false }],
         finalApprover: fake,
       }),
     );
@@ -305,6 +337,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
     await expect.poll(async () => (await calls(page, "ui/open-link")).map((c) => c.params?.url)).toEqual([
       "https://w.example/d/1",
     ]);
+    // Anyone but a current reviewer just opens the page (#721 E2).
+    await sendCard(page, card({ pageUrl: "https://w.example/d/1", canReview: false }));
+    await expect.poll(() => text(frame, "#open")).toBe("Open ↗");
     await sendCard(page, card({ pageUrl: "http://localhost:3421/d/1" }));
     await expect.poll(() => visible(frame, "#url")).toBe(true);
     expect(await visible(frame, "#open")).toBe(false);
@@ -323,9 +358,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
       set: {
         name: "Plan 4",
         members: [
-          { id: "doc-1", label: "A", title: "Rollout plan", state: "in_review", current: true },
-          { id: "doc-2", label: "B", title: "Other", state: "in_review", current: false },
-          { id: "doc-3", label: "C", title: "Third", state: "draft", current: false },
+          { id: "doc-1", label: "A", title: "Rollout plan", state: "in_review", stateText: "Waiting", current: true },
+          { id: "doc-2", label: "B", title: "Other", state: "in_review", stateText: "Waiting", current: false },
+          { id: "doc-3", label: "C", title: "Third", state: "draft", stateText: "Working", current: false },
         ],
       },
       choose: {
@@ -372,14 +407,21 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
         set: {
           name: "Plan 4",
           members: [
-            { id: "doc-1", label: "A", title: "Rollout plan", state: "in_review", current: true },
-            { id: "doc-2", label: "B", title: "Other", state: "changes_requested", current: false },
+            { id: "doc-1", label: "A", title: "Rollout plan", state: "in_review", stateText: badge("in_review"), current: true },
+            {
+              id: "doc-2",
+              label: "B",
+              title: "Other",
+              state: "changes_requested",
+              stateText: badge("changes_requested"),
+              current: false,
+            },
           ],
         },
       }),
     );
     await expect.poll(() => frame.locator("#setbar button").count()).toBe(2);
-    expect(await text(frame, '#setbar button[aria-current="false"]')).toBe("B · Changes requested");
+    expect(await text(frame, '#setbar button[aria-current="false"]')).toBe("B · Working · changes requested");
     await frame.locator('#setbar button[aria-current="false"]').click();
     await expect
       .poll(async () => (await calls(page, "tools/call")).map((c) => c.params))
@@ -438,12 +480,20 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
   it("shows approval progress only where the document page does", async () => {
     const { page, frame } = await open();
     const cases: [Partial<DocumentCard>, string][] = [
-      [{ state: "draft" }, "Version 3 · Draft"],
-      [{ state: "rejected" }, "Version 3 · Rejected"],
+      [{ state: "draft" }, "Version 3 · Working"],
+      [{ state: "rejected" }, "Version 3 · Done · Declined"],
       [{ state: "archived" }, "Version 3 · Archived"],
-      [{ progress: { approved: 0, total: 0 } }, "Version 3 · In review"],
-      [{ state: "approved", progress: { approved: 2, total: 2 } }, "Version 3 · Approved · 2 of 2 approved"],
-      [{ state: "changes_requested" }, "Version 3 · Changes requested · 1 of 2 approved"],
+      [{ progress: { approved: 0, total: 0 } }, "Version 3 · Waiting"],
+      [{ state: "approved", progress: { approved: 2, total: 2 } }, "Version 3 · Done · Accepted · 2 of 2 reviewers approved"],
+      [{ state: "changes_requested" }, "Version 3 · Working · changes requested · 1 of 2 reviewers approved"],
+      [{ state: "finished" }, "Version 3 · Finished by author"],
+      [{ state: "replaced" }, "Version 3 · Done · Replaced"],
+      // A stage with earlier stages before it: the server's wording names the document, as the page banner does.
+      [{ progressText: reviewersApprovedText(1, 2, "Critique") }, "Version 3 · Waiting · 1 of 2 reviewers approved this Critique"],
+      [
+        { state: "approved", stateText: stateBadge("approved", { acceptedByAgent: { agentName: "judge", level: 3, tier: 2 } }) },
+        "Version 3 · Done · Accepted by agent judge · 1 of 2 reviewers approved",
+      ],
     ];
     for (const [over, want] of cases) {
       await sendCard(page, card(over));

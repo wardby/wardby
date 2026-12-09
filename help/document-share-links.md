@@ -16,6 +16,7 @@ tags:
     guest mentions,
   ]
 appliesTo: ">=0.10.0"
+group: Documents and review
 ---
 
 # Share a document by link

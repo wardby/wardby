@@ -5,6 +5,7 @@ summary: Give one coding agent a default set of extra repositories, writable or 
 audience: operator
 tags: [substrate, multi-repository, multiple repositories, extra repositories, link_repository, repositories]
 appliesTo: ">=0.9.13"
+group: Coding runs
 ---
 
 # Several repositories in one coding run

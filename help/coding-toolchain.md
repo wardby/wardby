@@ -5,6 +5,7 @@ summary: Register your team's dev or CI image as a toolchain catalog entry, decl
 audience: operator
 tags: [toolchain, dev image, custom environment, workerImageRef, setupCommand, kubernetes, docker, docker service]
 appliesTo: ">=0.10.2"
+group: Coding runs
 ---
 
 # Run a coding agent's commands in your own dev image (toolchain)

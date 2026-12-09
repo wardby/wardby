@@ -5,6 +5,7 @@ summary: Compare local, self-hosted, and GKE deployment paths and their operatio
 audience: operator
 tags: [deployment, docker, gke, aws, production]
 appliesTo: >=0.2.1
+group: Deploy and operate
 ---
 
 # Choose a deployment target

@@ -26,6 +26,7 @@ tags:
     secret_link_superseded,
   ]
 appliesTo: ">=0.6.0"
+group: Security and access
 ---
 
 # Brokered secrets and the secret broker

@@ -17,6 +17,7 @@ tags:
     tool health,
   ]
 appliesTo: ">=0.11.4"
+group: Tools and integrations
 ---
 
 # Tools that declare requirements

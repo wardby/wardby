@@ -145,14 +145,45 @@ a {
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
+/* In a narrow top bar the title gives way: it is cut with an ellipsis (min-width 0 on it and the trail), never
+   drawn under the review status or a Finish and hand button beside it. */
 .crumbs {
   display: flex;
   gap: 0.4rem;
   align-items: baseline;
   margin-right: auto;
   min-width: 0;
+  overflow: hidden;
+}
+/* The trail and the version pill keep their place; the trail's links give way first (cut, full text on hover),
+   then the title. */
+.crumbs > * {
+  flex: none;
+}
+.crumbs .crumb {
+  flex: 0 3 auto;
+  min-width: 1.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The first crumb ("Work") is never cut (#721). */
+.crumbs .crumb.crumb-root {
+  flex: none;
+  min-width: auto;
+}
+/* A crumb already cut to the part that differs ("…critique") keeps it: it never shrinks to a bare ellipsis (#721 FR5).
+   A whole crumb gives way first, and keeps a few letters. */
+.crumbs .crumb.crumb-cut {
+  flex: none;
+  max-width: 14rem;
+}
+.crumbs .crumb:not(.crumb-root):not(.crumb-cut) {
+  min-width: 2.5rem;
 }
 .crumbs .title {
+  flex: 0 1 auto;
+  min-width: 2rem;
   font-size: 1.05rem;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -165,20 +196,99 @@ a {
   padding: 0.05rem 0.5rem;
   color: var(--muted);
 }
-.save,
-.who-am-i {
+.save {
   font-size: 0.82rem;
   color: var(--muted);
   display: flex;
   align-items: center;
   gap: 0.4rem;
 }
-/* The save state keeps one width ("Saved", "Saving…", "Unsaved changes" alike), so the top bar never shifts as it
-   changes; a longer read-only note is cut with an ellipsis (full text on hover). An error with Reload may grow. */
+/* The shared menu (overflow-menu.ts): a row's "⋯" on the work page, and the account menu on every page. */
+.w-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  min-width: 11rem;
+  display: flex;
+  flex-direction: column;
+  padding: 0.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+}
+.w-menu[hidden] {
+  display: none;
+}
+button.w-menu-item {
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 0.35rem 0.6rem;
+  font: inherit;
+  font-size: 0.85rem;
+  min-height: 28px;
+  white-space: nowrap;
+}
+button.w-menu-item:hover,
+button.w-menu-item:focus-visible {
+  background: var(--bg);
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+button.w-menu-item.danger {
+  color: var(--bad);
+}
+
+.w-menu-header {
+  padding: 0.35rem 0.6rem 0.45rem;
+  margin-bottom: 0.2rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+/* The account menu (account-menu.ts): a round initials button at the top bar's right end, never squeezed. */
+.topbar .account {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.topbar .account .w-overflow {
+  margin-left: 0;
+}
+.account .w-overflow {
+  position: relative;
+  display: inline-flex;
+}
+button.account-button {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+button.account-button:hover,
+button.account-button[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+/* The save state sits right beside the page actions and the avatar, sized to its words (#721 a1: a fixed width left a
+   hole); a longer read-only note is cut with an ellipsis (full text on hover). An error with Reload may grow. */
 .topbar .save {
   flex: none;
-  width: 10.5rem;
-  justify-content: flex-end;
+  max-width: 10.5rem;
   white-space: nowrap;
   overflow: hidden;
 }
@@ -201,6 +311,10 @@ a {
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
   border-bottom: 1px solid var(--border);
   font-size: 0.88rem;
+}
+/* Ended work's lock banner (review-ui.ts renderLockBanner): muted, as the ended state is everywhere (#721 D-R16-8). */
+.banner.tone-out {
+  background: color-mix(in srgb, var(--muted) 10%, var(--surface));
 }
 .toolbar {
   display: flex;
@@ -318,9 +432,14 @@ a {
   white-space: nowrap;
   min-width: 0;
 }
+/* The card lies over the next line of text: only its Open link takes clicks, so a link under it still opens (#721 E14). */
+.link-card {
+  pointer-events: none;
+}
 .link-card-open {
   font-weight: 600;
   flex: none;
+  pointer-events: auto;
 }
 .link-card .muted {
   flex: none;
@@ -366,7 +485,7 @@ a {
 :is(.ProseMirror, .doc-preview) [contenteditable="false"] {
   white-space: normal;
 }
-:is(.ProseMirror, .doc-preview) pre {
+:is(.ProseMirror, .doc-preview, .help-article) pre {
   white-space: pre-wrap;
 }
 .ProseMirror-hideselection *::selection {
@@ -408,7 +527,7 @@ img.ProseMirror-separator {
    sideways in its own box. Wide view (.stage.wide) gives the table the window's width before it scrolls. The table element is that box; its tbody (Tiptap draws every row in
    one tbody) lays the rows out at full width. border-box keeps the collapsed outer border inside that width, so a
    table that fits shows no scrollbar. */
-:is(.ProseMirror, .doc-preview) table {
+:is(.ProseMirror, .doc-preview, .help-article) table {
   display: block;
   overflow-x: auto;
   width: 100%;
@@ -437,7 +556,7 @@ img.ProseMirror-separator {
   border-collapse: collapse;
 }
 :is(.ProseMirror, .doc-preview) th,
-:is(.ProseMirror, .doc-preview) td {
+:is(.ProseMirror, .doc-preview, .help-article) td {
   border: 1px solid var(--border);
   padding: 5px 10px;
   text-align: left;
@@ -448,10 +567,10 @@ img.ProseMirror-separator {
 :is(.ProseMirror, .doc-preview) :is(th, td) :is(a, code) {
   overflow-wrap: anywhere;
 }
-:is(.ProseMirror, .doc-preview) th {
+:is(.ProseMirror, .doc-preview, .help-article) th {
   background: color-mix(in srgb, var(--text) 5%, transparent);
 }
-:is(.ProseMirror, .doc-preview) code {
+:is(.ProseMirror, .doc-preview, .help-article) code {
   font:
     0.9em ui-monospace,
     Menlo,
@@ -460,12 +579,12 @@ img.ProseMirror-separator {
   padding: 0 0.25rem;
   border-radius: 4px;
 }
-:is(.ProseMirror, .doc-preview) pre {
+:is(.ProseMirror, .doc-preview, .help-article) pre {
   background: color-mix(in srgb, var(--text) 6%, transparent);
   padding: 0.6rem 0.8rem;
   border-radius: 6px;
 }
-:is(.ProseMirror, .doc-preview) pre code {
+:is(.ProseMirror, .doc-preview, .help-article) pre code {
   background: none;
   padding: 0;
 }
@@ -547,7 +666,7 @@ img.ProseMirror-separator {
 :is(.ProseMirror, .doc-preview) pre .hljs-strong {
   font-weight: 600;
 }
-:is(.ProseMirror, .doc-preview) blockquote {
+:is(.ProseMirror, .doc-preview, .help-article) blockquote {
   margin-left: 0;
   padding-left: 1rem;
   border-left: 3px solid var(--border);
@@ -950,6 +1069,11 @@ img.ProseMirror-separator {
   gap: 0.4rem;
   flex-wrap: wrap;
 }
+/* A resolved thread's who and where (#721 R16 4.4): the row's quiet footer. */
+.tp-row .tp-resolved {
+  font-size: 0.82rem;
+  margin-top: 0.15rem;
+}
 .tp-empty {
   color: var(--muted);
   padding: 1rem 0.9rem;
@@ -1002,6 +1126,22 @@ img.ProseMirror-separator {
 }
 .ed-row .t {
   white-space: normal;
+}
+/* The part of a History row that shows its change: a button drawn as the row. */
+.ed-show {
+  display: grid;
+  gap: 0.2rem;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ed-show .t {
+  display: block;
 }
 .ed-row .m button.link {
   font-size: inherit;
@@ -1080,7 +1220,12 @@ img.ProseMirror-separator {
 .topbar .review-banner {
   position: relative;
   flex-wrap: nowrap;
-  min-width: 0;
+  /* It gives way before the title (a larger shrink weight), dropping its last parts first, but never below its
+     state (--status-ch, the first part's length, set by review-ui; at most 13rem): "Stopped" and "In review" always
+     show whole (critic rounds 13 and 14). The full text is on hover. A narrow screen wraps the top bar (900px). */
+  flex-shrink: 4;
+  /* The state's characters plus the pill's dot, padding, border and ›, so the state never ends in "…" (#721 step C). */
+  min-width: min(calc(var(--status-ch, 0) * 1ch + 3.4rem), 14rem);
   padding: 0;
   border: 0;
   background: transparent;
@@ -1091,7 +1236,8 @@ img.ProseMirror-separator {
   align-items: center;
   gap: 0.45rem;
   min-width: 0;
-  max-width: 22rem;
+  /* Room for "Working · changes requested · v12 · 10 of 12 approved" (critic round 14); longer lines are cut. */
+  max-width: 27rem;
   padding: 0.15rem 0.65rem;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -1118,10 +1264,37 @@ img.ProseMirror-separator {
 .review-banner.state-approved .rb-status::before {
   background: var(--ok);
 }
+/* Ended work (critic round 13): stopped greys the dot, done is the finished colour, whatever review state it ended in. */
+/* (The class is doubled to outrank every state's colour, the finished one later in this file included.) */
+.review-banner.work-stopped.work-stopped .rb-status::before {
+  background: var(--muted);
+}
+.review-banner.work-completed.work-completed .rb-status::before {
+  background: var(--ok);
+}
+/* The status in parts (critic round 14): one line high, and the parts that do not fit wrap out of sight from the end,
+   so it is cut between parts ("Working · changes requested"), never mid-word. Only the state itself, alone and too
+   long, ends in an ellipsis. */
 .rb-status .rb-text {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  height: 1.35em;
+  line-height: 1.35em;
+  overflow: hidden;
+}
+.rb-status .rb-part {
+  white-space: pre;
+}
+.rb-status .rb-part:first-child {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+/* A routed draft's finish ("Finish and hand to <router>") sits beside the status at its full width. */
+.topbar .rb-finish {
+  flex: none;
 }
 .topbar .rb-newer {
   font-size: 0.8rem;
@@ -1150,6 +1323,14 @@ img.ProseMirror-separator {
 .topbar .page-actions {
   margin-left: auto;
 }
+/* With page actions, they take the free space: the avatar sits right beside them, no hole (#721 a1). The Work index
+   bar has no page actions, so its avatar keeps its own auto margin. Only on a wide bar: when the bar wraps, the avatar
+   keeps its auto margin so it stays at the right end of its line (#721 step B). */
+@media (min-width: 901px) {
+  .topbar .page-actions ~ .account {
+    margin-left: 0;
+  }
+}
 /* A label and its icon or ▾ stay on one line when the bar is narrow (the button keeps its width). */
 .topbar .page-actions button {
   flex: none;
@@ -1173,6 +1354,16 @@ img.ProseMirror-separator {
 .review-banner .rv-verdict {
   flex-basis: 100%;
   margin: 0 0 0.3rem;
+}
+/* The review panel's state chip stays on one line (#721 CI): a long one is cut, its whole text in the title. */
+.review-chip:not(.has-tip) {
+  display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
 }
 .review-chip.state-in_review {
   color: var(--accent);
@@ -1217,9 +1408,48 @@ img.ProseMirror-separator {
 .plan-rail[hidden] {
   display: none;
 }
+/* The phone's one-line set (#721 c5): shown at 600px and narrower only. */
+.plan-phone-toggle {
+  display: none;
+}
+@media (max-width: 600px) {
+  .plan-phone-toggle {
+    display: block;
+    width: 100%;
+    min-height: 2.75rem;
+    text-align: left;
+    border: 0;
+    background: transparent;
+    padding: 0.4rem 0.35rem;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .plan-rail.phone-shut > :not(.plan-phone-toggle) {
+    display: none;
+  }
+  /* Open, the list is part of the page's flow: no scroll box inside a scroll box (#721 D2). As specific as the
+     mid-size rule that caps the rail at 38vh, so it wins here. */
+  .main > .plan-rail:not([hidden]),
+  .main:has(> .plan-rail:not([hidden])) > .plan-rail {
+    max-height: none;
+    overflow-y: visible;
+  }
+  /* The rail's row holds the whole open list, so it never runs under the document; the page comes after it with room
+     to read, and .main (which scrolls under 900px) scrolls down past both (step 6). */
+  .main:has(> .plan-rail:not([hidden])) {
+    grid-template-rows: max-content minmax(24rem, 1fr) auto;
+  }
+  .plan-rail .plan-count {
+    display: none;
+  }
+}
 .plan-count {
   font-weight: 600;
   padding: 0 0.35rem 0.4rem;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .plan-group {
   margin-top: 0.35rem;
@@ -1248,24 +1478,27 @@ img.ProseMirror-separator {
   list-style: none;
 }
 /* A row: the name (opens the document) and its state (opens it on the Review tab). */
+/* A long state drops to its own line, right-aligned in the same row and tint: the title keeps most of the row (#721 c1). */
 .plan-row {
   display: flex;
-  align-items: baseline;
+  flex-wrap: wrap;
+  align-items: center;
   border-radius: 6px;
 }
 .plan-row:hover {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
-/* You are here: a bar on the left edge and a tint, not a second border style. */
+/* The current row: a bar on the left edge and a tint, not a second border style. */
 .plan-row.current {
   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
   box-shadow: inset 3px 0 0 var(--accent);
 }
 .plan-chip {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 60%;
+  min-width: 60%;
+  min-height: 28px;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 0.4rem;
   padding: 0.28rem 0 0.28rem 0.35rem;
   color: var(--text);
@@ -1282,10 +1515,16 @@ img.ProseMirror-separator {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A state too long for its line ("Draft · part of <overview>") is cut with an ellipsis (#721); its whole text is the
+   state's title. */
 .plan-review {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
+  min-height: 28px;
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 0.2rem;
   padding: 0.28rem 0.35rem;
   border-radius: 6px;
@@ -1299,13 +1538,19 @@ a.plan-review:hover .plan-state {
 .plan-review .plan-more {
   color: var(--muted);
 }
-.plan-row.state-in_review .plan-state {
+.plan-review .plan-state:not(.has-tip) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-row.tone-review .plan-state {
   color: var(--accent);
 }
-.plan-row.state-changes_requested .plan-state {
+.plan-row.tone-changes .plan-state {
   color: var(--warn);
 }
-.plan-row.state-approved .plan-state {
+.plan-row.tone-approved .plan-state {
   color: var(--ok);
 }
 .plan-chips s .plan-chip,
@@ -1344,8 +1589,36 @@ a.plan-review:hover .plan-state {
 .main > .plan-rail {
   border-right: 1px solid var(--border);
 }
+/* A mid-size window (901-1180px): the set sits above the page as a short outline, as it does under 900px, and the
+   page gets the whole width beside the side panel (#721 c4). */
+@media (max-width: 1180px) and (min-width: 901px) {
+  .main:has(> .plan-rail:not([hidden])) {
+    grid-template-columns: 1fr 320px;
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      "rail side"
+      "stage side";
+  }
+  .main:has(> .plan-rail:not([hidden])) > .plan-rail {
+    grid-area: rail;
+    max-height: 38vh;
+    overflow-y: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .main:has(> .plan-rail:not([hidden])) > .stage {
+    grid-area: stage;
+  }
+  .main:has(> .plan-rail:not([hidden])) > .side {
+    grid-area: side;
+  }
+}
 .plan-link-missing {
   border-bottom: 1px dotted var(--warn);
+}
+/* A link the page cannot open (a relative path, another scheme): shown as text, never as a dead link. */
+.link-unopenable {
+  border-bottom: 1px dotted var(--muted);
 }
 .plan-warnings {
   margin: 0.6rem 0.9rem 0;
@@ -1369,12 +1642,32 @@ a.plan-review:hover .plan-state {
   opacity: 0.75;
 }
 .rv-state {
-  margin: 0.25rem 0 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.4rem;
+  margin: 0.25rem 0 0.6rem;
+}
+.rv-state .rv-state-text {
+  white-space: nowrap;
 }
 .rv-verdict textarea,
 .rv-form textarea {
   width: 100%;
   box-sizing: border-box;
+}
+/* The review panel's text boxes: the cards' corners and border, like the dropdowns. */
+.rv-verdict textarea,
+.rv-form textarea,
+.rv-form > input[type="text"],
+.rv-search,
+.ch-step input[type="text"] {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.4rem 0.6rem;
 }
 .rv-actions,
 .rv-verdict {
@@ -1388,16 +1681,39 @@ a.plan-review:hover .plan-state {
 .rv-pending {
   list-style: none;
   padding: 0;
-  margin: 0.25rem 0 0.75rem;
+  margin: 0;
 }
-.rv-reviewers li,
-.rv-events li {
+.rv-reviewers li {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: 0.25rem 0.4rem;
   align-items: center;
-  padding: 0.3rem 0;
+  padding: 0.4rem 0;
   border-bottom: 1px solid var(--border);
+}
+/* A History or Routing row has one shape (layout check): its time on the first line, then what happened. */
+.rv-events li {
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+.rv-events li > .rv-when {
+  display: block;
+  font-size: 0.82rem;
+}
+/* A routed start in the Routing log: "<router> started <agent>", its task folded under it. */
+.rv-started {
+  flex-basis: 100%;
+}
+.rv-task summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.rv-task > div {
+  white-space: pre-wrap;
+  color: var(--muted);
+  font-size: 0.85rem;
 }
 .rv-note {
   flex-basis: 100%;
@@ -1405,12 +1721,45 @@ a.plan-review:hover .plan-state {
   color: var(--muted);
   font-size: 0.85rem;
 }
+/* A long reviewer note (review-ui.ts reviewerNote): its first two lines, then more; less closes it again. */
+.rv-note.clamped .rv-note-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.rv-counts {
+  margin: 0 0 0.25rem;
+  font-size: 0.82rem;
+}
+.rv-note-more,
+.rv-reviewers-toggle {
+  font-size: 0.82rem;
+}
+/* more and less sit in one place, under the note's text (layout check). */
+.rv-note .rv-note-more {
+  display: block;
+  margin-top: 0.1rem;
+}
+.rv-reviewers-toggle {
+  display: block;
+  margin: 0.4rem 0 0;
+}
 .rv-when {
   color: var(--muted);
 }
 .rv-race {
   font-weight: 600;
   margin: 0.4rem 0;
+}
+/* A stage built again, on its new copy (critic round 13): where it came from, with the stopped copy linked. */
+.rv-rebuilt-from {
+  margin: 0.4rem 0 0.6rem;
+  padding: 0.4rem 0.6rem;
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  font-size: 0.85rem;
 }
 .rv-pick {
   display: flex;
@@ -1421,12 +1770,30 @@ a.plan-review:hover .plan-state {
 .rv-panel {
   padding: 0.7rem 0.9rem;
 }
+/* Under the page on a narrow screen, the panel keeps a readable measure (layout check), not a full-width line. */
+@media (max-width: 900px) {
+  .rv-panel > * {
+    max-width: 40rem;
+  }
+}
 .rv-form {
   margin: 0.5rem 0;
 }
 .rv-form h3 {
   margin: 0.25rem 0;
   font-size: 0.95rem;
+}
+/* A finish step's choices (a brief whose project still runs): each its line, then its controls. */
+.rv-form .rv-choice {
+  margin: 0.5rem 0;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--border, #ddd);
+}
+.rv-form .rv-choice p {
+  margin: 0 0 0.3rem;
+}
+.rv-form .rv-redo-stage {
+  max-width: 14rem;
 }
 .rv-form .rv-search,
 .rv-form .rv-link {
@@ -1488,14 +1855,50 @@ a.plan-review:hover .plan-state {
   display: inline-flex;
   align-items: center;
 }
-.rv-section {
-  margin: 0.2rem 0 0.7rem;
-}
+/* The panel's rhythm (layout check): the card leads; every section heading is one quiet kind (Reviewers, History,
+   Routing, Owner actions…), tight to its own content (xs) and one generous step (xl) from the group before. */
+.rv-panel > h3.rv-heading,
 .rv-section h4 {
-  margin: 0 0 0.3rem;
+  margin: 1.4rem 0 0.25rem;
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--muted);
+}
+.rv-section {
+  margin: 0;
+}
+/* Each button's own ⓘ (explain-fold.ts, #721 R16 3.7): right after the button, muted (no tonal fill, so five of them
+   never read as five accents), a 26px target; the accent while its line is open. */
+button.link.rv-explain-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  padding: 0;
+  border-radius: 999px;
+  text-decoration: none;
+  color: var(--muted);
+  background: transparent;
+}
+button.link.rv-explain-toggle.open {
+  color: var(--accent);
+}
+button.link.rv-explain-toggle:hover {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+button.link.rv-explain-toggle svg {
+  width: 16px;
+  height: 16px;
+}
+/* A button and its ⓘ on one row, the line under them. */
+.rv-explained-row {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
 }
 .plan-result {
   flex-basis: 100%;
@@ -1562,6 +1965,34 @@ a.plan-review:hover .plan-state {
   max-height: 14rem;
   overflow-y: auto;
 }
+/* Every dropdown in the app: the cards' 8px corners and border, with a drawn arrow (no image, so no CSP question).
+   The page designer's own fields (designs.css, .gjs-field) keep the editor's look. */
+select:not(.gjs-field select) {
+  appearance: none;
+  font: inherit;
+  color: var(--text);
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 13px) 55%,
+    calc(100% - 8px) 55%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.3rem 1.7rem 0.3rem 0.6rem;
+  cursor: pointer;
+}
+select:not(.gjs-field select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+select:not(.gjs-field select):disabled {
+  cursor: default;
+  opacity: 0.6;
+}
 .rv-form .rv-pick select {
   flex: 1;
   min-width: 0;
@@ -1627,15 +2058,20 @@ a.plan-review:hover .plan-state {
   background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 .rv-panel button.danger,
-.review-banner button.danger {
+.review-banner button.danger,
+.pill.danger {
   background: color-mix(in srgb, var(--bad) 10%, transparent);
   color: var(--bad);
 }
 .rv-panel button.danger:hover:not(:disabled),
-.review-banner button.danger:hover:not(:disabled) {
+.review-banner button.danger:hover:not(:disabled),
+.pill.danger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--bad) 16%, transparent);
 }
-.rv-panel .rv-actions button {
+/* The owner's weightier actions (each over its own folded line) are the everyday row's size: one size in one group
+   (#721 D-R16-11). */
+.rv-panel .rv-actions button:not(.rv-explain-toggle),
+.rv-panel .rv-owner .rv-explained-row > button:not(.rv-explain-toggle) {
   height: 28px;
   padding: 0 11px;
   font-size: 12.5px;
@@ -1650,7 +2086,7 @@ a.plan-review:hover .plan-state {
 .rv-mine {
   flex-basis: 100%;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.85rem;
 }
 
 /* The top bar's review status: right after the title (the page actions take the free space), and quieter than the
@@ -1823,6 +2259,16 @@ button.bubble .icon {
   font-size: 0.82rem;
 }
 
+/* Under the verdict buttons: what each verdict does (review-ui.ts verdictHelp). */
+.rv-verdict-help {
+  margin: 0.4rem 0 0;
+  font-size: 0.82rem;
+}
+/* One short line per verdict (#721 VX). */
+.rv-verdict-help .rv-help-line {
+  display: block;
+}
+
 /* ---- breadcrumbs and the working bar (spec §2b, §2c) ---- */
 .crumbs a.crumb {
   color: var(--muted);
@@ -1901,6 +2347,644 @@ button.bubble .icon {
   }
 }
 
+/* Review states (#721): finished and replaced documents, and the flags a document carries. */
+.review-banner.state-finished .rb-status::before {
+  background: var(--ok);
+}
+.review-chip.state-finished {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+.review-chip.state-replaced {
+  color: var(--muted);
+  border-color: var(--muted);
+}
+/* The state line's tone (#721 R15 SC3): set from the facts, it outranks the stored state's colour (a hand-off that
+   started nothing is amber, ended work muted, whatever state it was left in). */
+.review-chip.tone-approved {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+.review-chip.tone-review {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.review-chip.tone-changes,
+.review-chip.tone-attention {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+.review-chip.tone-ended {
+  color: var(--muted);
+  border-color: var(--muted);
+}
+.review-banner.tone-approved .rb-status::before {
+  background: var(--ok);
+}
+.review-banner.tone-review .rb-status::before {
+  background: var(--accent);
+}
+.review-banner.tone-changes .rb-status::before,
+.review-banner.tone-attention .rb-status::before {
+  background: var(--warn);
+}
+.review-banner.tone-ended .rb-status::before {
+  background: var(--muted);
+}
+.plan-row.tone-attention .plan-state {
+  color: var(--warn);
+}
+.plan-row.tone-ended .plan-state {
+  color: var(--muted);
+}
+/* A flag under the card is a line, not a second box (layout check: the card is the panel's only box): its chip, then
+   what it means. */
+.rv-flag {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  margin: 0.6rem 0 0;
+  font-size: 0.85rem;
+}
+.rv-flag .icon {
+  flex: none;
+  color: var(--warn);
+}
+.rv-flag span {
+  flex: 1;
+}
+.rv-evidence {
+  font-size: 0.8rem;
+}
+/* Owner actions (#721 S): the weightier ones last, each a button with one line on what it does. */
+.rv-owner .rv-explained {
+  margin-top: 0.6rem;
+}
+.rv-explain {
+  margin: 0.25rem 0 0;
+  font-size: 0.82rem;
+}
+/* The everyday tier: one row of buttons, then their lines, tight under the row (layout check). */
+.rv-owner .rv-manage {
+  margin: 0.25rem 0 0;
+}
+.rv-manage-lines {
+  margin-bottom: 0.4rem;
+}
+
+/* Text for screen readers only. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+/* A badge's hover detail (detail-badge.ts): shown on hover only, so a screen reader reads it once, from .sr-only. */
+.has-tip {
+  position: relative;
+}
+.has-tip:hover::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  z-index: 10;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* The Input changed flag (input-changed-popover.ts), on work rows and the document page: an amber outlined chip that
+   opens a popover below it, inside the viewport on a phone. */
+.ic-wrap {
+  position: relative;
+  display: inline-block;
+}
+button.ic-chip,
+.rv-panel button.ic-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: auto;
+  min-height: 24px;
+  padding: 0.05rem 0.55rem;
+  border: 1px solid var(--warn);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--warn);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+button.ic-chip:hover,
+.rv-panel button.ic-chip:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+}
+button.ic-chip[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+}
+button.ic-chip:focus-visible {
+  outline: 2px solid var(--warn);
+  outline-offset: 2px;
+}
+button.ic-chip .icon {
+  color: var(--warn);
+}
+.ic-popover {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  z-index: 20;
+  width: max-content;
+  max-width: min(26rem, calc(100vw - 2rem));
+  padding: 0.6rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: normal;
+  text-align: left;
+  white-space: normal;
+}
+.ic-popover[hidden] {
+  display: none;
+}
+.ic-heading {
+  margin: 0 0 0.4rem;
+  font-size: 0.85rem;
+}
+.ic-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.ic-group > .ic-lines {
+  margin: 0.2rem 0 0.3rem 0.75rem;
+}
+.ic-line,
+.ic-group > a {
+  overflow-wrap: anywhere;
+}
+.ic-step {
+  font-variant-numeric: tabular-nums;
+}
+.ic-more {
+  margin: 0.4rem 0 0;
+}
+/* The footer: Dismiss flag and the line that explains it (a document), or where to dismiss (a set). */
+.ic-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+  margin-top: 0.6rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+}
+.ic-foot-note {
+  flex: 1 1 12rem;
+  margin: 0;
+  font-size: 0.78rem;
+}
+/* On the document page the flag's box is the popover's: it spans the flag, inside the review panel. */
+.rv-flag {
+  position: relative;
+}
+.rv-flag .ic-wrap {
+  position: static;
+}
+.rv-flag .ic-popover {
+  left: 0;
+  right: 0;
+  width: auto;
+  max-width: none;
+}
+@media (max-width: 600px) {
+  /* The flag's line (a row's mark, or a document's line in a set) is the popover's box: it spans the row. */
+  .w-flag-input,
+  .w-docs li {
+    position: relative;
+  }
+  .w-docs li .w-flag-input,
+  .ic-wrap {
+    position: static;
+  }
+  .ic-popover {
+    left: 0;
+    right: 0;
+    width: auto;
+    max-width: none;
+  }
+}
+.rv-unsaved {
+  align-self: center;
+  font-size: 0.82rem;
+}
+.rv-changes {
+  flex-basis: 100%;
+}
+.rv-changes h4 {
+  margin: 0 0 0.3rem;
+}
+.rv-changes textarea {
+  width: 100%;
+  /* Grows to show the whole reason: no hidden first lines (#721 RQ). */
+  field-sizing: content;
+  min-height: 5.5em;
+  max-height: 60vh;
+}
+/* The note box's visible label before a verdict (#721 RQ). */
+.rv-note-label {
+  flex-basis: 100%;
+  font-size: 0.82rem;
+}
+.tp-by {
+  margin: 0.4rem 0;
+  font-size: 13px;
+}
+.rv-comments {
+  display: block;
+  font-size: 0.82rem;
+}
+/* A replaced document's Comments panel: where to comment instead (#721 RC). */
+.tp-replaced {
+  /* Starts at the filter row's left edge (#721 a6). */
+  margin: 0;
+  padding: 0.7rem 0.9rem 0;
+  font-size: 0.82rem;
+}
+
+/* ---- Comments panel: open comments on the document's inputs ---- */
+.tp-inputs {
+  border-top: 1px solid var(--border);
+  padding-top: 0.6rem;
+}
+.tp-inputs-h {
+  font-size: 0.82rem;
+  margin: 0;
+  padding: 0 0.9rem;
+}
+.tp-inputs-note {
+  font-size: 0.76rem;
+  margin: 0.3rem 0 0;
+  padding: 0 0.9rem;
+}
+.tp-row.tp-input {
+  cursor: default;
+}
+.tp-input-c {
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.tp-input-acts {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+}
+.tp-input-note {
+  white-space: pre-wrap;
+}
+
+/* ---- Late verdict notes on a review: "added after …" under the note, and the page's top notice ---- */
+.rv-note-late {
+  flex-basis: 100%;
+  font-size: 0.82rem;
+  font-style: italic;
+}
+.late-notes .late-note-line {
+  margin: 0;
+}
+.late-notes .late-note-line + .late-note-line {
+  margin-top: 0.2rem;
+}
+
+/* ---- #721 fix round: the document page and review panel ---- */
+/* The one status row under the top bar (designer step A, #721 R16 3.5): the working bar, then "Next: <stage>" and
+   "Based on: <brief>", which wrap here instead of being cut in the top bar. It takes no room while all are empty. */
+.status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 1rem;
+  background: var(--surface);
+  font-size: 0.82rem;
+}
+.status-row:has(> .working-bar-host > .working-bar, > :not(.working-bar-host):not([hidden])) {
+  padding: 0.3rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+}
+.status-row > .working-bar-host:not(:has(> .working-bar)) {
+  display: none;
+}
+.status-row .working-bar {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.status-row .based-on {
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+/* The stage's crumb shows the full stage name (#721 R16 3.5): never cut; on a narrow bar it wraps. The project crumb
+   before it gives way first. */
+.crumbs .crumb.crumb-stage {
+  flex: 0 1 auto;
+  /* Its longest word: a percentage here is unknown while the trail measures itself, so the trail came out narrower
+     than its crumbs and cut them to dots with room to spare (#721 D-R16-6). */
+  min-width: min-content;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  /* Between words only, never mid-word ("Critiq / ue", #721 D-R16-5). */
+  overflow-wrap: normal;
+}
+.crumbs .crumb.crumb-mid:not(.crumb-stage) {
+  flex-shrink: 12;
+}
+/* On a phone the stage crumb is one line: the title gives way first, and if the stage name still cannot fit it is cut
+   with an ellipsis (its whole name is the tooltip), never broken mid-word (#721 D-R16-5). */
+@media (max-width: 639px) {
+  .crumbs .crumb.crumb-stage {
+    flex: none;
+    min-width: 2.5rem;
+    max-width: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+/* "v<n> is new: show what changed" (D4). */
+.topbar .new-version {
+  flex: none;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.topbar .new-version button.link,
+.tp-send-confirm button.link,
+.tp-send-again button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+/* The Help links (D1): a plain link in the top bar's actions and beside the review panel's state. */
+.topbar .help-link {
+  align-self: center;
+  padding: 0 0.3rem;
+  font-size: 0.85rem;
+}
+.rv-state .rv-help {
+  margin-left: auto;
+  font-size: 0.85rem;
+}
+/* The review panel's lines added in this round (D2, E5). */
+.rv-change-until,
+.rv-earlier {
+  margin: 0.2rem 0;
+  font-size: 0.82rem;
+}
+.rv-reopened {
+  margin: 0.2rem 0 0.4rem;
+  font-weight: 600;
+}
+/* A verdict change's one-sentence answer (#721 R6-5) and the next stage written from another version (R6-3). */
+.rv-change-answer {
+  margin: 0.2rem 0;
+  font-weight: 600;
+}
+.rv-stage-from {
+  margin: 0.2rem 0 0.4rem;
+  font-size: 0.85rem;
+}
+/* Send selected's confirm (E1), the "Already in" marker and Send again (E13), Resolve's line (D6), E6's pointer. */
+.tp-send-confirm {
+  margin: 0.5rem 0.9rem 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.tp-send-confirm h4 {
+  margin: 0 0 0.3rem;
+  font-size: 0.85rem;
+}
+.tp-send-list {
+  margin: 0 0 0.4rem;
+  padding-left: 1.1rem;
+  font-size: 0.82rem;
+}
+.tp-send-confirm label {
+  display: block;
+  font-size: 0.8rem;
+}
+.tp-send-confirm textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 0.2rem;
+}
+.tp-send-confirm .tp-bulk {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.4rem 0 0;
+}
+.tp-sent-note {
+  padding: 0.4rem 0.9rem 0;
+  font-size: 0.82rem;
+}
+.tp-already-in {
+  margin-left: 0.4rem;
+}
+.tp-send-again {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.3rem;
+  font-size: 0.82rem;
+}
+.tp-send-again p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.tp-resolve-help,
+.tp-send-from {
+  margin: 0.3rem 0.75rem;
+  font-size: 0.78rem;
+}
+/* A help article as a page (/web/help/<id>), and the help index (#721 e1-e6): reading type, 16px at 1.7, about 68
+   characters a line; the page as wide as a document. */
+.help-page {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 3rem;
+  font:
+    16px/1.7 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+}
+.help-article,
+.help-page > h1,
+.help-page > .help-search,
+.help-page > .help-group,
+.help-page > .help-list,
+.help-page > .help-errors,
+.help-page > p {
+  max-width: 68ch;
+}
+.help-article p,
+.help-article li {
+  text-wrap: pretty;
+  /* The page's 16px, not a shared smaller paragraph size (#721 step B). */
+  font-size: 1em;
+}
+.help-page :is(h1, h2, h3) {
+  font-weight: 600;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.help-article h2,
+.help-group h2 {
+  margin: 2em 0 0.5em;
+}
+.help-article .help-lead {
+  font-size: 1.15em;
+  color: var(--muted);
+  margin-top: 0;
+}
+.help-toc {
+  margin: 1rem 0 1.5rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+.help-toc-head {
+  margin: 0 0 0.3rem;
+  font-weight: 600;
+}
+.help-toc ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+/* A wide window: On this page sits in the right margin and stays in view. */
+@media (min-width: 1180px) {
+  .help-page {
+    max-width: 1100px;
+    display: grid;
+    grid-template-columns: minmax(0, 68ch) 15rem;
+    column-gap: 3rem;
+    align-items: start;
+  }
+  .help-page > * {
+    grid-column: 1;
+  }
+  .help-article {
+    display: contents;
+  }
+  .help-article > * {
+    grid-column: 1;
+  }
+  .help-article > .help-toc {
+    grid-column: 2;
+    grid-row: 1 / span 40;
+    position: sticky;
+    top: 1.5rem;
+    margin-top: 3.5rem;
+  }
+}
+.help-table {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.help-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 1rem 0;
+}
+.help-search input {
+  flex: 1 1 14rem;
+  min-height: 2.75rem;
+  font: inherit;
+}
+.help-search button {
+  min-height: 2.75rem;
+}
+.help-list {
+  padding-left: 1.1rem;
+}
+.help-list li {
+  margin: 0.45rem 0;
+}
+/* Each entry's summary on its own line under its title, cut at two lines (#721 step B). */
+.help-list .help-sum {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+/* Error codes: a closed fold with their count, last on the index. */
+.help-errors > summary {
+  cursor: pointer;
+  list-style-position: outside;
+}
+.help-errors > summary .help-fold {
+  display: inline;
+  margin: 0;
+}
+.help-errors {
+  margin-top: 2em;
+}
+.help-errors > summary .count {
+  color: var(--muted);
+}
+.help-page .help-nav {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.help-page pre {
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+.help-page table {
+  border-collapse: collapse;
+}
+.help-page th,
+.help-page td {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--border);
+}
 /* Mermaid diagrams (diagrams.ts): a card (header + drawing) before the code, an error bar after it. The code
    shows below the drawing, labelled "Mermaid", only when asked for (or the cursor is in it, or nothing drew). */
 .mermaid-card {

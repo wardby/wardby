@@ -5,6 +5,7 @@ summary: Run native agents on Gemini 4 models through Vertex AI or Google AI Stu
 audience: all
 tags: [models, gemini, google, vertex, vertex-ai, ai-studio, neon, hydrogen, carbon, providers, thought_signature]
 appliesTo: ">=0.11.0"
+group: Agents
 ---
 
 # Google Gemini models

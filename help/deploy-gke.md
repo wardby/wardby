@@ -5,6 +5,7 @@ summary: Use the supported Google Cloud path for a private database, isolated co
 audience: operator
 tags: [deployment, gke, gcp, kubernetes, production, secrets, jira, upgrade, database-grants]
 appliesTo: >=0.2.1
+group: Deploy and operate
 ---
 
 # Deploy Wardby on GKE Autopilot

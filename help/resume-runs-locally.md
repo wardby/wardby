@@ -5,6 +5,7 @@ summary: Keep each Claude Code run's redacted conversation with sessionResume, t
 audience: operator
 tags: [sessionResume, wardby resume, get_run_transcript, transcript, blob-store, WARDBY_SESSION_TRANSCRIPTS]
 appliesTo: ">=0.7.0"
+group: Coding runs
 ---
 
 # Resume Claude Code runs locally

@@ -191,6 +191,11 @@ describe.skipIf(!process.env.DATABASE_URL)("live co-editing across replicas (dat
     annOnA.close();
     boOnB.close();
     await a.stop();
+    // The clean stop releases A's lease as its document unloads, after stop() returns: wait for that release, or it
+    // lands after the lease is put back below and B takes the document over early.
+    for (let i = 0; i < 100 && (await db.documentLiveLease.findUnique({ where: { documentId: id } })); i++) {
+      await sleep(50);
+    }
     // A crash leaves A's lease behind (a clean stop releases it): put it back, as A had renewed it last. It holds
     // long enough for the check below however slow the machine is; the test then lets it run out.
     const lease = (expiresAt: Date) =>

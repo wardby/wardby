@@ -5,6 +5,7 @@ summary: Turn on sandbox mode so a native agent's turn loop and tools run in a s
 audience: operator
 tags: [native-agents, sandbox, isolation, docker, kubernetes, substrate, native-gateway, security, warm-pool]
 appliesTo: ">=0.6.0"
+group: Agents
 ---
 
 # Run native agents in a sandbox
@@ -162,7 +163,7 @@ are in [Native sandbox](../docs/native-sandbox.md#warm-pool).
 - `stop_run` stops a sandbox run: its gateway session ends so the worker exits
   at its next call, and a worker still running after 5 seconds is killed and
   removed (a warm pool worker is discarded, never reused). Search help for
-  "stop run" (article `stop-run`, Wardby 0.7.0 and later).
+  "stop run" (see [Stop or cancel a run](stop-run.md), Wardby 0.7.0 and later).
 
 ## Roll back
 

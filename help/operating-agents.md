@@ -5,6 +5,7 @@ summary: Understand the identity, budget, capabilities, triggers, and result of 
 audience: operator
 tags: [agents, budgets, schedules, runs, delete_agent, delete]
 appliesTo: >=0.2.1
+group: Agents
 ---
 
 # Operate managed agents
@@ -56,7 +57,7 @@ trigger to follow a pull request through its review and fix rounds.
 To stop a run that is pending, queued, or running (for example one a schedule
 started that you did not want), call `stop_run` with its id. It ends as
 `cancelled`, along with the sub-agent runs it still has in flight. Search help
-for "stop run" (article `stop-run`, Wardby 0.7.0 and later).
+for "stop run" (see [Stop or cancel a run](stop-run.md), Wardby 0.7.0 and later).
 
 ## Deleting an agent
 

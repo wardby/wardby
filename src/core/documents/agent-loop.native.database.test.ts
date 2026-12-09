@@ -19,9 +19,11 @@ import {
   DOCUMENT_SWEEP_GRACE_MS,
   nativeSendTask,
   onDocumentRunFinished,
+  SENDER_NOTE_HEADING,
   sendThreadsToAgent,
   sweepUnansweredDocumentRuns,
 } from "./agent-loop.js";
+import { UNTRUSTED_CONTEXT_TAG } from "../untrusted-content.js";
 import { createThread } from "./comments.js";
 import { createDocument } from "./service.js";
 
@@ -154,6 +156,7 @@ describe.skipIf(!process.env.DATABASE_URL)("send threads to a native writer (dat
         "Publish one revision with doc_publish_version (baseNumber = the version you read), then reply to each thread with doc_reply_to_thread.",
         "If doc_publish_version reports document_version_conflict, read the document again and retry once; if it still fails, say so in your replies.",
         "If you could not do something a thread asked for, say so plainly in your reply to it and why; never say it is done.",
+        "Start each reply by naming the person whose comment it answers; in a thread sent on from another document, that is the person its first line credits with the comment, not the sender.",
       ].join("\n"),
     );
     for (const r of await db.commentThread.findMany({ where: { id: { in: ids } } })) {
@@ -162,6 +165,25 @@ describe.skipIf(!process.env.DATABASE_URL)("send threads to a native writer (dat
       expect(r.sentVersionNumber).toBe(1);
       expect(r.answeredRunId).toBeNull();
     }
+  });
+
+  it("the sender's note (#721 E1) follows the fixed task as untrusted context, redacted by exact value", async () => {
+    const docId = await writerDoc();
+    const t1 = await thread(docId, "hello", "Warmer please");
+    const ids = [t1.threadId];
+    const { runId } = await sendThreadsToAgent(db, deps, {
+      documentId: docId,
+      viewer: asWriter(),
+      threadIds: ids,
+      instruction: `Keep it short; key ${SECRET}`,
+    });
+    const run = await db.run.findUniqueOrThrow({ where: { id: runId } });
+    const task = run.taskOverride!;
+    expect(task.startsWith(nativeSendTask(docId, 1, ids))).toBe(true);
+    const [instructions, context] = task.split(`<${UNTRUSTED_CONTEXT_TAG}>`);
+    expect(instructions).not.toContain("Keep it short");
+    expect(context).toContain(`${SENDER_NOTE_HEADING}\nKeep it short; key `);
+    expect(task).not.toContain(SECRET);
   });
 
   it("a succeeded run: only an unanswered thread gets the no-reply note; nothing resolved or published; the sweep adds nothing", async () => {

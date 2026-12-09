@@ -13,6 +13,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import { Prisma, type Principal } from "#prisma";
 import { createPrismaClient } from "../../core/db.js";
+import { principalGranteeKey } from "../../core/grants.js";
 import { requestRenderedExport, runExport, type ExportDeps } from "../../core/documents/exports.js";
 import { parseManifest } from "../../core/documents/boards/format.js";
 import { setLiveManifest } from "../../core/documents/boards/live/design-doc.js";
@@ -327,6 +328,10 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect(denied.isError).toBe(true);
       expect(denied.text).toContain("document_not_found");
       expect(denied.text).toBe((await stranger("get_document", { documentId: docId })).text);
+      // The reason and a way forward (#721 R16 4.8), and the same for an id that does not exist.
+      expect(denied.text).toContain("nothing with this id is shared with you");
+      expect(denied.text).toContain("ask them to share it with you");
+      expect((await stranger("get_document", { documentId: "cmissingmissingmissing00" })).text).toBe(denied.text);
     });
 
     const storedFiles = async (documentId: string, number: number) =>
@@ -1870,6 +1875,39 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
     );
   });
 
+  it("list_comment_threads on a replaced document names where to comment instead, to a reader of the newer one (#721 RC)", async () => {
+    const call = await connect(owner);
+    const older = (await call("create_document", { title: "Rc older", markdown: "hello" })).json.documentId;
+    const newer = (await call("create_document", { title: "Rc newer", markdown: "hi" })).json.documentId;
+    expect((await call("list_comment_threads", { documentId: older })).json).not.toHaveProperty("replacedBy");
+    await db.document.update({ where: { id: older }, data: { reviewState: "replaced", replacedById: newer } });
+    const listed = await call("list_comment_threads", { documentId: older });
+    expect(listed.isError).toBe(false);
+    expect(listed.json.replacedBy).toBe(newer);
+    expect(listed.json.threadsText).toContain(
+      'This document was replaced by "Rc newer". Comment there: comments here stay on this document and are not sent to anyone working on it.',
+    );
+    expect(listed.json.threadsText).toMatch(/^<untrusted_context>\n/);
+    // The title is text: only inside the wrapped block.
+    expect(JSON.stringify({ ...listed.json, threadsText: "" })).not.toContain("Rc newer");
+    // A reader of the older document only: nothing about the newer one.
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: older,
+        granteeKind: "principal",
+        granteePrincipalId: other.id,
+        granteeKey: `principal:${other.id}`,
+        level: "comment",
+      },
+    });
+    const theirs = await (await connect(other))("list_comment_threads", { documentId: older });
+    expect(theirs.isError).toBe(false);
+    expect(theirs.json).not.toHaveProperty("replacedBy");
+    expect(theirs.text).not.toContain("Rc newer");
+    expect(theirs.text).not.toContain(newer);
+  });
+
   it("deleted comments: a placeholder with no text or author; an emptied thread is not found", async () => {
     const call = await connect(owner);
     const doc = (await call("create_document", { title: "Del", markdown: "hello world" })).json;
@@ -2321,6 +2359,72 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect(state.json).toMatchObject({ changed: true, reason: "state", reviewState: "approved" });
     }, 60_000);
 
+    it("set_gate and set_status_page: the owner marks them, others are refused", async () => {
+      const callOwner = await connect(owner);
+      const callOther = await connect(other);
+      const id = (await callOwner("create_document", { title: "Page", markdown: "x" })).json.documentId as string;
+      const set = await db.documentSet.create({ data: { agentId: nativeAgentId, ownerId: owner.id, name: `g-${s}` } });
+      expect((await callOwner("set_gate", { setId: set.id, gate: true })).json).toEqual({ setId: set.id, gate: true });
+      expect((await db.documentSet.findUniqueOrThrow({ where: { id: set.id } })).gate).toBe(true);
+      expect((await callOther("set_gate", { setId: set.id, gate: false })).text).toContain("document_review_forbidden");
+      expect((await callOwner("set_gate", { setId: set.id, gate: false })).json.gate).toBe(false);
+      expect((await callOwner("set_status_page", { documentId: id, statusPage: true })).json).toEqual({
+        documentId: id,
+        statusPage: true,
+      });
+      expect((await db.document.findUniqueOrThrow({ where: { id } })).statusPage).toBe(true);
+      expect((await callOther("set_status_page", { documentId: id, statusPage: false })).isError).toBe(true);
+      expect((await callOwner("submit_for_review", { documentId: id, reviewers: [other.id] })).text).toContain(
+        "document_review_state_invalid",
+      );
+      await db.documentSet.delete({ where: { id: set.id } });
+    });
+
+    it("set_gate_tier and complete_spot_check (#721 §11): the owner and the assignee only", async () => {
+      const callOwner = await connect(owner);
+      const callOther = await connect(other);
+      const set = await db.documentSet.create({
+        data: { agentId: nativeAgentId, ownerId: owner.id, name: `t-${s}`, gate: true, gateKind: "design" },
+      });
+      expect((await callOwner("set_gate_tier", { setId: set.id, tier: 3 })).json).toEqual({ setId: set.id, tier: 3 });
+      expect((await db.documentSet.findUniqueOrThrow({ where: { id: set.id } })).gateTier).toBe(3);
+      expect((await callOther("set_gate_tier", { setId: set.id, tier: 1 })).text).toContain(
+        "document_review_forbidden",
+      );
+      expect((await callOwner("set_gate_tier", { setId: set.id, tier: 6 })).isError).toBe(true);
+      expect((await callOwner("set_gate_tier", { setId: set.id, tier: null })).json.tier).toBeNull();
+      // A spot check assigned to the owner.
+      const id = (await callOwner("create_document", { title: "Checked", markdown: "x" })).json.documentId as string;
+      const doc = await db.document.findUniqueOrThrow({ where: { id } });
+      const event = await db.documentReviewEvent.create({
+        data: { documentId: id, kind: "agent_accepted", fromState: "in_review", toState: "approved", versionNumber: 1 },
+      });
+      const check = await db.spotCheck.create({
+        data: {
+          eventId: event.id,
+          documentId: doc.id,
+          routerAgentId: nativeAgentId,
+          agentId: nativeAgentId,
+          tier: 1,
+          assigneeId: owner.id,
+        },
+      });
+      expect((await callOther("complete_spot_check", { spotCheckId: check.id, agreed: true })).text).toContain(
+        "spot_check_not_found",
+      );
+      expect((await callOwner("complete_spot_check", { spotCheckId: check.id, agreed: false })).json).toEqual({
+        spotCheckId: check.id,
+        done: false,
+        next: "reopen_document",
+      });
+      expect((await callOwner("complete_spot_check", { spotCheckId: check.id, agreed: true })).json).toEqual({
+        spotCheckId: check.id,
+        done: true,
+      });
+      expect((await db.spotCheck.findUniqueOrThrow({ where: { id: check.id } })).agreed).toBe(true);
+      await db.documentSet.delete({ where: { id: set.id } });
+    });
+
     it("enforces who may act, with the documented statuses", async () => {
       const callOwner = await connect(owner);
       const callOther = await connect(other);
@@ -2343,6 +2447,15 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect(forced.json.reviewState).toBe("approved");
       expect(forced.json.overridden).toHaveLength(1);
       expect(forced.json.reviewText).toContain("had not reviewed v1");
+      // preview: true lists what reopening does, and changes nothing (#721 recovery 1).
+      const preview = await callOwner("reopen_document", { documentId: id, preview: true });
+      expect(preview.json).toMatchObject({ preview: true, reviewState: "approved", currentVersion: 1 });
+      expect(preview.json.previewText).toContain("Starts v2, a copy of v1, back in review");
+      expect(preview.json.previewText).toMatch(/Earlier verdicts no longer count: .+ is asked again\./);
+      expect(preview.json.previewText).toContain("v1 stays in History as the record.");
+      expect((await callOwner("get_document", { documentId: id, omitContent: true })).json.reviewState).toBe(
+        "approved",
+      );
       // Reopening starts the next version, a copy of the approved v1, and puts it in review.
       const reopened = await callOwner("reopen_document", { documentId: id });
       expect([reopened.json.reviewState, reopened.json.currentVersion]).toEqual(["in_review", 2]);
@@ -2427,6 +2540,204 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
         await db.agent.delete({ where: { id: planner.id } });
       }
     }, 60_000);
+
+    it("replace_document replaces older documents of the same agent or set, in review too; reopen takes one back", async () => {
+      const callOwner = await connect(owner);
+      const callOther = await connect(other);
+      const make = async (title: string) =>
+        (await callOwner("create_document", { title, markdown: `# ${title}` })).json.documentId as string;
+      const older = await make("Replace old");
+      const waiting = await make("Replace waiting");
+      await callOwner("submit_for_review", { documentId: waiting, reviewers: [other.id] });
+      const newer = await make("Replace new");
+      // Documents with no agent and no set share neither: refused with its reason, nothing replaced.
+      const scoped = await callOwner("replace_document", { documentIds: [older, waiting], byDocumentId: newer });
+      expect(scoped.isError).toBe(true);
+      expect(scoped.text).toContain("document_replace_refused: scope");
+      const agent = await db.agent.create({
+        data: { name: `rep-${older}`.slice(0, 40), systemPrompt: "p", model: "m", budgetUsd: 1, ownerId: owner.id },
+      });
+      for (const id of [older, waiting, newer])
+        await db.document.update({ where: { id }, data: { agentId: agent.id } });
+      const done = await callOwner("replace_document", { documentIds: [older, waiting], byDocumentId: newer });
+      expect(done.isError).toBe(false);
+      expect(done.json.replaced.sort()).toEqual([older, waiting].sort());
+      expect(await db.documentReviewEvent.count({ where: { documentId: older, kind: "replaced" } })).toBe(1);
+      expect((await db.document.findUniqueOrThrow({ where: { id: waiting } })).reviewState).toBe("replaced");
+      expect((await callOther("replace_document", { documentIds: [newer], byDocumentId: older })).isError).toBe(true);
+      const reopened = await callOwner("reopen_document", { documentId: older });
+      expect(reopened.json.reviewState).toBe("in_review");
+      expect((await db.document.findUniqueOrThrow({ where: { id: older } })).replacedById).toBeNull();
+      const readOnly = await connect(owner, ["documents:read"]);
+      expect((await readOnly("replace_document", { documentIds: [older], byDocumentId: newer })).isError).toBe(true);
+    });
+
+    it("close_stage closes a set's open documents for a person who can write them; refusals name their reason", async () => {
+      const callOwner = await connect(owner);
+      const callOther = await connect(other);
+      const agent = await db.agent.create({
+        data: { name: `cs-${s}`.slice(0, 40), systemPrompt: "p", model: "m", budgetUsd: 1, ownerId: owner.id },
+      });
+      const set = await db.documentSet.create({ data: { agentId: agent.id, ownerId: owner.id, name: `Dir ${s}` } });
+      try {
+        const make = async (title: string, agentId: string | null) => {
+          const id = (await callOwner("create_document", { title, markdown: `# ${title}` })).json.documentId as string;
+          await db.document.update({ where: { id }, data: { agentId, setId: set.id } });
+          return id;
+        };
+        const a = await make("Stage A", agent.id);
+        const b = await make("Stage B", agent.id);
+        const mine = await make("Stage mine", null);
+        // A person's own document in the set: refused, nothing closed.
+        const refused = await callOwner("close_stage", { setId: set.id, outcome: "declined" });
+        expect(refused.isError).toBe(true);
+        expect(refused.text).toContain("stage_close_refused: person_document:");
+        expect((await db.document.findUniqueOrThrow({ where: { id: a } })).reviewState).toBe("draft");
+        await db.document.update({ where: { id: mine }, data: { setId: null } });
+        // Someone who cannot read the set's documents learns nothing about it.
+        const stranger = await callOther("close_stage", { setId: set.id, outcome: "declined" });
+        expect(stranger.isError).toBe(true);
+        expect(stranger.text).toContain("document_not_found");
+        const readOnly = await connect(owner, ["documents:read"]);
+        expect((await readOnly("close_stage", { setId: set.id, outcome: "declined" })).isError).toBe(true);
+        const done = await callOwner("close_stage", { setId: set.id, outcome: "declined", note: "Pivoted" });
+        expect(done.isError).toBe(false);
+        expect(done.json.closed.sort()).toEqual([a, b].sort());
+        expect(done.json.reviewState).toBe("rejected");
+        // force needs a note saying why.
+        const noNote = await callOwner("close_stage", { setId: set.id, outcome: "declined", force: true });
+        expect(noNote.isError).toBe(true);
+        expect(noNote.text).toContain("invalid_arguments: note");
+        const again = await callOwner("close_stage", { setId: set.id, outcome: "declined" });
+        expect(again.json.closed).toEqual([]);
+      } finally {
+        await db.document.deleteMany({ where: { setId: set.id } });
+        await db.documentSet.delete({ where: { id: set.id } });
+        await db.agent.delete({ where: { id: agent.id } });
+      }
+    });
+
+    it("finish_document closes the owner's draft; another person and a submitted document are refused with the reason", async () => {
+      const callOwner = await connect(owner);
+      const callOther = await connect(other);
+      const make = async (title: string) =>
+        (await callOwner("create_document", { title, markdown: `# ${title}` })).json.documentId as string;
+      const id = await make("Fin notes");
+      // Another person who can write it is still not its owner.
+      await db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: id,
+          granteeKind: "principal",
+          granteePrincipalId: other.id,
+          granteeKey: principalGranteeKey(other.id),
+          level: "write",
+        },
+      });
+      const notOwner = await callOther("finish_document", { documentId: id });
+      expect(notOwner.isError).toBe(true);
+      expect(notOwner.text).toContain("document_finish_refused: author:");
+      const done = await callOwner("finish_document", { documentId: id, note: "used downstream" });
+      expect(done.isError).toBe(false);
+      expect(done.json.reviewState).toBe("finished");
+      expect(done.json.events[0]).toMatchObject({ kind: "finished", fromState: "draft", toState: "finished" });
+      expect(done.json.reviewText).toContain("used downstream");
+      // takeBack is for a finished brief (one with a router) only; this one has none (#721 recovery 3).
+      const notBrief = await callOwner("finish_document", { documentId: id, takeBack: true });
+      expect(notBrief.isError).toBe(true);
+      expect(notBrief.text).toContain("document_finish_refused: state:");
+      expect((await callOwner("finish_document", { documentId: id, takeBack: true, note: "x" })).isError).toBe(true);
+      const sub = await make("Fin submitted");
+      await callOwner("submit_for_review", { documentId: sub, reviewers: [other.id] });
+      const refused = await callOwner("finish_document", { documentId: sub });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain("document_finish_refused");
+      expect(refused.text).toContain("state");
+      const readOnly = await connect(owner, ["documents:read"]);
+      expect((await readOnly("finish_document", { documentId: sub })).isError).toBe(true);
+    });
+
+    // Critic check G4: finishing a brief again while its project runs needs then; start_over stops the project.
+    it("finish_document on a brief whose project still runs needs then: project_running, keep, start_over", async () => {
+      const callOwner = await connect(owner);
+      const router = await db.agent.create({
+        data: {
+          name: `docmcp-so-router-${s}`,
+          systemPrompt: "t",
+          model: "t",
+          budgetUsd: 1,
+          ownerId: owner.id,
+          router: true,
+        },
+      });
+      const writer = await db.agent.create({
+        data: { name: `docmcp-so-writer-${s}`, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: owner.id },
+      });
+      setReviewActionHook(async () => {});
+      try {
+        const brief = (await callOwner("create_document", { title: "SO brief", markdown: "# Brief" })).json
+          .documentId as string;
+        await db.document.update({ where: { id: brief }, data: { routerAgentId: router.id } });
+        const routerRun = await db.run.create({ data: { agentId: router.id, status: "succeeded" } });
+        await db.reviewJob.create({
+          data: {
+            reviewEventId: `so-${s}`,
+            routerAgentId: router.id,
+            routerRunId: routerRun.id,
+            outcome: "started",
+            documentId: brief,
+          },
+        });
+        const child = await db.run.create({
+          data: { agentId: writer.id, status: "succeeded", parentRunId: routerRun.id },
+        });
+        // The finish that handed v1 on, before the stage was made: a stage that never links the brief was written from
+        // it (#721 R15 2.4), never "an earlier version" for want of a link.
+        await db.documentReviewEvent.create({
+          data: { documentId: brief, kind: "finished", fromState: "draft", toState: "finished", versionNumber: 1 },
+        });
+        const set = await db.documentSet.create({
+          data: {
+            agentId: writer.id,
+            ownerId: owner.id,
+            name: `so-set-${s}`,
+            stage: "Directions",
+            createdByRunId: child.id,
+          },
+        });
+        const first = (await callOwner("create_document", { title: "SO overview", markdown: "# O" })).json
+          .documentId as string;
+        await db.document.update({ where: { id: first }, data: { setId: set.id, agentId: writer.id } });
+        const got = await callOwner("get_document", { documentId: brief, omitContent: true });
+        expect(got.json.finishProject).toBe("Directions");
+        const refused = await callOwner("finish_document", { documentId: brief });
+        expect(refused.isError).toBe(true);
+        expect(refused.text).toContain("document_finish_refused: project_running:");
+        const both = await callOwner("finish_document", { documentId: brief, then: "keep", stopWork: true });
+        expect(both.isError).toBe(true);
+        // Redo names a stage from finishStages (the stages so far); nothing else takes one.
+        expect(got.json.finishStages).toEqual([{ setId: set.id, label: "Directions", briefVersion: 1 }]);
+        expect((await callOwner("finish_document", { documentId: brief, then: "redo" })).isError).toBe(true);
+        const stray = await callOwner("finish_document", { documentId: brief, then: "keep", redoFrom: set.id });
+        expect(stray.isError).toBe(true);
+        const elsewhere = await callOwner("finish_document", { documentId: brief, then: "redo", redoFrom: "nope" });
+        expect(elsewhere.isError).toBe(true);
+        expect(elsewhere.text).toContain("document_finish_refused: stage:");
+        const over = await callOwner("finish_document", { documentId: brief, then: "start_over" });
+        expect(over.isError).toBe(false);
+        expect(over.json.reviewState).toBe("finished");
+        expect(over.json.runsStopped).toBe(0);
+        expect((await db.documentSet.findUniqueOrThrow({ where: { id: set.id } })).workState).toBe("stopped");
+      } finally {
+        setReviewActionHook(undefined);
+        await db.documentSet.deleteMany({ where: { agentId: writer.id } });
+        await db.reviewJob.deleteMany({ where: { routerAgentId: router.id } });
+        await db.document.updateMany({ where: { routerAgentId: router.id }, data: { routerAgentId: null } });
+        await db.run.deleteMany({ where: { parentRunId: { not: null }, agentId: writer.id } });
+        await db.run.deleteMany({ where: { agentId: { in: [router.id, writer.id] } } });
+        await db.agent.deleteMany({ where: { id: { in: [router.id, writer.id] } } });
+      }
+    });
 
     it("reject_document takes a plan option out of its plan; plan.md and loose documents are refused", async () => {
       const callOwner = await connect(owner);

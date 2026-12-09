@@ -5,6 +5,7 @@ summary: Step by step, create Wardby's GitHub App, choose its events and permiss
 audience: operator
 tags: [github, github-app, setup, permissions, webhooks, GITHUB_APP_ID, GITHUB_APP_WEBHOOK_SECRET, link_host_account]
 appliesTo: ">=0.2.1"
+group: Tools and integrations
 ---
 
 # Set up the GitHub App

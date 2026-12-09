@@ -5,6 +5,7 @@ summary: Read GitHub and Jira run outcomes, package registry blocked statuses, a
 audience: operator
 tags: [status, comments, github, jira, slack, blocked, packages, checks, test-first, expected_failure, skipped]
 appliesTo: >=0.2.1
+group: Coding runs
 ---
 
 # Run status comments

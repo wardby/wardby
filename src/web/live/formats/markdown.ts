@@ -10,10 +10,10 @@ import { LIVE_ANCHORS, reanchorByQuote, readLiveAnchors } from "../../../core/do
 import { liveDocToMarkdown, normalMarkdown, seedLiveDoc } from "../../../core/documents/live/markdown.js";
 import { mergePublish } from "../../../core/documents/live/merge.js";
 import { showsSecret } from "../../../core/documents/live/text.js";
-import { notifyDocumentChange } from "../../../core/documents/events.js";
 import type { WebDeps } from "../../context.js";
 import { isLosslessRoundTrip } from "../../app/roundtrip.js";
 import type { LiveFormat } from "./types.js";
+import { notifyThreadChange } from "../../../core/documents/dependents.js";
 
 /** reanchorByQuote for a stored anchor (null when it is not a text anchor). */
 function quoteAgain(doc: Y.Doc, stored: unknown) {
@@ -90,7 +90,7 @@ export function markdownFormat(db: WebDeps["db"]): LiveFormat {
         await db.commentThread.update({ where: { id: th.id }, data: { anchor: r, status: "open" } });
         changed++;
       }
-      if (changed > 0) await notifyDocumentChange(db, documentId, "thread");
+      if (changed > 0) await notifyThreadChange(db, documentId, "thread");
     },
   };
 }

@@ -3,8 +3,9 @@ id: claude-code-run-pane
 title: See your runs in Claude Code (the wardby-runs plugin)
 summary: Install the wardby-runs Claude Code plugin to see your runs beside the chat, grouped by pull request, with run details and Continue locally.
 audience: operator
-tags: [claude code, plugin, wardby-runs, pane, run steps, get_run_steps, get_run_text, claude update, auto mode, wardby-stage, switch server]
+tags: [claude code, plugin, wardby-runs, pane, run steps, get_run_steps, get_run_text, claude update, auto mode, wardby-stage, stage, switch server]
 appliesTo: >=0.8.0
+group: Getting started
 ---
 
 # See your runs in Claude Code

@@ -22,6 +22,7 @@ import { contextFollowsNote, REQUEST_COMMENT_LABEL } from "./request-text.js";
 import { composeTaskOverride, cutUntrustedText, MAX_UNTRUSTED_BODY_CHARS, withCutMarker } from "./untrusted-content.js";
 import { dedupeKeys, emitWorkflowEvent } from "./workflow-events.js";
 import { LIVE_AGENT } from "./live-agent.js";
+import { isWorkParked } from "./work/issue-state.js";
 
 const log = logger.child({ module: "issue-events" });
 
@@ -250,6 +251,14 @@ export async function routeIssueEvent(event: IssueEvent, deps: RouteIssueEventDe
               log.warn({ err: postErr, issueKey: event.issueKey }, "could not post the refusal");
             });
         });
+        continue;
+      }
+      if (isWorkParked(err)) {
+        // A person parked or stopped the issue (dispatch.ts checks every attributed run): nothing new starts on it.
+        log.info(
+          { issueKey: event.issueKey, agentId: link.agentId, code: "work_parked" },
+          "issue run refused: work_parked",
+        );
         continue;
       }
       log.warn({ err, issueKey: event.issueKey, agentId: link.agentId }, "issue run could not be dispatched");

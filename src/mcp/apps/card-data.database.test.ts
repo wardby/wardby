@@ -11,7 +11,9 @@ import { Client } from "@modelcontextprotocol/client";
 import type { Principal } from "#prisma";
 import { createPrismaClient } from "../../core/db.js";
 import { chooseCandidates, type SetKind } from "../../core/documents/choose-candidates.js";
-import { getReviewView } from "../../core/documents/review.js";
+import { finishDocument } from "../../core/documents/finish.js";
+import { getReviewView, submitForReview } from "../../core/documents/review.js";
+import { createDocument } from "../../core/documents/service.js";
 import { reviewerChip } from "../../core/documents/reviewer-chip.js";
 import { parseManifest } from "../../core/documents/boards/format.js";
 import { readableOptionSet, readablePlanSet, type PlanSetDocumentView } from "../../core/plans/set-view.js";
@@ -257,6 +259,44 @@ describe.skipIf(!process.env.DATABASE_URL)("get_document card data (database)", 
     expect(firsts.map(shortCode)).toEqual(["document_access_denied", "document_version_conflict", undefined]);
   });
 
+  it("no Submit where it does not apply (#721 E2): a brief handed to its router, a draft whose set is in review", async () => {
+    const callOwner = await connect(owner);
+    const asOwner = { kind: "principal" as const, principalId: owner.id };
+    const router = (
+      await db.agent.create({
+        data: { name: `carddata-router-${s}`, systemPrompt: "p", model: "m", budgetUsd: 1, ownerId: owner.id, router: true },
+      })
+    ).id;
+    try {
+      // A finished document with no router may still be submitted as it is; a brief handed to its router may not.
+      const plain = (await createDocument(db, cipher, { ownerId: owner.id, title: "Plain", markdown: "# P" })).id;
+      await finishDocument(db, cipher, { documentId: plain, viewer: asOwner });
+      expect((await callOwner("get_document", { documentId: plain })).card!.canSubmit).toBe(true);
+      const brief = (await createDocument(db, cipher, { ownerId: owner.id, title: "Brief: chips", markdown: "# B" })).id;
+      await db.document.update({ where: { id: brief }, data: { routerAgentId: router } });
+      await finishDocument(db, cipher, { documentId: brief, viewer: asOwner });
+      expect((await callOwner("get_document", { documentId: brief })).card!.canSubmit).toBe(false);
+
+      // A draft of a set whose other document is in review (part of that round): no Submit.
+      const setId = (
+        await db.documentSet.create({ data: { agentId, ownerId: owner.id, name: `round-${s}` }, select: { id: true } })
+      ).id;
+      const inReview = (
+        await createDocument(db, cipher, { ownerId: owner.id, title: "Option A", markdown: "# A", setId })
+      ).id;
+      const draft = (
+        await createDocument(db, cipher, { ownerId: owner.id, title: "Option B", markdown: "# B", setId })
+      ).id;
+      expect((await callOwner("get_document", { documentId: draft })).card!.canSubmit).toBe(true);
+      await submitForReview(db, cipher, { documentId: inReview, viewer: asOwner, reviewers: [reviewer.id] });
+      expect((await callOwner("get_document", { documentId: draft })).card!.canSubmit).toBe(false);
+    } finally {
+      await db.document.updateMany({ where: { routerAgentId: router }, data: { routerAgentId: null } });
+      await db.reviewJob.deleteMany({ where: { routerAgentId: router } });
+      await db.agent.delete({ where: { id: router } });
+    }
+  });
+
   it("reviewer chips in the page's wording, the final approver, and Submit for the owner", async () => {
     const callOwner = await connect(owner);
     const callReviewer = await connect(reviewer);
@@ -301,7 +341,7 @@ describe.skipIf(!process.env.DATABASE_URL)("get_document card data (database)", 
       })),
     );
     expect(asReviewer.reviewers.find((r) => r.me)).toEqual({ name: "Rae <b>x</b>", chip: "Approved v1", me: true, verdict: "approved", older: false });
-    expect(asReviewer.reviewers.find((r) => !r.me)).toEqual({ name: "Reed", chip: "Waiting", me: false, verdict: "none", older: false });
+    expect(asReviewer.reviewers.find((r) => !r.me)).toEqual({ name: "Reed", chip: "No verdict yet", me: false, verdict: "none", older: false });
     expect(asReviewer.finalApprover).toBe(view.finalApprover!.name);
     // A reviewer cannot submit or edit the reviewers.
     expect(asReviewer.canSubmit).toBe(false);
@@ -415,6 +455,36 @@ describe.skipIf(!process.env.DATABASE_URL)("get_document card data (database)", 
     expect((await call("get_document", { documentId: ids[0] })).card!.set!.members).toHaveLength(2);
     await db.document.update({ where: { id: ids[1] }, data: { removedFromPlan: true } });
     expect((await call("get_document", { documentId: ids[0] })).card!.set).toBeNull();
+  });
+
+  it("a carried stage reads as carried on the card and in its set bar (#721 FR1)", async () => {
+    const call = await connect(owner);
+    const set = await db.documentSet.create({ data: { agentId, ownerId: owner.id, name: `Dirs ${s.slice(0, 6)}` } });
+    const next = await db.documentSet.create({ data: { agentId, ownerId: owner.id, name: `Crit ${s.slice(0, 6)}` } });
+    const make = async (title: string, setId: string) => {
+      const docId = (await call("create_document", { title, markdown: `# ${title}\n` })).json.documentId as string;
+      // One agent writes both stages: only the "stage" mark makes a replacement a carry.
+      await db.document.update({ where: { id: docId }, data: { setId, agentId } });
+      return docId;
+    };
+    const [a, b] = [await make("Direction A", set.id), await make("Direction B", set.id)];
+    const critique = await make("Critique", next.id);
+    for (const id of [a, b]) {
+      await db.document.update({ where: { id }, data: { reviewState: "replaced", replacedById: critique } });
+    }
+    await db.documentReviewEvent.create({
+      data: { documentId: a, kind: "replaced", fromState: "draft", toState: "replaced", versionNumber: 1, declinedBy: "stage" },
+    });
+    await db.documentReviewEvent.create({
+      data: { documentId: b, kind: "replaced", fromState: "draft", toState: "replaced", versionNumber: 1 },
+    });
+    const card = (await call("get_document", { documentId: a })).card!;
+    expect(card.stateText).toBe("Carried into Critique");
+    expect(card.set!.members.map((m) => [m.title, m.stateText])).toEqual([
+      ["Direction A", "Carried forward"],
+      ["Direction B", "Done · Replaced"],
+    ]);
+    expect((await call("get_document", { documentId: b })).card!.stateText).toBe("Done · Replaced by Critique");
   });
 
   it("secret values never reach the card", async () => {

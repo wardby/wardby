@@ -23,6 +23,7 @@ tags:
     kubernetes,
   ]
 appliesTo: ">=0.10.2"
+group: Deploy and operate
 ---
 
 # Availability and PodDisruptionBudgets

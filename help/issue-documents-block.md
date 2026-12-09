@@ -18,6 +18,7 @@ tags:
     Show on issue,
   ]
 appliesTo: ">=0.12.0"
+group: Work and projects
 ---
 
 # Wardby documents block on issues
@@ -32,6 +33,10 @@ Set `issueDocumentsBlock: true` on the link, which needs `access: "write"`:
 - GitHub: `link_repository`, repositories only. Re-linking replaces the link, so send the flag again to keep it on; omitting it turns it off.
 
 The agent whose run started the issue's work, or made its ticket, and whose link has the flag, decides: the block shows what that agent's owner can read.
+
+## Status pages and pins
+
+Status pages come first, each as a title, a link and its update time, and never their text. [Pinned documents](pinned-documents.md) follow, in pin order, with their state, label and note. The sets and child tickets come after them.
 
 ## Who sees it
 

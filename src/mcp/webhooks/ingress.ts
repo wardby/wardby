@@ -106,5 +106,8 @@ export async function handleWebhookIngress(
       return { status: 401, body: { error: "invalid_secret" } };
     case "disabled":
       return { status: 403, body: { error: "disabled" } };
+    case "work_parked":
+      // The named wardbyIssue is parked or stopped: nothing new starts on it until a person reopens it.
+      return { status: 409, body: { error: "work_parked" } };
   }
 }

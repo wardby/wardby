@@ -5,6 +5,7 @@ summary: Which models this deployment can run, what they cost, and how admins ad
 audience: all
 tags: [models, pricing, list_models, set_model, disable_model, reset_model, get_model, models:admin, model-manager]
 appliesTo: ">=0.4.0"
+group: Agents
 ---
 
 # Models and pricing

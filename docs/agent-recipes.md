@@ -8,6 +8,12 @@ shipped Wardby features:
 - [Recipe B: a builder per language](#recipe-b-a-builder-per-language), a
   coding agent that turns an `@mention` into a draft pull request, with notes for
   Node/TypeScript, Python, and other languages.
+- [Recipe C: a document loop with labels](#recipe-c-a-document-loop-with-labels),
+  a router that runs a write, QA and approve loop over documents and labels
+  where each one stands.
+- [Recipe D: research reports](#recipe-d-research-reports), a coding agent that
+  publishes what it finds as finished report documents, and a native lead that
+  combines several sources into one document of its own.
 
 Each recipe gives the one-paragraph ask you paste into Claude or Codex, the
 configuration that results, and what it produces. Both use `your-org/your-repo`
@@ -752,6 +758,114 @@ text stays on the run (`get_run`, `finalText`). `@`-mentions in the reply are
 defused. Each part is posted once; if one cannot be posted, the rest are
 skipped. Shorter replies, and runs that opened a pull request or had a failed
 sub-run, keep the status comment that quotes up to 2,000 characters.
+
+## Recipe C: a document loop with labels
+
+A router, a writer and a QA agent keep a loop of documents moving, and the
+router's labels say where each document stands. It uses
+[review states](documents.md#review-states), [loop labels](documents.md#loop-labels)
+and the [review routing](documents.md#review-routing) feature, so it needs
+Wardby 0.12.0 or later.
+
+### The ask
+
+> Set up a document loop. Create a native agent `spec-router` with `router: true`,
+> `documentTools` with write access and a description "Runs the spec loop". Create
+> two native agents with `documentTools` write access, `spec-writer` and
+> `spec-qa`, and attach them to the router with `attach_subagent`. Give the
+> router these loop labels and a 3 working day waiting threshold.
+
+### The router's configuration
+
+```json
+{
+  "router": true,
+  "waitingThresholdDays": 3,
+  "loopLabels": [
+    { "name": "Drafting", "superState": "working" },
+    { "name": "QA: Fail", "superState": "working" },
+    { "name": "QA: Pass", "superState": "waiting" },
+    { "name": "Signed off", "superState": "closed", "outcome": "accepted" },
+    { "name": "Superseded", "superState": "closed", "outcome": "replaced" }
+  ]
+}
+```
+
+Send it with `update_agent`. Each label is tied to a super state and, for
+Done, an outcome, and labels never change behaviour.
+
+### The loop
+
+1. A person asks the router for a spec (`request_work`). It starts `spec-writer`
+   with a task. The writer creates the document in a set
+   (`doc_create` `set`) and labels it `Drafting` with `doc_set_label`.
+2. The writer submits it (`doc_submit_for_review`). The router is told and starts
+   `spec-qa`, which reads the document and either labels it `QA: Fail` and
+   comments, or `QA: Pass`. Labels clear when the document's state no longer
+   fits them.
+3. A person approves. The router labels it `Signed off`. When QA round 2
+   replaces round 1, the writer passes `replaces` on `doc_create`, and the
+   older document becomes **Done · Replaced**, labelled `Superseded`.
+4. Working notes the next stage reads, such as a research outline, are finished
+   with `doc_finish` instead of being submitted.
+
+The work index filters on a label (`label`), and a Waiting document past three
+working days is highlighted.
+
+To show each set by its stage on the issue view instead of its long set name,
+the router's owner declares the stages in order with `update_agent`
+`loopStages` (for example `["Brief", "Spec", "QA"]`), and the router passes
+`stage` with `set` on `doc_create`. Keep the feature in the set name: the
+router still matches on it. See [Stage labels](documents.md#stage-labels). To let `spec-qa` close low-risk gates itself, see
+[Agent levels and gate tiers](../help/agent-levels-and-gate-tiers.md): the
+router's owner sets `levelRules` and `gateKinds`, and every agent close is
+spot checked at the rate the owner chooses.
+
+## Recipe D: research reports
+
+Some questions are answered by reading code, not changing it: where a feature
+lives, what an upgrade would touch, how a service is wired. A coding agent in
+**report mode** answers them as Wardby documents nobody has to approve. Needs
+Wardby 0.12.0 or later.
+
+### One source: a coding agent in report mode
+
+> For `your-org/your-repo`, create a Codex coding agent called `<repo>-researcher`
+> with a $3 budget. Give it `planDocument` with `review: "none"` and
+> `pin: true`. It answers questions about the code and changes nothing.
+
+```json
+{
+  "codingProfile": {
+    "repository": "your-org/your-repo",
+    "planDocument": { "store": "wardby", "review": "none", "pin": true }
+  }
+}
+```
+
+Each run on an issue (or with `planNumber` from a lead) writes its findings to
+`/tmp/wardby-plan` (`plan.md` first, more `*.md` files as needed). Wardby
+publishes them as a report: every document **Finished by author**, never in a
+Waiting list, never built from, and `plan.md` pinned to the issue's project page.
+A later run on the same number versions the documents, which stay finished. See
+[report mode](coding-agent-setup.md#plan-documents).
+
+### Several sources: a native lead writes its own document
+
+When the answer needs more than one repository, or the repository plus other
+material, let a native lead do the synthesis:
+
+> Create a native agent `<repo>-analyst` with `documentTools` write access. Attach
+> `<repo>-researcher` to it as a sub-agent named `researcher`. For a question,
+> delegate one precise search to the researcher per source, read the reports it
+> publishes, then write one document of your own with `doc_create` that answers
+> the question with links to the reports, and finish it with `doc_finish`.
+
+The lead's own document is working material it finishes itself
+([Finishing and replacing](documents.md#finishing-and-replacing)); the
+researcher's reports are its inputs, linked from it. Nobody is asked to review
+either. Use a planner with `review: "required"` instead when a person must
+decide before anything is built.
 
 ## Prompt history and rollback
 

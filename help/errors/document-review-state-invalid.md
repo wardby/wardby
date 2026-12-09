@@ -17,7 +17,10 @@ appliesTo: ">=0.10.0"
 - force approving a draft, an approved or an archived document, or without a note;
 - a reviewer's verdict on a document the owner or final approver force approved (a force approval is final; a writer reopens it for review);
 - reopening a document that is not approved or rejected;
-- archiving an archived document, or unarchiving one that is not archived.
+- rejecting an approved document whose next stage already started (it is built on: reopen it instead);
+- archiving an archived document, or unarchiving one that is not archived;
+- making a report set (a planner with `planDocument.review: "none"`) a gate with
+  `set_gate`: a report is never a gate, and its page offers no gate toggle.
 
 Read the current state with `get_document` (or reload the page) and try the action that fits it.
 

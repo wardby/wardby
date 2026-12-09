@@ -5,6 +5,7 @@ summary: list_agent_links returns the agents you can read, how they link (delega
 audience: operator
 tags: [flows, agent links, list_agent_links, agents tab, sub-agents, review fix rounds, jira statuses, approval]
 appliesTo: >=0.9.14
+group: Agents
 ---
 
 # See how your agents work together

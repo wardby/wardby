@@ -3,8 +3,9 @@ id: agent-recipes
 title: Agent recipes
 summary: Two copyable agent setups, an architecture keeper and a per-language builder, with the version, GitHub App, and webhook prerequisites each needs, written as a procedure an MCP assistant can follow.
 audience: operator
-tags: [recipes, examples, coding-agents, architecture, builder, router, mention, push, getting-started, fan-out, parallel-delegations, parallelDelegations, maxDelegationsPerRun, planner, planDocument]
+tags: [recipes, examples, coding-agents, architecture, builder, router, mention, push, getting-started, fan-out, parallel-delegations, parallelDelegations, maxDelegationsPerRun, planner, planDocument, report, research]
 appliesTo: >=0.4.0
+group: Agents
 ---
 
 # Agent recipes

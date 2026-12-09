@@ -9,7 +9,6 @@ import { documentAccess, refuseAgentViewer, requireDocumentAccess } from "./acce
 import type { Viewer } from "./access.js";
 import { DOCUMENT_WRITE_ATTEMPTS, MAX_COMMENT_CHARS } from "./limits.js";
 import { parseGuestMentions, parseMentionRefs } from "./mentions.js";
-import { notifyDocumentChange } from "./events.js";
 import { displayNameFor } from "./names.js";
 import { profileNames } from "./profiles.js";
 import { MANIFEST_PATH } from "./boards/format.js";
@@ -18,6 +17,9 @@ import { formatFor, type Anchor } from "./formats/index.js";
 import { documentSecretValues, redactForDocumentAgent } from "./redact.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { logger } from "../logger.js";
+import { liveAgentWhere } from "../live-agent.js";
+import { notifyThreadChange } from "./dependents.js";
+import { sendStatusText } from "./input-thread-words.js";
 
 type Cipher = Parameters<typeof loadAgentSecretValues>[1];
 const log = logger.child({ module: "documents-comments" });
@@ -76,6 +78,31 @@ export interface ThreadView {
   startedByMe: boolean;
   /** Live comments, and a placeholder for each deleted one that has a live comment after it. */
   comments: ThreadCommentView[];
+  /**
+   * A resolved thread's who and where (#721 R16 4.4): `by` the person who resolved it (null when its agent resolved it
+   * while answering), `usedIn` the version its agent wrote from it (null when none). Absent while it is open.
+   */
+  resolution?: { by: string | null; usedIn: number | null };
+  /**
+   * Where this thread was sent on from (input-threads.ts): the threads brought in from it on documents built on this
+   * one, each only when the viewer can read that document (never for a guest). Absent when none is shown.
+   */
+  broughtInto?: BroughtIntoView[];
+}
+
+/** A thread brought in from this one on another document, as a reader of that document sees it. */
+export interface BroughtIntoView {
+  documentId: string;
+  title: string;
+  number: number;
+  /** That document's agent's name (members only), or null. */
+  agentName: string | null;
+  /**
+   * The send's run while it runs or once it ended without succeeding, in fixed words from its status
+   * (input-thread-words.ts sendStatusText, #721): "<agent> is still working on this." or "Sending to <agent> failed:
+   * <reason>.". Absent once it succeeded.
+   */
+  sendText?: string;
 }
 
 const FORMER_MEMBER = "Former member";
@@ -145,7 +172,16 @@ function authorFields(viewer: Viewer): { authorId: string | null; guestId: strin
 export async function createThread(
   db: CommentDb,
   cipher: Cipher,
-  input: { documentId: string; viewer: Viewer; anchor: unknown; body: string },
+  input: {
+    documentId: string;
+    viewer: Viewer;
+    anchor: unknown;
+    body: string;
+    /** The input document's thread this one brings in (input-threads.ts); absent for a new comment. */
+    fromThreadId?: string;
+    /** The input reviewer whose late verdict note this thread brings in, and that note's time (late-notes.ts). */
+    fromNote?: { reviewerId: string; noteAt: Date };
+  },
 ): Promise<{ threadId: string; number: number; mentionsWithoutAccess: string[] }> {
   const doc = await requireDocumentAccess(db, input.documentId, input.viewer, "comment");
   // Agents reply to threads, they never open them. Checked after access, so an agent without access sees not found.
@@ -166,24 +202,65 @@ export async function createThread(
   const secrets = await documentSecretValues(db, cipher, doc.agentId);
   const anchor = fmt.redactAnchor(parsed, secrets);
   const body = redactExactSecretValues(input.body, secrets);
-  const created = await withSerializableRetry(
-    () =>
-      db.$transaction(
-        async (tx) => {
-          await preferIndexScans(tx);
-          const last = await tx.commentThread.aggregate({ where: { documentId: doc.id }, _max: { number: true } });
-          const number = (last._max.number ?? 0) + 1;
-          const thread = await tx.commentThread.create({
-            data: { documentId: doc.id, number, versionId: doc.currentVersionId!, anchor },
-          });
-          await tx.comment.create({ data: { threadId: thread.id, body, ...authorFields(input.viewer) } });
-          return { threadId: thread.id, number };
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      ),
-    { attempts: DOCUMENT_WRITE_ATTEMPTS },
-  );
-  await notifyDocumentChange(db, doc.id, "thread");
+  let created: { threadId: string; number: number };
+  try {
+    created = await withSerializableRetry(
+      () =>
+        db.$transaction(
+          async (tx) => {
+            await preferIndexScans(tx);
+            const last = await tx.commentThread.aggregate({ where: { documentId: doc.id }, _max: { number: true } });
+            const number = (last._max.number ?? 0) + 1;
+            const thread = await tx.commentThread.create({
+              data: {
+                documentId: doc.id,
+                number,
+                versionId: doc.currentVersionId!,
+                anchor,
+                ...(input.fromThreadId ? { fromThreadId: input.fromThreadId } : {}),
+                ...(input.fromNote
+                  ? { fromReviewerId: input.fromNote.reviewerId, fromNoteAt: input.fromNote.noteAt }
+                  : {}),
+              },
+            });
+            await tx.comment.create({ data: { threadId: thread.id, body, ...authorFields(input.viewer) } });
+            return { threadId: thread.id, number };
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        ),
+      { attempts: DOCUMENT_WRITE_ATTEMPTS },
+    );
+  } catch (err) {
+    // A thread brought in from an input exists once per document (unique documentId, fromThreadId): when another
+    // send brought it in first, this one fails on that key (P2002) or, under serializable isolation, as a conflict
+    // that outlasted its retries. Either way the first one's thread is there now.
+    // A late note is brought in once per document at its time (unique documentId, fromReviewerId, fromNoteAt): the
+    // same race, the same answer.
+    if (input.fromNote) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        throw new Error("comment_thread_already_sent", { cause: err });
+      }
+      const first = await db.commentThread.findFirst({
+        where: { documentId: doc.id, fromReviewerId: input.fromNote.reviewerId, fromNoteAt: input.fromNote.noteAt },
+        select: { id: true },
+      });
+      if (first) throw new Error("comment_thread_already_sent", { cause: err });
+    }
+    if (input.fromThreadId) {
+      // P2002 can only be that key here (the per-document number is assigned under serializable isolation): even
+      // when the first one's thread was removed again since, this send lost the race.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        throw new Error("comment_thread_already_sent", { cause: err });
+      }
+      const first = await db.commentThread.findFirst({
+        where: { documentId: doc.id, fromThreadId: input.fromThreadId },
+        select: { id: true },
+      });
+      if (first) throw new Error("comment_thread_already_sent", { cause: err });
+    }
+    throw err;
+  }
+  await notifyThreadChange(db, doc.id, "thread");
   return { ...created, mentionsWithoutAccess: await mentionsWithoutAccess(db, doc.id, input.body) };
 }
 
@@ -204,7 +281,7 @@ export async function reply(
     body = await redactForDocumentAgent(db, cipher, input.viewer.agentId, body);
   }
   const c = await db.comment.create({ data: { threadId: thread.id, body, ...authorFields(input.viewer) } });
-  await notifyDocumentChange(db, doc.id, "comment");
+  await notifyThreadChange(db, doc.id, "comment");
   return { commentId: c.id, mentionsWithoutAccess: await mentionsWithoutAccess(db, doc.id, input.body) };
 }
 
@@ -266,7 +343,7 @@ export async function setThreadStatus(
       resolvedById: input.status === "resolved" && input.viewer.kind === "principal" ? input.viewer.principalId : null,
     },
   });
-  await notifyDocumentChange(db, thread.documentId, "thread");
+  await notifyThreadChange(db, thread.documentId, "thread");
 }
 
 async function ownComment(db: CommentDb, commentId: string, viewer: Viewer) {
@@ -288,13 +365,13 @@ export async function editComment(
   const { c, doc } = await ownComment(db, input.commentId, input.viewer);
   const body = await redactForDocumentAgent(db, cipher, doc.agentId, input.body);
   await db.comment.update({ where: { id: c.id }, data: { body, editedAt: new Date() } });
-  await notifyDocumentChange(db, doc.id, "comment");
+  await notifyThreadChange(db, doc.id, "comment");
 }
 
 export async function deleteComment(db: CommentDb, input: { commentId: string; viewer: Viewer }): Promise<void> {
   const { c, doc } = await ownComment(db, input.commentId, input.viewer);
   await db.comment.update({ where: { id: c.id }, data: { deletedAt: new Date() } });
-  await notifyDocumentChange(db, doc.id, "comment");
+  await notifyThreadChange(db, doc.id, "comment");
 }
 
 export async function listThreads(
@@ -319,6 +396,9 @@ export async function listThreads(
       status: true,
       anchor: true,
       sentAt: true,
+      sentRunId: true,
+      resolvedById: true,
+      broughtInto: { select: { documentId: true, number: true, sentRunId: true } },
       comments: {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
@@ -342,15 +422,63 @@ export async function listThreads(
   const bodyOf = new Map(bodies.map((b) => [b.id, b.body]));
   const guestIds = new Set<string>();
   const principalIds: string[] = [];
+  // An agent's comment with no sender on record (its automatic path) is credited to the person who started its run
+  // (#721 E4): never "via Former member" for someone unknown.
+  const unsent = [
+    ...new Set(
+      threads.flatMap((t) => t.comments.flatMap((c) => (bodyOf.has(c.id) && c.runId && !c.viaId ? [c.runId] : []))),
+    ),
+  ];
+  const startedBy = new Map(
+    unsent.length
+      ? (await db.run.findMany({ where: { id: { in: unsent } }, select: { id: true, triggeredById: true } })).flatMap(
+          (r) => (r.triggeredById ? [[r.id, r.triggeredById] as const] : []),
+        )
+      : [],
+  );
+  const viaOf = (c: { runId: string | null; viaId: string | null }) =>
+    c.viaId ?? (c.runId ? (startedBy.get(c.runId) ?? null) : null);
   for (const t of threads) {
     for (const c of t.comments) {
       if (!bodyOf.has(c.id)) continue;
       if (c.guestId) guestIds.add(c.guestId);
       if (c.runId) {
-        if (c.viaId) principalIds.push(c.viaId);
+        const via = viaOf(c);
+        if (via) principalIds.push(via);
       } else if (c.authorId) principalIds.push(c.authorId);
     }
   }
+  // Who resolved each resolved thread, and the version its agent wrote from it (#721 R16 4.4): names and numbers only.
+  for (const t of threads) if (t.status === "resolved" && t.resolvedById) principalIds.push(t.resolvedById);
+  const sentOn = await broughtIntoViews(
+    db,
+    threads.flatMap((t) => t.broughtInto),
+    viewer,
+  );
+  // The run that used it, and the document that run wrote: the send's (this document), else the run of its newest
+  // agent reply (an agent resolving it with its own tool), else the newest send of it into another document this
+  // viewer can read (#721 R16 4.4: an input thread is used where it was brought, so its version is that document's).
+  const usedRunOf = (t: (typeof threads)[number]): { runId: string; documentId: string } | null => {
+    const own = t.sentRunId ?? [...t.comments].reverse().find((c) => c.runId !== null)?.runId ?? null;
+    if (own) return { runId: own, documentId: input.documentId };
+    const sent = [...t.broughtInto].reverse().find((b) => b.sentRunId !== null && sentOn.has(b.documentId));
+    return sent?.sentRunId ? { runId: sent.sentRunId, documentId: sent.documentId } : null;
+  };
+  const used = threads.flatMap((t) => {
+    const u = t.status === "resolved" ? usedRunOf(t) : null;
+    return u ? [u] : [];
+  });
+  const usedIn = new Map<string, number>();
+  const usedKey = (u: { runId: string; documentId: string }) => `${u.documentId}:${u.runId}`;
+  if (used.length)
+    for (const v of await db.documentVersion.findMany({
+      where: { OR: used.map((u) => ({ documentId: u.documentId, runId: u.runId })) },
+      select: { documentId: true, runId: true, number: true },
+    }))
+      if (v.runId) {
+        const k = usedKey({ runId: v.runId, documentId: v.documentId });
+        if (v.number > (usedIn.get(k) ?? 0)) usedIn.set(k, v.number);
+      }
   const [names, guests] = await Promise.all([
     principalNames(db, principalIds),
     guestIds.size
@@ -361,6 +489,17 @@ export async function listThreads(
   const isMine = (c: { authorId: string | null; guestId: string | null; runId: string | null }) =>
     viewer.kind === "agent" ? c.runId === viewer.runId : wroteAsSelf(c, viewer);
 
+  // Each send's run status (status only, never its error text): shown where the thread was sent from (#721).
+  const sendRunIds = [
+    ...new Set(threads.flatMap((t) => t.broughtInto.flatMap((b) => (b.sentRunId ? [b.sentRunId] : [])))),
+  ];
+  const sendStatus = new Map(
+    sendRunIds.length && sentOn.size
+      ? (await db.run.findMany({ where: { id: { in: sendRunIds } }, select: { id: true, status: true } })).map(
+          (r) => [r.id, r.status as string] as const,
+        )
+      : [],
+  );
   const fmt = formatFor(doc.kind);
   const views: ThreadView[] = threads.flatMap((t) => {
     // Deleted comments after the last live one are left out; a thread with none live is left out whole.
@@ -382,6 +521,15 @@ export async function listThreads(
         status: t.status,
         anchor,
         sentAt: t.sentAt,
+        ...(t.status === "resolved"
+          ? {
+              resolution: {
+                by: t.resolvedById ? (names.get(t.resolvedById) ?? FORMER_MEMBER) : null,
+                usedIn: ((u) => (u ? (usedIn.get(usedKey(u)) ?? null) : null))(usedRunOf(t)),
+              },
+            }
+          : {}),
+        ...broughtIntoOf(t.broughtInto, sentOn, sendStatus),
         startedByMe: wroteAsSelf(t.comments[0], viewer),
         comments: t.comments.slice(0, lastLive + 1).map((c): ThreadCommentView => {
           const body = bodyOf.get(c.id);
@@ -389,7 +537,10 @@ export async function listThreads(
           let author: CommentView["author"];
           if (c.runId) {
             author = { kind: "agent", name: "Agent" };
-            if (c.viaId) author.viaName = names.get(c.viaId) ?? FORMER_MEMBER;
+            // The sender, else the run's starter; a person no longer known is left out, never "Former member".
+            const via = viaOf(c);
+            const viaName = via ? names.get(via) : undefined;
+            if (viaName) author.viaName = viaName;
           } else if (c.guestId) {
             author = { kind: "guest", name: `${guestName.get(c.guestId) ?? "Guest"} (guest)` };
           } else {
@@ -404,6 +555,56 @@ export async function listThreads(
   return input.filter === "mine"
     ? views.filter((t) => t.startedByMe || t.comments.some((c) => !c.deleted && c.mine))
     : views;
+}
+
+/**
+ * The documents threads were brought into that `viewer` may see named: documents it can read, never for a guest;
+ * their titles and, for a member, their agents' names. Keyed by document id.
+ */
+async function broughtIntoViews(
+  db: CommentDb,
+  links: { documentId: string }[],
+  viewer: Viewer,
+): Promise<Map<string, { title: string; agentName: string | null }>> {
+  const out = new Map<string, { title: string; agentName: string | null }>();
+  if (viewer.kind === "guest" || links.length === 0) return out;
+  const ids = [...new Set(links.map((l) => l.documentId))];
+  const docs = await db.document.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, title: true, agentId: true },
+  });
+  const agentIds = viewer.kind === "principal" ? docs.flatMap((d) => (d.agentId ? [d.agentId] : [])) : [];
+  const agents = agentIds.length
+    ? await db.agent.findMany({ where: liveAgentWhere({ id: { in: agentIds } }), select: { id: true, name: true } })
+    : [];
+  const agentName = new Map(agents.map((a) => [a.id, a.name]));
+  for (const d of docs) {
+    if ((await documentAccess(db, d.id, viewer)) === "none") continue;
+    out.set(d.id, { title: d.title, agentName: (d.agentId && agentName.get(d.agentId)) || null });
+  }
+  return out;
+}
+
+function broughtIntoOf(
+  links: { documentId: string; number: number; sentRunId: string | null }[],
+  shown: Map<string, { title: string; agentName: string | null }>,
+  sendStatus: ReadonlyMap<string, string> = new Map(),
+): { broughtInto?: BroughtIntoView[] } {
+  const views = links.flatMap((l) => {
+    const d = shown.get(l.documentId);
+    if (!d) return [];
+    const sendText = sendStatusText(d.agentName, l.sentRunId ? (sendStatus.get(l.sentRunId) ?? null) : null);
+    return [
+      {
+        documentId: l.documentId,
+        title: d.title,
+        number: l.number,
+        agentName: d.agentName,
+        ...(sendText ? { sendText } : {}),
+      },
+    ];
+  });
+  return views.length ? { broughtInto: views } : {};
 }
 
 /** The live comments of a thread view (placeholders for deleted ones left out). */
@@ -506,6 +707,6 @@ export async function postAgentReply(
     data: { threadId: input.threadId, runId: input.runId, viaId: input.viaId, body },
     select: { id: true, thread: { select: { documentId: true } } },
   });
-  await notifyDocumentChange(db, c.thread.documentId, "comment");
+  await notifyThreadChange(db, c.thread.documentId, "comment");
   return { commentId: c.id };
 }

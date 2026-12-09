@@ -5,6 +5,7 @@ summary: A native agent can label its own run with short key/value badges (for e
 audience: operator
 tags: [badge, badges, set_run_badge, run metadata, labels, runs, get_run]
 appliesTo: ">=0.10.2"
+group: Agents
 ---
 
 # Label a run with badges

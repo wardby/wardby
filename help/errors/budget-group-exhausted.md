@@ -26,4 +26,4 @@ worker begins.
 Do not raise a limit merely to clear a refusal without confirming the intended
 owner, schedule, and overlapping work. See [Budget troubleshooting](../troubleshooting/budgets.md).
 
-For a coding run stopped mid-run, see the help article `errors/budget-exhausted`.
+For a coding run stopped mid-run, see [Run stopped out of budget (budget_exhausted)](budget-exhausted.md).

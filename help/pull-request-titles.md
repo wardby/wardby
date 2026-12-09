@@ -5,6 +5,7 @@ summary: How a coding run names its pull request and commits, the conventional-c
 audience: operator
 tags: [pull-requests, commits, conventional-commits, titles, jira, coding-agents]
 appliesTo: ">=0.10.2"
+group: Coding runs
 ---
 
 # Pull request titles and commit messages

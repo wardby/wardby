@@ -5,6 +5,7 @@ summary: Follow-up runs merge the PR's current target branch first and resolve i
 audience: operator
 tags: [github, pull-requests, merge-conflict, update-pr, target-branch, continuation, review_fix]
 appliesTo: ">=0.7.0"
+group: Coding runs
 ---
 
 # Fix merge conflicts on a wardby pull request

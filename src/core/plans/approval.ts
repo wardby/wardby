@@ -332,6 +332,7 @@ async function checkedBuilder(db: PlanSettingsDb, agent: PlanAgent): Promise<str
   const builderOnly: PlanDocumentInput = {
     store: setting.store,
     onApproved: "build",
+    review: "required",
     ...(setting.path ? { path: setting.path } : {}),
     builderAgentId: setting.builderAgentId,
   };

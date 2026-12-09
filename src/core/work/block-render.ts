@@ -3,9 +3,11 @@
  * finds and replaces its own part. GitHub: Markdown between hidden markers, everything outside them kept byte for
  * byte. Jira: an ADF tail (the last rule, the heading, the index link) replaced from that rule to the end.
  *
- * No document content: only titles, states and links. Titles are people's and agents' text, so they are written as
- * text (escaped, never as links or block syntax). Redaction must see the raw text, before escaping changes its
- * bytes: pass `redact` (the shared exact-value redactor over the writer's secret values).
+ * No document content: only titles, states and links (a status page is a title, a link and its update time; its
+ * text never reaches the tracker). A pin's note is the one text people wrote about a document, written like a title.
+ * Titles are people's and agents' text, so they are written as text (escaped, never as links or block syntax).
+ * Redaction must see the raw text, before escaping changes its bytes: pass `redact` (the shared exact-value redactor
+ * over the writer's secret values).
  */
 import { createHash } from "node:crypto";
 import type { AdfNode } from "../../providers/issue-tracker/adf.js";
@@ -21,12 +23,18 @@ const FOOTER = {
 } as const;
 const INDEX_LINK_TEXT = "Open in Wardby";
 const CHILDREN_LABEL = "Child tickets";
+const STATUS_LABEL = "Status";
+const PINNED_LABEL = "Pinned";
 const EMPTY_LINE = "No documents yet.";
 const ZWSP = "\u200B";
 
 export interface BlockModel {
   /** The project strip as one plain line (stripLine); empty for none. */
   strip: string;
+  /** Status pages (#721 §4), first: title, link and update time (ISO) only, never their text. */
+  status?: { title: string; url: string; updatedAt: string }[];
+  /** Pinned documents (#721 §12) after them, in pin order; `state` is the word for the state (stateText). */
+  pinned?: { title: string; url: string; state: string; label: string | null; note: string | null }[];
   sets: { title: string; summary: string; url: string }[];
   children: { key: string; title: string; coarse: CoarseChild; url: string }[];
   indexUrl: string;
@@ -38,7 +46,20 @@ export interface RenderOptions {
   redact?: (text: string) => string;
 }
 
-const MARK_SYMBOL: Record<StageMark, string> = { done: "✓", progress: "●", partial: "◐", todo: "○" };
+/** "2026-12-04 10:30 UTC" from an ISO time; empty when it is not one. */
+function updatedText(iso: string): string {
+  const t = new Date(iso);
+  return Number.isNaN(t.getTime()) ? "" : `updated ${t.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
+const MARK_SYMBOL: Record<StageMark, string> = {
+  done: "✓",
+  progress: "●",
+  partial: "◐",
+  todo: "○",
+  parked: "‖",
+  stopped: "■",
+};
 
 /** The strip as one line: "✓ Concepts · ● Plan · ○ Build"; a stage the writer cannot name keeps only its mark. */
 export function stripLine(stages: ReadonlyArray<{ label: string | null; mark: StageMark }>): string {
@@ -92,6 +113,9 @@ function guardLineStart(line: string, provider: "github" | "jira"): string {
   return ordered ? `${ordered[1]}\\${line.slice(ordered[1].length)}` : line;
 }
 
+const isEmpty = (m: BlockModel): boolean =>
+  m.sets.length === 0 && m.children.length === 0 && !m.status?.length && !m.pinned?.length;
+
 export function blockMarkdown(m: BlockModel, provider: "github" | "jira", opts: RenderOptions = {}): string {
   const text = (s: string) => {
     const one = oneLine(s, opts);
@@ -103,6 +127,21 @@ export function blockMarkdown(m: BlockModel, provider: "github" | "jira", opts: 
   const strip = text(m.strip);
   if (strip) out.push("", guardLineStart(strip, provider));
   if (m.parent) out.push("", `Part of ${text(`${m.parent.key} ${m.parent.title}`)}`);
+  if (m.status?.length) {
+    out.push("", `**${STATUS_LABEL}**`, "");
+    for (const d of m.status) {
+      const when = updatedText(d.updatedAt);
+      item(`${link(text(d.title) || "Untitled", d.url)}${when ? ` — ${when}` : ""}`);
+    }
+  }
+  if (m.pinned?.length) {
+    out.push("", `**${PINNED_LABEL}**`, "");
+    for (const d of m.pinned) {
+      const note = d.note ? text(d.note) : "";
+      const state = [text(d.state), d.label ? text(d.label) : ""].filter(Boolean).join(" · ");
+      item(`${link(text(d.title) || "Untitled", d.url)} — ${state}${note ? `: ${note}` : ""}`);
+    }
+  }
   if (m.sets.length > 0) {
     out.push("");
     for (const s of m.sets) item(`${link(text(s.title) || "Untitled", s.url)} — ${text(s.summary)}`);
@@ -111,7 +150,7 @@ export function blockMarkdown(m: BlockModel, provider: "github" | "jira", opts: 
     out.push("", `**${CHILDREN_LABEL}**`, "");
     for (const c of m.children) item(`${link(text(`${c.key} ${c.title}`), c.url)} — ${coarseLabel(c.coarse)}`);
   }
-  if (m.sets.length === 0 && m.children.length === 0) out.push("", EMPTY_LINE);
+  if (isEmpty(m)) out.push("", EMPTY_LINE);
   out.push("", link(INDEX_LINK_TEXT, m.indexUrl), "", `_${FOOTER[provider]}_`);
   return out.join("\n");
 }
@@ -190,6 +229,19 @@ export function blockAdf(m: BlockModel, opts: RenderOptions = {}): AdfNode[] {
   const strip = text(m.strip);
   if (strip) out.push(paragraph(textNode(strip)));
   if (m.parent) out.push(paragraph(textNode(`Part of ${text(`${m.parent.key} ${m.parent.title}`)}`)));
+  if (m.status?.length) out.push(paragraph({ ...textNode(STATUS_LABEL), marks: [{ type: "strong" }] }));
+  for (const d of m.status ?? []) {
+    const when = updatedText(d.updatedAt);
+    out.push(paragraph(textNode(text(d.title) || "Untitled", href(d.url)), textNode(when ? ` — ${when}` : "")));
+  }
+  if (m.pinned?.length) out.push(paragraph({ ...textNode(PINNED_LABEL), marks: [{ type: "strong" }] }));
+  for (const d of m.pinned ?? []) {
+    const note = d.note ? text(d.note) : "";
+    const state = [text(d.state), d.label ? text(d.label) : ""].filter(Boolean).join(" · ");
+    out.push(
+      paragraph(textNode(text(d.title) || "Untitled", href(d.url)), textNode(` — ${state}${note ? `: ${note}` : ""}`)),
+    );
+  }
   for (const s of m.sets) {
     out.push(paragraph(textNode(text(s.title) || "Untitled", href(s.url)), textNode(` — ${text(s.summary)}`)));
   }
@@ -197,7 +249,7 @@ export function blockAdf(m: BlockModel, opts: RenderOptions = {}): AdfNode[] {
   for (const c of m.children) {
     out.push(paragraph(textNode(text(`${c.key} ${c.title}`), href(c.url)), textNode(` — ${coarseLabel(c.coarse)}`)));
   }
-  if (m.sets.length === 0 && m.children.length === 0) out.push(paragraph(textNode(EMPTY_LINE)));
+  if (isEmpty(m)) out.push(paragraph(textNode(EMPTY_LINE)));
   out.push(paragraph(textNode(INDEX_LINK_TEXT, href(m.indexUrl))));
   out.push(paragraph({ ...textNode(FOOTER.jira), marks: [{ type: "em" }] }));
   return out;

@@ -5,6 +5,7 @@ summary: Connect Wardby to Jira Cloud with a service account, add the webhook, a
 audience: operator
 tags: [jira, issue-tracker, webhooks, service-account]
 appliesTo: >=0.2.1
+group: Tools and integrations
 ---
 
 # Run Jira agents

@@ -9,11 +9,11 @@ import { JSDOM, VirtualConsole } from "jsdom";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Principal } from "#prisma";
 import { createPrismaClient } from "../core/db.js";
-import { createDocument } from "../core/documents/service.js";
+import { createDocument, publishVersion } from "../core/documents/service.js";
 import { attachSecret, createSecret } from "../core/secrets.js";
 import { redeemLiveTicket } from "../core/documents/live/store.js";
 import { createShareLink, revokeShareLink } from "../core/documents/share-links.js";
-import { sendThreadsToAgent } from "../core/documents/agent-loop.js";
+import { MAX_SEND_INSTRUCTION_CHARS, sendThreadsToAgent } from "../core/documents/agent-loop.js";
 import { RateLimitError, type RateLimiter } from "../mcp/auth/self-hosted/rate-limit.js";
 import { buildMcpServer } from "../mcp/server.js";
 import { loggablePath, startHttpServer, type HttpServerHandle } from "../mcp/transport/streamable-http.js";
@@ -279,12 +279,36 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       });
       // The page carries its document (so the first frame needs no request): what GET /d/api/<id> answers.
       const api = (await (await call(`/d/api/${docId}`, { jar })).json()) as Record<string, unknown>;
-      expect(boot.initial).toEqual(api);
+      // The routing view's clock (review.routing.now) is read per answer: the rest is the same.
+      const clockless = (v: unknown) =>
+        JSON.parse(JSON.stringify(v), (k, x: unknown) => (k === "now" ? undefined : x)) as unknown;
+      expect(clockless(boot.initial)).toEqual(clockless(api));
       expect((boot.initial as { document: { title: string } }).document.title).toBe("Plan <script>alert(1)</script>");
       // The bootstrap JSON never carries a raw "<" (it cannot close the script element).
       const raw = /window\.__WARDBY__ = (.*?);<\/script>/s.exec(html)![1];
       expect(raw).not.toContain("<");
       expect(html).not.toContain(OWNER_EMAIL);
+    });
+
+    it("seenVersion (#721 D4): the version at my last visit when someone else published since, else none", async () => {
+      const doc = (await createDocument(db, cipher, { ownerId: owner.id, title: "Seen", markdown: "one" })).id;
+      const { jar } = await session(owner.id);
+      // Each visit as if two minutes after the one before (a visit is recorded at most once a minute): the last
+      // visit and the versions move back together.
+      const seen = async () => {
+        await db.$executeRaw`UPDATE "DocumentVisit" SET "visitedAt" = "visitedAt" - interval '2 minutes' WHERE "documentId" = ${doc}`;
+        await db.$executeRaw`UPDATE "DocumentVersion" SET "createdAt" = "createdAt" - interval '2 minutes' WHERE "documentId" = ${doc}`;
+        return bootstrapOf(await (await call(`/d/${doc}`, { jar })).text()).seenVersion;
+      };
+      // First visit: nothing seen before.
+      expect(await seen()).toBeUndefined();
+      // My own edit is not news.
+      await publishVersion(db, cipher, { documentId: doc, markdown: "two", via: "editor", createdById: owner.id });
+      expect(await seen()).toBeUndefined();
+      // Someone else's (or an agent's) is: v2 seen, v3 new; then seen.
+      await publishVersion(db, cipher, { documentId: doc, markdown: "three", via: "agent" });
+      expect(await seen()).toBe(2);
+      expect(await seen()).toBeUndefined();
     });
 
     it("still serves the page when its document cannot be put in the bootstrap: the app fetches it", async () => {
@@ -299,11 +323,28 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect(boot).not.toHaveProperty("initial");
     });
 
-    it("answers 404 to a signed-in principal without access", async () => {
+    it("answers 404 to a signed-in principal without access, the same page as for a missing document", async () => {
       const { jar } = await session(outsider.id);
       const res = await call(`/d/${docId}`, { jar });
       expect(res.status).toBe(404);
-      expect(await res.text()).toContain("document_not_found");
+      const html = await res.text();
+      expect(html).toContain("You can&#39;t open this document");
+      // The reason, the way forward and the account it is signed in as (#721 R16 4.8).
+      expect(html).toContain(
+        "Nothing at this address is shared with you: the document may not exist, or its owner has not shared it with you.",
+      );
+      expect(html).toContain("Ask the person who sent you the link to share it with you, then open the link again.");
+      expect(html).toContain("You are signed in as ");
+      expect(html).toContain('<a href="/d/">Back to Work</a>');
+      expect(html).toContain("<small>Error code: <code>document_not_found</code></small>");
+      // The app's own stylesheet and a way to read what the code means (#721 4g): never a bare browser page.
+      expect(html).toContain(`<link rel="stylesheet" href="/web/static/${CSS}"`);
+      expect(html).toContain('<a href="/web/help/errors/document-not-found">What this means</a>');
+      expect(html).not.toContain(OWNER_EMAIL);
+      const missing = await call(`/d/cmissingmissingmissing00`, { jar });
+      expect(missing.status).toBe(404);
+      // Byte for byte the same: the page never tells a missing document from one you can't read.
+      expect(await missing.text()).toBe(html);
     });
 
     it("answers 503 web_assets_missing when the asset manifest is absent", async () => {
@@ -529,6 +570,19 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect(await bad.json()).toEqual({ error: "invalid_request" });
     });
 
+    it("a save answers the review state after it: an owner's edit of a finished document is a draft again (#721 R16 4.2)", async () => {
+      const own = (await createDocument(db, cipher, { ownerId: owner.id, title: "F", markdown: "one" })).id;
+      await db.document.update({ where: { id: own }, data: { reviewState: "finished" } });
+      const { jar, csrf } = await session(owner.id);
+      const saved = await call(`/d/api/${own}/content`, {
+        method: "PUT",
+        jar,
+        csrf,
+        body: { markdown: "two", baseNumber: 1 },
+      });
+      expect(await saved.json()).toMatchObject({ version: { number: 2 }, reviewState: "draft" });
+    });
+
     it("lists versions without content, reads one, and restores one as a new version", async () => {
       const own = (await createDocument(db, cipher, { ownerId: owner.id, title: "V", markdown: "version one" })).id;
       await db.resourceGrant.create({
@@ -729,6 +783,42 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       const { jar } = await session(member.id);
       expect((await call(`/d/api/${docId}/nope`, { jar })).status).toBe(404);
       expect((await call(`/web/nope`)).status).toBe(404);
+    });
+
+    it("a browser asking for an unknown page gets the app's error page, an API client still JSON (#721 D-R16-9)", async () => {
+      const { jar } = await session(member.id);
+      const html = { accept: "text/html,application/xhtml+xml" };
+      for (const path of ["/web/nope", "/d/nope/deeper"]) {
+        const res = await call(path, { jar, headers: html });
+        expect(res.status, path).toBe(404);
+        expect(res.headers.get("content-type"), path).toContain("text/html");
+        const body = await res.text();
+        expect(body, path).toContain("<small>Error code: <code>not_found</code></small>");
+        // It says the page was not found and what to do, never "Something went wrong… Try again" (spec 4.8).
+        expect(body, path).toContain("Page not found");
+        expect(body, path).toContain("There is no page at this address. Check the link, or go back to Work.");
+        expect(body, path).not.toContain("Something went wrong");
+        // Its "What this means" link (help/errors/not-found.md) appears once the bundled release includes the article
+        // (appliesTo >=0.12.0); src/help/not-found.test.ts checks search_help finds it.
+      }
+      // The JSON API never answers with a page.
+      const api = await call(`/d/api/${docId}/nope`, { jar, headers: html });
+      expect(await api.json()).toEqual({ error: "not_found" });
+      expect(await (await call(`/web/nope`)).json()).toEqual({ error: "not_found" });
+    });
+
+    it("/web/help/errors/ lists the error articles; any other unknown help address is the help 404 page (#721 D-R16-9)", async () => {
+      for (const path of ["/web/help/errors/", "/web/help/errors"]) {
+        const res = await call(path);
+        expect(res.status, path).toBe(200);
+        const body = await res.text();
+        expect(body, path).toContain("<h1>Error codes</h1>");
+        expect(body, path).toContain('href="/web/help/errors/document-not-found"');
+      }
+      const lost = await call("/web/help/errors/nope/deeper");
+      expect(lost.status).toBe(404);
+      expect(lost.headers.get("content-type")).toContain("text/html");
+      expect(await lost.text()).toContain("<h1>Help article not found</h1>");
     });
   });
 
@@ -1178,6 +1268,33 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       });
       expect(unwired.status).toBe(501);
       expect(await db.comment.count({ where: { body: "unwired send" } })).toBe(0);
+    });
+
+    it("the send's note (#721 E1): trimmed and passed on; not a string or too long is 400 and nothing is sent", async () => {
+      const sends: Record<string, unknown>[] = [];
+      const sendThreads = async (input: Record<string, unknown>) => {
+        sends.push(input);
+        return { runId: "run-1" };
+      };
+      await withServer({ sendThreads }, async (base) => {
+        const m = await session(member.id);
+        const send = (instruction: unknown) =>
+          callAt(base, `/d/api/${docId}/send`, {
+            method: "POST",
+            jar: m.jar,
+            csrf: m.csrf,
+            body: { threadIds: [], instruction },
+          });
+        for (const bad of [42, "x".repeat(MAX_SEND_INSTRUCTION_CHARS + 1)]) {
+          const res = await send(bad);
+          expect(res.status).toBe(400);
+        }
+        expect(sends).toEqual([]);
+        await send("  Keep it short.  ");
+        await send("   ");
+        expect(sends[0]).toMatchObject({ instruction: "Keep it short." });
+        expect(sends[1]).not.toHaveProperty("instruction");
+      });
     });
   });
 
@@ -2137,6 +2254,12 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
         expect(page.planLinks).toBeUndefined();
         expect(page.planSet).toMatchObject({ kind: "options", name: "landing", approved: 0, counted: 2 });
         expect(page.planSet.partial).toBeUndefined();
+        expect(page.planSet.workState).toBeUndefined();
+        // A person's hold on the set's work reaches the bar, for its count line (Impeccable b3).
+        await db.documentSet.update({ where: { id: set.id }, data: { workState: "stopped" } });
+        const held = (await (await call(`/d/api/${a}`, { jar: o.jar })).json()) as any;
+        expect(held.planSet.workState).toBe("stopped");
+        await db.documentSet.update({ where: { id: set.id }, data: { workState: null } });
         expect(page.planSet.documents.map((d: any) => [d.id, d.path, d.current, d.pagePath])).toEqual([
           [a, "concept-a", true, `/d/${a}`],
           [b, "concept-b", false, `/d/${b}`],
