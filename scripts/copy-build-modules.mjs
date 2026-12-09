@@ -12,6 +12,7 @@ export const BUILD_MODULES = Object.freeze([
   "coding-worker/dependency-cache.mjs",
   "coding-worker/plan-folder.mjs",
   "coding-worker/result-bundle.mjs",
+  "core/documents/lowlight.mjs",
 ]);
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
