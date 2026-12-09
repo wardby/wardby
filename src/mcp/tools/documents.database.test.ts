@@ -20,6 +20,8 @@ import { loadVersionFiles } from "../../core/documents/files.js";
 import { createLiveState, putVersionState } from "../../core/documents/live/store.js";
 import { diffFiles } from "../../core/documents/publish-files.js";
 import { setReviewActionHook } from "../../core/documents/review-hooks.js";
+import { addMember, createTeam, removeMember } from "../../core/teams/teams.js";
+import { resolveStanding } from "../../core/teams/standing.js";
 import { RateLimitError } from "../auth/self-hosted/rate-limit.js";
 import type { McpProviders, McpRequestContext } from "../context.js";
 import { buildMcpServer } from "../server.js";
@@ -41,6 +43,8 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
     scopes: string[] = ["documents:read", "documents:write"],
     link: { canonicalUri?: string; publicOrigin?: string; executor?: object; exports?: ExportDeps } = {},
   ) {
+    // Every principal the caller acts for, resolved now, the way each request resolves it.
+    const { actsFor } = await resolveStanding(db, p.id);
     const providers = {
       secrets: cipher,
       executor: link.executor ?? executor,
@@ -52,6 +56,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       principal: p,
       scopes: new Set(scopes),
       roles: [],
+      actsFor,
       canonicalUri,
       ...(link.publicOrigin ? { publicOrigin: link.publicOrigin } : {}),
       providers,
@@ -1642,6 +1647,59 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
     expect((await db.document.findUniqueOrThrow({ where: { id: member } })).routerAgentId).toBeNull();
     await db.document.update({ where: { id: member }, data: { setId: null } });
     await db.documentSet.delete({ where: { id: docSet.id } });
+  });
+
+  it("link_document takes a router or a native writer the caller's team owns; a non-member and a removed member are refused", async () => {
+    const admin = { principalId: other.id, roles: new Set(["admin"]) };
+    const team = await createTeam(db, admin, { name: `docmcp-team-${s}` });
+    const teamAgents: string[] = [];
+    try {
+      await addMember(db, admin, team.id, owner.id);
+      const mk = async (data: Record<string, unknown>) => {
+        const a = await db.agent.create({
+          data: {
+            name: `docmcp-team-${randomUUID()}`,
+            systemPrompt: "t",
+            model: "t",
+            budgetUsd: 1,
+            ownerId: team.principalId,
+            ...data,
+          },
+        });
+        teamAgents.push(a.id);
+        return a;
+      };
+      const router = await mk({ router: true, description: "team routes" });
+      const writer = await mk({
+        kind: "native",
+        documentTools: { access: "write", reviewers: [owner.id], finalApproverId: null, maxNewPerRun: 5, plans: [] },
+      });
+      const call = await connect(owner);
+      const documentId = (await call("create_document", { title: "T", markdown: "# T\n" })).json.documentId as string;
+      const routerOf = async () => (await db.document.findUniqueOrThrow({ where: { id: documentId } })).routerAgentId;
+      expect((await call("link_document", { documentId, routerAgentId: router.id })).isError).toBe(false);
+      expect(await routerOf()).toBe(router.id);
+      expect((await call("link_document", { documentId, agentId: writer.id })).isError).toBe(false);
+      expect((await db.document.findUniqueOrThrow({ where: { id: documentId } })).agentId).toBe(writer.id);
+      await call("link_document", { documentId, routerAgentId: null });
+      // A non-member, on their own document, is refused as for any router they cannot run.
+      const asOther = await connect(other);
+      const theirs = (await asOther("create_document", { title: "O", markdown: "# O\n" })).json.documentId as string;
+      const refused = await asOther("link_document", { documentId: theirs, routerAgentId: router.id });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain("review_router_invalid: routerAgentId must name a router agent you can run.");
+      // Removed from the team, the owner's next request is refused the same way.
+      await removeMember(db, admin, team.id, owner.id);
+      const after = await (await connect(owner))("link_document", { documentId, routerAgentId: router.id });
+      expect(after.isError).toBe(true);
+      expect(after.text).toContain("review_router_invalid");
+      expect(await routerOf()).toBeNull();
+      await db.document.deleteMany({ where: { id: { in: [documentId, theirs] } } });
+    } finally {
+      await db.teamMember.deleteMany({ where: { teamId: team.id } });
+      await db.agent.deleteMany({ where: { id: { in: teamAgents } } });
+      await db.principal.delete({ where: { id: team.principalId } });
+    }
   });
 
   it("link_document links a native agent with documentTools write as the writer, and refuses the rest", async () => {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { atLeast, accessFor } from "../grants.js";
+import { atLeast, accessFor, type Acting } from "../grants.js";
 import { checkReviewersCanReadAgent, type PlanSettingsDb } from "../plans/settings.js";
 import { liveAgentWhere } from "../live-agent.js";
 
@@ -34,12 +34,13 @@ const invalid = (field: string): never => {
 /**
  * Save-time check of a native agent's documentTools setting: only native agents take it; every reviewer
  * (and the final approver) exists and can read the agent; every plan names a planner agent with a
- * planDocument setting that the saving principal may execute. Fills reviewers with the owner when absent.
+ * planDocument setting that the saving principal may execute (`savedBy` is every principal they act for, so a
+ * team-owned planner counts for its members). Fills reviewers with the owner when absent.
  */
 export async function checkDocumentToolsSetting(
   db: PlanSettingsDb,
   agent: { id: string; ownerId: string | null; kind: "native" | "coding" },
-  savedBy: string,
+  savedBy: Acting,
   input: DocumentToolsInput,
 ): Promise<DocumentToolsSetting> {
   if (agent.kind !== "native") invalid("kind");

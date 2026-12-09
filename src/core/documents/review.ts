@@ -1072,13 +1072,13 @@ async function routingView(
       })
     ).map((a) => [a.id, a]),
   );
-  // Task text: the document's owner, or a person who can execute that job's router.
-  const principalId = viewer.kind === "principal" ? viewer.principalId : null;
+  // Task text: the document's owner, or a person who can execute that job's router (directly or through a team).
+  const acting = viewer.kind === "principal" ? (viewer.actsFor ?? viewer.principalId) : null;
   const seeTask = new Map<string, boolean>();
   for (const a of routers.values()) {
     seeTask.set(
       a.id,
-      owner || (principalId !== null && atLeast("agent", await accessFor(db, "agent", a, principalId), "execute")),
+      owner || (acting !== null && atLeast("agent", await accessFor(db, "agent", a, acting), "execute")),
     );
   }
   // Task text is model-written and stored raw: redacted by exact value against the router's and the started

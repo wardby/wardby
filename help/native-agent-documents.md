@@ -132,7 +132,8 @@ An agent never gets its owner's access. Only these give it any:
   (`create_document` by the agent itself, or `link_document` with `agentId`
   alone) is writable by it. Link a native agent that has `documentTools` with
   `write`, and that you can execute. The link counts only while the document's
-  owner can still execute the agent.
+  owner can still execute the agent (directly, through a team they belong to,
+  or by an `execute` grant).
 - **Grants**: `grant_access` with `grantee: {"agentId": "<id>"}` on a document
   gives the agent `read` or `comment`. You must own the document and be able to
   read the agent. `write` is refused with
@@ -140,7 +141,8 @@ An agent never gets its owner's access. Only these give it any:
   `link_document` to make an agent the writer. Revoking by `agentId` always
   works.
 - **`plans`**: the plan documents of the planners named in the setting, at
-  comment, while the agent's owner can still execute each planner. The agent
+  comment, while the agent's owner can still execute each planner (directly,
+  through a team, or by a grant). The agent
   never publishes to a plan document.
 
 `access: "read"` caps all of this at read. A document the agent cannot read is

@@ -777,7 +777,7 @@ function invalidArguments(label: string, error: z.ZodError): McpError {
 async function checkDocumentTools(
   db: Parameters<typeof checkDocumentToolsSetting>[0],
   agent: Parameters<typeof checkDocumentToolsSetting>[1],
-  savedBy: string,
+  savedBy: Parameters<typeof checkDocumentToolsSetting>[2],
   input: Parameters<typeof checkDocumentToolsSetting>[3],
 ) {
   try {
@@ -1115,7 +1115,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         ? await checkDocumentTools(
             ctx.db,
             { id: "", ownerId: ctx.principal.id, kind: args.kind },
-            ctx.principal.id,
+            actsForOf(ctx),
             documentTools,
           )
         : undefined;
@@ -1646,7 +1646,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
                       : await checkDocumentTools(
                           tx,
                           { id: existing.id, ownerId: existing.ownerId, kind: nextKind },
-                          ctx.principal.id,
+                          actsForOf(ctx),
                           nextDocumentTools,
                         ),
                 };

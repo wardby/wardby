@@ -5,7 +5,7 @@
  * logged.
  */
 import type { PrismaClient } from "#prisma";
-import { canExecute, type DocumentDb } from "../documents/access.js";
+import { personCanExecute, type DocumentDb } from "../documents/access.js";
 import { liveAgentWhere } from "../live-agent.js";
 
 const MAX_DEPTH = 32;
@@ -36,17 +36,13 @@ async function stillRouter(
   return row?.router ? { id: row.id, ownerId: row.ownerId } : null;
 }
 
-/** Who can execute `router` among the given principal; no principal: nobody. */
-async function runnableBy(db: DocumentDb, router: { id: string; ownerId: string | null }, principalId: string | null) {
-  return principalId !== null && canExecute(db, router, principalId);
-}
-
 /**
  * The router a review action reaches, re-checked at route time (spec §2): the document's (or set's) recorded
  * router, else its writer's reviewRouter, each only while that agent is still a router and still runnable by the
- * person it acts for. A recorded router the document's run tree wrote (`routerForRun(recordedByRunId)`) needs
- * nothing more; one the owner set (link_document) needs the owner's execute; a writer's reviewRouter needs its
- * owner's execute. A source that fails is treated as none, so the next one applies.
+ * person it acts for: directly, or through a team they belong to now (personCanExecute). A recorded router the
+ * document's run tree wrote (`routerForRun(recordedByRunId)`) needs nothing more; one the owner set (link_document)
+ * needs the owner's execute; a writer's reviewRouter needs its owner's execute. A source that fails is treated as
+ * none, so the next one applies.
  */
 export async function resolveRouter(
   db: DocumentDb,
@@ -62,7 +58,7 @@ export async function resolveRouter(
   const recorded = await stillRouter(db, target.routerAgentId);
   if (
     recorded &&
-    ((await runnableBy(db, recorded, target.ownerId)) ||
+    ((await personCanExecute(db, recorded, target.ownerId)) ||
       (target.recordedByRunId !== null && (await routerForRun(db, target.recordedByRunId)) === recorded.id))
   ) {
     return recorded.id;
@@ -73,5 +69,5 @@ export async function resolveRouter(
     select: { reviewRouterId: true, ownerId: true },
   });
   const fallback = await stillRouter(db, writer?.reviewRouterId);
-  return fallback && (await runnableBy(db, fallback, writer?.ownerId ?? null)) ? fallback.id : null;
+  return fallback && (await personCanExecute(db, fallback, writer?.ownerId ?? null)) ? fallback.id : null;
 }

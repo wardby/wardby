@@ -43,6 +43,7 @@ import { loadPlanFiles } from "../../coding/plan-files/store.js";
 import { RepositoryChoiceRefusedError } from "../coding-repository.js";
 import { dispatchRun, type DispatchRunOptions } from "../dispatch.js";
 import { atLeast, accessFor } from "../grants.js";
+import { actsForPrincipal } from "../teams/standing.js";
 import { TERMINAL_RUN_STATUSES } from "../host-status.js";
 import { logger } from "../logger.js";
 import { parsePlanLayout } from "../plans/layout.js";
@@ -313,8 +314,8 @@ async function sendableLink(db: PrismaClient, documentId: string, viewer: Viewer
   });
   if (agent?.kind !== "coding") throw new Error("document_not_agent_linked");
   // The owner linked the agent while holding execute on it and the right to give it task text (trigger_agent's
-  // rule); the link is only good while they still hold both.
-  if (!atLeast("agent", await accessFor(db, "agent", agent, doc.ownerId), "execute")) {
+  // rule); the link is only good while they still hold both. Execute counts the owner's teams, as link_document did.
+  if (!atLeast("agent", await accessFor(db, "agent", agent, await actsForPrincipal(db, doc.ownerId)), "execute")) {
     throw new Error("document_agent_unavailable");
   }
   assertDocumentAgentOverride(doc.ownerId, agent);
@@ -358,7 +359,7 @@ async function nativeSendableLink(
   });
   if (agent?.kind !== "native") return null;
   if (doc.planSetId || agent.documentTools === null) throw new Error("document_not_agent_linked");
-  await assertNativeWriter(db, doc.ownerId, agentId);
+  await assertNativeWriter(db, await actsForPrincipal(db, doc.ownerId), agentId);
   return { kind: "native", doc: { ...doc, agentId }, senderId };
 }
 

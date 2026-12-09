@@ -39,3 +39,11 @@ export async function resolveStanding(
     roles,
   };
 }
+
+/**
+ * Every principal a person acts for — their own, then each team's — read live, for a check made for them outside a
+ * request (a request already has McpRequestContext.actsFor). Removing a member takes effect on the next check.
+ */
+export async function actsForPrincipal(db: StandingDb, principalId: string): Promise<string[]> {
+  return (await resolveStanding(db, principalId)).actsFor;
+}
