@@ -20,8 +20,8 @@ export type Frontmatter = {
 };
 
 const BLOCK = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
-// A `key:` line (a Ruby symbol key such as `:title:` too, as Jekyll and Rails write), a quoted key, or a comment.
-const FIRST_LINE = /^(?:#|:?[^\s:#-][^:]*:(?:\s|$)|"[^"]*"\s*:|'[^']*'\s*:)/;
+// A `key:` line, a quoted key, or a comment.
+const FIRST_LINE = /^(?:#|[^\s:#-][^:]*:(?:\s|$)|"[^"]*"\s*:|'[^']*'\s*:)/;
 
 /** The document's frontmatter, or null when it has none. */
 export function splitFrontmatter(markdown: string): Frontmatter | null {

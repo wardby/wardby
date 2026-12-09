@@ -46,21 +46,6 @@ describe("splitFrontmatter", () => {
     expect(splitFrontmatter("---\na: 1\n")).toBeNull();
   });
 
-  it("reads Ruby-flavoured YAML: Jekyll fields, symbol keys and !ruby tags, kept as written", () => {
-    const md = "---\n:title: Hello\n:tags: [a, b]\nobj: !ruby/object:Gem::Version\n  version: 1.0\n---\n\n# Hello";
-    expect(splitFrontmatter(md)?.yaml).toBe(
-      ":title: Hello\n:tags: [a, b]\nobj: !ruby/object:Gem::Version\n  version: 1.0",
-    );
-    expect(normalMarkdown(md)).toBe(md);
-    expect(summarizeFrontmatter("layout: post\npermalink: /blog/:year/:title/")).toEqual({
-      ok: true,
-      entries: [
-        { key: "layout", value: "post" },
-        { key: "permalink", value: "/blog/:year/:title/" },
-      ],
-    });
-  });
-
   it("writes the block back as it was", () => {
     expect(frontmatterMarkdown("a: 1\nb: [x]")).toBe("---\na: 1\nb: [x]\n---");
     expect(frontmatterMarkdown("")).toBe("---\n---");
