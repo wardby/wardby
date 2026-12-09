@@ -15,6 +15,7 @@ import { DOMSerializer, type Mark } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { editorBaseExtensions } from "../../core/documents/editor-schema.js";
 import type { PlanLinksPayload, PlanSetPayload } from "../../core/plans/page-payload.js";
+import { HighlightedCodeBlock } from "./code-highlight.js";
 
 /** Href as written → the page it opens ("/d/<id>", plus "#board-<id>" for a board). */
 export type PlanLinkTargets = ReadonlyMap<string, string>;
@@ -85,5 +86,9 @@ function planLinks(targets: () => PlanLinkTargets | null) {
 }
 
 export function documentExtensions(targets?: () => PlanLinkTargets | null, opts: { collab?: boolean } = {}) {
-  return [...editorBaseExtensions(opts), ...(targets ? [planLinks(targets)] : [])];
+  // The highlighting code block is the same node as the server's: only the page's rendering changes.
+  return [
+    ...editorBaseExtensions({ ...opts, codeBlock: HighlightedCodeBlock }),
+    ...(targets ? [planLinks(targets)] : []),
+  ];
 }

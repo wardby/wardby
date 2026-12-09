@@ -44,6 +44,13 @@ directory.
   word (long links and code wrap anywhere instead). The button is hidden on a
   narrow window, where the page already fills it. Wide view changes only the
   screen: a PDF export lays tables out for its paper page.
+- Syntax highlighting: a fenced code block whose language is set (` ```ts `,
+  ` ```python `, ` ```sh ` …) shows its code in colour on the page, in light and
+  dark mode, for editors and readers alike. The page knows the common
+  languages of highlight.js and their usual names; a block with no language,
+  or one it does not know, stays plain (it never guesses). Highlighting changes
+  only the screen: the Markdown, MCP tools and PDF exports see the same plain
+  code block.
 - Send open threads to a coding agent that edits a file (or, for a design, a
   directory) in a repository.
 - Export a design as HTML, PNG or PDF and a Markdown document as PDF.
