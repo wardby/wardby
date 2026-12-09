@@ -56,6 +56,25 @@ directory.
   proposed change reads at a glance. A PDF export colours code the same way
   (in the light-mode colours); the Markdown and the MCP tools keep the plain
   code block.
+- Checklists: a GitHub-style task list (`- [ ] to do`, `- [x] done`, nested
+  items too) shows a checkbox per item. People who can edit tick a box with a
+  click, or turn lines into a checklist with **☐ List** in the toolbar
+  (⇧⌘9 / Ctrl+Shift+9); the Markdown records the tick as `- [x]`, and in live
+  editing everyone sees it at once. Readers and share-link guests see the
+  boxes but cannot tick them. A comment anchors to the item's text, never to
+  its box. A PDF export and the MCP document card show each box as ☐ or ☑.
+  Only bulleted checklists are kept: a numbered one (`1. [ ] step`), or a
+  `- [ ]` with nothing after it on the line, opens the document comment-only.
+- YAML frontmatter: a block at the very start of a document between two `---`
+  lines (`title:`, `status:`, `tags:` …) shows as one small muted line of its
+  properties above the text, lists as small chips, leaving out a `title` that
+  repeats the first heading. Click the line (or press Enter on it) to see the
+  YAML as written; someone who can edit changes it there and presses **Done**. **Copy** puts the whole block, `---` lines included, on the clipboard, for anyone who can read the document. **Remove** deletes it (Undo brings it back); Backspace at the start of the line just below it deletes it too. The YAML is saved exactly as typed,
+  even when it does not parse (the page says "Not valid YAML" and keeps your
+  text). A block counts as frontmatter only when its first line is a `key:`
+  line or a YAML comment, so a document that opens with a horizontal rule is unchanged. To add frontmatter on the page: the toolbar's `---` button (shown while the document has none) adds an empty block and opens its box; or type it as Markdown at the top, `---` (a horizontal rule, as anywhere), the `key: value` lines, then `---` alone on the next line, and the rule, lines and closing `---` become frontmatter (Undo gives them back; a lone `---` stays a rule); or paste Markdown that starts with frontmatter onto an empty first line. Pasted anywhere else it stays text. Frontmatter is not text for comments: you cannot anchor a comment
+  in it. The MCP tools read and write it as part of the Markdown; a PDF export
+  and the document card in Claude show it as one small line of properties.
 - Send open threads to a coding agent that edits a file (or, for a design, a
   directory) in a repository.
 - Export a design as HTML, PNG or PDF and a Markdown document as PDF.
@@ -582,7 +601,7 @@ elements, pins) is in [Editing designs](#editing-designs).
   the server's copy and says why. In a design, an edit that breaks the board
   format or makes a board larger than 512 KB is refused the same way.
 - **When live editing is not used.** Documents with formatting the editor
-  cannot keep (images, checklists, HTML) open comment-only, as before, and
+  cannot keep (images, numbered checklists, HTML) open comment-only, as before, and
   never go live. When the page cannot join (no WebSocket through a proxy,
   [`live_unavailable`](../help/errors/live-unavailable.md)), it saves
   versions the usual way: each save names the version it started from and is
@@ -629,7 +648,7 @@ the same checks as any publish (size limit, redaction, comment re-anchoring),
 and is refused with `document_version_conflict` if someone published after the
 newest version your page shows, and with `document_version_is_latest` when you
 pick the version that already is the newest (nothing would change). Documents the editor opens comment-only
-(images, checklists or HTML) can still be restored, because the stored
+(images, numbered checklists or HTML) can still be restored, because the stored
 Markdown is copied as it is. Readers and share-link guests see the tray and
 the changes, but not Restore.
 
@@ -1366,7 +1385,7 @@ Limits: 30 sends per document per hour, a document up to 60,000 characters,
 one run per thread at a time. The document owner must keep `execute` on the
 agent and remain allowed to give it task text (its owner, or the owner's
 `allowWebhookTaskOverride`); every send checks this again. A native agent with `documentTools` can be the writer too; see [Documents from native agents](#documents-from-native-agents). Documents with
-images, task lists or raw HTML open comment-only in the page, because the
+images, numbered task lists or raw HTML open comment-only in the page, because the
 editor would rewrite them.
 
 The task text is also redacted at send time against the agent's current secret
@@ -1457,7 +1476,9 @@ tries three things in order:
 
 A Markdown document exports as PDF only (`export_format_unsupported` otherwise). A
 Markdown PDF shows a [diagram](#diagrams) as its source in a code block, and
-highlights code blocks as the page does, diff bands included.
+highlights code blocks as the page does, diff bands included. It shows leading
+YAML frontmatter as one small line of properties (YAML that does not parse
+prints as written).
 Both kinds have an Export menu on the page, and a document page has **Export
 PDF**. An export covers the current version, or the one you ask for
 (`versionNumber`). A Markdown PDF leaves out images that are not embedded as

@@ -366,6 +366,46 @@ a {
 :is(.ProseMirror, .doc-preview) [contenteditable="false"] {
   white-space: normal;
 }
+/* Task lists (Tiptap's TaskItem: li > label > input, then div): the checkbox stands where the bullet would. */
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0.25em;
+}
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
+}
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li > label {
+  flex: none;
+  user-select: none;
+}
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li > label input {
+  margin: 0;
+  width: 1em;
+  height: 1em;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* A flex item's margins do not collapse: the item carries the paragraph spacing, so items sit as a plain list's do. */
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li {
+  margin: 1em 0;
+}
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li > div > :first-child {
+  margin-top: 0;
+}
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li > div > :last-child {
+  margin-bottom: 0;
+}
+/* Readers see the boxes but cannot tick them (TaskItem also undoes a change while the editor is read-only). */
+:is(.ProseMirror[contenteditable="false"], .doc-preview) ul[data-type="taskList"] > li > label input {
+  pointer-events: none;
+  cursor: default;
+}
 :is(.ProseMirror, .doc-preview) pre {
   white-space: pre-wrap;
 }
@@ -2054,4 +2094,117 @@ pre.mermaid-src:not(.is-shown) {
   height: 800px;
   border: 0;
   visibility: hidden;
+}
+
+/* YAML frontmatter (frontmatter-view.ts): one muted line of properties above the document, opening to the YAML. */
+.ProseMirror .fm {
+  margin: 0 0 0.5rem;
+}
+.fm-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.55rem;
+  margin: 0 -0.5rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--muted);
+  cursor: pointer;
+}
+.fm-line:hover,
+.fm-line:focus-visible {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  outline: none;
+}
+.fm-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+  min-width: 0;
+}
+.fm-k {
+  color: color-mix(in srgb, var(--muted) 80%, transparent);
+}
+.fm-v {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 22rem;
+}
+.fm-chip {
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  font-size: 0.75rem;
+}
+.fm-sep {
+  color: color-mix(in srgb, var(--muted) 60%, transparent);
+}
+.fm-bad,
+.fm-note.is-invalid {
+  color: var(--warn);
+}
+.fm-panel {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.fm-yaml {
+  display: block;
+  width: 100%;
+  min-height: 6rem;
+  border: 0;
+  padding: 0.5rem 0.7rem;
+  font:
+    0.85rem/1.55 ui-monospace,
+    Menlo,
+    monospace;
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  resize: vertical;
+  field-sizing: content;
+}
+.fm-yaml:focus {
+  outline: none;
+}
+.fm-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem 0.25rem 0.7rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.fm-actions {
+  display: inline-flex;
+  gap: 0.35rem;
+}
+/* Copy sits in the box's top-right corner, as on a code block. */
+.fm-copy {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.4rem;
+  z-index: 1;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+  padding: 0.15rem 0.3rem;
+  border-radius: 4px;
+}
+.fm-copy:hover,
+.fm-copy:focus-visible {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.fm-yaml {
+  padding-right: 4rem;
 }

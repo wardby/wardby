@@ -6,7 +6,8 @@ Third-party software in the browser bundles (dist/web-assets/)
 The browser bundles (built by scripts/build-web.mjs) include the following
 packages. The document page bundle (documents.js) carries Tiptap, ProseMirror
 and their helpers (the MIT packages listed first), and highlight.js with
-lowlight for code highlighting (highlight.js under BSD 3-Clause, below). The
+lowlight for code highlighting (highlight.js under BSD 3-Clause, below), and
+yaml for reading document frontmatter (ISC, below). The
 design page bundle
 (designs.js) carries GrapesJS and its PostCSS parser (BSD 3-Clause, below) with
 the packages those bundle. The diagram bundle (mermaid.js, run only in the
@@ -312,6 +313,22 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+ISC License (yaml 2.9.1, in the document page bundle)
+
+Copyright Eemeli Aro <eemeli@gmail.com>
+
+Permission to use, copy, modify, and/or distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright notice
+and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
 
 ISC License (picocolors 1.1.1, bundled inside grapesjs-parser-postcss)
 
