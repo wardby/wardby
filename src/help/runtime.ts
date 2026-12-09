@@ -1,9 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import type { HelpCatalog, HelpPage } from "./catalog.js";
+import { buildHelpCatalog, type HelpCatalog, type HelpPage } from "./catalog.js";
 
 const COMPILED_CATALOG = fileURLToPath(new URL("../help-index.json", import.meta.url));
 const SOURCE_CATALOG = fileURLToPath(new URL("../../dist/help-index.json", import.meta.url));
+/** The help articles themselves: running from source with no build (tests, a dev checkout) reads them directly. */
+const SOURCE_ARTICLES = fileURLToPath(new URL("../../help/", import.meta.url));
 
 function isPage(value: unknown): value is HelpPage {
   if (!value || typeof value !== "object") return false;
@@ -36,6 +38,11 @@ async function readCatalog(): Promise<HelpCatalog> {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
+  }
+  try {
+    return await buildHelpCatalog(SOURCE_ARTICLES);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   throw new Error("Wardby help is unavailable because the bundled help catalog is missing. Run `npm run build`.");
 }
