@@ -17,6 +17,23 @@ describe("markdown print file", () => {
     expect(droppedImages).toBeGreaterThanOrEqual(1);
   });
 
+  it("prints frontmatter as one small line, escaped, without a title that repeats the heading", () => {
+    const { html } = markdownToSafeHtml(
+      '---\ntitle: Plan\nstatus: draft\ntags: [a, b]\nnote: "<b onclick=x()>"\n---\n\n# Plan\n\nBody.\n',
+    );
+    expect(html).toContain(
+      '<p class="fm"><span class="fm-k">status:</span> draft · <span class="fm-k">tags:</span> a, b · <span class="fm-k">note:</span> &lt;b onclick=x()&gt;</p>',
+    );
+    expect(html).not.toContain("<hr");
+    expect(html).not.toContain("title:");
+    expect(html).not.toContain("<b");
+  });
+
+  it("prints YAML that does not parse as written, and leaves a leading horizontal rule alone", () => {
+    expect(markdownToSafeHtml("---\nbad: [x\n---\n\n# T\n").html).toContain('<pre class="fm">bad: [x</pre>');
+    expect(markdownToSafeHtml("---\n\nText\n\n---\n").html).toMatch(/^<hr>/);
+  });
+
   it("highlights a code block in a known language, escaped, with only hljs- classes", () => {
     const { html } = markdownToSafeHtml('```ts\nconst a = "<b onclick=x()>";\n```\n');
     expect(html).toContain('<span class="hljs-keyword">const</span>');

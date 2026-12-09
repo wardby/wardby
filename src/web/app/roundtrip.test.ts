@@ -69,6 +69,13 @@ describe("isLosslessRoundTrip", () => {
     expect(lossless("- [ ]\n- [x] done")).toBe(false);
   });
 
+  it("keeps a task list in a document that starts with frontmatter", () => {
+    const md = "---\nstatus: draft\n---\n\n# Plan\n\n- [ ] todo\n- [x] done";
+    expect(lossless(md)).toBe(true);
+    expect(saved(md)).toContain("- [ ] todo\n- [x] done");
+    expect(saved(md)).toMatch(/^---\nstatus: draft\n---/);
+  });
+
   it("refuses output that loses a tick, though its plain text is the same", () => {
     expect(isLosslessRoundTrip("- [x] done\n- [ ] todo", "- [ ] done\n- [ ] todo")).toBe(false);
     expect(isLosslessRoundTrip("- [x] done", "- done")).toBe(false);

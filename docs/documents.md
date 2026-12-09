@@ -65,6 +65,16 @@ directory.
   its box. A PDF export and the MCP document card show each box as ☐ or ☑.
   Only bulleted checklists are kept: a numbered one (`1. [ ] step`), or a
   `- [ ]` with nothing after it on the line, opens the document comment-only.
+- YAML frontmatter: a block at the very start of a document between two `---`
+  lines (`title:`, `status:`, `tags:` …) shows as one small muted line of its
+  properties above the text, lists as small chips, leaving out a `title` that
+  repeats the first heading. Click the line (or press Enter on it) to see the
+  YAML as written; someone who can edit changes it there and presses **Done**. **Copy** puts the whole block, `---` lines included, on the clipboard, for anyone who can read the document. **Remove** deletes it (Undo brings it back); Backspace at the start of the line just below it deletes it too. The YAML is saved exactly as typed,
+  even when it does not parse (the page says "Not valid YAML" and keeps your
+  text). A block counts as frontmatter only when its first line is a `key:`
+  line or a YAML comment, so a document that opens with a horizontal rule is unchanged. To add frontmatter on the page: the toolbar's `---` button (shown while the document has none) adds an empty block and opens its box; or type it as Markdown at the top, `---` (a horizontal rule, as anywhere), the `key: value` lines, then `---` alone on the next line, and the rule, lines and closing `---` become frontmatter (Undo gives them back; a lone `---` stays a rule); or paste Markdown that starts with frontmatter onto an empty first line. Pasted anywhere else it stays text. Frontmatter is not text for comments: you cannot anchor a comment
+  in it. The MCP tools read and write it as part of the Markdown; a PDF export
+  and the document card in Claude show it as one small line of properties.
 - Send open threads to a coding agent that edits a file (or, for a design, a
   directory) in a repository.
 - Export a design as HTML, PNG or PDF and a Markdown document as PDF.
@@ -1448,7 +1458,9 @@ tries three things in order:
 
 A Markdown document exports as PDF only (`export_format_unsupported` otherwise). A
 Markdown PDF shows a [diagram](#diagrams) as its source in a code block, and
-highlights code blocks as the page does, diff bands included.
+highlights code blocks as the page does, diff bands included. It shows leading
+YAML frontmatter as one small line of properties (YAML that does not parse
+prints as written).
 Both kinds have an Export menu on the page, and a document page has **Export
 PDF**. An export covers the current version, or the one you ask for
 (`versionNumber`). A Markdown PDF leaves out images that are not embedded as
