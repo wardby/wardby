@@ -1,6 +1,6 @@
 /**
  * The PDF print file's layout in headless Chromium: a wide table fits the printed page instead of
- * running off its right edge. Skipped without a Playwright Chromium.
+ * running off its right edge, and highlighted code is coloured (diff lines as bands across the block). Skipped without a Playwright Chromium.
  */
 import { existsSync } from "node:fs";
 import { chromium, type Browser } from "playwright";
@@ -38,6 +38,34 @@ describe.skipIf(!existsSync(chromium.executablePath()))("Markdown PDF print file
     }));
     expect(sizes.table).toBeLessThanOrEqual(sizes.body);
     expect(sizes.page).toBeLessThanOrEqual(PRINTED_WIDTH);
+    await page.close();
+  });
+
+  it("colours highlighted code, and a diff's lines are bands across the block", async () => {
+    const page = await browser.newPage({ viewport: { width: PRINTED_WIDTH, height: 1000 } });
+    const md = '# Code\n\n```ts\nconst a = "b";\n```\n\n```diff\n-old\n+new\n```\n';
+    await page.setContent(markdownPrintFile("Code", markdownToSafeHtml(md).html));
+    await page.emulateMedia({ media: "print" });
+    const seen = await page.evaluate<{
+      keyword: string;
+      plain: string;
+      bands: { full: boolean; bg: string }[];
+    }>(`(() => {
+      const [code, diff] = document.querySelectorAll("pre");
+      const width = diff.getBoundingClientRect().width;
+      return {
+        keyword: getComputedStyle(code.querySelector(".hljs-keyword")).color,
+        plain: getComputedStyle(code).color,
+        bands: [...diff.querySelectorAll(".hljs-addition, .hljs-deletion")].map((el) => ({
+          full: Math.abs(el.getBoundingClientRect().width - width) < 2,
+          bg: getComputedStyle(el).backgroundColor,
+        })),
+      };
+    })()`);
+    expect(seen.keyword).not.toBe(seen.plain);
+    expect(seen.bands).toHaveLength(2);
+    expect(seen.bands.every((b) => b.full)).toBe(true);
+    expect(seen.bands[0].bg).not.toBe(seen.bands[1].bg);
     await page.close();
   });
 });

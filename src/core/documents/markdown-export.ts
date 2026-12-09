@@ -2,11 +2,26 @@
  * A Markdown document as a printable page for the PDF renderer (spec "Export"). The Markdown is
  * rendered with `marked`, then sanitised with the board allow-list (sanitizeFragment, images
  * dropped): no script, no handler, no external reference, so the renderer never fetches anything.
- * The stored Markdown was redacted when written; this adds no new secret path.
+ * The stored Markdown was redacted when written; this adds no new secret path. A fenced code block in a
+ * language lowlight knows is highlighted as on the page (code-highlight.ts): escaped text in `hljs-*` spans,
+ * coloured by PRINT_CSS.
  */
-import { marked } from "marked";
+import { Marked } from "marked";
 import { escapeHtml } from "../html-escape.js";
 import { sanitizeFragment } from "./boards/sanitize.js";
+import { highlightCodeHtml, knownLanguage } from "./code-highlight.js";
+
+/** `marked` with highlighted code blocks; any other block renders as marked's default. */
+const markdownRenderer = new Marked({
+  gfm: true,
+  renderer: {
+    code({ text, lang }) {
+      const html = highlightCodeHtml(lang, text);
+      if (html === null) return false;
+      return `<pre><code class="hljs language-${knownLanguage(lang)}">${html}\n</code></pre>\n`;
+    },
+  },
+});
 
 /** A4 at 96 dpi: the width the PDF renderer lays the page out at. */
 export const MARKDOWN_PDF_WIDTH = 794;
@@ -18,11 +33,25 @@ const PRINT_CSS =
   "pre{background:#f3f4f7;padding:8px 10px;border-radius:4px;white-space:pre-wrap;page-break-inside:avoid}" +
   "blockquote{margin:0;padding-left:12px;border-left:3px solid #d6dae1;color:#4a5160}" +
   "table{border-collapse:collapse;max-width:100%}th,td{border:1px solid #d6dae1;padding:4px 8px;overflow-wrap:anywhere}" +
-  "img{max-width:100%}";
+  "img{max-width:100%}" +
+  // Code colours: the page's light-mode ones (styles.css), dark enough for paper. Diff lines are bands across
+  // the block, past its padding, as on the page.
+  "pre{-webkit-print-color-adjust:exact;print-color-adjust:exact}" +
+  ".hljs-keyword,.hljs-built_in,.hljs-literal,.hljs-selector-tag,.hljs-doctag{color:#b3195f}" +
+  ".hljs-string,.hljs-regexp,.hljs-template-tag,.hljs-symbol{color:#1f7a3a}" +
+  ".hljs-number,.hljs-variable,.hljs-template-variable,.hljs-link{color:#1d5fb8}" +
+  ".hljs-comment,.hljs-quote{color:#6a7280;font-style:italic}" +
+  ".hljs-title,.hljs-section,.hljs-selector-id,.hljs-selector-class{color:#7041b8}" +
+  ".hljs-type,.hljs-class,.hljs-name{color:#95520f}" +
+  ".hljs-attr,.hljs-attribute,.hljs-property,.hljs-selector-attr{color:#1d5fb8}" +
+  ".hljs-meta,.hljs-subst,.hljs-punctuation{color:#5d6675}" +
+  ".hljs-addition,.hljs-deletion{display:inline-block;box-sizing:border-box;width:calc(100% + 20px);margin:0 -10px;padding:0 10px}" +
+  ".hljs-addition{background:#d8f5e2;color:#14562c}.hljs-deletion{background:#fde2e1;color:#8f1d14}" +
+  ".hljs-emphasis{font-style:italic}.hljs-strong{font-weight:600}";
 
 /** The sanitised HTML body for Markdown, and how many external references were dropped. */
-export function markdownToSafeHtml(markdown: string): { html: string; droppedImages: number } {
-  const raw = marked.parse(markdown, { async: false, gfm: true });
+export function markdownToSafeHtml(source: string): { html: string; droppedImages: number } {
+  const raw = markdownRenderer.parse(source, { async: false });
   const clean = sanitizeFragment(raw, { images: "drop" });
   return { html: clean.html, droppedImages: clean.removed.images };
 }

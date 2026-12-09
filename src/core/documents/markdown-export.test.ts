@@ -16,4 +16,31 @@ describe("markdown print file", () => {
     expect(file).toContain("<title>A &lt;b&gt; title</title>");
     expect(droppedImages).toBeGreaterThanOrEqual(1);
   });
+
+  it("highlights a code block in a known language, escaped, with only hljs- classes", () => {
+    const { html } = markdownToSafeHtml('```ts\nconst a = "<b onclick=x()>";\n```\n');
+    expect(html).toContain('<span class="hljs-keyword">const</span>');
+    expect(html).toContain('<span class="hljs-string">"&lt;b onclick=x()&gt;"</span>');
+    expect(html).not.toContain("<b");
+    for (const [, cls] of html.matchAll(/<span class="([^"]*)"/g))
+      for (const c of cls.split(" ")) expect(c).toMatch(/^hljs-/);
+  });
+
+  it("marks each added and removed line of a diff", () => {
+    const { html } = markdownToSafeHtml("```diff\n@@ -1 +1 @@\n-old\n+new\n```\n");
+    expect(html).toContain('<span class="hljs-deletion">-old</span>');
+    expect(html).toContain('<span class="hljs-addition">+new</span>');
+  });
+
+  it("leaves a block with no language, or one it does not know, plain: no guessing", () => {
+    for (const md of [
+      "```\nconst a = 1;\n```\n",
+      "```mermaid\nflowchart LR\n  A --> B\n```\n",
+      '```ts" onclick="x\nconst a = 1;\n```\n',
+    ]) {
+      const { html } = markdownToSafeHtml(md);
+      expect(html).not.toContain("hljs");
+      expect(html).not.toContain("onclick");
+    }
+  });
 });
