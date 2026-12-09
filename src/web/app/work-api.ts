@@ -308,8 +308,7 @@ export interface TrackerLinkOptionsView {
 /** The work page's own error wording; every other code falls back to the document pages' fixed text. */
 const WORK_MESSAGES: Record<string, string> = {
   issue_not_tracked: "That issue isn't in a project or repository Wardby tracks.",
-  issue_link_forbidden:
-    "You can't link that agent: it needs your write or execute access. Pick another, or reload the page.",
+  issue_link_forbidden: "You can't link that agent here. Pick another, or reload the page.",
   issue_link_repo_access_denied:
     "The agent owner's linked GitHub account can't read that repository, or they haven't linked one. Ask them, or a Wardby admin.",
   issue_link_unavailable:

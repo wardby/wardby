@@ -180,7 +180,7 @@ function trackerPlace(o: Pick<TrackerLinkOptionsView, "provider" | "project">): 
 
 /**
  * The Attach dialog's answer to issue_not_tracked, the same for Jira and GitHub: with an agent this person may link
- * (write or execute on it, or a Wardby admin), a picker, and the dialog's button becomes Link and attach; without
+ * (a Jira project: they own it or have write or execute on it; a GitHub repository: they own it; or a Wardby admin), a picker, and the dialog's button becomes Link and attach; without
  * one, who can link it. Returns the picker, or null when there is nothing to link here.
  */
 export function renderLinkOffer(
@@ -197,8 +197,11 @@ export function renderLinkOffer(
       h(
         "p",
         { class: "muted dlg-hint" },
-        `To link it here you need write or execute access to a native agent. Ask an agent's owner to link this ${place} ` +
-          "or give you that access, or ask the owner of an agent that tracks it to share that agent with you.",
+        (o.provider === "github"
+          ? "To link a repository here you need to own a native agent. Ask an agent's owner to link this repository, "
+          : "To link it here you need write or execute access to a native agent. Ask an agent's owner to link this " +
+            "project or give you that access, ") +
+          "or ask the owner of an agent that tracks it to share that agent with you.",
       ),
     );
     return null;

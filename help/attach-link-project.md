@@ -1,7 +1,7 @@
 ---
 id: attach-link-project
 title: Link a project from the Attach dialog
-summary: When Attach to issue says the issue is not tracked, link its Jira project or GitHub repository to one of your agents from the dialog, then attach. Needs write or execute access to a native agent, or an admin role.
+summary: When Attach to issue says the issue is not tracked, link its Jira project or GitHub repository to one of your agents from the dialog, then attach. For a Jira project you need write or execute access to a native agent; for a GitHub repository you need to own one; an admin role covers both.
 audience: operator
 tags:
   [
@@ -33,14 +33,16 @@ Changing the issue key takes the offer back, so you only ever link the project y
 
 ## Who can link
 
-The same rule for Jira and GitHub. You can link to a native agent that has an owner and is not writable by everyone, when:
+You can link to a native agent that has an owner and is not writable by everyone, when:
 
-- you own it, or a Team you belong to owns it; or
-- you hold `execute` or `write` on it, through your own grant or a Team's. A grant to everyone does not count.
+- you own it, or a Team you belong to owns it (Jira and GitHub); or
+- for a **Jira project** only, you hold `execute` or `write` on it, through your own grant or a Team's. A grant to everyone does not count.
+
+A **GitHub repository** link is the agent owner's alone, as with `link_repository`: the agent works in the repository with its owner's standing, so a grant on the agent is not enough.
 
 Someone whose role grants `agents:admin` (the `admin` or `wardby_owner` role, held directly or through a Team) can also link any native agent they can read.
 
-If you have none of these, the dialog says so and links nothing. Ask an agent's owner to link the project or to give you `execute` access, or ask the owner of an agent that already tracks it to share that agent with you.
+If you have none of these, the dialog says so and links nothing. Ask an agent's owner to link the project (or, for Jira, to give you `execute` access), or ask the owner of an agent that already tracks it to share that agent with you.
 
 The page reads your roles from your self-hosted account and your Teams. A role that only your identity provider's signed claim grants applies to MCP calls, not to the page. Give it through a Team (`set_team_roles`) if admins should link from the page.
 

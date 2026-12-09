@@ -1,8 +1,9 @@
 /**
  * Linking a not-tracked issue's project from the Attach dialog, against real PostgreSQL: GET
  * /web/api/work/link-options and POST /web/api/work/link-project. One rule for Jira and GitHub: a person links a
- * native agent with an owner that everyone cannot write, when they own it or hold execute or write on it (not through
- * a grant to everyone), or any native agent they can read when a role grants them agents:admin. The link is a read
+ * native agent with an owner that everyone cannot write: for Jira when they own it or hold execute or write on it (not
+ * through a grant to everyone), for GitHub only when they own it (a repository link is an owner binding); or any
+ * native agent they can read when a role grants them agents:admin. The link is a read
  * link they approve; a GitHub one keeps the account boundary and, for a non-admin, the agent owner's GitHub read
  * check. Then the attach finds the issue tracked. Skipped without DATABASE_URL.
  */
@@ -213,12 +214,19 @@ describe.skipIf(!process.env.DATABASE_URL)("Attach dialog: link the project (dat
     expect((await options(owner, `jira:${project}-2`)).body.agents).toEqual([]);
   });
 
-  it("GitHub, not an admin: the account boundary, then the agent owner's GitHub read access decide", async () => {
-    const blocked = await post(runner, "link-project", { issue: `github:${blockedRepo}#1`, agentId });
+  it("GitHub, not an admin: only the owner links (an owner binding), then the account boundary and the owner's GitHub read access decide", async () => {
+    // An execute grantee may link a Jira project, never a repository: none is offered and the link is refused.
+    expect((await options(runner, `github:${repo}#3`)).body).toEqual({ provider: "github", project: repo, agents: [] });
+    expect(await post(runner, "link-project", { issue: `github:${repo}#3`, agentId })).toEqual({
+      status: 403,
+      body: { error: "issue_link_forbidden" },
+    });
+    expect(hostChecks).toEqual([]);
+    const blocked = await post(owner, "link-project", { issue: `github:${blockedRepo}#1`, agentId });
     expect(blocked).toEqual({ status: 403, body: { error: "github_account_not_allowed" } });
-    const denied = await post(runner, "link-project", { issue: `github:${deniedRepo}#1`, agentId });
+    const denied = await post(owner, "link-project", { issue: `github:${deniedRepo}#1`, agentId });
     expect(denied).toEqual({ status: 403, body: { error: "issue_link_repo_access_denied" } });
-    const linked = await post(runner, "link-project", { issue: `github:${repo}#3`, agentId });
+    const linked = await post(owner, "link-project", { issue: `github:${repo}#3`, agentId });
     expect(linked.body).toEqual({ provider: "github", project: repo, linked: true });
     // The owner's account is checked, never the linker's.
     expect(hostChecks).toEqual([
@@ -230,12 +238,12 @@ describe.skipIf(!process.env.DATABASE_URL)("Attach dialog: link the project (dat
       name: `github:${repo}`,
       access: "read",
       authorizedVia: "host_permission",
-      authorizedById: runner,
+      authorizedById: owner,
     });
     expect(await db.agentRepository.count({ where: { agentId, repository: { in: [deniedRepo, blockedRepo] } } })).toBe(
       0,
     );
-    expect((await post(runner, "attach", { documentId: docId, issue: `github:${repo}#3` })).status).toBe(200);
+    expect((await post(owner, "attach", { documentId: docId, issue: `github:${repo}#3` })).status).toBe(200);
   });
 
   it("GitHub, an admin through a Team role: an admin approval, with no owner access check", async () => {

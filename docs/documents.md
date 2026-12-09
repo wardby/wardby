@@ -334,8 +334,10 @@ while something waits for the viewer.
    When the Attach dialog gets `issue_not_tracked`, it offers to link the
    issue's project or repository to an agent and then attach (**Link and
    attach**). It offers native agents with an owner, not writable by everyone,
-   that the person owns (directly or through a Team) or holds `execute` or
-   `write` on (a grant to everyone does not count). A person whose roles grant
+   that the person owns (directly or through a Team). For a Jira project it
+   also offers those they hold `execute` or `write` on (a grant to everyone
+   does not count); a GitHub repository link stays the owner's alone, as with
+   `link_repository`. A person whose roles grant
    `agents:admin` may pick any such agent they can read. The link is a `read`
    link with no triggers, stamped with that person as `authorizedById`; an
    existing link is never changed. A GitHub repository keeps

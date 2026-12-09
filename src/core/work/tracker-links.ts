@@ -1,10 +1,13 @@
 /**
  * Linking an issue's Jira project or GitHub repository from the work page's Attach dialog, so a "not tracked" issue
- * is not a dead end. One rule for both trackers:
+ * is not a dead end. Both trackers share this module and its wording; who may link differs only where the MCP tools'
+ * rules do:
  *
- * - The link goes on a live native agent with an owner, that everyone cannot write, and that the person may run or
- *   change: they act for its owner or hold execute or write on it through their own or a Team's grant (a grant to
- *   everyone does not count). Someone whose roles grant agents:admin may also link any native agent they can read.
+ * - The link goes on a live native agent with an owner, that everyone cannot write. A Jira project: the person acts
+ *   for its owner or holds execute or write on it through their own or a Team's grant (a grant to everyone does not
+ *   count). A GitHub repository: the person acts for its owner, since a repository link is an owner binding
+ *   (link_repository, requireBindable), whatever grants others hold. Someone whose roles grant agents:admin may also
+ *   link any native agent they can read, for either tracker.
  * - It is a read link with no triggers, stamped with the person as its approver: it lets the work be attached, and
  *   gives the agent read access to the project. Anything more is set with link_issue_project / link_repository,
  *   and an existing link is never replaced.
@@ -65,9 +68,15 @@ function projectOfKey(provider: string, key: string): { provider: TrackerProvide
 }
 
 /** The agents this person may link: see the module comment. Public-writable ones are filtered by the callers. */
-async function linkableWhere(db: PrismaClient, who: LinkWho): Promise<Prisma.AgentWhereInput> {
+async function linkableWhere(
+  db: PrismaClient,
+  who: LinkWho,
+  provider: TrackerProvider,
+): Promise<Prisma.AgentWhereInput> {
   const native: Prisma.AgentWhereInput = { kind: "native", ownerId: { not: null } };
   if (isAdmin(who.roles)) return { AND: [await readableAgentWhere(db, who.viewer), native] };
+  // A repository link is the owner's alone (link_repository's owner binding).
+  if (provider === "github") return { ...LIVE_AGENT, ...native, ...ownedByWhere(who.viewer.actsFor) };
   const granted = await grantedAccessMap(db, "agent", who.viewer.actsFor, { excludeEveryone: true });
   const ids = [...granted].filter(([, level]) => atLeast("agent", level, "execute")).map(([id]) => id);
   return { ...LIVE_AGENT, ...native, OR: [ownedByWhere(who.viewer.actsFor), { id: { in: ids } }] };
@@ -90,7 +99,7 @@ export async function trackerLinkOptions(
 ): Promise<TrackerLinkOptions> {
   const { provider, project } = projectOfKey(input.provider, input.key);
   const rows = await db.agent.findMany({
-    where: liveAgentWhere({ AND: [await linkableWhere(db, input), unlinkedWhere(provider, project)] }),
+    where: liveAgentWhere({ AND: [await linkableWhere(db, input, provider), unlinkedWhere(provider, project)] }),
     select: { id: true, name: true },
     orderBy: [{ name: "asc" }, { id: "asc" }],
     take: LINK_AGENT_LIMIT * 2,
@@ -143,7 +152,7 @@ export async function linkTrackerProject(
 ): Promise<{ provider: TrackerProvider; project: string; linked: boolean }> {
   const { provider, project } = projectOfKey(input.provider, input.key);
   const agent = await db.agent.findFirst({
-    where: liveAgentWhere({ AND: [await linkableWhere(db, input), { id: input.agentId }] }),
+    where: liveAgentWhere({ AND: [await linkableWhere(db, input, provider), { id: input.agentId }] }),
     select: { id: true, ownerId: true },
   });
   if (!agent?.ownerId || (await isPublicWritable(db, agent.id))) throw new Error("issue_link_forbidden");
