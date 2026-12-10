@@ -16,6 +16,17 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { asParseDetail, explainError, type ParseDetail } from "./diagram-errors.js";
+import { openDiagramViewer } from "./diagram-viewer.js";
+
+/** A diagram's name for screen readers and the full-screen title: its first source line ("flowchart LR"). */
+export function diagramName(source: string): string {
+  const first = source
+    .split("\n")
+    .map((l) => l.trim())
+    .find((l) => l && !l.startsWith("%%") && l !== "---");
+  if (!first) return "Diagram";
+  return `Diagram: ${first.length > 60 ? `${first.slice(0, 60)}…` : first}`;
+}
 
 type Reply = { id: number; svg?: unknown; error?: unknown; detail?: unknown };
 
@@ -227,6 +238,7 @@ interface Card {
   top: HTMLElement;
   toggle: HTMLButtonElement;
   copy: HTMLButtonElement;
+  full: HTMLButtonElement;
   revert: HTMLButtonElement;
   img: HTMLImageElement;
   bar: HTMLElement;
@@ -271,9 +283,15 @@ function newCard(id: number, onToggle: () => void, onRevert: (source: string) =>
   revert.title = "Put back the source of the drawing shown";
   const spacer = document.createElement("span");
   spacer.className = "mermaid-spacer";
-  for (const b of [toggle, copy, revert]) b.addEventListener("mousedown", (e) => e.preventDefault());
+  // Shown once something has drawn (styles.css): the drawing on screen, full screen (diagram-viewer.ts).
+  const full = document.createElement("button");
+  full.type = "button";
+  full.className = "mermaid-full";
+  full.textContent = "Full screen";
+  full.title = "Show the diagram full screen";
+  for (const b of [toggle, copy, revert, full]) b.addEventListener("mousedown", (e) => e.preventDefault());
   toggle.addEventListener("click", onToggle);
-  head.append(toggle, status, revert, spacer, copy);
+  head.append(toggle, status, revert, spacer, full, copy);
   const canvas = document.createElement("div");
   canvas.className = "mermaid-canvas";
   const img = document.createElement("img");
@@ -293,6 +311,7 @@ function newCard(id: number, onToggle: () => void, onRevert: (source: string) =>
     top,
     toggle,
     copy,
+    full,
     revert,
     img,
     bar,
@@ -305,6 +324,9 @@ function newCard(id: number, onToggle: () => void, onRevert: (source: string) =>
     badLine: null,
     changed: () => {},
   };
+  full.addEventListener("click", () => {
+    if (card.good) openDiagramViewer(card.good, full, diagramName(card.goodSource ?? card.source));
+  });
   revert.addEventListener("click", () => {
     if (card.goodSource !== null) onRevert(card.goodSource);
   });
@@ -330,6 +352,7 @@ function refresh(card: Card, source: string, immediate: boolean): void {
       (url) => {
         if (card.wantedKey !== key) return;
         card.img.src = url;
+        card.img.alt = diagramName(source);
         card.good = url;
         card.goodSource = source;
         card.drawnKey = key;

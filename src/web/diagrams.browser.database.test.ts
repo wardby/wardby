@@ -131,6 +131,132 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       }, 60_000);
     });
 
+    describe("full screen", () => {
+      let browser: Browser;
+      beforeAll(async () => {
+        browser = await chromium.launch();
+      }, 60_000);
+      afterAll(async () => {
+        await browser?.close();
+      });
+
+      const readout = (page: Page) => page.locator(".diagram-viewer .dv-zoom").textContent();
+      const transform = (page: Page) => page.locator(".diagram-viewer .dv-img").evaluate((i) => i.style.transform);
+      const focused = (page: Page) => page.evaluate(() => document.activeElement?.className ?? "");
+
+      /** Opens the first diagram full screen, zooms (buttons, wheel, pinch), drags, resets and closes with Escape. */
+      async function exercise(page: Page) {
+        const card = page.locator(".mermaid-card").first();
+        const src = await card.locator("img").getAttribute("src");
+        await card.getByRole("button", { name: "Full screen" }).click();
+        const dialog = page.getByRole("dialog", { name: "Diagram: flowchart LR, full screen" });
+        await expect.poll(() => dialog.isVisible()).toBe(true);
+        // The same image the card shows: nothing else is drawn or inserted.
+        expect(await dialog.locator("img").getAttribute("src")).toBe(src);
+        expect(await dialog.locator("svg").count()).toBe(0);
+        expect(await focused(page)).toBe("dv-close");
+        // It fills the window.
+        const box = (await dialog.boundingBox())!;
+        const vp = page.viewportSize()!;
+        expect(Math.round(box.width)).toBe(vp.width);
+        expect(Math.round(box.height)).toBe(vp.height);
+        const fit = await readout(page);
+        await dialog.getByRole("button", { name: "Zoom in" }).click();
+        await expect.poll(() => readout(page)).not.toBe(fit);
+        await dialog.getByRole("button", { name: "Reset zoom and position" }).click();
+        await expect.poll(() => readout(page)).toBe(fit);
+        // The wheel zooms around the pointer; a trackpad pinch is a wheel with Control held.
+        const stage = (await dialog.locator(".dv-stage").boundingBox())!;
+        await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
+        await page.mouse.wheel(0, -300);
+        await expect.poll(async () => parseInt((await readout(page)) ?? "0")).toBeGreaterThan(parseInt(fit!));
+        await dialog.getByRole("button", { name: "Reset zoom and position" }).click();
+        await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
+        await page.keyboard.down("Control");
+        await page.mouse.wheel(0, 40);
+        await page.keyboard.up("Control");
+        await expect.poll(async () => parseInt((await readout(page)) ?? "0")).toBeLessThan(parseInt(fit!));
+        // Drag moves it; Reset puts it back.
+        const before = await transform(page);
+        await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(stage.x + stage.width / 2 + 120, stage.y + stage.height / 2 + 40, { steps: 4 });
+        await page.mouse.up();
+        await expect.poll(() => transform(page)).not.toBe(before);
+        // Keys: + zooms, 0 resets.
+        await page.keyboard.press("+");
+        await page.keyboard.press("0");
+        await expect.poll(() => readout(page)).toBe(fit);
+        await page.keyboard.press("Escape");
+        await expect.poll(() => page.locator(".diagram-viewer").count()).toBe(0);
+        expect(await focused(page)).toBe("mermaid-full");
+      }
+
+      it("in the editor, in Wide view: open, zoom, drag, reset, Escape back to the button, under the page CSP", async () => {
+        const d = await server.design({ title: "Full", kind: "document", markdown: doc(FLOW), access: "write" });
+        const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+        await context.addCookies([d.cookie]);
+        const page = await context.newPage();
+        const seen = watch(page, server.origin);
+        await page.goto(`${server.origin}/d/${d.documentId}`);
+        await drawn(page, 1);
+        await expect.poll(() => page.locator(".editor .ProseMirror").getAttribute("contenteditable")).toBe("true");
+        await page.getByRole("button", { name: "Wide view" }).click();
+        await exercise(page);
+        // Opening it changed nothing in the document.
+        await page.waitForTimeout(1200);
+        const latest = await server.db.documentVersion.findFirst({
+          where: { documentId: d.documentId },
+          orderBy: { number: "desc" },
+        });
+        expect(latest?.number).toBe(1);
+        expect(seen.violations).toEqual([]);
+        expect(seen.errors).toEqual([]);
+        await context.close();
+      }, 60_000);
+
+      it("for a reader on a view link, with reduced motion: no animation", async () => {
+        const d = await server.design({
+          title: "Shared",
+          kind: "document",
+          markdown: doc(FLOW),
+          access: "write",
+          share: "view",
+        });
+        const context = await browser.newContext({ reducedMotion: "reduce" });
+        const page = await context.newPage();
+        await page.goto(`${server.origin}${d.sharePath}`);
+        await drawn(page, 1);
+        await page.locator(".mermaid-card").getByRole("button", { name: "Full screen" }).click();
+        await expect.poll(() => page.locator(".diagram-viewer").count()).toBe(1);
+        expect(
+          await page.locator(".diagram-viewer .dv-img").evaluate((i) => getComputedStyle(i).transitionDuration),
+        ).toBe("0s");
+        await page.locator(".diagram-viewer").getByRole("button", { name: "Close full screen" }).click();
+        await expect.poll(() => page.locator(".diagram-viewer").count()).toBe(0);
+        expect(await focused(page)).toBe("mermaid-full");
+        await context.close();
+      }, 60_000);
+
+      it("is not offered until something has drawn", async () => {
+        const d = await server.design({
+          title: "Typo",
+          kind: "document",
+          markdown: doc("flowchrt LR\n  A --> B"),
+          access: "write",
+        });
+        const context = await browser.newContext();
+        await context.addCookies([d.cookie]);
+        const page = await context.newPage();
+        await page.goto(`${server.origin}/d/${d.documentId}`);
+        await expect
+          .poll(() => page.locator(".mermaid-card").getAttribute("class"), { timeout: 30_000 })
+          .toContain("no-drawing");
+        expect(await page.locator(".mermaid-full").isVisible()).toBe(false);
+        await context.close();
+      }, 60_000);
+    });
+
     describe("editing", () => {
       let browser: Browser;
       beforeAll(async () => {
