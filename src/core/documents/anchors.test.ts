@@ -109,5 +109,6 @@ describe("text anchors", () => {
     const r = markdownFormat.redactAnchor(secret, ["sk-SECRET"]) as typeof shape;
     expect(JSON.stringify(r)).not.toContain("sk-SECRET");
     expect(r.block).toBe("diagram");
+    expect(r.node).toBeUndefined();
   });
 });

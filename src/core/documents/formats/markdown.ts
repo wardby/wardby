@@ -1,5 +1,5 @@
 import { redactExactSecretValues } from "../../secret-spans.js";
-import { locateAnchor, MAX_SHAPE_ID, parseTextAnchor, textAnchorLabel, type TextAnchor } from "../anchors.js";
+import { locateAnchor, parseTextAnchor, textAnchorLabel, type TextAnchor } from "../anchors.js";
 import { kindWarnings } from "../kind-check.js";
 import { linkWarnings } from "../link-check.js";
 import { MAX_CONTEXT_CHARS, MAX_MARKDOWN_BYTES, MAX_QUOTE_CHARS } from "../limits.js";
@@ -45,8 +45,8 @@ export const markdownFormat: DocumentFormat = {
       prefix: r(a.prefix).slice(-MAX_CONTEXT_CHARS),
       suffix: r(a.suffix).slice(0, MAX_CONTEXT_CHARS),
       ...(a.block ? { block: a.block } : {}),
-      // A shape id is caller-written too; one that loses its form to redaction drops back to the whole diagram.
-      ...(a.node && /^[^\s<>"'`]+$/.test(r(a.node)) ? { node: r(a.node).slice(0, MAX_SHAPE_ID) } : {}),
+      // A shape id is caller-written too; one that redaction changes drops back to the whole diagram.
+      ...(a.node && r(a.node) === a.node ? { node: a.node } : {}),
     });
   },
   anchorLabel: (anchor) => textAnchorLabel(anchor as TextAnchor),

@@ -483,6 +483,45 @@ describe.skipIf(!process.env.DATABASE_URL)("live co-editing server (database)", 
     a.close();
   });
 
+  it("a diagram thread keeps its block, shape and line breaks through a live edit elsewhere", async () => {
+    const source = "flowchart LR\n  A[Write] --> B{Reviewed?}";
+    const doc = await createDocument(db, cipher, {
+      ownerId: ann.id,
+      title: "Plan",
+      markdown: `# Plan\n\nAnn writes here.\n\n\`\`\`mermaid\n${source}\n\`\`\`\n`,
+    });
+    docs.push(doc.id);
+    const viewer = { kind: "principal" as const, principalId: ann.id };
+    const whole = await createThread(db, cipher, {
+      documentId: doc.id,
+      viewer,
+      anchor: { type: "text", quote: source, prefix: "", suffix: "", block: "diagram" },
+      body: "The flow?",
+    });
+    const shape = await createThread(db, cipher, {
+      documentId: doc.id,
+      viewer,
+      anchor: { type: "text", quote: "B{Reviewed?}", prefix: "A[Write] --> ", suffix: "", block: "diagram", node: "B" },
+      body: "Who reviews?",
+    });
+    const a = await client(ann, doc.id);
+    a.anchor(whole.threadId, source);
+    a.anchor(shape.threadId, "B{Reviewed?}");
+    // An edit elsewhere, then one inside the diagram before the shape: both threads move and stay what they were.
+    a.append("Ann writes", " More.");
+    a.insertAt("A[Write]", "A[Write".length, " it");
+    await sleep(800);
+    const [w, s] = await Promise.all(
+      [whole.threadId, shape.threadId].map((id) => db.commentThread.findUniqueOrThrow({ where: { id } })),
+    );
+    expect(w.status).toBe("open");
+    expect(w.anchor).toMatchObject({ block: "diagram", quote: "flowchart LR\nA[Write it] --> B{Reviewed?}" });
+    expect(w.anchor).not.toHaveProperty("node");
+    expect(s.status).toBe("open");
+    expect(s.anchor).toMatchObject({ block: "diagram", node: "B", quote: "B{Reviewed?}" });
+    a.close();
+  });
+
   it("a comment stays open when its paragraph's text is written back the same (its words never went)", async () => {
     const id = await newDoc();
     const t = await createThread(db, cipher, {
