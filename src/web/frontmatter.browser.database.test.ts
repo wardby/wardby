@@ -156,7 +156,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
   describe("read only, every way in", () => {
     const md = "---\ntitle: Locked\nstatus: draft\n---\n\n# Locked\n\nBody.\n";
     const yaml = "title: Locked\nstatus: draft";
-    const readOnlyNow = (page: Page) => page.locator(".fm-yaml").evaluate((b) => (b as HTMLTextAreaElement).readOnly);
+    const readOnlyNow = (page: Page) =>
+      page.locator(".fm-yaml").evaluate((b) => (b as unknown as { readOnly: boolean }).readOnly);
     const latestNumber = async (documentId: string) =>
       (await server.db.documentVersion.findFirst({ where: { documentId }, orderBy: { number: "desc" } }))?.number;
 
@@ -172,7 +173,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await page.locator(".fm-copy").isVisible()).toBe(true);
       await page.locator(".fm-copy").click();
       await expect.poll(() => page.locator(".fm-copy").textContent()).toBe("Copied");
-      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`---\n${yaml}\n---\n`);
+      expect(await page.evaluate<string>("navigator.clipboard.readText()")).toBe(`---\n${yaml}\n---\n`);
       // Done on the locked box closes it; the frontmatter stays.
       await page.locator(".fm-done").click();
       expect(await page.locator(".fm-line").isVisible()).toBe(true);
@@ -215,7 +216,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       });
       await expect.poll(() => page.locator(".save").textContent()).toBe("Read only");
       // The box still has the cursor: it turns read-only and Remove goes without the box being focused again.
-      expect(await box.evaluate((b) => b === document.activeElement)).toBe(true);
+      expect(await box.evaluate((b) => b === b.ownerDocument.activeElement)).toBe(true);
       await expect.poll(() => readOnlyNow(page)).toBe(true);
       expect(await page.locator(".fm-remove").isVisible()).toBe(false);
       await page.keyboard.type("x: 1");

@@ -144,7 +144,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
       const readout = (page: Page) => page.locator(".diagram-viewer .dv-zoom").textContent();
       const transform = (page: Page) => page.locator(".diagram-viewer .dv-img").evaluate((i) => i.style.transform);
-      const focused = (page: Page) => page.evaluate(() => document.activeElement?.className ?? "");
+      const focused = (page: Page) => page.evaluate<string>('document.activeElement?.className ?? ""');
 
       /** Opens the first diagram full screen, zooms (buttons, wheel, pinch), drags, resets and closes with Escape. */
       async function exercise(page: Page) {
@@ -232,7 +232,14 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await page.locator(".mermaid-card").getByRole("button", { name: "Full screen" }).click();
         await expect.poll(() => page.locator(".diagram-viewer").count()).toBe(1);
         expect(
-          await page.locator(".diagram-viewer .dv-img").evaluate((i) => getComputedStyle(i).transitionDuration),
+          await page
+            .locator(".diagram-viewer .dv-img")
+            .evaluate(
+              (i) =>
+                (
+                  globalThis as unknown as { getComputedStyle(e: unknown): { transitionDuration: string } }
+                ).getComputedStyle(i).transitionDuration,
+            ),
         ).toBe("0s");
         await page.locator(".diagram-viewer").getByRole("button", { name: "Close full screen" }).click();
         await expect.poll(() => page.locator(".diagram-viewer").count()).toBe(0);
