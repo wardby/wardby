@@ -21,12 +21,17 @@ tags:
     squished tables,
     diagrams,
     mermaid,
+    diagram full screen,
+    comment on diagram,
     code blocks,
     syntax highlighting,
     code highlighting,
     code colours,
     diff,
     visual diff,
+    wrap code,
+    long lines,
+    horizontal scroll,
     checklists,
     task lists,
     checkboxes,
@@ -48,7 +53,7 @@ A document is a Markdown file (or a [design](designs.md): a set of HTML boards) 
 
 1. `create_document` with a `title` and `markdown` (at most 1 MiB). The result has the `documentId` and `url`. Over stdio without `MCP_CANONICAL_URI`, it gives `path` (`/d/<id>`) and a note instead of `url`: open the path on the address that serves Wardby's pages.
 2. Open the URL and sign in (self-hosted users reuse their Wardby sign-in; with a delegating identity provider see [Browser sign-in](web-sign-in.md)).
-3. Select text and add a comment. Everyone with the page open edits together live (see [Live editing](live-editing.md)), and a comment follows its words through everyone's edits; a thread whose words are deleted is marked outdated.
+3. Select text and add a comment (or use **Comment** on a diagram for a thread on the whole diagram). Everyone with the page open edits together live (see [Live editing](live-editing.md)), and a comment follows its words through everyone's edits; a thread whose words are deleted is marked outdated.
 4. Share: `grant_access` with `resourceType: "document"` at `read`, `comment` or `write` for a person, or a [share link](document-share-links.md) for people who have no account (**Share** in the page's top bar copies a comment link; owners and writers).
 5. `publish_version` replaces the content (the page also saves versions). Pass `baseNumber`, the version you read: a newer version published since refuses the call with `document_version_conflict`.
 
@@ -85,7 +90,7 @@ Open pages update without a refresh: new comments, replies, resolved threads and
 
 ## Diagrams
 
-A fenced code block marked `mermaid` is drawn as a diagram on the page; the source stays in the Markdown. A syntax error keeps the last good drawing and says what is wrong, with **Revert** to put the working source back. See the help article `document-diagrams`.
+A fenced code block marked `mermaid` is drawn as a diagram on the page; the source stays in the Markdown. **Full screen** on a diagram opens it over the whole window to zoom and pan, and **Comment** starts a thread on the whole diagram. A syntax error keeps the last good drawing and says what is wrong, with **Revert** to put the working source back. See the help article `document-diagrams`.
 
 ## Wide view and tables
 
@@ -94,6 +99,8 @@ A Markdown document's page uses a reading width by default. **Wide view** in the
 ## Code blocks
 
 A fenced code block with a language after its opening backticks (` ```ts `, ` ```python `, ` ```sh `, ` ```json `, ` ```sql ` …) shows its code in colour on the document page, in light and dark mode, for everyone who can open the document. The common languages and their usual short names work. A block with no language, or one the page does not know, stays plain: it never guesses. A ` ```diff ` block shows a change visually: each line starting with `+` sits on a green band and each line starting with `-` on a red one, across the whole block, so a reviewer sees what a proposed edit adds and removes. A [PDF export](document-exports.md) colours code the same way, in the light-mode colours. The Markdown and the MCP tools keep the plain code block. Details: [What you get](../docs/documents.md#what-you-get).
+
+Long lines in a code block do not wrap: each line stays whole and the block scrolls sideways (trackpad or scrollbar), so a diff keeps its columns. **Wrap** in the block's top corner wraps the long lines of every code block on the page, which suits a narrow screen; press it again to go back. Your browser remembers the choice for every document. It changes only the screen, not the Markdown or a PDF export.
 
 ## Checklists
 

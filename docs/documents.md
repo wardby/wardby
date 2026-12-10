@@ -22,7 +22,8 @@ directory.
 - Select text and choose **Comment** (beside the selection, in the top bar, or
   ⌘⌥M) to start a comment thread; threads anchor to the quoted text and
   follow it across versions. If the text is deleted, the thread is marked
-  outdated; it still takes replies.
+  outdated; it still takes replies. A drawn [diagram](#diagrams) has its own
+  **Comment** button for a thread on the whole diagram.
 - Replies, resolve and reopen, edit and delete your own comments (see
   [Deleted comments](#deleted-comments)), and
   `@`-mentions (stored and highlighted; Wardby sends no notification in this
@@ -56,6 +57,13 @@ directory.
   proposed change reads at a glance. A PDF export colours code the same way
   (in the light-mode colours); the Markdown and the MCP tools keep the plain
   code block.
+- Long lines in a code block (any fenced block but a diagram's source) do not
+  wrap: each line stays whole and the block scrolls sideways, so a diff's `+`
+  and `-` lines keep their columns and their colour runs the whole scrolled
+  width. **Wrap** in the block's top corner wraps the lines of every code block
+  on the page, in the editor, the reading view and History; press it again to
+  go back. The choice is kept in this browser for every document. It changes
+  only the screen: the Markdown and a PDF export are unaffected.
 - Checklists: a GitHub-style task list (`- [ ] to do`, `- [x] done`, nested
   items too) shows a checkbox per item. People who can edit tick a box with a
   click, or turn lines into a checklist with **☐ List** in the toolbar
@@ -203,9 +211,43 @@ and XY charts, mindmaps, timelines, git graphs and the other diagram types of
 Mermaid 12.4. The source stays in the Markdown, so the MCP tools, search,
 comments and coding agents see ordinary text.
 
-- Each diagram is a card with **Source** (show or hide the code) and **Copy**
-  (copy the source). The code also shows while the cursor is in it. The drawing
-  updates 250 ms after the source stops changing.
+- Each diagram is a card with **Source** (show or hide the code), **Comment**
+  (for people who can comment), **Full screen** and **Copy** (copy the source).
+  The code also shows while the cursor is in it. The drawing updates 250 ms
+  after the source stops changing.
+- **Full screen** opens the drawing over the whole window, on the reading page,
+  in the editor, in Wide view and in a version view. Zoom with **+** and **−**
+  (or the `+` and `-` keys), the mouse wheel or a trackpad or touch pinch; drag
+  or use the arrow keys to move it; **Reset** (or `0`) fits it to the window
+  again. Esc or **Close** returns to the page, with focus back on the button.
+  It shows the same drawing as the card and animates nothing when the system
+  asks for reduced motion.
+- **Comment** starts a thread on the diagram (a drawing has no words to
+  select). On a flowchart, state, class or ER diagram it first offers the
+  diagram's shapes: click one (or Tab to it and press Enter) to comment on that
+  shape, or choose **Whole diagram**; Esc or **Cancel** stops. Other diagram
+  types (sequence, Gantt, pie and the rest) go straight to a comment on the
+  whole diagram. In full screen, people who can comment click a shape there, or
+  **Comment** in its toolbar for the whole diagram.
+- The thread's anchor is an ordinary text anchor marked `"block": "diagram"`,
+  so it follows the diagram through edits elsewhere like any comment. For the
+  whole diagram the quote is the diagram's source; for one shape it is where
+  the source writes that shape (`B{Reviewed?}`), with `"node"` holding the
+  shape's id (`B`). If the diagram is deleted, or the quoted source changes
+  (the shape renamed or relabelled), the thread is marked outdated and still
+  takes replies. A diagram with an open thread on it is outlined; a shape with
+  one is outlined on the card and in full screen, and clicking it opens the
+  thread. The Comments list names them `Diagram "flowchart LR"` (its first
+  line) and `Diagram shape "B{Reviewed?}"`, and choosing a thread scrolls to
+  the diagram or shape and marks it. Agents and `list_comment_threads` /
+  `get_comment_thread` see `on the diagram starting "flowchart LR"…` and
+  `on the diagram shape "B{Reviewed?}" (id "B")`. A diagram source over the
+  10,000-character quote limit cannot take a whole-diagram comment: show its
+  source and select lines instead.
+- The shapes come from the diagram frame along with the drawing: each shape's
+  id, its label text and its box as fractions of the drawing. The page checks
+  every field and places plain boxes over the image; no part of the drawing
+  enters the page as markup.
 - A wide diagram shrinks to fit the column, to no less than 60% of its size,
   then scrolls sideways in its card. Colours follow the page's light or dark
   mode.
@@ -922,8 +964,10 @@ while agents and MCP still publish. Use it when people should change a
 document only through comments sent to its agent, so nobody edits it by
 accident.
 
-- **What it stops.** The page's editor (the frontmatter box and task list
-  checkboxes included), live typing (every connection to the
+- **What it stops.** The page's editor (the frontmatter box, its **Remove** and
+  the `---` shortcut and paste that make frontmatter, and task list checkboxes
+  included; a frontmatter box already open turns read-only the moment the lock
+  arrives, while **Copy** still works), live typing (every connection to the
   live copy becomes read-only) and the History tab's **Restore**. The page's
   save and restore routes refuse with `document_read_only` (409). Edits typed
   just before are kept: the live copy saves them as usual; a page not editing

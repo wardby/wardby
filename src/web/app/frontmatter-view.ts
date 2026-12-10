@@ -30,6 +30,9 @@ function firstHeading(doc: PmNode): string | null {
 
 const INVALID = "Not valid YAML. Your text is kept as written.";
 
+/** Each editor's frontmatter views, so a change in whether the editor takes edits reaches an open box at once. */
+const viewsOf = new WeakMap<Editor, Set<FrontmatterView>>();
+
 /** Editors whose next frontmatter view opens its box at once: one just added from the toolbar. */
 const openOnCreate = new WeakSet<Editor>();
 
@@ -114,6 +117,9 @@ class FrontmatterView implements NodeView {
     this.box.value = String(node.attrs.yaml ?? "");
     this.renderLine();
     editor.on("update", this.onEditorUpdate);
+    let views = viewsOf.get(editor);
+    if (!views) viewsOf.set(editor, (views = new Set()));
+    views.add(this);
     if (openOnCreate.has(editor)) {
       openOnCreate.delete(editor);
       // After ProseMirror has put the view in the page, so the box can take focus.
@@ -159,8 +165,11 @@ class FrontmatterView implements NodeView {
       .catch(() => undefined);
   }
 
-  /** The box and Remove follow whether the editor takes edits now. */
-  private syncEditable(): void {
+  /**
+   * The box and Remove follow whether the editor takes edits now. Called on every view update too (the plugin
+   * below): the page locks the editor (read only, a review lock) without an editor "update" event.
+   */
+  syncEditable(): void {
     this.box.readOnly = !this.editor.isEditable;
     this.removeButton.hidden = !this.editor.isEditable;
   }
@@ -232,11 +241,25 @@ class FrontmatterView implements NodeView {
 
   destroy(): void {
     this.editor.off("update", this.onEditorUpdate);
+    viewsOf.get(this.editor)?.delete(this);
   }
 }
 
 /** The frontmatter node with the page's view: the same node, so the schema and the Markdown are the server's. */
 export const FrontmatterWithView = FrontmatterNode.extend({
+  addProseMirrorPlugins() {
+    const editor = this.editor;
+    // setEditable() updates the view's state (with or without an "update" event): every open box re-checks.
+    return [
+      new Plugin({
+        view: () => ({
+          update: () => {
+            for (const v of viewsOf.get(editor) ?? []) v.syncEditable();
+          },
+        }),
+      }),
+    ];
+  },
   addNodeView() {
     return ({ node, editor, getPos }) => new FrontmatterView(node, editor, getPos);
   },

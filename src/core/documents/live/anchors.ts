@@ -21,7 +21,12 @@ export type LiveAnchorReading = TextAnchor | "gone" | "keep";
 
 const plain = (t: Y.XmlText) =>
   (t.toDelta() as { insert: unknown }[]).map((d) => (typeof d.insert === "string" ? d.insert : "")).join("");
-const squash = (s: string) => s.replace(/\s+/g, " ");
+/**
+ * Whitespace as the anchoring plain text has it (plain-text.ts): runs of spaces within a line become one space, and
+ * a line break (with the blank lines and spaces around it) stays one "\n". So a quote across a code block's lines
+ * (a diagram's source) reads the same live as in the plain text.
+ */
+const squash = (s: string) => s.replace(/[^\S\n]+/g, " ").replace(/ ?\n\s*/g, "\n");
 
 export function readLiveAnchors(doc: Y.Doc): Map<string, LiveAnchorReading> {
   const out = new Map<string, LiveAnchorReading>();
@@ -62,6 +67,13 @@ export function readLiveAnchors(doc: Y.Doc): Map<string, LiveAnchorReading> {
     });
   }
   return out;
+}
+
+/** A live reading for a thread: a diagram thread keeps its block and shape hints, which positions cannot give. */
+export function keepStoredForm(stored: unknown, reading: TextAnchor): TextAnchor {
+  const s = (stored ?? {}) as { block?: unknown; node?: unknown };
+  if (s.block !== "diagram") return reading;
+  return { ...reading, block: "diagram", ...(typeof s.node === "string" ? { node: s.node } : {}) };
 }
 
 /** The threads a document's stored live state anchors by position (none when it has no live state). */

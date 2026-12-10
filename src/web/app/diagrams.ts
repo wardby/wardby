@@ -16,8 +16,22 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { asParseDetail, explainError, type ParseDetail } from "./diagram-errors.js";
+import { shapeSpan, validShapes, type DiagramShape } from "./diagram-shapes.js";
+import { openDiagramViewer, type ViewerShapes } from "./diagram-viewer.js";
 
-type Reply = { id: number; svg?: unknown; error?: unknown; detail?: unknown };
+/** A diagram's name for screen readers and the full-screen title: its first source line ("flowchart LR"). */
+export function diagramName(source: string): string {
+  const first = source
+    .split("\n")
+    .map((l) => l.trim())
+    .find((l) => l && !l.startsWith("%%") && l !== "---");
+  if (!first) return "Diagram";
+  return `Diagram: ${first.length > 60 ? `${first.slice(0, 60)}…` : first}`;
+}
+
+type Reply = { id: number; svg?: unknown; shapes?: unknown; error?: unknown; detail?: unknown };
+/** A drawing: its data: image URL and its shapes (diagram-shapes.ts), already checked. */
+type Drawing = { url: string; shapes: DiagramShape[] };
 
 /** Mermaid could not read the source; `detail` says where, when the parser said so. */
 class DiagramError extends Error {
@@ -54,7 +68,7 @@ const RENDER_AT_MOST_MS = 15000;
 
 let frame: Promise<Window> | null = null;
 let nextId = 0;
-const pending = new Map<number, { resolve: (svg: string) => void; reject: (e: Error) => void }>();
+const pending = new Map<number, { resolve: (drawing: Drawing) => void; reject: (e: Error) => void }>();
 
 function tryFrame(path: string, sandbox: string): Promise<Window> {
   return new Promise<Window>((resolve, reject) => {
@@ -82,7 +96,11 @@ function tryFrame(path: string, sandbox: string): Promise<Window> {
       if (typeof data.svg === "string" && data.svg.startsWith("<svg")) {
         // Not parsed here: parsing the SVG in this page would apply its styles against this page's CSP. It is
         // shown only as an image, which runs no script and loads nothing; the frame has already sanitised it.
-        waiter.resolve(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(data.svg)}`);
+        // The shapes are checked field by field (validShapes): ids, label text and box fractions, nothing else.
+        waiter.resolve({
+          url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(data.svg)}`,
+          shapes: validShapes(data.shapes),
+        });
       } else
         waiter.reject(
           new DiagramError(
@@ -178,18 +196,18 @@ function pageTheme(): DiagramTheme {
 }
 
 /** Drawn diagrams by theme and source, so the same diagram is never drawn twice. */
-const drawn = new Map<string, Promise<string>>();
+const drawn = new Map<string, Promise<Drawing>>();
 const modeNow = () => (darkQuery().matches ? "dark" : "light");
 const darkQuery = () => matchMedia("(prefers-color-scheme: dark)");
 
-function draw(source: string): Promise<string> {
+function draw(source: string): Promise<Drawing> {
   const theme = pageTheme();
   const cacheKey = `${modeNow()}\n${source}`;
   let p = drawn.get(cacheKey);
   if (!p) {
     p = openFrame().then(
       (win) =>
-        new Promise<string>((resolve, reject) => {
+        new Promise<Drawing>((resolve, reject) => {
           const id = ++nextId;
           pending.set(id, { resolve, reject });
           window.setTimeout(() => {
@@ -227,9 +245,19 @@ interface Card {
   top: HTMLElement;
   toggle: HTMLButtonElement;
   copy: HTMLButtonElement;
+  full: HTMLButtonElement;
   revert: HTMLButtonElement;
   img: HTMLImageElement;
+  /** Over the drawing: one box per shape, for picking a shape to comment on and marking commented ones. */
+  layer: HTMLElement;
+  /** Shown while picking: "Pick a shape…", Whole diagram, Cancel. */
+  pick: HTMLElement;
   bar: HTMLElement;
+  /** The shapes of the drawing on screen. */
+  shapes: DiagramShape[];
+  /** Shapes with an open thread (source id → thread id; the active one emphasised), set by text-surface.ts. */
+  marks: ShapeMarks;
+  picking: boolean;
   /** What is on screen (mode + source), what was last asked for, and the last drawing that worked. */
   drawnKey: string | null;
   wantedKey: string | null;
@@ -242,11 +270,119 @@ interface Card {
   badLine: number | null;
   /** Asks the editor to redraw decorations (the marked line); set by the plugin view. */
   changed: () => void;
+  /** Starts a comment on a picked shape. */
+  onPick: (node: string) => void;
 }
 const cards = new Map<number, Card>();
 let nextBlockId = 0;
 
-function newCard(id: number, onToggle: () => void, onRevert: (source: string) => void): Card {
+/** The diagrams plugin's key (one plugin per editor, each with its own state). */
+const diagramKey = new PluginKey<DiagramState>("wardby-mermaid");
+
+/** The event a card's Comment button sends up from the editor's DOM (text-surface.ts starts the comment). */
+export const DIAGRAM_COMMENT_EVENT = "wardby-diagram-comment";
+/** Its detail: the diagram block's text, as document positions (the code block's content). */
+export type DiagramCommentDetail = { from: number; to: number; node?: string };
+/** Shapes with a thread, by source id: the thread's id and whether it is the one open now. */
+export type ShapeMarks = Map<string, { threadId: string; active: boolean }>;
+
+const cardOfTop = new WeakMap<HTMLElement, Card>();
+/** A word for screen readers and tooltips: the shape's drawn label, or its id when it has none. */
+const shapeName = (s: DiagramShape) => s.label || s.id;
+
+/** Marks a card's shapes that have threads (text-surface.ts calls this as threads and the active one change). */
+export function markDiagramShapes(cardTop: HTMLElement, marks: ShapeMarks): void {
+  const card = cardOfTop.get(cardTop);
+  if (!card) return;
+  const same =
+    marks.size === card.marks.size &&
+    [...marks].every(([k, v]) => {
+      const o = card.marks.get(k);
+      return o && o.threadId === v.threadId && o.active === v.active;
+    });
+  if (same) return;
+  card.marks = marks;
+  renderShapes(card);
+}
+
+/** The box drawn over shape `node` of a card, for placing a popover or a badge; null when it is not drawn. */
+export function diagramShapeEl(cardTop: HTMLElement, node: string): HTMLElement | null {
+  const card = cardOfTop.get(cardTop);
+  if (!card) return null;
+  for (const el of card.layer.children) if ((el as HTMLElement).dataset.node === node) return el as HTMLElement;
+  return null;
+}
+
+/** Whether comments can start on this card now: the page says so (text-surface.ts), and it is not a version view. */
+const canCommentOn = (card: Card) => !!card.top.closest(".page.can-comment") && !card.top.closest(".version-view");
+
+/** The shape boxes over a card's drawing, for its shapes, marks and picking state. */
+function renderShapes(card: Card): void {
+  const boxes = card.shapes.map((s) => {
+    const el = document.createElement("div");
+    el.className = "mermaid-shape";
+    el.dataset.node = s.id;
+    // CSSOM, not a style attribute, so the page's CSP allows it.
+    el.style.left = `${s.x * 100}%`;
+    el.style.top = `${s.y * 100}%`;
+    el.style.width = `${s.w * 100}%`;
+    el.style.height = `${s.h * 100}%`;
+    const mark = card.marks.get(s.id);
+    if (card.picking) {
+      el.setAttribute("role", "button");
+      el.tabIndex = 0;
+      el.setAttribute("aria-label", `Comment on “${shapeName(s)}”`);
+      el.title = `Comment on “${shapeName(s)}”`;
+      el.addEventListener("click", () => card.onPick(s.id));
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          card.onPick(s.id);
+        }
+      });
+    } else if (mark) {
+      // Clicking a commented shape opens its thread (text-surface.ts reads data-comment-id).
+      el.dataset.commentId = mark.threadId;
+      el.title = `Comment on “${shapeName(s)}”`;
+      el.setAttribute("aria-hidden", "true");
+    } else el.setAttribute("aria-hidden", "true");
+    el.classList.toggle("is-commented", !!mark);
+    el.classList.toggle("is-active", !!mark?.active);
+    return el;
+  });
+  card.layer.replaceChildren(...boxes);
+}
+
+/** Starts or stops picking a shape on a card. */
+function setPicking(card: Card, on: boolean, focus: HTMLElement | null): void {
+  card.picking = on;
+  card.top.classList.toggle("is-picking", on);
+  card.pick.hidden = !on;
+  renderShapes(card);
+  focus?.focus();
+}
+
+/** The diagram block holding document position `pos` (inside its code), as the block's position and size. */
+function blockAt(state: EditorState, pos: number): { id: number; pos: number; end: number } | null {
+  for (const b of diagramKey.getState(state)?.blocks ?? []) {
+    const node = state.doc.nodeAt(b.pos);
+    if (node && pos > b.pos && pos < b.pos + node.nodeSize) return { id: b.id, pos: b.pos, end: b.pos + node.nodeSize };
+  }
+  return null;
+}
+
+/** The card drawn for the diagram whose code holds `pos`; null when `pos` is not in a diagram. */
+export function diagramCardAt(state: EditorState, pos: number): HTMLElement | null {
+  const b = blockAt(state, pos);
+  return (b && cards.get(b.id)?.top) ?? null;
+}
+
+function newCard(
+  id: number,
+  onToggle: () => void,
+  onRevert: (source: string) => void,
+  onComment: (from: HTMLElement, node?: string) => void,
+): Card {
   const top = document.createElement("div");
   top.className = "mermaid-card is-loading";
   top.contentEditable = "false";
@@ -271,11 +407,45 @@ function newCard(id: number, onToggle: () => void, onRevert: (source: string) =>
   revert.title = "Put back the source of the drawing shown";
   const spacer = document.createElement("span");
   spacer.className = "mermaid-spacer";
-  for (const b of [toggle, copy, revert]) b.addEventListener("mousedown", (e) => e.preventDefault());
+  // Shown once something has drawn (styles.css): the drawing on screen, full screen (diagram-viewer.ts).
+  const full = document.createElement("button");
+  full.type = "button";
+  full.className = "mermaid-full";
+  full.textContent = "Full screen";
+  full.title = "Show the diagram full screen";
+  // Comment on the whole diagram: shown only where comments can start now (text-surface.ts, styles.css).
+  const comment = document.createElement("button");
+  comment.type = "button";
+  comment.className = "mermaid-comment";
+  comment.textContent = "Comment";
+  comment.title = "Comment on this diagram, or on one of its shapes";
+  // Picking a shape: a line under the header while it lasts.
+  const whole = document.createElement("button");
+  whole.type = "button";
+  whole.className = "mermaid-pick-whole";
+  whole.textContent = "Whole diagram";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "mermaid-pick-cancel";
+  cancel.textContent = "Cancel";
+  const pick = document.createElement("div");
+  pick.className = "mermaid-pick";
+  pick.hidden = true;
+  pick.setAttribute("role", "group");
+  pick.setAttribute("aria-label", "Comment on");
+  const pickText = document.createElement("span");
+  pickText.textContent = "Click a shape to comment on it, or comment on the";
+  pick.append(pickText, whole, cancel);
+  for (const b of [toggle, copy, revert, full, comment, whole, cancel])
+    b.addEventListener("mousedown", (e) => e.preventDefault());
   toggle.addEventListener("click", onToggle);
-  head.append(toggle, status, revert, spacer, copy);
+  head.append(toggle, status, revert, spacer, comment, full, copy);
   const canvas = document.createElement("div");
   canvas.className = "mermaid-canvas";
+  const pic = document.createElement("div");
+  pic.className = "mermaid-pic";
+  const layer = document.createElement("div");
+  layer.className = "mermaid-shapes";
   const img = document.createElement("img");
   img.alt = "Diagram";
   // Fit the column: shrink a wide diagram, but never below 60% of its size (smaller text stops being
@@ -283,8 +453,9 @@ function newCard(id: number, onToggle: () => void, onRevert: (source: string) =>
   img.addEventListener("load", () => {
     img.style.minWidth = `${Math.round(img.naturalWidth * 0.6)}px`;
   });
-  canvas.append(img);
-  top.append(head, canvas);
+  pic.append(img, layer);
+  canvas.append(pic);
+  top.append(head, pick, canvas);
   const bar = document.createElement("div");
   bar.className = "mermaid-bar";
   bar.contentEditable = "false";
@@ -293,9 +464,16 @@ function newCard(id: number, onToggle: () => void, onRevert: (source: string) =>
     top,
     toggle,
     copy,
+    full,
     revert,
     img,
+    layer,
+    pick,
     bar,
+    shapes: [],
+    marks: new Map(),
+    picking: false,
+    onPick: () => {},
     drawnKey: null,
     wantedKey: null,
     good: null,
@@ -305,6 +483,37 @@ function newCard(id: number, onToggle: () => void, onRevert: (source: string) =>
     badLine: null,
     changed: () => {},
   };
+  // Comment: with shapes to pick, pick one (or the whole diagram); without, the whole diagram at once.
+  card.onPick = (node) => {
+    setPicking(card, false, null);
+    onComment(comment, node);
+  };
+  comment.addEventListener("click", () => {
+    if (card.picking) setPicking(card, false, comment);
+    else if (card.shapes.length === 0) onComment(comment);
+    else setPicking(card, true, whole);
+  });
+  whole.addEventListener("click", () => {
+    setPicking(card, false, null);
+    onComment(comment);
+  });
+  cancel.addEventListener("click", () => setPicking(card, false, comment));
+  top.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !card.picking) return;
+    // Esc leaves picking only: the page's own Esc (closing a view or popover) does not also run.
+    e.preventDefault();
+    e.stopPropagation();
+    setPicking(card, false, comment);
+  });
+  full.addEventListener("click", () => {
+    if (!card.good) return;
+    const shapes: ViewerShapes = { shapes: card.shapes, marks: card.marks };
+    if (canCommentOn(card)) {
+      shapes.pick = (node) => onComment(comment, node);
+      shapes.commentWhole = () => onComment(comment);
+    }
+    openDiagramViewer(card.good, full, diagramName(card.goodSource ?? card.source), shapes);
+  });
   revert.addEventListener("click", () => {
     if (card.goodSource !== null) onRevert(card.goodSource);
   });
@@ -315,6 +524,7 @@ function newCard(id: number, onToggle: () => void, onRevert: (source: string) =>
     });
   });
   cards.set(id, card);
+  cardOfTop.set(top, card);
   return card;
 }
 
@@ -327,10 +537,14 @@ function refresh(card: Card, source: string, immediate: boolean): void {
   window.clearTimeout(card.timer);
   const run = () => {
     draw(source).then(
-      (url) => {
+      ({ url, shapes }) => {
         if (card.wantedKey !== key) return;
         card.img.src = url;
+        card.img.alt = diagramName(source);
         card.good = url;
+        card.shapes = shapes;
+        if (card.picking && shapes.length === 0) setPicking(card, false, null);
+        else renderShapes(card);
         card.goodSource = source;
         card.drawnKey = key;
         card.bar.textContent = "";
@@ -435,6 +649,17 @@ function decorations(
               );
               view.focus();
             },
+            (button, shape) => {
+              const b = key.getState(view.state)?.blocks.find((x) => x.id === id);
+              const node = b && view.state.doc.nodeAt(b.pos);
+              if (!b || !node) return;
+              // A shape: where its id is written in the source now (a shape the source no longer names: the whole).
+              const span = shape ? shapeSpan(node.textContent, shape) : null;
+              const detail: DiagramCommentDetail = span
+                ? { from: b.pos + 1 + span.start, to: b.pos + 1 + span.end, node: shape }
+                : { from: b.pos + 1, to: b.pos + node.nodeSize - 1 };
+              button.dispatchEvent(new CustomEvent(DIAGRAM_COMMENT_EVENT, { bubbles: true, detail }));
+            },
           ).top,
         { side: -1, key: `mermaid-card:${id}`, ignoreSelection: true, stopEvent: () => true },
       ),
@@ -454,7 +679,7 @@ function decorations(
 export const MermaidDiagrams = Extension.create({
   name: "wardbyMermaidDiagrams",
   addProseMirrorPlugins() {
-    const key = new PluginKey<DiagramState>("wardby-mermaid");
+    const key = diagramKey;
     return [
       new Plugin<DiagramState>({
         key,

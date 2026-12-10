@@ -116,6 +116,25 @@ describe("frontmatter on the page", () => {
     expect(md()).toBe(DOC);
   });
 
+  it("an open box follows a lock that comes without an update event, and back", () => {
+    const { line, box, md } = open(DOC);
+    line().click();
+    const remove = () => box().closest(".fm")!.querySelector<HTMLButtonElement>(".fm-remove")!;
+    expect(box().readOnly).toBe(false);
+    expect(remove().hidden).toBe(false);
+    // As the page locks the editor (read only, a review lock): no "update" event, the box keeps focus.
+    editor!.setEditable(false, false);
+    expect(box().readOnly).toBe(true);
+    expect(remove().hidden).toBe(true);
+    box().value = "x: 1";
+    box().dispatchEvent(new Event("input"));
+    expect(box().value).toBe("title: Budget plan\nstatus: draft\ntags: [budget, q3]");
+    expect(md()).toBe(DOC);
+    editor!.setEditable(true, false);
+    expect(box().readOnly).toBe(false);
+    expect(remove().hidden).toBe(false);
+  });
+
   it("starts with the cursor in the text, not on the frontmatter", () => {
     const { editor: e } = open(DOC);
     expect(e.state.selection.empty).toBe(true);
