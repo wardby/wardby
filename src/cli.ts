@@ -622,7 +622,7 @@ async function toolMakePublic(args: string[]): Promise<void> {
     await makeToolPublic(prisma, resolved.tool.id, null);
   } catch (err) {
     if (err instanceof SystemToolError) {
-      fail(err.agents.length > 0 ? `${err.message} Agents: ${formatAttachedAgents(err.agents)}.` : err.message);
+      fail(err.message);
     }
     throw err;
   }

@@ -32,7 +32,13 @@ import type { McpRequestContext } from "../context.js";
 import { McpError } from "../errors.js";
 import { readableOwnedWhere, requireSecretAccess } from "../auth/ownership.js";
 import { authorize, isOwnerAll } from "../auth/resource-server.js";
-import { requireAgentAccess, requireBindable, requireBindingOwner } from "../auth/access.js";
+import {
+  OWNER_ID_PROP,
+  requireAgentAccess,
+  requireBindable,
+  requireBindingOwner,
+  resolveCreateOwner,
+} from "../auth/access.js";
 import {
   clearSecretElicitationOutcome,
   clearUnbrokerOutcome,
@@ -174,8 +180,8 @@ function withWarnings<T extends object>(body: T, warnings: string[]): T & { warn
   return warnings.length ? { ...body, warnings } : body;
 }
 
-async function findOwnSecret(ctx: McpRequestContext, name: string) {
-  const secret = await ctx.db.secret.findUnique({ where: { ownerId_name: { ownerId: ctx.principal.id, name } } });
+async function findOwnSecret(ctx: McpRequestContext, name: string, ownerId: string = ctx.principal.id) {
+  const secret = await ctx.db.secret.findUnique({ where: { ownerId_name: { ownerId, name } } });
   if (!secret) throw new McpError(404, `secret_not_found: no secret named "${name}"`);
   return secret;
 }
@@ -185,9 +191,13 @@ async function findOwnSecret(ctx: McpRequestContext, name: string) {
  * or its broker config changes what the provider does. True when the caller passed that check,
  * and its links say so; checked before any link is minted, and again when one is submitted.
  */
-async function requireHostsAdminIfProviderSecret(ctx: McpRequestContext, name: string): Promise<boolean> {
+async function requireHostsAdminIfProviderSecret(
+  ctx: McpRequestContext,
+  name: string,
+  ownerId: string = ctx.principal.id,
+): Promise<boolean> {
   const secret = await ctx.db.secret.findUnique({
-    where: { ownerId_name: { ownerId: ctx.principal.id, name } },
+    where: { ownerId_name: { ownerId, name } },
     select: { id: true },
   });
   if (!secret || (await hostProvidersUsingSecret(ctx.db, secret.id)).providers.length === 0) return false;
@@ -243,14 +253,30 @@ export function registerSecretsTools(mcp: WardbyMcpServer, opts: SecretsToolsOpt
           additionalProperties: false,
         },
         confirmationCode: { type: "string", minLength: 1, maxLength: 32 },
+        ownerId: {
+          ...OWNER_ID_PROP,
+          description: `${OWNER_ID_PROP.description} Pass the same ownerId on the second call; a different one is a different secret. OAuth connects are for yourself only.`,
+        },
       },
       required: ["name"],
     },
     handler: async (
-      args: { name: string; value?: string; broker?: unknown; oauth?: unknown; confirmationCode?: string },
+      args: {
+        name: string;
+        value?: string;
+        broker?: unknown;
+        oauth?: unknown;
+        confirmationCode?: string;
+        ownerId?: string;
+      },
       ctx,
     ) => {
-      const hostManager = await requireHostsAdminIfProviderSecret(ctx, args.name);
+      const ownerId = await resolveCreateOwner(ctx, args.ownerId);
+      const isOAuth = args.oauth !== undefined || args.confirmationCode !== undefined;
+      if (isOAuth && ownerId !== ctx.principal.id) {
+        throw new McpError(400, "oauth_owner_self_only: an OAuth secret can only be created for yourself.");
+      }
+      const hostManager = await requireHostsAdminIfProviderSecret(ctx, args.name, ownerId);
       if (args.confirmationCode !== undefined) {
         if (args.value !== undefined || args.broker !== undefined || args.oauth !== undefined) {
           throw new McpError(400, CONFIRMATION_CODE_ALONE);
@@ -260,7 +286,7 @@ export function registerSecretsTools(mcp: WardbyMcpServer, opts: SecretsToolsOpt
           finished = await finishOAuthSecretConnect({
             db: ctx.db,
             cipher: ctx.providers.secrets,
-            ownerId: ctx.principal.id,
+            ownerId,
             name: args.name,
             confirmationCode: args.confirmationCode,
           });
@@ -268,7 +294,7 @@ export function registerSecretsTools(mcp: WardbyMcpServer, opts: SecretsToolsOpt
           mapOAuthSecretError(err);
         }
         // Warm rounds: a kept round's session may hold the previous tokens (see retained-rounds.ts).
-        await removeRetainedRoundsForSecret(ctx, ctx.principal.id, args.name);
+        await removeRetainedRoundsForSecret(ctx, ownerId, args.name);
         return textResult(finished);
       }
       if (args.oauth !== undefined) {
@@ -284,7 +310,7 @@ export function registerSecretsTools(mcp: WardbyMcpServer, opts: SecretsToolsOpt
           try {
             ({ resource } = await precheckOAuthSecretConnect({
               db: ctx.db,
-              ownerId: ctx.principal.id,
+              ownerId,
               name: args.name,
               resource: oauth.resource,
               ...(oauth.scope ? { scope: oauth.scope } : {}),
@@ -323,7 +349,7 @@ export function registerSecretsTools(mcp: WardbyMcpServer, opts: SecretsToolsOpt
           started = await startOAuthSecretConnect({
             db: ctx.db,
             cipher: ctx.providers.secrets,
-            ownerId: ctx.principal.id,
+            ownerId,
             name: args.name,
             resource: oauth.resource,
             ...(oauth.scope ? { scope: oauth.scope } : {}),
@@ -345,7 +371,7 @@ export function registerSecretsTools(mcp: WardbyMcpServer, opts: SecretsToolsOpt
       const broker = args.broker === undefined ? undefined : parseBrokerArg(args.broker);
       if (args.value === undefined) {
         const named = await ctx.db.secret.findUnique({
-          where: { ownerId_name: { ownerId: ctx.principal.id, name: args.name } },
+          where: { ownerId_name: { ownerId, name: args.name } },
           select: { oauth: true },
         });
         if (named?.oauth != null) throw new McpError(409, SECRET_OAUTH_MANAGED);
@@ -353,7 +379,7 @@ export function registerSecretsTools(mcp: WardbyMcpServer, opts: SecretsToolsOpt
       if (args.value !== undefined) {
         let secret;
         try {
-          secret = await createSecret(args.name, args.value, ctx.principal.id, ctx.providers.secrets, ctx.db, {
+          secret = await createSecret(args.name, args.value, ownerId, ctx.providers.secrets, ctx.db, {
             broker,
             via: "mcp",
           });
@@ -361,9 +387,9 @@ export function registerSecretsTools(mcp: WardbyMcpServer, opts: SecretsToolsOpt
           mapSecretError(err);
         }
         // Warm rounds: a kept round's session may hold the previous value (see retained-rounds.ts).
-        await removeRetainedRoundsForSecret(ctx, ctx.principal.id, args.name);
+        await removeRetainedRoundsForSecret(ctx, ownerId, args.name);
         // A fresh broker config supersedes any earlier, browser-confirmed removal still on record.
-        if (broker) await clearUnbrokerOutcome(ctx.principal.id, args.name, ctx.db);
+        if (broker) await clearUnbrokerOutcome(ownerId, args.name, ctx.db);
         return textResult({
           id: secret.id,
           name: secret.name,
@@ -387,19 +413,19 @@ export function registerSecretsTools(mcp: WardbyMcpServer, opts: SecretsToolsOpt
       }
 
       // Read once: the next call with this name mints a fresh link, so a wrong value can be re-entered.
-      const existingOutcome = await consumeSecretElicitationOutcome(ctx.principal.id, args.name, ctx.db);
+      const existingOutcome = await consumeSecretElicitationOutcome(ownerId, args.name, ctx.db);
       if (existingOutcome) {
         if (!existingOutcome.ok) throw new McpError(400, existingOutcome.error);
         // The value was entered in the browser: kept rounds go as for a value passed here.
-        await removeRetainedRoundsForSecret(ctx, ctx.principal.id, args.name);
+        await removeRetainedRoundsForSecret(ctx, ownerId, args.name);
         return textResult(existingOutcome.secret);
       }
 
       const payload: SecretElicitationPayload = {
-        ownerId: ctx.principal.id,
+        ownerId,
         secretName: args.name,
         kind: "create",
-        ...(await newCreateLink(ctx.principal.id, args.name, ctx.db)),
+        ...(await newCreateLink(ownerId, args.name, ctx.db)),
         ...(broker ? { broker } : {}),
         ...(hostManager ? { hostManager } : {}),
       };

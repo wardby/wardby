@@ -38,6 +38,8 @@ import {
   ownsResource,
   requireAgentAccess,
   requireBindable,
+  OWNER_ID_PROP,
+  resolveCreateOwner,
 } from "../auth/access.js";
 import { isOwnerAll, authorize } from "../auth/resource-server.js";
 import type { McpRequestContext } from "../context.js";
@@ -237,7 +239,12 @@ export async function codexUnavailableMcpTools(
 
 const SecretNames = z.array(z.string().min(1).max(1024)).max(8);
 const RegisterSchema = z
-  .object({ name: z.string().max(64), url: z.string().max(2048), secretNames: SecretNames.default([]) })
+  .object({
+    name: z.string().max(64),
+    url: z.string().max(2048),
+    secretNames: SecretNames.default([]),
+    ownerId: z.string().min(1).max(128).optional(),
+  })
   .strict();
 const UpdateSchema = z
   .object({ id: z.string().min(1).max(64), url: z.string().max(2048).optional(), secretNames: SecretNames.optional() })
@@ -277,6 +284,7 @@ export function registerMcpServerTools(mcp: WardbyMcpServer): void {
         },
         url: { type: "string", description: "The server's https endpoint, e.g. https://mcp.example.com/mcp." },
         secretNames: { type: "array", items: { type: "string" } },
+        ownerId: OWNER_ID_PROP,
       },
     },
     handler: async (rawArgs: unknown, ctx) => {
@@ -286,7 +294,7 @@ export function registerMcpServerTools(mcp: WardbyMcpServer): void {
         assertServerName(input.name);
         return normaliseServerUrl(input.url);
       });
-      const ownerId = ctx.principal.id;
+      const ownerId = await resolveCreateOwner(ctx, input.ownerId);
       const taken = () => new McpError(409, `You already have an MCP server named "${input.name}".`);
       if (await ctx.db.mcpServer.findUnique({ where: { ownerId_name: { ownerId, name: input.name } } })) throw taken();
       const draft = { id: "", ownerId, name: input.name, url, secretNames: input.secretNames };

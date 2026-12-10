@@ -18,6 +18,8 @@ export const LEVELS = {
   tool: ["read", "use", "write"],
   budget_group: ["read", "use", "write"],
   mcp_server: ["read", "use", "write"],
+  skill: ["read", "use", "write"],
+  solution_group: ["read", "write"],
   document: ["read", "comment", "write"],
   // Metadata only: a grantee sees that the resource exists and its name, never a value, and binds nothing.
   secret: ["read"],
@@ -41,6 +43,8 @@ export const EVERYONE_MAX = {
   tool: "use",
   budget_group: "use",
   mcp_server: "use",
+  skill: "use",
+  solution_group: "read",
   document: "comment",
   secret: "read",
   datastore: "read",
@@ -56,6 +60,8 @@ export const SHAREABLE_TYPES: readonly ResourceType[] = [
   "document",
   "budget_group",
   "tool",
+  "skill",
+  "solution_group",
   "secret",
   "datastore",
   "webhook",
@@ -291,6 +297,35 @@ export async function pruneUnusableMcpAttachments(
   return count;
 }
 
+/** True when `ownerId` owns the skill or holds use (or higher) on it; see ownerCanUseMcpServer. */
+export async function ownerCanUseSkill(
+  db: GrantDb,
+  ownerId: string | null,
+  skill: { id: string; ownerId: string | null },
+): Promise<boolean> {
+  if (ownerId === null) return false;
+  return atLeast("skill", await accessFor(db, "skill", skill, ownerId), "use");
+}
+
+/**
+ * After a grant on a skill is revoked or lowered: deletes the attachments whose agent owner can no longer use
+ * it, in the caller's transaction. The skill owner's own agents are never touched. Returns how many were removed.
+ */
+export async function pruneUnusableSkillAttachments(
+  db: GrantDb & Pick<PrismaClient, "agentSkill" | "skill">,
+  skillId: string,
+): Promise<number> {
+  const skill = await db.skill.findUnique({ where: { id: skillId }, select: { id: true, ownerId: true } });
+  if (!skill) return 0;
+  const rows = await db.agentSkill.findMany({ where: { skillId }, include: { agent: { select: { ownerId: true } } } });
+  const canUse = once((ownerId: string | null) => ownerCanUseSkill(db, ownerId, skill));
+  const unusable: string[] = [];
+  for (const row of rows) if (!(await canUse(row.agent.ownerId))) unusable.push(row.agentId);
+  if (unusable.length === 0) return 0;
+  const { count } = await db.agentSkill.deleteMany({ where: { skillId, agentId: { in: unusable } } });
+  return count;
+}
+
 /**
  * True when an agent owned by `ownerId` may spend against `group`: the group is public (no owner), or the
  * owner owns it or holds use (or higher) through a grant. An owner-less agent only reaches public groups.
@@ -341,9 +376,34 @@ export async function pruneUnusableBudgetGroupMembers(
   return count;
 }
 
+/** The levels of an everyone grant on a tool that let anyone use it (`read` only lists it). */
+const TOOL_USE_LEVELS = ["use", "write"];
+
 /**
- * True when an agent owned by `ownerId` may run `tool`: the tool is public (no owner), or the owner owns it or
- * holds use (or higher) through a grant. An owner-less agent only reaches public tools.
+ * True when the tool is public: anyone may use it. A public tool keeps its owner and carries an everyone
+ * grant (make_tool_public); a tool with no owner is public too, as one made before owners were kept.
+ */
+export async function isPublicTool(db: GrantDb, tool: { id: string; ownerId: string | null }): Promise<boolean> {
+  if (tool.ownerId === null) return true;
+  const grant = await db.resourceGrant.findFirst({
+    where: { resourceType: "tool", resourceId: tool.id, granteeKey: EVERYONE_KEY, level: { in: TOOL_USE_LEVELS } },
+    select: { id: true },
+  });
+  return grant !== null;
+}
+
+/** The ids of the tools anyone may use through an everyone grant (owner-less tools are public on their own). */
+export async function publicToolIds(db: GrantDb): Promise<Set<string>> {
+  const rows = await db.resourceGrant.findMany({
+    where: { resourceType: "tool", granteeKey: EVERYONE_KEY, level: { in: TOOL_USE_LEVELS } },
+    select: { resourceId: true },
+  });
+  return new Set(rows.map((row) => row.resourceId));
+}
+
+/**
+ * True when an agent owned by `ownerId` may run `tool`: the tool has no owner (public as before owners were kept),
+ * or the owner owns it or holds use (or higher) through a grant, an everyone grant included. An owner-less agent only reaches public tools.
  */
 export async function ownerCanUseTool(
   db: GrantDb,
@@ -360,14 +420,16 @@ export async function ownerCanUseTool(
  * longer legitimate, in the caller's transaction. One stays while EITHER the agent's owner can use the tool (a
  * grant to the owner) OR the principal who attached it can (a write-grantee attaching a tool they own or were
  * granted); a row with no recorded attacher is left alone. The attacher is judged with their Teams, as they were
- * when they attached. The tool owner's own agents are never touched. Returns how many were removed.
+ * when they attached. The tool owner's own agents are never touched. A tool that is no longer public also
+ * loses the server connections an admin granted it (Slack). Returns how many attachments and hooks were removed.
  */
 export async function pruneUnusableToolAttachments(
-  db: GrantDb & Pick<PrismaClient, "tool" | "agentTool" | "runHook" | "teamMember">,
+  db: GrantDb & Pick<PrismaClient, "tool" | "agentTool" | "runHook" | "teamMember" | "toolConnectionGrant">,
   toolId: string,
 ): Promise<number> {
   const tool = await db.tool.findUnique({ where: { id: toolId }, select: { id: true, ownerId: true } });
   if (!tool) return 0;
+  if (!(await isPublicTool(db, tool))) await db.toolConnectionGrant.deleteMany({ where: { toolId } });
   const [attachments, hooks] = await Promise.all([
     db.agentTool.findMany({
       where: { toolId },

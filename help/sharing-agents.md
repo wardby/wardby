@@ -3,7 +3,7 @@ id: sharing-agents
 title: Share an agent, or make it public
 summary: Grant one person or everyone signed in access to an agent, including a public agent anyone can edit.
 audience: operator
-tags: [sharing, grant_access, public, access-control, agents]
+tags: [sharing, grant_access, public, access-control, agents, ownerId, skill, share skill, solution group]
 appliesTo: ">=0.7.0"
 ---
 
@@ -59,9 +59,29 @@ owns). Levels, lowest first:
 - `write`: adds nothing beyond `use`. Only the owner updates or deletes a tool,
   or grants access to it, and not while it is attached to someone else's agent.
 
+A public tool is an owned tool with an `everyone` grant at `use`: it keeps its owner (a person
+or a team), who stays responsible for it. `make_tool_public` (an admin) adds that grant; revoking it
+makes the tool private again.
+
 `everyone` can hold at most `use`. Lowering a grant below `use`, or revoking it,
 detaches the tool from every agent and run hook whose owner can no longer use
 it; the owner's own agents are never touched.
+
+## Share a skill or a solution group
+
+Every resource has one owner, a person or a team, and is private until the owner shares it. A skill takes `read`,
+`use` and `write`: `read` shows it in `list_skills` and `get_skill`, `use` lets the grantee attach it to their own
+agents, and an `everyone` grant gives at most `use`. Only the owner deletes a skill or changes its grants.
+Revoking or lowering a grant below `use` detaches the skill from agents whose owner can no longer use it. A solution
+group takes `read` and `write` (`everyone` gives at most `read`): `write` edits its name, description and members,
+and only the owner gives it to another owner or deletes it.
+
+```
+grant_access { resourceType: "skill", resourceId: "<id>", grantee: { principalId: "<team principalId>" }, level: "use" }
+```
+
+To own a resource as a team from the start, pass the team's `principalId` as `ownerId` to the create tool
+(`register_skill`, `create_agent`, `create_secret` and the others). See [teams](teams.md).
 
 ## Share a budget group
 

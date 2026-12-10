@@ -56,7 +56,8 @@ function fakeDb(
         return { count: 0 };
       },
     },
-    resourceGrant: { deleteMany: async () => ({ count: 0 }) },
+    // No everyone grant: an owned tool is private here (the database tests cover a public one).
+    resourceGrant: { deleteMany: async () => ({ count: 0 }), findFirst: async () => null },
     solutionGroupMember: { deleteMany: async () => ({ count: 0 }) },
     runHook: {
       findMany: async () => hooks.map((h) => ({ agent: h.agent })),

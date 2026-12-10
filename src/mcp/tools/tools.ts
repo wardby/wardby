@@ -45,8 +45,16 @@ import type { WardbyMcpServer } from "../server.js";
 import { McpError } from "../errors.js";
 import { actsForOwner, grantedIds, type Acting } from "../../core/grants.js";
 import { assertStrictlyOwnedTool, canReadFor, readableToolsWhere, requireToolAccess } from "../auth/ownership.js";
-import { actsForOf, agentAccessResolver, assertAgentAccess, ownsAgent, requireAgentAccess } from "../auth/access.js";
-import { atLeast, isPublicWritable } from "../../core/grants.js";
+import {
+  OWNER_ID_PROP,
+  actsForOf,
+  agentAccessResolver,
+  assertAgentAccess,
+  ownsAgent,
+  requireAgentAccess,
+  resolveCreateOwner,
+} from "../auth/access.js";
+import { atLeast, isPublicWritable, publicToolIds } from "../../core/grants.js";
 import type { McpRequestContext } from "../context.js";
 import { isOwnerAll } from "../auth/resource-server.js";
 import { textResult } from "./text-result.js";
@@ -85,11 +93,18 @@ async function describeAgents(agents: AttachedAgent[], ctx: McpRequestContext): 
  * tool apart from the caller's own same-named one (names are unique per
  * owner, not globally). Shared by list_tools and get_agent.
  */
-export function projectTool(tool: ToolWithGrants, principal: Acting, ownerAll = false) {
+export function projectTool(
+  tool: ToolWithGrants,
+  principal: Acting,
+  ownerAll = false,
+  /** Tools with an everyone grant (publicToolIds): public, and still owned. */
+  publicIds: ReadonlySet<string> = new Set(),
+) {
   const { connectionGrants, healthCheckedAt, healthError, ...row } = tool;
   // A fixed code from a static check (src/core/tool-health.ts): reveals nothing of the code or schema.
   const health = healthView({ healthCheckedAt, healthError });
-  if (ownerAll || actsForOwner(principal, row.ownerId)) return { ...row, health };
+  const isPublic = row.ownerId === null || publicIds.has(row.id);
+  if (ownerAll || actsForOwner(principal, row.ownerId)) return { ...row, public: isPublic, health };
   // timeoutMs is not code: anyone who sees the tool sees how long its calls may take.
   // What the tool declares it needs and how it is tested are not code either: attaching it means accepting them.
   const declared = {
@@ -104,7 +119,7 @@ export function projectTool(tool: ToolWithGrants, principal: Acting, ownerAll = 
     ...declared,
     health,
   };
-  if (row.ownerId !== null) return { ...shown, public: false, ownerIsCaller: false };
+  if (!isPublic) return { ...shown, public: false, ownerIsCaller: false };
   // A public tool shows the server connections an admin granted it (#529): what
   // attaching or hooking it can reach is the agent owner's to know.
   const connections = (connectionGrants ?? []).map((grant) => ({
@@ -259,6 +274,7 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
         timeoutMs: { type: "integer", description: TIMEOUT_MS_DESCRIPTION },
         requires: { type: ["object", "null"], description: REQUIRES_DESCRIPTION },
         probe: { type: ["object", "null"], description: PROBE_DESCRIPTION },
+        ownerId: OWNER_ID_PROP,
       },
       required: ["name", "description", "paramsZod", "code"],
     },
@@ -271,10 +287,12 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
         timeoutMs?: number;
         requires?: unknown;
         probe?: unknown;
+        ownerId?: string;
       },
       ctx,
     ) => {
       assertToolNameAllowed(args.name);
+      const ownerId = await resolveCreateOwner(ctx, args.ownerId);
       if (args.timeoutMs !== undefined) assertToolTimeout(args.timeoutMs);
       const declared = await parseDeclaration(args, args.paramsZod);
       const schemaResult = await deriveJsonSchema(args.paramsZod);
@@ -290,7 +308,7 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
               paramsZod: args.paramsZod,
               code: args.code,
               jsonSchema: schemaResult.value as object,
-              ownerId: ctx.principal.id,
+              ownerId,
               ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {}),
               ...(declared.requires ? { requires: declared.requires } : {}),
               ...(declared.probe ? { probe: declared.probe } : {}),
@@ -314,7 +332,7 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
     name: "update_tool",
     permission: "tools:write",
     description:
-      "Replaces a tool's description, paramsZod, code, timeoutMs (null: back to the default limit), requires and/or probe (null clears each; see create_tool) in place (its name can't change: agents' prompts call it by name). Your own tools; a public tool only for an admin (agents:admin with the admin role). An owned tool is refused while it is attached to (or hooked on) any agent you don't own, including owner-less ones and agents shared with you, since the change would reach another owner's agent; detach it there first or create a new tool. A public tool is updated anyway, and every attachment and run hook on an agent with an owner loses that owner's capability grants (secrets, hosts) until they grant them again; the result's consentCleared counts them. Runs already started keep the version they loaded for their whole lifetime; the next run picks up the new one. Every change is kept as a numbered version (the result's `version`; list_tool_versions, restore_tool_version); an optional summary describes it.",
+      "Replaces a tool's description, paramsZod, code, timeoutMs (null: back to the default limit), requires and/or probe (null clears each; see create_tool) in place (its name can't change: agents' prompts call it by name). Your own tools (yours or your team's, public or not); an owner-less system tool only for an admin (agents:admin with the admin role). A private tool is refused while it is attached to (or hooked on) any agent you don't own, including owner-less ones and agents shared with you, since the change would reach another owner's agent; detach it there first or create a new tool. A public tool (one with an everyone grant) is updated anyway, and every attachment and run hook on another owner's agent loses that owner's capability grants (secrets, hosts) until they grant them again; the result's consentCleared counts them. Runs already started keep the version they loaded for their whole lifetime; the next run picks up the new one. Every change is kept as a numbered version (the result's `version`; list_tool_versions, restore_tool_version); an optional summary describes it.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -414,7 +432,7 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
     name: "delete_tool",
     permission: "tools:write",
     description:
-      "Deletes a tool you own (an admin may delete a public tool). Refused while it is attached to any agent; pass detach: true to detach it from your own agents first. It is never detached from an agent you don't own -- use detach_tool where you hold write on the agent, or ask its owner. Past runs are unaffected, and a run already under way keeps the version it loaded.",
+      "Deletes a tool you own, yours or your team's (an admin may delete an owner-less system tool). Refused while it is attached to any agent; pass detach: true to detach it from your own agents first. It is never detached from an agent you don't own -- use detach_tool where you hold write on the agent, or ask its owner. Past runs are unaffected, and a run already under way keeps the version it loaded.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -741,8 +759,9 @@ export function registerToolAuthoringTools(mcp: WardbyMcpServer): void {
     inputSchema: { type: "object", properties: { agentId: { type: "string" } } },
     handler: async (args: { agentId?: string }, ctx) => {
       // Zod 3 window: the caller's own tools carry their warnings (cached per paramsZod text).
+      const publicIds = await publicToolIds(ctx.db);
       const project = (tool: ToolWithGrants) =>
-        withZod3ToolWarnings(projectTool(tool, actsForOf(ctx), isOwnerAll(ctx)));
+        withZod3ToolWarnings(projectTool(tool, actsForOf(ctx), isOwnerAll(ctx), publicIds));
       if (args.agentId) {
         const { access } = await requireAgentAccess(ctx, args.agentId, "read");
         const rows = await ctx.db.agentTool.findMany({

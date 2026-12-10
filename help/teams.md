@@ -15,6 +15,10 @@ tags:
     make_owner,
     move agent to team,
     principalId,
+    ownerId,
+    create for team,
+    skill,
+    public,
   ]
 appliesTo: ">=0.10.2"
 ---
@@ -40,7 +44,7 @@ a team is refused (409) while it owns a resource.
 A team can own agents, budget groups, solution groups, tools, MCP servers, documents, secrets, datastores and webhooks. Every
 member acts as an owner of what their team owns: they can read and change it, and
 grant access to it, with no per-person grant. A grant made to a team reaches every member at the granted level. To give a solution group to a team, pass the team's `principalId` as `ownerId` to `create_solution_group` or
-`update_solution_group`. Removing
+`update_solution_group`. `create_agent`, `create_budget_group`, `create_document`, `register_mcp_server`, `register_skill`, `create_tool`, `create_secret` and `create_datastore` take the same optional `ownerId`, so a member creates a resource for their team directly. Share a resource with a team, or make it public, with `grant_access` (see [share an agent](sharing-agents.md)). Removing
 a member takes this away on their next request. A token's scope still caps what a
 member can do, so a member holding only a read scope cannot change a team agent.
 Members bind the team's own secrets and datastores to the team's agents and

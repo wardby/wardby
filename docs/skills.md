@@ -12,7 +12,9 @@ files will not be there. Skills are guidance for the model, not code Wardby runs
 ## Tools
 
 The tools below need the `tools:write` scope to change skills and attachments and `agents:read` to
-read them. Skills belong to the principal that registered them: they are not shared through grants.
+read them. A skill belongs to its owner, the person or team that registered it (`register_skill` takes an optional
+`ownerId` for a team you belong to). It is private until the owner shares it with `grant_access` (`resourceType:
+"skill"`; `read` < `use` < `write`, `everyone` at most `use`): `use` lets another owner attach it to their own agents.
 
 | Tool             | Who               | What it does                                                                                                            |
 | ---------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
