@@ -22,7 +22,8 @@ directory.
 - Select text and choose **Comment** (beside the selection, in the top bar, or
   ⌘⌥M) to start a comment thread; threads anchor to the quoted text and
   follow it across versions. If the text is deleted, the thread is marked
-  outdated; it still takes replies.
+  outdated; it still takes replies. A drawn [diagram](#diagrams) has its own
+  **Comment** button for a thread on the whole diagram.
 - Replies, resolve and reopen, edit and delete your own comments (see
   [Deleted comments](#deleted-comments)), and
   `@`-mentions (stored and highlighted; Wardby sends no notification in this
@@ -203,9 +204,28 @@ and XY charts, mindmaps, timelines, git graphs and the other diagram types of
 Mermaid 12.4. The source stays in the Markdown, so the MCP tools, search,
 comments and coding agents see ordinary text.
 
-- Each diagram is a card with **Source** (show or hide the code) and **Copy**
-  (copy the source). The code also shows while the cursor is in it. The drawing
-  updates 250 ms after the source stops changing.
+- Each diagram is a card with **Source** (show or hide the code), **Comment**
+  (for people who can comment), **Full screen** and **Copy** (copy the source).
+  The code also shows while the cursor is in it. The drawing updates 250 ms
+  after the source stops changing.
+- **Full screen** opens the drawing over the whole window, on the reading page,
+  in the editor, in Wide view and in a version view. Zoom with **+** and **−**
+  (or the `+` and `-` keys), the mouse wheel or a trackpad or touch pinch; drag
+  or use the arrow keys to move it; **Reset** (or `0`) fits it to the window
+  again. Esc or **Close** returns to the page, with focus back on the button.
+  It shows the same drawing as the card and animates nothing when the system
+  asks for reduced motion.
+- **Comment** starts a thread on the whole diagram (a drawing has no words to
+  select). The thread's anchor is an ordinary text anchor whose quote is the
+  diagram's source, marked `"block": "diagram"`, so it follows the diagram
+  through edits elsewhere like any comment. If the diagram is deleted or its
+  source changes, the thread is marked outdated and still takes replies. The
+  card is outlined while it has an open thread; the Comments list names it
+  `Diagram "flowchart LR"` (its first line), and choosing the thread scrolls to
+  the diagram and marks it. Agents and `list_comment_threads` /
+  `get_comment_thread` see it as `on the diagram starting "flowchart LR"…`. A
+  diagram source over the 10,000-character quote limit cannot take a
+  whole-diagram comment: show its source and select lines instead.
 - A wide diagram shrinks to fit the column, to no less than 60% of its size,
   then scrolls sideways in its card. Colours follow the page's light or dark
   mode.
@@ -653,7 +673,11 @@ version before the row: added text highlighted, removed text struck through
 where it was. Changes are compared word by word on the document's text, so a
 new heading or list item shows as added text and formatting-only changes are
 not marked. Comment highlights are hidden while you look at an earlier
-version; **Back to latest** (or Esc) returns to the editor. On the latest
+version; **Back to latest** (or Esc) returns to the editor. Long lines do not
+wrap in a version view: each paragraph stays on one line and the view scrolls
+sideways (click it or Tab to it, then use the arrow keys), so a change keeps
+its place on the line. **Wrap lines** in the version bar wraps them to the page
+again; the choice is kept in this browser for every document. On the latest
 version itself the bar reads "Viewing vN (latest)" and the button is **Done**.
 New versions keep arriving in the list while you look.
 
@@ -922,8 +946,10 @@ while agents and MCP still publish. Use it when people should change a
 document only through comments sent to its agent, so nobody edits it by
 accident.
 
-- **What it stops.** The page's editor (the frontmatter box and task list
-  checkboxes included), live typing (every connection to the
+- **What it stops.** The page's editor (the frontmatter box, its **Remove** and
+  the `---` shortcut and paste that make frontmatter, and task list checkboxes
+  included; a frontmatter box already open turns read-only the moment the lock
+  arrives, while **Copy** still works), live typing (every connection to the
   live copy becomes read-only) and the History tab's **Restore**. The page's
   save and restore routes refuse with `document_read_only` (409). Edits typed
   just before are kept: the live copy saves them as usual; a page not editing

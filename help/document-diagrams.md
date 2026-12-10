@@ -1,7 +1,7 @@
 ---
 id: document-diagrams
 title: Diagrams in documents - Mermaid flowcharts, sequence diagrams, charts and more
-summary: A fenced code block marked mermaid in a Markdown document is drawn as a diagram on the document page. The source stays in the Markdown; a syntax error keeps the last good drawing and says in plain words what is wrong.
+summary: A fenced code block marked mermaid in a Markdown document is drawn as a diagram on the document page. Open it full screen to zoom and pan, or comment on the whole diagram. The source stays in the Markdown; a syntax error keeps the last good drawing and says in plain words what is wrong.
 audience: all
 tags:
   [
@@ -19,6 +19,12 @@ tags:
     code block,
     revert,
     diagram error,
+    full screen,
+    diagram full screen,
+    zoom,
+    pan,
+    comment on diagram,
+    diagram comments,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -47,8 +53,8 @@ source stays in the Markdown, so `get_document`, `search_document`,
 ## On the page
 
 - Each diagram shows as a card: the drawing, **Source** to show or hide the
-  code under it, and **Copy** to copy the source. The code also shows while the
-  cursor is in it.
+  code under it, **Comment**, **Full screen**, and **Copy** to copy the source.
+  The code also shows while the cursor is in it.
 - While you edit the source, the drawing updates a moment after you stop
   typing.
 - A wide diagram shrinks to fit the column, down to 60% of its size so the text
@@ -56,6 +62,42 @@ source stays in the Markdown, so `get_document`, `search_document`,
 - Colours follow the page's light or dark mode.
 - Diagrams draw for everyone who can open the document, including readers and
   share-link guests, and in the **History** tab's version view.
+
+## Full screen
+
+**Full screen** on a diagram's card opens the drawing over the whole window.
+It works on the reading page, in the editor, in Wide view and in the History
+tab's version view.
+
+- **Zoom:** the **+** and **−** buttons or the `+` and `-` keys, the mouse
+  wheel (zooms around the pointer), or a trackpad or touch pinch.
+- **Move:** drag the drawing, or use the arrow keys.
+- **Reset** (or `0`) fits the whole diagram to the window again.
+- **Close** or Esc returns to the page, with focus back on the **Full screen**
+  button.
+
+The full-screen view shows the same drawing as the card, and does not animate
+when your system asks for reduced motion. The button appears once the diagram
+has drawn.
+
+## Comment on a diagram
+
+A drawing has no words to select, so each card has a **Comment** button that
+starts a thread on the **whole diagram** (anyone who can comment sees it). The
+card is outlined while it has an open thread; the Comments list names the
+thread `Diagram "flowchart LR"` by the diagram's first line, and choosing it
+scrolls to the diagram and marks it.
+
+- The thread follows the diagram through edits elsewhere in the document. If
+  the diagram is deleted or its source changes, the thread is marked
+  **outdated**, like a comment whose words changed, and still takes replies.
+- To comment on one part of a diagram's source, show the source and select
+  those lines instead. A diagram over 10,000 characters of source can only be
+  commented on that way.
+- Agents, `list_comment_threads` and `get_comment_thread` see the thread as
+  `on the diagram starting "flowchart LR"…`; its anchor quotes the diagram's
+  source and has `"block": "diagram"`. See
+  [Comment threads and agents](comment-threads-and-agents.md).
 
 ## When the source has an error
 
@@ -85,4 +127,5 @@ script, event handlers or links), and the page shows each drawing as an image,
 so nothing in a diagram can run or load anything on the page. Details:
 [Documents: Security](../docs/documents.md#security).
 
-Related: [Documents](documents.md), [Exports](document-exports.md).
+Related: [Documents](documents.md), [Exports](document-exports.md),
+[Comment threads and agents](comment-threads-and-agents.md).
