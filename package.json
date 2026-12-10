@@ -216,6 +216,7 @@
   },
   "overrides": {
     "@hocuspocus/common": "4.8.0",
+    "css-what": "8.1.0",
     "deepmerge-ts": "8.0.2",
     "effect": "3.22.5",
     "minimatch": "11.0.10",
