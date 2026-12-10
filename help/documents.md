@@ -29,6 +29,9 @@ tags:
     code colours,
     diff,
     visual diff,
+    wrap code,
+    long lines,
+    horizontal scroll,
     checklists,
     task lists,
     checkboxes,
@@ -96,6 +99,8 @@ A Markdown document's page uses a reading width by default. **Wide view** in the
 ## Code blocks
 
 A fenced code block with a language after its opening backticks (` ```ts `, ` ```python `, ` ```sh `, ` ```json `, ` ```sql ` …) shows its code in colour on the document page, in light and dark mode, for everyone who can open the document. The common languages and their usual short names work. A block with no language, or one the page does not know, stays plain: it never guesses. A ` ```diff ` block shows a change visually: each line starting with `+` sits on a green band and each line starting with `-` on a red one, across the whole block, so a reviewer sees what a proposed edit adds and removes. A [PDF export](document-exports.md) colours code the same way, in the light-mode colours. The Markdown and the MCP tools keep the plain code block. Details: [What you get](../docs/documents.md#what-you-get).
+
+Long lines in a code block do not wrap: each line stays whole and the block scrolls sideways (trackpad or scrollbar), so a diff keeps its columns. **Wrap** in the block's top corner wraps the long lines of every code block on the page, which suits a narrow screen; press it again to go back. Your browser remembers the choice for every document. It changes only the screen, not the Markdown or a PDF export.
 
 ## Checklists
 

@@ -406,8 +406,56 @@ a {
   pointer-events: none;
   cursor: default;
 }
+/* Code keeps each line whole and scrolls sideways, unless the reader chose Wrap (code-wrap.ts). */
 :is(.ProseMirror, .doc-preview) pre {
+  white-space: pre;
+  overflow-x: auto;
+}
+/* Unwrapped, the code is as wide as its longest line, so a diff's line colours run the whole scrolled width. */
+:root:not(.code-wrap) :is(.ProseMirror, .doc-preview) pre:not(.mermaid-src) code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+.code-wrap :is(.ProseMirror, .doc-preview) pre {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* A Mermaid diagram's source wraps as before: it is edited beside its drawing, not read as a diff. */
+:is(.ProseMirror, .doc-preview) pre.mermaid-src {
+  white-space: pre-wrap;
+}
+/* Each code block's Wrap button, in its top right corner: a zero-height holder just before the block. */
+.code-tools {
+  position: relative;
+  height: 0;
+  z-index: 1;
+}
+.code-wrap-toggle {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  font: inherit;
+  font-size: 0.75rem;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.1rem 0.5rem;
+  cursor: pointer;
+  opacity: 0.85;
+}
+.code-wrap-toggle:is(:hover, :focus-visible) {
+  opacity: 1;
+  color: var(--text);
+}
+.code-wrap-toggle[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+.code-wrap-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .ProseMirror-hideselection *::selection {
   background: transparent;

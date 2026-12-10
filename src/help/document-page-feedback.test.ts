@@ -25,6 +25,13 @@ describe("document page help", () => {
     expect(top3(query)).toContain("document-diagrams");
   });
 
+  it.each(["wrap code", "code block long lines", "diff horizontal scroll"])(
+    "finds the documents article for %s",
+    (query) => {
+      expect(top3(query)).toContain("documents");
+    },
+  );
+
   it.each(["read only frontmatter"])("finds the read-only article for %s", (query) => {
     expect(top3(query)).toContain("read-only-documents");
   });

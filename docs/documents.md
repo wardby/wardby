@@ -57,6 +57,13 @@ directory.
   proposed change reads at a glance. A PDF export colours code the same way
   (in the light-mode colours); the Markdown and the MCP tools keep the plain
   code block.
+- Long lines in a code block (any fenced block but a diagram's source) do not
+  wrap: each line stays whole and the block scrolls sideways, so a diff's `+`
+  and `-` lines keep their columns and their colour runs the whole scrolled
+  width. **Wrap** in the block's top corner wraps the lines of every code block
+  on the page, in the editor, the reading view and History; press it again to
+  go back. The choice is kept in this browser for every document. It changes
+  only the screen: the Markdown and a PDF export are unaffected.
 - Checklists: a GitHub-style task list (`- [ ] to do`, `- [x] done`, nested
   items too) shows a checkbox per item. People who can edit tick a box with a
   click, or turn lines into a checklist with **☐ List** in the toolbar
