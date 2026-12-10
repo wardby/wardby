@@ -263,7 +263,10 @@ comments and coding agents see ordinary text.
   shape, or choose **Whole diagram**; Esc or **Cancel** stops. Other diagram
   types (sequence, Gantt, pie and the rest) go straight to a comment on the
   whole diagram. In full screen, people who can comment click a shape there, or
-  **Comment** in its toolbar for the whole diagram.
+  **Comment** in its toolbar for the whole diagram; the view stays open and the
+  comment box opens in it, under the shape (or the toolbar) and following the
+  drawing as it is zoomed or moved. Esc closes the comment box first, then full
+  screen.
 - The thread's anchor is an ordinary text anchor marked `"block": "diagram"`,
   so it follows the diagram through edits elsewhere like any comment. For the
   whole diagram the quote is the diagram's source; for one shape it is where

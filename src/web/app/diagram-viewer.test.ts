@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { MAX_SCALE, MIN_SCALE, fitView, openDiagramViewer, zoomAt } from "./diagram-viewer.js";
+import { MAX_SCALE, MIN_SCALE, fitView, openDiagramViewer, openViewer, zoomAt } from "./diagram-viewer.js";
 
 describe("fitView", () => {
   it("fits a large drawing inside the stage with a margin, centred", () => {
@@ -91,7 +91,7 @@ describe("openDiagramViewer", () => {
     close();
   });
 
-  it("outlines commented shapes; with pick, every shape is a labelled button that closes the view and picks it", () => {
+  it("outlines commented shapes; with pick, every shape is a labelled button that picks it and the view stays open", () => {
     const shapes = [
       { id: "A", label: "Write plan", x: 0, y: 0, w: 0.2, h: 0.5 },
       { id: "B", label: "", x: 0.5, y: 0, w: 0.2, h: 0.5 },
@@ -99,18 +99,21 @@ describe("openDiagramViewer", () => {
     const marks = new Map([["A", { threadId: "t1", active: true }]]);
     openDiagramViewer(SRC, null, "Diagram", { shapes, marks });
     let boxes = [...document.querySelectorAll<HTMLElement>(".dv-shape")];
-    // Without pick: only the commented shape, not a button.
+    // Without pick: boxes, not buttons, and only the commented one outlined.
     expect(boxes.map((b) => [b.tagName, b.dataset.node, b.className])).toEqual([
       ["DIV", "A", "dv-shape is-commented is-active"],
+      ["DIV", "B", "dv-shape"],
     ]);
     expect(boxes[0].style.left).toBe("0%");
     expect(boxes[0].style.width).toBe("20%");
     expect(document.querySelector(".dv-comment")).toBeNull();
 
     const picked: string[] = [];
+    const owner = document.createElement("div");
     openDiagramViewer(SRC, null, "Diagram", {
       shapes,
       marks,
+      owner,
       pick: (n) => picked.push(n),
       commentWhole: () => picked.push("whole"),
     });
@@ -120,16 +123,53 @@ describe("openDiagramViewer", () => {
       ["BUTTON", "Comment on “B”"],
     ]);
     boxes[1].click();
+    // A second click straight after (a press turned into a click, and the browser's own) picks once.
+    boxes[1].click();
     expect(picked).toEqual(["B"]);
-    expect(document.querySelector("dialog.diagram-viewer")).toBeNull();
-    openDiagramViewer(SRC, null, "Diagram", {
-      shapes,
-      marks,
-      pick: () => {},
-      commentWhole: () => picked.push("whole"),
-    });
+    expect(document.querySelector("dialog.diagram-viewer")).not.toBeNull();
     document.querySelector<HTMLButtonElement>(".dv-comment")!.click();
     expect(picked).toEqual(["B", "whole"]);
+    expect(document.querySelector("dialog.diagram-viewer")).not.toBeNull();
+
+    // The open view, for the comment popover: its card, its shape boxes, and marks that follow the threads.
+    const view = openViewer()!;
+    expect(view.owner).toBe(owner);
+    expect(view.shapeEl("B")).toBe(boxes[1]);
+    expect(view.shapeEl("Z")).toBeNull();
+    view.mark(new Map([["B", { threadId: "draft", active: true }]]));
+    expect(boxes.map((b) => b.className)).toEqual(["dv-shape", "dv-shape is-commented is-active"]);
+  });
+
+  it("leaves a popover opened in it its own keys, and puts it back on the page when it closes", () => {
+    const moved: string[] = [];
+    openDiagramViewer(SRC, null, "Diagram", { shapes: [], marks: new Map(), moved: () => moved.push("moved") });
+    const view = openViewer()!;
+    // A popover the page opened in the view (comments-ui.ts appends it to view.root).
+    const pop = document.createElement("div");
+    pop.className = "cpop";
+    const textarea = document.createElement("textarea");
+    pop.append(textarea);
+    view.root.append(pop);
+    textarea.focus();
+    const pageKeys: string[] = [];
+    const onPage = (e: KeyboardEvent) => pageKeys.push(e.key);
+    document.addEventListener("keydown", onPage);
+    // Typed in the popover: not zoom keys, and they reach the comments dialog's own handlers.
+    for (const key of ["+", "0", "ArrowLeft"])
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    expect(document.querySelector(".dv-zoom")!.textContent).toBe("100%");
+    // Escape with a popover open closes the popover (the comments dialog's Escape), not the view.
+    view.root.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    expect(pageKeys).toEqual(["+", "0", "ArrowLeft", "Escape"]);
+    expect(document.querySelector("dialog.diagram-viewer")).not.toBeNull();
+    document.removeEventListener("keydown", onPage);
+    // Closing the view keeps the popover, on the page, still focused, and asks for it to be placed again.
+    moved.length = 0;
+    document.querySelector<HTMLButtonElement>(".dv-close")!.click();
     expect(document.querySelector("dialog.diagram-viewer")).toBeNull();
+    expect(openViewer()).toBeNull();
+    expect(pop.parentElement).toBe(document.body);
+    expect(document.activeElement).toBe(textarea);
+    expect(moved).toEqual(["moved"]);
   });
 });
