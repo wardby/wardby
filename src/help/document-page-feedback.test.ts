@@ -15,12 +15,15 @@ const top3 = (query: string) =>
     .map((r) => r.page.id);
 
 describe("document page help", () => {
-  it.each(["diagram full screen", "zoom diagram", "comment on diagram", "diagram comments"])(
-    "finds the diagrams article for %s",
-    (query) => {
-      expect(top3(query)).toContain("document-diagrams");
-    },
-  );
+  it.each([
+    "diagram full screen",
+    "zoom diagram",
+    "comment on diagram",
+    "diagram comments",
+    "comment on a diagram shape",
+  ])("finds the diagrams article for %s", (query) => {
+    expect(top3(query)).toContain("document-diagrams");
+  });
 
   it.each(["wrap lines", "diff horizontal scroll", "compare versions"])("finds the edits article for %s", (query) => {
     expect(top3(query)).toContain("document-edits");

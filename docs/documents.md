@@ -215,17 +215,32 @@ comments and coding agents see ordinary text.
   again. Esc or **Close** returns to the page, with focus back on the button.
   It shows the same drawing as the card and animates nothing when the system
   asks for reduced motion.
-- **Comment** starts a thread on the whole diagram (a drawing has no words to
-  select). The thread's anchor is an ordinary text anchor whose quote is the
-  diagram's source, marked `"block": "diagram"`, so it follows the diagram
-  through edits elsewhere like any comment. If the diagram is deleted or its
-  source changes, the thread is marked outdated and still takes replies. The
-  card is outlined while it has an open thread; the Comments list names it
-  `Diagram "flowchart LR"` (its first line), and choosing the thread scrolls to
-  the diagram and marks it. Agents and `list_comment_threads` /
-  `get_comment_thread` see it as `on the diagram starting "flowchart LR"…`. A
-  diagram source over the 10,000-character quote limit cannot take a
-  whole-diagram comment: show its source and select lines instead.
+- **Comment** starts a thread on the diagram (a drawing has no words to
+  select). On a flowchart, state, class or ER diagram it first offers the
+  diagram's shapes: click one (or Tab to it and press Enter) to comment on that
+  shape, or choose **Whole diagram**; Esc or **Cancel** stops. Other diagram
+  types (sequence, Gantt, pie and the rest) go straight to a comment on the
+  whole diagram. In full screen, people who can comment click a shape there, or
+  **Comment** in its toolbar for the whole diagram.
+- The thread's anchor is an ordinary text anchor marked `"block": "diagram"`,
+  so it follows the diagram through edits elsewhere like any comment. For the
+  whole diagram the quote is the diagram's source; for one shape it is where
+  the source writes that shape (`B{Reviewed?}`), with `"node"` holding the
+  shape's id (`B`). If the diagram is deleted, or the quoted source changes
+  (the shape renamed or relabelled), the thread is marked outdated and still
+  takes replies. A diagram with an open thread on it is outlined; a shape with
+  one is outlined on the card and in full screen, and clicking it opens the
+  thread. The Comments list names them `Diagram "flowchart LR"` (its first
+  line) and `Diagram shape "B{Reviewed?}"`, and choosing a thread scrolls to
+  the diagram or shape and marks it. Agents and `list_comment_threads` /
+  `get_comment_thread` see `on the diagram starting "flowchart LR"…` and
+  `on the diagram shape "B{Reviewed?}" (id "B")`. A diagram source over the
+  10,000-character quote limit cannot take a whole-diagram comment: show its
+  source and select lines instead.
+- The shapes come from the diagram frame along with the drawing: each shape's
+  id, its label text and its box as fractions of the drawing. The page checks
+  every field and places plain boxes over the image; no part of the drawing
+  enters the page as markup.
 - A wide diagram shrinks to fit the column, to no less than 60% of its size,
   then scrolls sideways in its card. Colours follow the page's light or dark
   mode.

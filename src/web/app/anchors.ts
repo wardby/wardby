@@ -17,6 +17,8 @@ export interface TextAnchor {
   suffix: string;
   /** "diagram": the quote is a whole Mermaid diagram's source (src/core/documents/anchors.ts). */
   block?: "diagram";
+  /** With block "diagram": the one shape commented on, by its id in the source (the quote is where it is written). */
+  node?: string;
 }
 
 /** Characters of context stored on each side of a quote. */

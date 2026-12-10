@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { MAX_CONTEXT_CHARS, MAX_QUOTE_CHARS } from "./limits.js";
 
+/** The longest diagram shape id an anchor keeps (src/web/app/diagram-shapes.ts MAX_SHAPE_ID). */
+export const MAX_SHAPE_ID = 128;
+
 const schema = z.object({
   type: z.literal("text"),
   quote: z.string().min(1).max(MAX_QUOTE_CHARS),
@@ -12,6 +15,16 @@ const schema = z.object({
    * the hint only says how to show and name it.
    */
   block: z.literal("diagram").optional(),
+  /**
+   * With block "diagram": one shape of the diagram, by its id in the source (a flowchart node, a state, a class, an
+   * entity); the quote is where the source writes it (`B{Reviewed?}`). Without it the thread is on the whole diagram.
+   */
+  node: z
+    .string()
+    .min(1)
+    .max(MAX_SHAPE_ID)
+    .regex(/^[^\s<>"'`]+$/)
+    .optional(),
 });
 
 export type TextAnchor = z.infer<typeof schema>;
@@ -24,6 +37,7 @@ export function parseTextAnchor(value: unknown): TextAnchor {
 
 /** How agents and tools name an anchor: the quoted words, or the diagram by its first line. */
 export function textAnchorLabel(a: TextAnchor): string {
+  if (a.block === "diagram" && a.node) return `the diagram shape ${JSON.stringify(a.quote)} (id ${JSON.stringify(a.node)})`;
   if (a.block === "diagram") {
     const first = a.quote.split("\n")[0].trim();
     const more = a.quote.includes("\n") || first.length > 60;

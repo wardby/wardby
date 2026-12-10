@@ -9,7 +9,14 @@ import { anchorForRange, docText, rangeForAnchor, type TextAnchor } from "./anch
 import { liveComments, type Anchor, type ThreadView } from "./api.js";
 import { previewText, stackBadges } from "./comments.js";
 import { clear, h, placeAt } from "./dom.js";
-import { DIAGRAM_COMMENT_EVENT, diagramCardAt, type DiagramCommentDetail } from "./diagrams.js";
+import {
+  DIAGRAM_COMMENT_EVENT,
+  diagramCardAt,
+  diagramShapeEl,
+  markDiagramShapes,
+  type DiagramCommentDetail,
+  type ShapeMarks,
+} from "./diagrams.js";
 import { getHighlights, setHighlights, type Highlight } from "./editor.js";
 import { quoteClipped, type AnchorSurface, type DraftStart } from "./surface.js";
 
@@ -20,9 +27,13 @@ export const SELECT_WORDS = "Select some words to comment on (up to 10,000 chara
 export const DIAGRAM_TOO_LONG =
   "This diagram is too long to comment on as a whole. Show its source and select the lines to comment on.";
 
-/** A whole-diagram anchor's name in the threads panel and popover: the diagram's first line. */
-export function diagramLabel(quote: string, max?: number): string {
-  return `Diagram ${quoteClipped(quote.split("\n")[0], max)}`;
+/**
+ * A diagram anchor's name in the threads panel and popover: a whole diagram by its first line, one shape by how its
+ * source writes it ("B{Reviewed?}").
+ */
+export function diagramLabel(anchor: Pick<TextAnchor, "quote" | "node">, max?: number): string {
+  if (anchor.node) return `Diagram shape ${quoteClipped(anchor.quote, max)}`;
+  return `Diagram ${quoteClipped(anchor.quote.split("\n")[0], max)}`;
 }
 
 type Handlers = Parameters<AnchorSurface["connect"]>[0];
@@ -223,7 +234,7 @@ export class TextSurface implements AnchorSurface {
     this.threads = [];
   }
 
-  private rangeOf(id: string): { from: number; to: number } | null {
+  private rangeOf(id: string): Highlight | null {
     return getHighlights(this.editor).find((r) => r.id === id) ?? null;
   }
 
@@ -232,15 +243,34 @@ export class TextSurface implements AnchorSurface {
     return diagramCardAt(this.editor.state, r.from);
   }
 
-  /** The top of what a range marks on screen: the diagram's card, or the words. */
-  private topOf(r: { from: number }): number {
-    const card = this.cardOf(r);
-    return card ? card.getBoundingClientRect().top : this.editor.view.coordsAtPos(r.from).top;
+  /** A highlight's anchor: its thread's, or the draft's. */
+  private anchorOf(id: string): TextAnchor | null {
+    if (id === "draft") return this.lastDraft;
+    const a = this.threads.find((t) => t.id === id)?.anchor;
+    return a?.type === "text" ? a : null;
+  }
+
+  /** The shape box a highlight marks on a diagram card (a comment on one shape); null otherwise. */
+  private shapeOf(r: Highlight): HTMLElement | null {
+    const node = this.anchorOf(r.id)?.node;
+    const card = node ? this.cardOf(r) : null;
+    return card && node ? diagramShapeEl(card, node) : null;
+  }
+
+  /** The top of what a range marks on screen: its shape, the diagram's card, or the words. */
+  private topOf(r: Highlight): number {
+    const target = this.shapeOf(r) ?? this.cardOf(r);
+    return target ? target.getBoundingClientRect().top : this.editor.view.coordsAtPos(r.from).top;
   }
 
   point(id: string): { x: number; y: number } | null {
     const r = this.rangeOf(id);
     if (!r) return null;
+    const shape = this.shapeOf(r);
+    if (shape) {
+      const box = shape.getBoundingClientRect();
+      return { x: box.left, y: box.bottom + 8 };
+    }
     const card = this.cardOf(r);
     if (card) {
       // Below the card's header, over the drawing's left edge.
@@ -280,7 +310,7 @@ export class TextSurface implements AnchorSurface {
   label(thread: ThreadView | DraftStart, max?: number): string {
     const anchor = thread.anchor.type === "text" ? thread.anchor : null;
     const quote = "number" in thread ? (anchor?.quote ?? "") : thread.quote;
-    return anchor?.block === "diagram" ? diagramLabel(quote, max) : quoteClipped(quote, max);
+    return anchor?.block === "diagram" ? diagramLabel({ quote, node: anchor.node }, max) : quoteClipped(quote, max);
   }
 
   suspend(on: boolean): void {
@@ -300,7 +330,7 @@ export class TextSurface implements AnchorSurface {
       if (!made) return DIAGRAM_TOO_LONG;
       this.els.bubble.hidden = true;
       this.pendingDraft = made.range;
-      const anchor: TextAnchor = { ...made.anchor, block: "diagram" };
+      const anchor: TextAnchor = { ...made.anchor, block: "diagram", ...(ask.node ? { node: ask.node } : {}) };
       return { anchor, quote: anchor.quote };
     }
     const r = this.selectionRange();
@@ -362,16 +392,26 @@ export class TextSurface implements AnchorSurface {
   /** Diagram cards with a comment on the whole diagram: outlined, the active one (or the draft's) emphasised. */
   private markDiagrams(): void {
     const marked = new Map<HTMLElement, { id: string; active: boolean }>();
+    const shapes = new Map<HTMLElement, ShapeMarks>();
     if (!this.suspended) {
       for (const r of getHighlights(this.editor)) {
         const card = this.cardOf(r);
         if (!card) continue;
         const active = r.id === this.active || r.id === "draft";
+        const node = this.anchorOf(r.id)?.node;
+        if (node) {
+          // A comment on one shape marks that shape, not the whole card.
+          const m: ShapeMarks = shapes.get(card) ?? new Map<string, { threadId: string; active: boolean }>();
+          if (!m.get(node)?.active) m.set(node, { threadId: r.id, active });
+          shapes.set(card, m);
+          continue;
+        }
         const had = marked.get(card);
         if (!had || (active && !had.active)) marked.set(card, { id: r.id, active });
       }
     }
     for (const card of this.editor.view.dom.querySelectorAll<HTMLElement>(".mermaid-card")) {
+      markDiagramShapes(card, shapes.get(card) ?? (new Map() as ShapeMarks));
       const m = marked.get(card);
       card.classList.toggle("has-thread", !!m);
       card.classList.toggle("is-active-thread", !!m?.active);

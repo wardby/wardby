@@ -1955,7 +1955,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
     );
   });
 
-  it("says what a thread is on: the quoted words, or a whole diagram by its first line", async () => {
+  it("says what a thread is on: the quoted words, a whole diagram by its first line, or one shape", async () => {
     const call = await connect(owner);
     const md = "Intro.\n\n```mermaid\nflowchart LR\n  A --> B\n```\n";
     const doc = (await call("create_document", { title: "Diagram", markdown: md })).json;
@@ -1973,7 +1973,14 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       anchor: { type: "text", quote: "flowchart LR\nA --> B", prefix: "Intro.\n", suffix: "", block: "diagram" },
       body: "On the diagram",
     });
+    const shape = await createThread(db, cipher, {
+      documentId: doc.documentId,
+      viewer,
+      anchor: { type: "text", quote: "B", prefix: "A --> ", suffix: "", block: "diagram", node: "B" },
+      body: "On one shape",
+    });
     const listed = await call("list_comment_threads", { documentId: doc.documentId });
+    expect(listed.json.threadsText).toContain(`id=${shape.threadId} on the diagram shape "B" (id "B") anchor=`);
     expect(listed.json.threadsText).toContain(`id=${words.threadId} on the text "Intro." anchor=`);
     expect(listed.json.threadsText).toContain(`id=${diagram.threadId} on the diagram starting "flowchart LR"… anchor=`);
     const one = await call("get_comment_thread", { threadId: diagram.threadId });

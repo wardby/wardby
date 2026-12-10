@@ -2188,8 +2188,69 @@ button.bubble .icon {
 /* A diagram with a comment on it: outlined like highlighted words; the thread open (or being written) stronger. */
 .mermaid-card.has-thread {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
-  box-shadow: inset 4px 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
   cursor: pointer;
+}
+/* Picking a shape to comment on (diagrams.ts): a line under the header, every shape outlined and focusable. */
+.mermaid-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.5rem 0.75rem 0;
+  padding: 0.35rem 0.6rem;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  font-size: 0.85rem;
+}
+.mermaid-pick[hidden] {
+  display: none;
+}
+.mermaid-pick button {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.1rem 0.55rem;
+  cursor: pointer;
+}
+.mermaid-pic {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+.mermaid-shapes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.mermaid-shape {
+  position: absolute;
+  border-radius: 6px;
+  pointer-events: none;
+}
+/* A shape with an open thread: outlined and tinted; clicking it opens the thread. */
+.mermaid-shape.is-commented {
+  pointer-events: auto;
+  cursor: pointer;
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: 2px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.mermaid-shape.is-active {
+  outline: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.mermaid-card.is-picking .mermaid-shape {
+  pointer-events: auto;
+  cursor: pointer;
+  outline: 1px dashed color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: 2px;
+}
+.mermaid-card.is-picking .mermaid-shape:is(:hover, :focus-visible) {
+  outline: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
 }
 .mermaid-card.is-active-thread {
   outline: 2px solid var(--accent);
@@ -2470,16 +2531,46 @@ pre.mermaid-src:not(.is-shown) {
 .dv-stage.is-dragging {
   cursor: grabbing;
 }
-.dv-img {
+.dv-layer {
   position: absolute;
   top: 0;
   left: 0;
-  max-width: none;
   transform-origin: 0 0;
+}
+.dv-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
   pointer-events: none;
 }
+/* Shapes in full screen: commented ones outlined; when comments can start, every shape is a button. */
+.dv-shape {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  pointer-events: none;
+}
+.dv-shape.is-commented {
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: 2px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.dv-shape.is-active {
+  outline: 3px solid var(--accent);
+}
+.dv-stage.can-pick .dv-shape {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.dv-stage.can-pick .dv-shape:is(:hover, :focus-visible) {
+  outline: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
 @media (prefers-reduced-motion: no-preference) {
-  .dv-stage:not(.is-dragging) .dv-img {
+  .dv-stage:not(.is-dragging) .dv-layer {
     transition: transform 120ms ease-out;
   }
 }

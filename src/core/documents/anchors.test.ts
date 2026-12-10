@@ -85,4 +85,29 @@ describe("text anchors", () => {
     const gone = `# Plan\n\nIntro.\n\nEnd.\n`;
     expect(markdownFormat.outdated({ format: "markdown", markdown: gone }, threads)).toEqual(["t1"]);
   });
+
+  it("names one shape of a diagram by how its source writes it, and checks the shape id", () => {
+    const shape = parseTextAnchor({
+      type: "text",
+      quote: "B{Reviewed?}",
+      prefix: "A[Write plan] --> ",
+      suffix: "",
+      block: "diagram",
+      node: "B",
+    });
+    expect(shape.node).toBe("B");
+    expect(textAnchorLabel(shape)).toBe('the diagram shape "B{Reviewed?}" (id "B")');
+    for (const node of ["", "a b", 'B"', "<x>", "x".repeat(129)]) {
+      expect(() => parseTextAnchor({ ...shape, node }), node).toThrow("comment_anchor_invalid");
+    }
+  });
+
+  it("redacts a shape id like the rest, falling back to the whole diagram when the id cannot stay one", () => {
+    const shape = parseTextAnchor({ type: "text", quote: "S{x}", prefix: "", suffix: "", block: "diagram", node: "S" });
+    expect((markdownFormat.redactAnchor(shape, []) as typeof shape).node).toBe("S");
+    const secret = { ...shape, node: "sk-SECRET" };
+    const r = markdownFormat.redactAnchor(secret, ["sk-SECRET"]) as typeof shape;
+    expect(JSON.stringify(r)).not.toContain("sk-SECRET");
+    expect(r.block).toBe("diagram");
+  });
 });

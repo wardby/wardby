@@ -70,7 +70,7 @@ describe("openDiagramViewer", () => {
     const readout = dialog.querySelector(".dv-zoom")!;
     dialog.querySelector<HTMLButtonElement>(".dv-in")!.click();
     expect(readout.textContent).toBe("125%");
-    expect(img.style.transform).toContain("scale(1.25)");
+    expect(dialog.querySelector<HTMLElement>(".dv-layer")!.style.transform).toContain("scale(1.25)");
     dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "-", bubbles: true }));
     expect(readout.textContent).toBe("100%");
     // Escape never reaches the page's own handlers.
@@ -89,5 +89,47 @@ describe("openDiagramViewer", () => {
     document.querySelector<HTMLButtonElement>(".dv-close")!.click();
     expect(document.querySelector("dialog.diagram-viewer")).toBeNull();
     close();
+  });
+
+  it("outlines commented shapes; with pick, every shape is a labelled button that closes the view and picks it", () => {
+    const shapes = [
+      { id: "A", label: "Write plan", x: 0, y: 0, w: 0.2, h: 0.5 },
+      { id: "B", label: "", x: 0.5, y: 0, w: 0.2, h: 0.5 },
+    ];
+    const marks = new Map([["A", { threadId: "t1", active: true }]]);
+    openDiagramViewer(SRC, null, "Diagram", { shapes, marks });
+    let boxes = [...document.querySelectorAll<HTMLElement>(".dv-shape")];
+    // Without pick: only the commented shape, not a button.
+    expect(boxes.map((b) => [b.tagName, b.dataset.node, b.className])).toEqual([
+      ["DIV", "A", "dv-shape is-commented is-active"],
+    ]);
+    expect(boxes[0].style.left).toBe("0%");
+    expect(boxes[0].style.width).toBe("20%");
+    expect(document.querySelector(".dv-comment")).toBeNull();
+
+    const picked: string[] = [];
+    openDiagramViewer(SRC, null, "Diagram", {
+      shapes,
+      marks,
+      pick: (n) => picked.push(n),
+      commentWhole: () => picked.push("whole"),
+    });
+    boxes = [...document.querySelectorAll<HTMLElement>(".dv-shape")];
+    expect(boxes.map((b) => [b.tagName, b.getAttribute("aria-label")])).toEqual([
+      ["BUTTON", "Comment on “Write plan”"],
+      ["BUTTON", "Comment on “B”"],
+    ]);
+    boxes[1].click();
+    expect(picked).toEqual(["B"]);
+    expect(document.querySelector("dialog.diagram-viewer")).toBeNull();
+    openDiagramViewer(SRC, null, "Diagram", {
+      shapes,
+      marks,
+      pick: () => {},
+      commentWhole: () => picked.push("whole"),
+    });
+    document.querySelector<HTMLButtonElement>(".dv-comment")!.click();
+    expect(picked).toEqual(["B", "whole"]);
+    expect(document.querySelector("dialog.diagram-viewer")).toBeNull();
   });
 });

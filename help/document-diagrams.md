@@ -25,6 +25,9 @@ tags:
     pan,
     comment on diagram,
     diagram comments,
+    comment on a shape,
+    diagram node,
+    pick shape,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -82,22 +85,36 @@ has drawn.
 
 ## Comment on a diagram
 
-A drawing has no words to select, so each card has a **Comment** button that
-starts a thread on the **whole diagram** (anyone who can comment sees it). The
-card is outlined while it has an open thread; the Comments list names the
-thread `Diagram "flowchart LR"` by the diagram's first line, and choosing it
-scrolls to the diagram and marks it.
+A drawing has no words to select, so each card has a **Comment** button (anyone
+who can comment sees it).
+
+- **On one shape:** on a flowchart, state, class or ER diagram, **Comment**
+  outlines the diagram's shapes. Click the one you mean (or Tab to it and
+  press Enter). In full screen, click a shape directly.
+- **On the whole diagram:** choose **Whole diagram** instead (or **Comment** in
+  the full-screen toolbar). Diagrams without shapes to pick, such as sequence
+  diagrams, Gantt and pie charts, go straight to a comment on the whole
+  diagram.
+- Esc or **Cancel** stops picking.
+
+A shape with an open thread is outlined on the card and in full screen;
+clicking it opens the thread. A whole diagram with an open thread is outlined
+as a card. The Comments list names threads `Diagram "flowchart LR"` (the whole
+diagram, by its first line) or `Diagram shape "B{Reviewed?}"` (one shape, as
+the source writes it), and choosing one scrolls to it and marks it.
 
 - The thread follows the diagram through edits elsewhere in the document. If
-  the diagram is deleted or its source changes, the thread is marked
-  **outdated**, like a comment whose words changed, and still takes replies.
-- To comment on one part of a diagram's source, show the source and select
-  those lines instead. A diagram over 10,000 characters of source can only be
-  commented on that way.
-- Agents, `list_comment_threads` and `get_comment_thread` see the thread as
-  `on the diagram starting "flowchart LR"…`; its anchor quotes the diagram's
-  source and has `"block": "diagram"`. See
-  [Comment threads and agents](comment-threads-and-agents.md).
+  the diagram is deleted, or the shape's source changes (renamed or
+  relabelled), the thread is marked **outdated**, like a comment whose words
+  changed, and still takes replies.
+- To comment on other parts of a diagram's source (an arrow, a style line),
+  show the source and select those lines. A diagram over 10,000 characters of
+  source can only be commented on that way.
+- Agents, `list_comment_threads` and `get_comment_thread` see
+  `on the diagram starting "flowchart LR"…` or
+  `on the diagram shape "B{Reviewed?}" (id "B")`. The anchor has
+  `"block": "diagram"`, quotes the source, and for one shape has `"node"`: the
+  shape's id. See [Comment threads and agents](comment-threads-and-agents.md).
 
 ## When the source has an error
 

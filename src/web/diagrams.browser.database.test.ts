@@ -143,7 +143,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       });
 
       const readout = (page: Page) => page.locator(".diagram-viewer .dv-zoom").textContent();
-      const transform = (page: Page) => page.locator(".diagram-viewer .dv-img").evaluate((i) => i.style.transform);
+      const transform = (page: Page) =>
+        page
+          .locator(".diagram-viewer .dv-layer")
+          .evaluate((i) => (i as unknown as { style: { transform: string } }).style.transform);
       const focused = (page: Page) => page.evaluate<string>('document.activeElement?.className ?? ""');
 
       /** Opens the first diagram full screen, zooms (buttons, wheel, pinch), drags, resets and closes with Escape. */
@@ -275,6 +278,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await browser?.close();
       });
 
+      const focused = (page: Page) => page.evaluate<string>('document.activeElement?.className ?? ""');
       const filler = Array.from({ length: 30 }, (_, i) => `Paragraph ${i + 1} before the diagram.`).join("\n\n");
       const withDiagram = (intro: string) =>
         `# Plan\n\n${intro}\n\n${filler}\n\n\`\`\`mermaid\n${FLOW}\n\`\`\`\n\nEnd.\n`;
@@ -298,6 +302,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await expect.poll(() => comment.isVisible()).toBe(true);
         // From the keyboard.
         await comment.focus();
+        await page.keyboard.press("Enter");
+        // A flowchart has shapes to pick: Comment asks which, with Whole diagram focused.
+        await expect.poll(() => card.locator(".mermaid-pick").isVisible()).toBe(true);
+        expect(await focused(page)).toBe("mermaid-pick-whole");
         await page.keyboard.press("Enter");
         await expect.poll(() => page.locator(".cpop .quote").textContent()).toContain("Diagram “flowchart LR”");
         await expect.poll(() => card.getAttribute("class")).toContain("is-active-thread");
@@ -361,6 +369,130 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         expect(seen.errors).toEqual([]);
         await context.close();
       }, 90_000);
+
+      it("Comment, then a shape: a thread on that shape, outlined on the card and in full screen", async () => {
+        const d = await server.design({
+          title: "Shapes",
+          kind: "document",
+          markdown: withDiagram("Intro."),
+          access: "comment",
+        });
+        const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        await context.addCookies([d.cookie]);
+        const page = await context.newPage();
+        const seen = watch(page, server.origin);
+        await page.goto(`${server.origin}/d/${d.documentId}`);
+        await drawn(page, 1);
+        const card = page.locator(".mermaid-card");
+        await card.scrollIntoViewIfNeeded();
+        await card.getByRole("button", { name: "Comment", exact: true }).click();
+        // Every drawn shape is offered, by its label, and sits over its drawing.
+        const shapes = card.getByRole("button", { name: /^Comment on “/ });
+        await expect.poll(() => shapes.count()).toBe(3);
+        expect(await shapes.evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")))).toEqual([
+          "Comment on “Write plan”",
+          "Comment on “Reviewed?”",
+          "Comment on “Ship”",
+        ]);
+        const img = (await card.locator("img").boundingBox())!;
+        const b = (await card.locator('.mermaid-shape[data-node="B"]').boundingBox())!;
+        expect(b.x).toBeGreaterThan(img.x);
+        expect(b.x + b.width).toBeLessThan(img.x + img.width);
+        // Esc leaves picking, back on Comment.
+        await page.keyboard.press("Escape");
+        await expect.poll(() => card.locator(".mermaid-pick").isVisible()).toBe(false);
+        expect(await focused(page)).toBe("mermaid-comment");
+        // Pick "Reviewed?" from the keyboard.
+        await page.keyboard.press("Enter");
+        // Whole diagram, then Cancel, then the shapes in order.
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Tab");
+        expect(await page.evaluate<string | null>('document.activeElement?.getAttribute("aria-label")')).toBe(
+          "Comment on “Reviewed?”",
+        );
+        await page.keyboard.press("Enter");
+        await expect.poll(() => page.locator(".cpop .quote").textContent()).toContain("Diagram shape “B{Reviewed?}”");
+        await page.locator(".cpop textarea").fill("Who reviews?");
+        await page.locator(".cpop textarea").press(SUBMIT);
+        await expect
+          .poll(() => server.db.commentThread.count({ where: { documentId: d.documentId } }), { timeout: 15_000 })
+          .toBe(1);
+        const thread = (await server.db.commentThread.findFirst({ where: { documentId: d.documentId } }))!;
+        expect(thread.anchor).toMatchObject({ type: "text", block: "diagram", node: "B", quote: "B{Reviewed?}" });
+        // The shape is outlined, not the whole card; the list names the shape.
+        const shapeBox = card.locator('.mermaid-shape[data-node="B"]');
+        await expect.poll(() => shapeBox.getAttribute("class")).toContain("is-commented");
+        expect(await card.getAttribute("class")).not.toContain("has-thread");
+        await page.keyboard.press("Escape");
+        await expect
+          .poll(() => page.locator(".tp-row").first().textContent())
+          .toContain("Diagram shape “B{Reviewed?}”");
+        // Clicking the outlined shape opens its thread.
+        await shapeBox.click();
+        await expect.poll(() => page.locator(".cpop").count()).toBe(1);
+        await expect.poll(() => shapeBox.getAttribute("class")).toContain("is-active");
+        await page.keyboard.press("Escape");
+        await expect.poll(() => page.locator(".cpop").count()).toBe(0);
+
+        // Full screen: the commented shape is outlined there too; picking another shape starts a comment on it.
+        await card.getByRole("button", { name: "Full screen" }).click();
+        const dialog = page.locator(".diagram-viewer");
+        await expect.poll(() => dialog.count()).toBe(1);
+        await expect
+          .poll(() => dialog.locator('.dv-shape[data-node="B"]').getAttribute("class"))
+          .toContain("is-commented");
+        await dialog.getByRole("button", { name: "Comment on “Ship”" }).click();
+        await expect.poll(() => dialog.count()).toBe(0);
+        await expect.poll(() => page.locator(".cpop .quote").textContent()).toContain("Diagram shape “C[Ship]”");
+        await page.locator(".cpop textarea").fill("Ship to whom?");
+        await page.locator(".cpop textarea").press(SUBMIT);
+        await expect
+          .poll(() => server.db.commentThread.count({ where: { documentId: d.documentId } }), { timeout: 15_000 })
+          .toBe(2);
+
+        // An edit elsewhere keeps the shape's thread; rewriting the shape outdates it.
+        await publishVersion(server.db, TEST_CIPHER, {
+          documentId: d.documentId,
+          markdown: withDiagram("A rewritten intro."),
+          via: "mcp",
+        });
+        await expect
+          .poll(() => page.locator(".editor").textContent(), { timeout: 15_000 })
+          .toContain("A rewritten intro.");
+        expect((await server.db.commentThread.findUnique({ where: { id: thread.id } }))?.status).toBe("open");
+        await publishVersion(server.db, TEST_CIPHER, {
+          documentId: d.documentId,
+          markdown: withDiagram("A rewritten intro.").replace("B{Reviewed?}", "B{Approved?}"),
+          via: "mcp",
+        });
+        await expect
+          .poll(async () => (await server.db.commentThread.findUnique({ where: { id: thread.id } }))?.status, {
+            timeout: 15_000,
+          })
+          .toBe("outdated");
+        expect(seen.violations).toEqual([]);
+        expect(seen.errors).toEqual([]);
+        await context.close();
+      }, 90_000);
+
+      it("a diagram with no shapes to pick (a sequence diagram) comments on the whole diagram at once", async () => {
+        const d = await server.design({
+          title: "Seq",
+          kind: "document",
+          markdown: doc("sequenceDiagram\n  Alice->>Bob: hi"),
+          access: "comment",
+        });
+        const context = await browser.newContext();
+        await context.addCookies([d.cookie]);
+        const page = await context.newPage();
+        await page.goto(`${server.origin}/d/${d.documentId}`);
+        await drawn(page, 1);
+        await page.locator(".mermaid-card").getByRole("button", { name: "Comment", exact: true }).click();
+        await expect.poll(() => page.locator(".cpop .quote").textContent()).toContain("Diagram “sequenceDiagram”");
+        expect(await page.locator(".mermaid-pick").isVisible()).toBe(false);
+        await context.close();
+      }, 60_000);
 
       it("is not offered to a reader who cannot comment, nor in an older version", async () => {
         const d = await server.design({
