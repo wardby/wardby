@@ -10,6 +10,7 @@
 import type { Editor } from "@tiptap/core";
 import { errorMessage, ApiError, type Api } from "./api.js";
 import { append, clear, h } from "./dom.js";
+import { diffWrapToggle, applyDiffWrap } from "./diff-wrap.js";
 import { createVersionViewer } from "./editor.js";
 import { ago, describeRow, groupVersions, parseMarkdown, plainOf, type EditRow, type VersionItem } from "./history.js";
 
@@ -248,7 +249,14 @@ export class EditsTray {
     }
     if (seq !== this.seq) return;
     this.close();
-    const el = h("div", { class: "editor version-view" });
+    // A region of its own that takes focus, so the keyboard can scroll it sideways when lines do not wrap.
+    const el = h("div", {
+      class: "editor version-view",
+      role: "region",
+      tabIndex: 0,
+      aria: { label: `Version ${row.last}` },
+    });
+    applyDiffWrap(el);
     this.host.page.append(el);
     for (const x of this.host.live) x.hidden = true;
     const editor = createVersionViewer(el, markdown, before === null ? null : plainOf(parseMarkdown(before)));
@@ -319,6 +327,7 @@ export class EditsTray {
           v.since === null ? " — the first version" : ` — changes since v${v.since}`,
         ),
         h("span", { class: "vb-key" }, h("span", { class: "diff-ins" }, "added"), " ", h("del", {}, "removed")),
+        diffWrapToggle(v.el),
         canRestore
           ? h(
               "button",
