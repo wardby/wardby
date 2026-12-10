@@ -28,6 +28,7 @@ tags:
     comment on a shape,
     diagram node,
     pick shape,
+    comment in full screen,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -96,6 +97,11 @@ who can comment sees it).
   diagrams, Gantt and pie charts, go straight to a comment on the whole
   diagram.
 - Esc or **Cancel** stops picking.
+- **In full screen** you stay in full screen: the comment box opens there,
+  under the shape you clicked (or under the toolbar for the whole diagram), and
+  follows the drawing as you zoom or move it. Esc closes the comment box first,
+  then full screen. Clicking elsewhere in the view closes an unposted comment,
+  as it does on the page.
 
 A shape with an open thread is outlined on the card and in full screen;
 clicking it opens the thread. A whole diagram with an open thread is outlined

@@ -29,6 +29,11 @@ export interface AnchorSurface {
   /** Viewport point to open a popover at, for a thread id or "draft"; null when its mark is not shown. */
   point(id: string): { x: number; y: number } | null;
   /**
+   * Where the popover goes (optional): a modal the surface has open (a diagram full screen), since the page behind
+   * one is inert; null, or no method, for the page itself.
+   */
+  popHost?(): HTMLElement | null;
+  /**
    * Whether an open thread's anchor is found (the panel marks the rest "outdated"). Cheap: the panel
    * asks it for every row, so it must not measure layout.
    */
