@@ -22,7 +22,7 @@ const safeHref = (href: string | null): string | null => (href !== null && href.
 /**
  * The trail: every crumb but the last is a link (or plain text without an href); the last is the page's own title
  * element and version badge, which the page keeps updating. The middle crumbs (between the first and the last) fold
- * into a "…" button at phone width (styles.css), which expands them.
+ * into a "…" button at phone width (styles.css), which expands them. A crumb cut short shows its label on hover.
  */
 export function renderCrumbs(
   crumbs: readonly CrumbView[],
@@ -51,8 +51,8 @@ export function renderCrumbs(
     const isMiddle = i > 0 && i < trail.length - 1;
     const href = safeHref(c.href);
     const el = href
-      ? h("a", { class: "crumb muted", attrs: { href } }, c.label)
-      : h("span", { class: "crumb muted" }, c.label);
+      ? h("a", { class: "crumb muted", attrs: { href, title: c.label } }, c.label)
+      : h("span", { class: "crumb muted", attrs: { title: c.label } }, c.label);
     if (isMiddle) el.classList.add("crumb-mid");
     if (i === 1 && fold) {
       const foldSep = sep();

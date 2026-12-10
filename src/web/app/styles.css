@@ -145,12 +145,28 @@ a {
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
+/* The trail gives way to the bar's other items: its crumbs and title shrink, cut short with "…", and nothing of it
+   is drawn under them. */
 .crumbs {
   display: flex;
   gap: 0.4rem;
   align-items: baseline;
   margin-right: auto;
   min-width: 0;
+  overflow: hidden;
+}
+.crumbs > * {
+  min-width: 0;
+}
+.crumbs > .crumb-sep,
+.crumbs > .crumb-fold,
+.crumbs > .badge {
+  flex: none;
+}
+.crumbs > .crumb {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .crumbs .title {
   font-size: 1.05rem;
