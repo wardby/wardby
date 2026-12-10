@@ -3,20 +3,7 @@ id: document-edits
 title: Document edits - version history, inline changes and restore
 summary: The History tab lists a document's versions with who made them and how, shows each version's changes inline, and restores an earlier version as a new one; list_document_versions and restore_document_version do the same over MCP.
 audience: operator
-tags:
-  [
-    documents,
-    edits,
-    versions,
-    history,
-    diff,
-    compare versions,
-    wrap lines,
-    horizontal scroll,
-    restore,
-    list_document_versions,
-    restore_document_version,
-  ]
+tags: [documents, edits, versions, history, diff, restore, list_document_versions, restore_document_version]
 appliesTo: ">=0.10.0"
 ---
 
@@ -32,10 +19,6 @@ The side panel of a document page has **Comments**, **Review** and **History** t
 - Versions published over MCP are marked "(MCP)"; restores read "Restored v<N> · Name"; a reopen for review reads "Reopened for review from v<N> · Name" (a copy of the approved v<N>). These always have their own row.
 
 Click a row to see that version read-only, with its changes against the version before the row: added text highlighted, removed text struck through where it was. Changes are compared word by word on the text, so a new heading or list item shows as added text, and formatting-only changes are not marked. **Back to latest** or Esc returns to the editor (on the latest version itself the bar says "(latest)" and the button is **Done**). New versions keep arriving in the list while you look.
-
-### Long lines: wrap or scroll
-
-Long lines do not wrap in a version view: each paragraph stays on one line and the view scrolls sideways, so a change keeps its place instead of the paragraph reflowing around it. Scroll with a trackpad or the scrollbar, or click the version (or Tab to it) and use the arrow keys. **Wrap lines** in the version bar wraps the text to the page width again, which suits long prose on a narrow screen; press it again to go back. The choice is kept in this browser for every document.
 
 ## Restore
 

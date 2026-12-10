@@ -37,7 +37,8 @@ export function parseTextAnchor(value: unknown): TextAnchor {
 
 /** How agents and tools name an anchor: the quoted words, or the diagram by its first line. */
 export function textAnchorLabel(a: TextAnchor): string {
-  if (a.block === "diagram" && a.node) return `the diagram shape ${JSON.stringify(a.quote)} (id ${JSON.stringify(a.node)})`;
+  if (a.block === "diagram" && a.node)
+    return `the diagram shape ${JSON.stringify(a.quote)} (id ${JSON.stringify(a.node)})`;
   if (a.block === "diagram") {
     const first = a.quote.split("\n")[0].trim();
     const more = a.quote.includes("\n") || first.length > 60;

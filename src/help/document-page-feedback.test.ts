@@ -25,10 +25,6 @@ describe("document page help", () => {
     expect(top3(query)).toContain("document-diagrams");
   });
 
-  it.each(["wrap lines", "diff horizontal scroll", "compare versions"])("finds the edits article for %s", (query) => {
-    expect(top3(query)).toContain("document-edits");
-  });
-
   it.each(["read only frontmatter"])("finds the read-only article for %s", (query) => {
     expect(top3(query)).toContain("read-only-documents");
   });

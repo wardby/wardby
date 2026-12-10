@@ -1080,23 +1080,6 @@ img.ProseMirror-separator {
   flex-basis: 100%;
   padding: 0;
 }
-/* Wrap lines off (diff-wrap.ts, the default): each line stays whole and the version view scrolls sideways. */
-.version-view.nowrap {
-  overflow-x: auto;
-}
-.version-view.nowrap :is(.ProseMirror, .ProseMirror pre) {
-  white-space: pre;
-  word-wrap: normal;
-  overflow-wrap: normal;
-}
-.version-view:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 4px;
-}
-.vbar .diff-wrap[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
-  border-color: var(--accent);
-}
 .diff-ins {
   background: var(--ins-bg);
   border-bottom: 2px solid var(--ok);

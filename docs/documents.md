@@ -688,11 +688,7 @@ version before the row: added text highlighted, removed text struck through
 where it was. Changes are compared word by word on the document's text, so a
 new heading or list item shows as added text and formatting-only changes are
 not marked. Comment highlights are hidden while you look at an earlier
-version; **Back to latest** (or Esc) returns to the editor. Long lines do not
-wrap in a version view: each paragraph stays on one line and the view scrolls
-sideways (click it or Tab to it, then use the arrow keys), so a change keeps
-its place on the line. **Wrap lines** in the version bar wraps them to the page
-again; the choice is kept in this browser for every document. On the latest
+version; **Back to latest** (or Esc) returns to the editor. On the latest
 version itself the bar reads "Viewing vN (latest)" and the button is **Done**.
 New versions keep arriving in the list while you look.
 
