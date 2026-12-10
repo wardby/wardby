@@ -294,6 +294,31 @@ export function loadSlackConfig(env: NodeJS.ProcessEnv = process.env): SlackConf
   return { botToken: token, apiBaseUrl, customize: customizeRaw === "true" };
 }
 
+export interface SlackSignInConfig {
+  clientId: string;
+  clientSecret: string;
+}
+
+/**
+ * Sign in with Slack (OpenID Connect), which people use to connect their own Slack account for mention messages
+ * (docs/slack-notifications.md). Null when neither variable is set. Both are needed, and only with
+ * WARDBY_SLACK_BOT_TOKEN: the direct messages are sent by the bot.
+ */
+export function loadSlackSignInConfig(env: NodeJS.ProcessEnv = process.env): SlackSignInConfig | null {
+  const clientId = env.WARDBY_SLACK_CLIENT_ID?.trim();
+  const clientSecret = env.WARDBY_SLACK_CLIENT_SECRET?.trim();
+  if (!clientId && !clientSecret) return null;
+  if (!clientId || !clientSecret) {
+    throw new Error("WARDBY_SLACK_CLIENT_ID and WARDBY_SLACK_CLIENT_SECRET must be set together.");
+  }
+  if (!env.WARDBY_SLACK_BOT_TOKEN?.trim()) {
+    throw new Error("WARDBY_SLACK_CLIENT_ID/WARDBY_SLACK_CLIENT_SECRET need WARDBY_SLACK_BOT_TOKEN.");
+  }
+  if (!/^[0-9]+\.[0-9]+$/.test(clientId))
+    throw new Error("WARDBY_SLACK_CLIENT_ID must be a Slack app client ID (digits.digits).");
+  return { clientId, clientSecret };
+}
+
 export interface ContainerExecutorConfig {
   workerImage?: string;
   claudeWorkerImage?: string;

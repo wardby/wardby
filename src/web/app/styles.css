@@ -181,13 +181,105 @@ a {
   padding: 0.05rem 0.5rem;
   color: var(--muted);
 }
-.save,
-.who-am-i {
+.save {
   font-size: 0.82rem;
   color: var(--muted);
   display: flex;
   align-items: center;
   gap: 0.4rem;
+}
+/* The shared menu (overflow-menu.ts): a row's "⋯" on the work page, and the account menu on every page. */
+.w-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  min-width: 11rem;
+  display: flex;
+  flex-direction: column;
+  padding: 0.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+}
+.w-menu[hidden] {
+  display: none;
+}
+button.w-menu-item {
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 0.35rem 0.6rem;
+  font: inherit;
+  font-size: 0.85rem;
+  min-height: 28px;
+  white-space: nowrap;
+}
+button.w-menu-item:hover,
+button.w-menu-item:focus-visible {
+  background: var(--bg);
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+button.w-menu-item.danger {
+  color: var(--bad);
+}
+
+.w-menu-header {
+  padding: 0.35rem 0.6rem 0.45rem;
+  margin-bottom: 0.2rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+/* The account menu (account-menu.ts): a round initials button at the top bar's right end, never squeezed. */
+.topbar .account {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.topbar .account .w-overflow {
+  margin-left: 0;
+}
+.account .w-overflow {
+  position: relative;
+  display: inline-flex;
+}
+button.account-button {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+button.account-button:hover,
+button.account-button[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+/* An on/off item (the account menu's Slack message setting): a tick when on, the same room when off. */
+button.w-menu-item[role="menuitemcheckbox"]::before {
+  content: "";
+  display: inline-block;
+  width: 1.1em;
+}
+button.w-menu-item[role="menuitemcheckbox"][aria-checked="true"]::before {
+  content: "✓";
+}
+.w-menu-header-line + .w-menu-header-line {
+  margin-top: 0.15rem;
 }
 /* The save state keeps one width ("Saved", "Saving…", "Unsaved changes" alike), so the top bar never shifts as it
    changes; a longer read-only note is cut with an ellipsis (full text on hover). An error with Reload may grow. */

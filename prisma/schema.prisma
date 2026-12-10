@@ -1604,6 +1604,8 @@ model Principal {
   hostIdentities           HostIdentity[]
   hostIdentityLinkRequests HostIdentityLinkRequest[]
   oauthLinkRequests        OAuthLinkRequest[]
+  personalNotifySettings   PersonalNotificationSetting[]
+  personalNotifications    PersonalNotification[]
   grants                   ResourceGrant[]
   /// Set when this principal is a team's backing principal (subject "team:<id>").
   team                     Team?
@@ -2179,12 +2181,15 @@ model HostEventDelivery {
 /// linked through the host's user-authorization flow (link_host_account).
 /// Only the numeric user id and login are stored, never a user token. A host
 /// user belongs to at most one principal.
+/// A wardby principal's linked account on another service, linked by the person themselves: a code host
+/// ("github", link_host_account) or a personal-notification provider ("slack", Sign in with Slack from the account
+/// menu). Validated in code.
 model HostIdentity {
   principalId String
   principal   Principal @relation(fields: [principalId], references: [id], onDelete: Cascade)
-  /// "github" today; validated in code.
+  /// "github" | "slack"; validated in code.
   provider    String
-  /// The host's numeric user id, as text.
+  /// The service's user id, as text (GitHub's numeric id, Slack's U… id).
   hostUserId  String
   /// Last known login; refreshed when the host reports a rename.
   login       String
@@ -2621,6 +2626,44 @@ model NotificationChannel {
   @@unique([provider, channelId, agentId])
   @@index([issueProvider, projectKey])
   @@index([agentId])
+}
+
+/// A person's choice for one personal-notification provider ("slack" today; validated in code). No row: the
+/// defaults (mention messages on).
+model PersonalNotificationSetting {
+  principalId String
+  principal   Principal @relation(fields: [principalId], references: [id], onDelete: Cascade)
+  provider    String
+  /// Send a message when someone @-mentions this person in a document comment.
+  mentions    Boolean   @default(true)
+  updatedAt   DateTime  @updatedAt
+
+  @@id([principalId, provider])
+}
+
+/// One message to one person over a personal-notification provider (a Slack direct message today): the outbox row
+/// the notification dispatcher works. Written only for a person with a linked account and the event turned on.
+model PersonalNotification {
+  id            String    @id @default(cuid())
+  /// "mention" today.
+  kind          String
+  /// Idempotency key: once per comment, person and provider.
+  dedupeKey     String    @unique
+  principalId   String
+  principal     Principal @relation(fields: [principalId], references: [id], onDelete: Cascade)
+  provider      String
+  /// Template inputs only: names, the document's id and title, and a redacted, capped excerpt. Never secrets.
+  payload       Json
+  /// "pending" | "delivered" | "failed"
+  state         String    @default("pending")
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now())
+  lastError     String?
+  deliveredAt   DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([state, nextAttemptAt])
+  @@index([principalId])
 }
 
 /// One workflow fact (a card picked up, a PR opened, ...). Written only when

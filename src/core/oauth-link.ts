@@ -138,8 +138,8 @@ export type OAuthCallbackOutcome =
   | { kind: "confirm"; code: string; signedInAs?: string; target: string; tool: string; subject: string }
   /** Unknown, used, or expired state: nothing was sent to the provider. */
   | { kind: "invalid" }
-  /** The provider refused the exchange; the request is spent. */
-  | { kind: "failed" };
+  /** The provider refused the exchange; the request is spent. `reason` is the adapter's fixed code, when it has one. */
+  | { kind: "failed"; reason?: string };
 
 export async function completeOAuthCallback(input: {
   db: Pick<PrismaClient, "oAuthLinkRequest">;
@@ -161,6 +161,8 @@ export async function completeOAuthCallback(input: {
    * "invalid" and is left as it was, so its owner can still complete it.
    */
   accept?: (request: { principalId: string; purpose: string; context: unknown }) => boolean;
+  /** Put the adapter's fixed failure code on a "failed" outcome, for a route that words its page by it. */
+  withReason?: boolean;
   now?: Date;
 }): Promise<OAuthCallbackOutcome> {
   const now = input.now ?? new Date();
@@ -239,7 +241,7 @@ export async function completeOAuthCallback(input: {
       "oauth link: the callback failed; the request is spent",
     );
     await input.db.oAuthLinkRequest.delete({ where: { id: request.id } }).catch(() => undefined);
-    return { kind: "failed" };
+    return input.withReason && reason !== undefined ? { kind: "failed", reason } : { kind: "failed" };
   }
 }
 

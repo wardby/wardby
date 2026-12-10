@@ -7,6 +7,7 @@
  */
 import "./styles.css";
 import "./work.css";
+import { mountAccountMenu } from "./account-menu.js";
 import { append, clear, h } from "./dom.js";
 import { coalesce, HiddenStopper, LiveConnection, type LiveState } from "./live.js";
 import { workFaviconHref } from "../favicon.js";
@@ -62,26 +63,22 @@ function main(): void {
   // ---- the shell ----
   const crumbs = h("nav", { class: "crumbs", aria: { label: "Breadcrumbs" } });
   const liveState = h("span", { class: "live-state", role: "status" });
-  const who = h("span", { class: "who-am-i" }, `Signed in as ${boot.viewer.name ?? "member"}`);
-  const signOut = h(
-    "button",
-    {
-      type: "button",
-      onClick: () => {
-        api
-          .logout()
-          .catch(() => undefined)
-          .finally(() => location.reload());
-      },
+  // Who is signed in, Sign out and Slack messages, in the account menu (account-menu.ts), as on the document pages.
+  const account = h("span", { class: "account" });
+  mountAccountMenu(account, {
+    name: boot.viewer.name ?? "member",
+    guest: false,
+    csrf: () => boot.csrf,
+    onSignOut: () => {
+      api
+        .logout()
+        .catch(() => undefined)
+        .finally(() => location.reload());
     },
-    "Sign out",
-  );
+  });
   const main = h("main", { class: "work-main" });
   clear(root);
-  append(
-    root,
-    h("div", { class: "work-page" }, h("header", { class: "topbar" }, crumbs, liveState, who, signOut), main),
-  );
+  append(root, h("div", { class: "work-page" }, h("header", { class: "topbar" }, crumbs, liveState, account), main));
 
   let route = routeOf(location);
   const nav: WorkNav = {

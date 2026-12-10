@@ -11,6 +11,7 @@ import { logger } from "../core/logger.js";
 import { RateLimitError, type RateLimiter } from "../mcp/auth/self-hosted/rate-limit.js";
 import type { IssueTrackerRegistry } from "../providers/issue-tracker/types.js";
 import type { RepoAccessGate } from "../core/repo-access.js";
+import type { PersonalNotifierRegistry } from "../core/personal-notify/types.js";
 import type { DocumentStreams } from "./events.js";
 import type { OidcLogin } from "./oidc-login.js";
 import type { GuestRateLimits } from "./rate-limits.js";
@@ -64,6 +65,8 @@ export interface WebDeps {
   rateLimiter?: RateLimiter;
   /** Tests only: lower or raise individual guest limits; operators always get GUEST_RATE_LIMITS. */
   guestLimits?: Partial<GuestRateLimits>;
+  /** Personal notifications set up fully (Slack DM on mention); absent or empty = the account menu offers none. */
+  personal?: PersonalNotifierRegistry;
 }
 
 /** Who a request is from, after the session and its share link are re-validated. */
@@ -207,6 +210,10 @@ const STATUS = {
   guest_name_invalid: 400,
   guest_email_invalid: 400,
   web_login_failed: 400,
+  account_link_invalid: 400,
+  account_link_taken: 409,
+  slack_wrong_workspace: 409,
+  account_link_failed: 502,
   web_login_state_invalid: 400,
   web_session_required: 401,
   document_access_denied: 403,

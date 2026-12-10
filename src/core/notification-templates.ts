@@ -155,3 +155,32 @@ export function senderName(p: WorkflowPayload): string {
 export function broadcasts(p: WorkflowPayload): boolean {
   return (p.kind === "pr_closed" && p.merged) || p.kind === "run_failed" || p.kind === "run_blocked";
 }
+
+/** Template inputs of a mention message (PersonalNotification.payload). Never secrets: the excerpt is redacted. */
+export interface MentionPayload {
+  kind: "mention";
+  authorName: string;
+  documentId: string;
+  documentTitle: string;
+  threadNumber: number;
+  /** The comment's text, redacted and cut (personal-notify/mentions.ts). */
+  excerpt: string;
+  /** True when the excerpt is shorter than the comment. */
+  excerptCut: boolean;
+}
+
+/**
+ * A direct message to someone @-mentioned in a document comment: who, where (a link straight to the thread), and the
+ * comment's opening as a quote. Names, title and excerpt are escaped like every other person-written text here, so the
+ * excerpt cannot become a link or a mention.
+ */
+export function renderMention(p: MentionPayload, origin: string | null): { text: string; blocks: unknown[] } {
+  const url = origin ? `${origin}/d/${encodeURIComponent(p.documentId)}#thread-${p.threadNumber}` : null;
+  const line = `💬 *${escapeMrkdwn(p.authorName)}* mentioned you in a comment on ${link(url, p.documentTitle)}`;
+  const quoted = p.excerpt
+    .split("\n")
+    .map((l) => `>${escapeMrkdwn(l)}`)
+    .join("\n");
+  const text = `${line}\n${quoted}${p.excerptCut ? "…" : ""}`;
+  return { text, blocks: [section(text)] };
+}

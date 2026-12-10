@@ -103,8 +103,9 @@ export function registerHostAccountTools(mcp: WardbyMcpServer): void {
     description: "Shows the GitHub account linked to your wardby identity, if any.",
     inputSchema: { type: "object", additionalProperties: false, properties: {} },
     handler: async (_args: Record<string, never>, ctx) => {
+      // Code-host accounts only: a Slack account connected for mention messages is the account menu's.
       const identities = await ctx.db.hostIdentity.findMany({
-        where: { principalId: ctx.principal.id },
+        where: { principalId: ctx.principal.id, provider: { in: [...HOST_ACCOUNT_PROVIDERS] } },
         orderBy: { provider: "asc" },
       });
       return textResult({

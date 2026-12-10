@@ -21,7 +21,9 @@ describe("FakeChatProvider", () => {
     chat.channels.set("C1", { id: "C1", name: "eng", isPrivate: false });
     expect(await chat.channelInfo("C1")).toEqual({ id: "C1", name: "eng", isPrivate: false });
 
-    expect(await chat.authTest()).toEqual({ team: "fake", botUserId: "UFAKE" });
+    expect(await chat.authTest()).toEqual({ team: "fake", teamId: "TFAKE", botUserId: "UFAKE" });
+    expect(await chat.openDirectMessage("U1")).toEqual({ channelId: "DU1" });
+    expect(chat.openedDirectMessages).toEqual(["U1"]);
   });
 
   it("failNext queues one error per method, consumed FIFO, then the call succeeds again", async () => {

@@ -81,6 +81,12 @@ const SHAPES = {
     ["path", "m15 14 5-5-5-5"],
     ["path", "M20 9H9.5a5.5 5.5 0 0 0 0 11H13"],
   ],
+  /** More actions: an overflow menu ("⋯"). */
+  more: [
+    ["circle", 5, 12, 1],
+    ["circle", 12, 12, 1],
+    ["circle", 19, 12, 1],
+  ],
   /** A document (Markdown): a page with a folded corner (core/documents/kind-icons.ts, shared with the tab icon). */
   page: [
     ["path", DOCUMENT_SHAPE.outline],

@@ -31,6 +31,13 @@
  *   agent the event names (picked up, review, failure), else "wardby".
  * - The pause and channel holds live on `deps.state` (created on first use), not in module
  *   state: one dispatcher (or one test) per deps object.
+ * - Personal messages (PersonalNotification: a Slack DM when someone is @-mentioned) go after the channel
+ *   deliveries in the same pass, under the same lease, budget, auth pause and back-off, oldest first. Each
+ *   goes to the person's address as it is now (resolveAddress): a person who unlinked or turned mention
+ *   messages off since it was queued gets nothing (the row fails). recipient_unreachable (the account is
+ *   gone or deactivated) fails the row; rate_limited holds that provider until Retry-After; at most one
+ *   call per second per person. A provider not set up any more (absent from `personal`) sends nothing and
+ *   its rows wait.
  */
 import { Prisma, type PrismaClient } from "#prisma";
 import {
@@ -52,6 +59,12 @@ import {
   type ThreadStatus,
 } from "./notification-templates.js";
 import { spendLine } from "./run-spend.js";
+import { renderMention, type MentionPayload } from "./notification-templates.js";
+import {
+  PersonalNotifyError,
+  type PersonalNotifierRegistry,
+  type PersonalNotifyProvider,
+} from "./personal-notify/types.js";
 import { LOOP_TICK_TIMEOUT_MS } from "./timing.js";
 import { shortReason, type ThreadSubject, type WorkflowPayload } from "./workflow-events.js";
 
@@ -74,6 +87,8 @@ export interface DispatcherState {
   pausedUntil?: Date;
   /** provider\0channel → no Slack call to that channel before this time (rate limit Retry-After). */
   channelBlockedUntil?: Map<string, Date>;
+  /** Personal-notification provider → no message through it before this time (rate limit Retry-After). */
+  personalBlockedUntil?: Map<string, Date>;
 }
 
 export interface DispatcherDeps {
@@ -85,6 +100,12 @@ export interface DispatcherDeps {
   state?: DispatcherState;
   /** Test-only: deliver only rows whose channelId starts with this (keeps parallel DB suites apart). */
   channelIdPrefix?: string;
+  /** Personal-notification providers set up fully (Slack DM); absent or empty = no personal messages. */
+  personal?: PersonalNotifierRegistry;
+  /** The origin links to wardby's pages use (MCP_CANONICAL_URI's); null = messages carry no link. */
+  origin?: string | null;
+  /** Test-only: deliver only personal messages to these people (keeps parallel DB suites apart). */
+  personalPrincipalIds?: readonly string[];
 }
 
 /** Exponential back-off: 5s · 2^(attempts-1), capped at 1h. */
@@ -308,9 +329,136 @@ async function recheckAuth(deps: DispatcherDeps, state: DispatcherState, now: Da
       return false;
     }
   }
+  for (const notifier of Object.values(deps.personal ?? {})) {
+    if (!notifier) continue;
+    try {
+      await notifier.check();
+    } catch (err) {
+      const stillRevoked = err instanceof PersonalNotifyError && err.code === "auth_failed";
+      state.pausedUntil = new Date(now.getTime() + (stillRevoked ? AUTH_PAUSE_MS : AUTH_RECHECK_RETRY_MS));
+      return false;
+    }
+  }
   state.pausedUntil = undefined;
   log.info("chat auth restored; resuming notification delivery");
   return true;
+}
+
+type PersonalRow = Prisma.PersonalNotificationGetPayload<object>;
+
+/** Delivers one personal message; "stop_pass" on an auth failure, "stop_provider" on a rate limit. */
+async function deliverPersonal(
+  pass: Pass,
+  provider: PersonalNotifyProvider,
+  d: PersonalRow,
+): Promise<"ok" | "stop_provider" | "stop_pass"> {
+  const { db } = pass.deps;
+  const notifier = pass.deps.personal?.[provider];
+  if (!notifier) return "ok";
+  const fail = (lastError: string) =>
+    db.personalNotification.update({ where: { id: d.id }, data: { state: "failed", lastError } });
+  try {
+    const address = await notifier.resolveAddress(db, d.principalId);
+    if (!address) {
+      await fail("not_linked");
+      return "ok";
+    }
+    if (d.kind === "mention") {
+      const setting = await db.personalNotificationSetting.findUnique({
+        where: { principalId_provider: { principalId: d.principalId, provider } },
+        select: { mentions: true },
+      });
+      if (setting && !setting.mentions) {
+        await fail("turned_off");
+        return "ok";
+      }
+    }
+    const message = renderMention(d.payload as unknown as MentionPayload, pass.deps.origin ?? null);
+    await pace(pass, `personal\u0000${provider}\u0000${d.principalId}`);
+    await notifier.send(address, message);
+    await db.personalNotification.update({
+      where: { id: d.id },
+      data: { state: "delivered", deliveredAt: pass.now, lastError: null, attempts: { increment: 1 } },
+    });
+    return "ok";
+  } catch (err) {
+    const e = err instanceof PersonalNotifyError ? err : null;
+    const reason = e?.reason ?? "unknown_error";
+    switch (e?.code) {
+      case "rate_limited": {
+        const until = new Date(pass.now.getTime() + (e.retryAfterMs ?? CHANNEL_GAP_MS));
+        (pass.state.personalBlockedUntil ??= new Map()).set(provider, until);
+        await db.personalNotification.update({ where: { id: d.id }, data: { nextAttemptAt: until } });
+        return "stop_provider";
+      }
+      case "recipient_unreachable":
+        log.warn({ provider, deliveryId: d.id, error: reason }, "person unreachable; their message failed");
+        await fail(reason);
+        return "ok";
+      case "auth_failed":
+        pass.state.pausedUntil = new Date(pass.now.getTime() + AUTH_PAUSE_MS);
+        log.error(
+          { provider, error: reason },
+          "personal notify auth failed; pausing notification delivery for 5 minutes",
+        );
+        return "stop_pass";
+      default: {
+        // Never the error itself: a provider's message could carry the person's text.
+        if (!e)
+          log.warn(
+            { provider, deliveryId: d.id, errorName: err instanceof Error ? err.name : typeof err },
+            "personal message failed",
+          );
+        const attempts = d.attempts + 1;
+        const failed = attempts >= MAX_ATTEMPTS;
+        await db.personalNotification.update({
+          where: { id: d.id },
+          data: {
+            attempts,
+            lastError: reason,
+            ...(failed ? { state: "failed" } : { nextAttemptAt: new Date(pass.now.getTime() + backoffMs(attempts)) }),
+          },
+        });
+        return "ok";
+      }
+    }
+  }
+}
+
+/** The personal messages that are due, oldest first; returns how many were attempted and whether the pass is over. */
+async function personalPass(pass: Pass, clock: () => Date, attemptedBefore: number): Promise<number> {
+  const { deps, state, now } = pass;
+  const ready = Object.keys(deps.personal ?? {}) as PersonalNotifyProvider[];
+  if (ready.length === 0) return 0;
+  const holds = state.personalBlockedUntil;
+  for (const [key, until] of holds ?? []) if (until <= now) holds?.delete(key);
+  const open = ready.filter((p) => !holds?.has(p));
+  if (open.length === 0) return 0;
+  const due = await deps.db.personalNotification.findMany({
+    where: {
+      state: "pending",
+      nextAttemptAt: { lte: now },
+      provider: { in: open },
+      ...(deps.personalPrincipalIds ? { principalId: { in: [...deps.personalPrincipalIds] } } : {}),
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: BATCH,
+  });
+  const stopped = new Set<string>();
+  let attempted = 0;
+  for (const d of due) {
+    if (stopped.has(d.provider)) continue;
+    if (attemptedBefore + attempted > 0 && clock().getTime() - now.getTime() >= PASS_BUDGET_MS) return attempted;
+    if (!(await tryAcquireLease(deps.db, DISPATCH_LEASE_SCOPE, deps.holder, LEASE_TTL_MS))) {
+      log.warn({ holder: deps.holder }, "lost the dispatch lease mid-pass; stopping");
+      return attempted;
+    }
+    attempted++;
+    const outcome = await deliverPersonal(pass, d.provider as PersonalNotifyProvider, d);
+    if (outcome === "stop_pass") return attempted;
+    if (outcome === "stop_provider") stopped.add(d.provider);
+  }
+  return attempted;
 }
 
 /** One pass: deliver what is due. Returns the number of deliveries attempted. */
@@ -325,6 +473,16 @@ export async function dispatchOnce(deps: DispatcherDeps): Promise<number> {
     if (!(await recheckAuth(deps, state, now))) return 0;
   }
 
+  const pass: Pass = { deps, state, now, blocked: new Set(), lastCall: new Map() };
+  const channels = await channelPass(pass, clock);
+  if (channels.stop) return channels.attempted;
+  return channels.attempted + (await personalPass(pass, clock, channels.attempted));
+}
+
+/** The channel deliveries that are due, thread by thread; `stop` ends the whole pass. */
+async function channelPass(pass: Pass, clock: () => Date): Promise<{ attempted: number; stop: boolean }> {
+  const { deps, state, now } = pass;
+  const { db } = deps;
   const holds = state.channelBlockedUntil;
   for (const [key, until] of holds ?? []) if (until <= now) holds?.delete(key);
   const scope = deps.channelIdPrefix ? { channelId: { startsWith: deps.channelIdPrefix } } : {};
@@ -342,7 +500,6 @@ export async function dispatchOnce(deps: DispatcherDeps): Promise<number> {
     else threads.set(key, [d]);
   }
 
-  const pass: Pass = { deps, state, now, blocked: new Set(), lastCall: new Map() };
   let attempted = 0;
   for (const group of threads.values()) {
     const head = group[0];
@@ -362,18 +519,18 @@ export async function dispatchOnce(deps: DispatcherDeps): Promise<number> {
     if (older) continue;
     for (const d of group) {
       if (pass.blocked.has(channelKey(d))) break;
-      if (attempted > 0 && clock().getTime() - now.getTime() >= PASS_BUDGET_MS) return attempted;
+      if (attempted > 0 && clock().getTime() - now.getTime() >= PASS_BUDGET_MS) return { attempted, stop: true };
       if (!(await tryAcquireLease(db, DISPATCH_LEASE_SCOPE, deps.holder, LEASE_TTL_MS))) {
         log.warn({ holder: deps.holder }, "lost the dispatch lease mid-pass; stopping");
-        return attempted;
+        return { attempted, stop: true };
       }
       attempted++;
       const outcome = await deliver(pass, provider, d);
-      if (outcome === "stop_pass") return attempted;
+      if (outcome === "stop_pass") return { attempted, stop: true };
       if (outcome === "stop_thread") break;
     }
   }
-  return attempted;
+  return { attempted, stop: false };
 }
 
 /**
@@ -398,6 +555,15 @@ export async function pruneWorkflowEvents(
   return count;
 }
 
+/** Deletes personal messages older than `days` that are no longer pending. */
+export async function prunePersonalNotifications(db: PrismaClient, now: Date, days = 30): Promise<number> {
+  const cutoff = new Date(now.getTime() - days * 86_400_000);
+  const { count } = await db.personalNotification.deleteMany({
+    where: { createdAt: { lt: cutoff }, state: { not: "pending" } },
+  });
+  return count;
+}
+
 export interface DispatcherHandle {
   /** Resolves once a pass already in flight has finished or timed out; no pass starts after. */
   stop(): Promise<void>;
@@ -417,6 +583,8 @@ export function startNotificationDispatcher(deps: DispatcherDeps & { intervalMs?
         lastPrune = nowMs;
         const pruned = await pruneWorkflowEvents(deps.db, new Date(nowMs));
         if (pruned > 0) log.info({ pruned }, "pruned old workflow events");
+        const prunedPersonal = await prunePersonalNotifications(deps.db, new Date(nowMs));
+        if (prunedPersonal > 0) log.info({ pruned: prunedPersonal }, "pruned old personal messages");
       }
     },
   });

@@ -113,6 +113,14 @@ walkthrough, including the optional per-agent display-name scope.
 | `WARDBY_SLACK_API_BASE_URL` | Optional. Overrides the Slack Web API base URL (`https://slack.com/api`); must be `https`.        |
 | `WARDBY_SLACK_CUSTOMIZE`    | Optional, `true` or `false` (default `false`). Needs `chat:write.customize` in the installed app. |
 
+The two variables for [mention messages](#mention-messages-direct-messages) are
+optional, and are set together or not at all:
+
+| Variable                     | Value                                                                                         |
+| ---------------------------- | --------------------------------------------------------------------------------------------- |
+| `WARDBY_SLACK_CLIENT_ID`     | The app's **Client ID** (Basic Information → App Credentials), `digits.digits`.               |
+| `WARDBY_SLACK_CLIENT_SECRET` | The app's **Client Secret**. Store it like the bot token. Both need `WARDBY_SLACK_BOT_TOKEN`. |
+
 Store `WARDBY_SLACK_BOT_TOKEN` in your secrets backend the same way you store
 other provider credentials (`GITHUB_APP_PRIVATE_KEY`, `WARDBY_JIRA_API_TOKEN`)
 — never in a committed file. On the GKE reference deployment, see
@@ -144,6 +152,10 @@ you can clean up old links. See
 | `channels:read`        | Recommended | Validating a channel id and recording its name when linking                                               |
 | `groups:read`          | Recommended | The same, for private channels                                                                            |
 | `chat:write.customize` | Optional    | Posting under the name of the agent an event is about instead of `wardby` (`WARDBY_SLACK_CUSTOMIZE=true`) |
+| `im:write`             | Mentions    | Opening the bot's direct message with a person for [mention messages](#mention-messages-direct-messages)  |
+
+Mention messages also use Sign in with Slack, which asks each person only for
+the `openid` and `profile` user scopes when they connect their own account.
 
 Without `channels:read`/`groups:read`, linking still accepts a raw channel id
 but skips validating it. Any other authentication error while linking (an
@@ -215,6 +227,67 @@ Listing your own agent's links needs read access to that agent; listing
 everything (or filtering by `projectKey`) needs `agents:admin` with the admin
 role. `unlink_notification_channel` removes a link by `id`.
 
+## Mention messages (direct messages)
+
+When someone @-mentions a person in a document comment (a new thread, a reply,
+or an edit that adds the mention), the wardby bot sends that person a Slack
+direct message: who mentioned them, on which document (linked straight to the
+comment thread), and the comment's opening lines.
+
+Each person connects their own Slack account. wardby stores no email address
+for people, so it cannot find their Slack account by itself, and an admin
+cannot connect one on someone's behalf.
+
+### Turn it on
+
+1. Add the `im:write` bot scope to the app and reinstall it to the workspace
+   (the manifest in [`deploy/slack/app-manifest.yaml`](../deploy/slack/app-manifest.yaml)
+   already has it).
+2. On the app's **OAuth & Permissions** page, add the redirect URL
+   `https://<your wardby address>/web/account/slack/callback`, using the
+   origin of `MCP_CANONICAL_URI`.
+3. Set `WARDBY_SLACK_CLIENT_ID` and `WARDBY_SLACK_CLIENT_SECRET` from the
+   app's **Basic Information → App Credentials**, and restart wardby.
+
+The **Connect Slack** item appears in the account menu (the initials at the top
+right of the document, design and work pages) only when `WARDBY_SLACK_BOT_TOKEN`
+and both sign-in variables are set. Without them, people see no Slack item at
+all. Guests never see it.
+
+### What people do
+
+1. Open the account menu and choose **Connect Slack**.
+2. Sign in to Slack and allow wardby to see who they are. They return to the
+   page they started from.
+3. The menu now reads **Slack: @name**, with **Slack message when mentioned**
+   (on by default; choose it to turn messages off or on) and **Disconnect
+   Slack**.
+
+They must sign in to the same Slack workspace the bot is installed in. A Slack
+account can be connected to only one wardby person; an operator can free one
+with `wardby auth host-account unlink --subject <subject> --provider slack`.
+
+### Who gets a message
+
+- Each mentioned person once per comment, even when they are mentioned more
+  than once, or the comment is edited.
+- Never the person who wrote the comment, and never someone who cannot see the
+  document.
+- Only people who connected Slack and left mention messages on. Nothing is
+  posted to a channel for anyone else.
+
+Sign in with Slack returns only the person's Slack user id and name, which
+wardby keeps. The sign-in token Slack issues is revoked at once and never
+stored. The comment excerpt is cut to 200 characters, and secret values (the
+document agent's secrets, and anything shaped like a token) are replaced with
+`[REDACTED]` before it leaves wardby.
+
+### If an admin removes the setup
+
+Connected accounts and settings stay stored, but no messages are sent and the
+menu item disappears. They work again once the setup is back. Mentions made
+while it was removed are not sent later.
+
 ## Failure modes
 
 - **Channel not found, bot not in channel, or channel archived.** That
@@ -250,12 +323,21 @@ role. `unlink_notification_channel` removes a link by `id`.
   database connection right after Slack accepts a message, that message can
   be posted again. A rare duplicate thread reply is possible.
 - **Retention.** Delivery records are kept for 30 days and then pruned.
+- **Mention messages** follow the same pause, rate-limit and retry rules. A
+  message to a Slack account that no longer exists or is deactivated fails at
+  once, as does one to a person who disconnected Slack or turned mention
+  messages off after the comment was saved. A sign-in to another workspace is
+  refused: see
+  [`errors/slack-wrong-workspace`](../help/errors/slack-wrong-workspace.md).
 
 ## Security
 
-Phase 1 is outbound only: wardby requests no event subscriptions and no
-interactivity in the manifest, so there is no new inbound endpoint and
-nothing posted in Slack can start or affect a run.
+wardby requests no event subscriptions and no interactivity in the manifest,
+and nothing posted in Slack can start or affect a run. The only thing that
+comes back from Slack is a person's browser returning from Sign in with Slack
+(`/web/account/slack/callback`). That return works only for the signed-in
+person who started it, once, within 10 minutes, and it checks that the
+sign-in is for this app and this attempt.
 
 What leaves to Slack: issue keys, titles, and their links; pull request
 numbers and links; agent names; review verdicts; fix-round numbers; a failed
@@ -269,8 +351,11 @@ Issue titles go to the linked channel regardless of Jira issue security: an
 issue restricted by a Jira security level still has its key and title posted.
 Link a project only to a channel whose members may see every issue in it.
 
-The bot token stays on the wardby server; agents, sandboxed tools, and
-coding-run workers never see it.
+The bot token and the Sign in with Slack client secret stay on the wardby
+server; agents, sandboxed tools, coding-run workers and the pages never see
+them. A mention message carries the comment author's name, the document's
+title and link, and a short excerpt with secret values removed (see
+[Mention messages](#mention-messages-direct-messages)).
 
 To send a run's report, or to post somewhere wardby has no built-in support
 for, use [run hooks](run-hooks.md): your own sandbox tool, called on the same
