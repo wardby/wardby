@@ -8,9 +8,11 @@ import type { Editor } from "@tiptap/core";
 import { anchorForRange, docText, rangeForAnchor, type TextAnchor } from "./anchors.js";
 import { liveComments, type Anchor, type ThreadView } from "./api.js";
 import { previewText, stackBadges } from "./comments.js";
+import { openViewer } from "./diagram-viewer.js";
 import { clear, h, placeAt } from "./dom.js";
 import {
   DIAGRAM_COMMENT_EVENT,
+  DIAGRAM_VIEW_MOVED_EVENT,
   diagramCardAt,
   diagramShapeEl,
   markDiagramShapes,
@@ -125,6 +127,8 @@ export class TextSurface implements AnchorSurface {
     stage.addEventListener("scroll", moved, { passive: true });
     addEventListener("resize", moved);
     new ResizeObserver(moved).observe(page);
+    // A diagram's full-screen view moved (zoom, drag) or closed: a popover it placed is placed again.
+    editor.view.dom.addEventListener(DIAGRAM_VIEW_MOVED_EVENT, moved);
 
     // A diagram card's Comment button (diagrams.ts): a comment on the whole diagram.
     editor.view.dom.addEventListener(DIAGRAM_COMMENT_EVENT, (e) => {
@@ -257,6 +261,18 @@ export class TextSurface implements AnchorSurface {
     return card && node ? diagramShapeEl(card, node) : null;
   }
 
+  /** The full-screen view of the diagram a range stands on, when it is open now. */
+  private viewOf(r: { from: number }) {
+    const view = openViewer();
+    const card = view?.owner ? this.cardOf(r) : null;
+    return card && view?.owner === card ? view : null;
+  }
+
+  popHost(): HTMLElement | null {
+    // A diagram open full screen is a modal: the page behind it is inert, so a popover opens inside it.
+    return openViewer()?.root ?? null;
+  }
+
   /** The top of what a range marks on screen: its shape, the diagram's card, or the words. */
   private topOf(r: Highlight): number {
     const target = this.shapeOf(r) ?? this.cardOf(r);
@@ -266,6 +282,15 @@ export class TextSurface implements AnchorSurface {
   point(id: string): { x: number; y: number } | null {
     const r = this.rangeOf(id);
     if (!r) return null;
+    const view = this.viewOf(r);
+    if (view) {
+      // Open full screen: at the shape as drawn there, or below the view's toolbar for the whole diagram.
+      const node = this.anchorOf(r.id)?.node;
+      const box = (node && view.shapeEl(node)?.getBoundingClientRect()) || null;
+      if (box) return { x: box.left, y: box.bottom + 8 };
+      const bar = view.bar.getBoundingClientRect();
+      return { x: bar.left + 12, y: bar.bottom + 8 };
+    }
     const shape = this.shapeOf(r);
     if (shape) {
       const box = shape.getBoundingClientRect();

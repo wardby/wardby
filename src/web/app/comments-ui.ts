@@ -304,7 +304,7 @@ export class CommentsUI {
     this.selected = init.kind === "thread" ? (init.threadId ?? null) : null;
     // The draft (or the thread, made active) is marked before the popover is placed at it.
     this.mark();
-    document.body.appendChild(el);
+    (this.surface.popHost?.() ?? document.body).appendChild(el);
     this.renderPop();
     this.positionPop();
     const focus =
@@ -332,8 +332,11 @@ export class CommentsUI {
   private positionPop(): void {
     if (!this.pop) return;
     const id = this.pop.kind === "draft" ? "draft" : this.pop.threadId!;
-    const at = this.surface.point(id);
     const el = this.pop.el;
+    // In the surface's modal while it is open (popHost), back on the page once it closes.
+    const host = this.surface.popHost?.() ?? document.body;
+    if (el.parentElement !== host) host.appendChild(el);
+    const at = this.surface.point(id);
     let x: number;
     let y: number;
     if (at) {
