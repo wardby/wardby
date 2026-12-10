@@ -1693,7 +1693,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       const theirs = (await asOther("create_document", { title: "O", markdown: "# O\n" })).json.documentId as string;
       const refused = await asOther("link_document", { documentId: theirs, routerAgentId: router.id });
       expect(refused.isError).toBe(true);
-      expect(refused.text).toContain("review_router_invalid: routerAgentId must name a router agent you can run.");
+      expect(refused.text).toContain("review_router_invalid: routerAgentId must name a router agent you can run");
       // Removed from the team, the owner's next request is refused the same way.
       await removeMember(db, admin, team.id, owner.id);
       const after = await (await connect(owner))("link_document", { documentId, routerAgentId: router.id });

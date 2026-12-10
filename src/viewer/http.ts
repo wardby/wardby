@@ -115,7 +115,7 @@ export function createViewerApi(deps: ViewerApiDeps): ViewerApi {
         sendJson(
           res,
           200,
-          await loadViewerDocuments(deps.db, ctx.principal.id, {
+          await loadViewerDocuments(deps.db, ctx.actsFor ?? [ctx.principal.id], {
             limit,
             agentId: url.searchParams.get("agent") || undefined,
             repository: url.searchParams.get("repository") || undefined,
