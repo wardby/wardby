@@ -17,7 +17,7 @@ import { type EditorState, Plugin, PluginKey, TextSelection } from "@tiptap/pm/s
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { asParseDetail, explainError, type ParseDetail } from "./diagram-errors.js";
 import { shapeSpan, validShapes, type DiagramShape } from "./diagram-shapes.js";
-import { openDiagramViewer, type ViewerShapes } from "./diagram-viewer.js";
+import { openDiagramViewer, openViewer, type ViewerShapes } from "./diagram-viewer.js";
 
 /** A diagram's name for screen readers and the full-screen title: its first source line ("flowchart LR"). */
 export function diagramName(source: string): string {
@@ -283,6 +283,11 @@ const diagramKey = new PluginKey<DiagramState>("wardby-mermaid");
 export const DIAGRAM_COMMENT_EVENT = "wardby-diagram-comment";
 /** Its detail: the diagram block's text, as document positions (the code block's content). */
 export type DiagramCommentDetail = { from: number; to: number; node?: string };
+/**
+ * The event a card sends up when its full-screen view moves (zoom, drag) or closes: a comment popover placed by
+ * that view is placed again (text-surface.ts).
+ */
+export const DIAGRAM_VIEW_MOVED_EVENT = "wardby-diagram-view-moved";
 /** Shapes with a thread, by source id: the thread's id and whether it is the one open now. */
 export type ShapeMarks = Map<string, { threadId: string; active: boolean }>;
 
@@ -302,6 +307,8 @@ export function markDiagramShapes(cardTop: HTMLElement, marks: ShapeMarks): void
     });
   if (same) return;
   card.marks = marks;
+  const view = openViewer();
+  if (view?.owner === cardTop) view.mark(marks);
   renderShapes(card);
 }
 
@@ -449,9 +456,11 @@ function newCard(
   const img = document.createElement("img");
   img.alt = "Diagram";
   // Fit the column: shrink a wide diagram, but never below 60% of its size (smaller text stops being
-  // readable); past that it scrolls sideways. CSSOM, not a style attribute, so the page's CSP allows it.
+  // readable); past that it scrolls sideways. The floor is on the box holding the drawing and its shape layer,
+  // not on the image: an image wider than its box would leave the layer (sized to the box) narrower than the
+  // drawing, and every shape box off its shape. CSSOM, not a style attribute, so the page's CSP allows it.
   img.addEventListener("load", () => {
-    img.style.minWidth = `${Math.round(img.naturalWidth * 0.6)}px`;
+    pic.style.minWidth = `${Math.round(img.naturalWidth * 0.6)}px`;
   });
   pic.append(img, layer);
   canvas.append(pic);
@@ -507,7 +516,12 @@ function newCard(
   });
   full.addEventListener("click", () => {
     if (!card.good) return;
-    const shapes: ViewerShapes = { shapes: card.shapes, marks: card.marks };
+    const shapes: ViewerShapes = {
+      shapes: card.shapes,
+      marks: card.marks,
+      owner: card.top,
+      moved: () => comment.dispatchEvent(new CustomEvent(DIAGRAM_VIEW_MOVED_EVENT, { bubbles: true })),
+    };
     if (canCommentOn(card)) {
       shapes.pick = (node) => onComment(comment, node);
       shapes.commentWhole = () => onComment(comment);

@@ -435,21 +435,59 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await page.keyboard.press("Escape");
         await expect.poll(() => page.locator(".cpop").count()).toBe(0);
 
-        // Full screen: the commented shape is outlined there too; picking another shape starts a comment on it.
+        // Full screen: the commented shape is outlined there too; picking another shape starts a comment on it there,
+        // without leaving full screen: the comment box opens in the view, under that shape, which is outlined.
         await card.getByRole("button", { name: "Full screen" }).click();
         const dialog = page.locator(".diagram-viewer");
         await expect.poll(() => dialog.count()).toBe(1);
         await expect
           .poll(() => dialog.locator('.dv-shape[data-node="B"]').getAttribute("class"))
           .toContain("is-commented");
+        const ship = dialog.locator('.dv-shape[data-node="C"]');
         await dialog.getByRole("button", { name: "Comment on “Ship”" }).click();
-        await expect.poll(() => dialog.count()).toBe(0);
-        await expect.poll(() => page.locator(".cpop .quote").textContent()).toContain("Diagram shape “C[Ship]”");
-        await page.locator(".cpop textarea").fill("Ship to whom?");
-        await page.locator(".cpop textarea").press(SUBMIT);
+        const pop = dialog.locator(".cpop");
+        await expect.poll(() => pop.locator(".quote").textContent()).toContain("Diagram shape “C[Ship]”");
+        expect(await dialog.count()).toBe(1);
+        await expect.poll(() => ship.getAttribute("class")).toContain("is-active");
+        const below = async () => {
+          const [s, p] = await Promise.all([ship.boundingBox(), pop.boundingBox()]);
+          // Placed 8px under it (the popover's position is rounded to whole pixels).
+          return Math.abs(p!.y - (s!.y + s!.height) - 8) <= 1;
+        };
+        expect(await below()).toBe(true);
+        // Typing in the box is typing, not zooming (+ and 0 are zoom keys in the view).
+        const zoomNow = await dialog.locator(".dv-zoom").textContent();
+        await pop.locator("textarea").pressSequentially("Ship + to whom?0");
+        expect(await pop.locator("textarea").inputValue()).toBe("Ship + to whom?0");
+        expect(await dialog.locator(".dv-zoom").textContent()).toBe(zoomNow);
+        // Zooming the view (the wheel, over the drawing) moves the box with the shape.
+        const stage = (await dialog.locator(".dv-stage").boundingBox())!;
+        await page.mouse.move(stage.x + 40, stage.y + 40);
+        await page.mouse.wheel(0, -150);
+        await expect.poll(() => dialog.locator(".dv-zoom").textContent()).not.toBe(zoomNow);
+        await expect.poll(below).toBe(true);
+        await pop.locator("textarea").fill("Ship to whom?");
+        await pop.locator("textarea").press(SUBMIT);
         await expect
           .poll(() => server.db.commentThread.count({ where: { documentId: d.documentId } }), { timeout: 15_000 })
           .toBe(2);
+        // Still full screen: the new thread opens in the box, its shape outlined; Escape closes the box first, then
+        // the view.
+        await expect.poll(() => pop.locator(".quote").textContent()).toMatch(/^#\d+ on Diagram shape “C\[Ship\]”/);
+        await expect.poll(() => ship.getAttribute("class")).toContain("is-commented");
+        expect(await dialog.count()).toBe(1);
+        await page.keyboard.press("Escape");
+        await expect.poll(() => page.locator(".cpop").count()).toBe(0);
+        expect(await dialog.count()).toBe(1);
+        // The toolbar's Comment: the whole diagram, the box under the toolbar, still full screen.
+        await dialog.getByRole("button", { name: "Comment on the whole diagram" }).click();
+        await expect.poll(() => pop.locator(".quote").textContent()).toContain("Diagram “flowchart LR”");
+        const [bar, box] = await Promise.all([dialog.locator(".dv-bar").boundingBox(), pop.boundingBox()]);
+        expect(Math.abs(box!.y - (bar!.y + bar!.height) - 8)).toBeLessThanOrEqual(1);
+        await page.keyboard.press("Escape");
+        await expect.poll(() => page.locator(".cpop").count()).toBe(0);
+        await page.keyboard.press("Escape");
+        await expect.poll(() => dialog.count()).toBe(0);
 
         // An edit elsewhere keeps the shape's thread; rewriting the shape outdates it.
         await publishVersion(server.db, TEST_CIPHER, {
@@ -475,6 +513,60 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         expect(seen.errors).toEqual([]);
         await context.close();
       }, 90_000);
+
+      it("a wide diagram's shapes stay on its drawing in the normal width and in Wide view, either way round", async () => {
+        // Wide enough that the drawing cannot shrink into the normal column: it scrolls sideways there.
+        const wideFlow = `flowchart LR\n${Array.from(
+          { length: 9 },
+          (_, i) => `  N${i}[Step ${i} with a long label] --> N${i + 1}[Step ${i + 1} with a long label]`,
+        ).join("\n")}`;
+        const d = await server.design({
+          title: "Wide",
+          kind: "document",
+          markdown: `# Plan\n\nIntro.\n\n\`\`\`mermaid\n${wideFlow}\n\`\`\`\n\nEnd.\n`,
+          access: "comment",
+        });
+        const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        await context.addCookies([d.cookie]);
+        const page = await context.newPage();
+        const seen = watch(page, server.origin);
+        await page.goto(`${server.origin}/d/${d.documentId}`);
+        await drawn(page, 1);
+        const card = page.locator(".mermaid-card");
+        await card.scrollIntoViewIfNeeded();
+        await card.getByRole("button", { name: "Comment", exact: true }).click();
+        await expect.poll(() => card.locator(".mermaid-shape").count()).toBe(10);
+        // The layer of shape boxes covers exactly the drawing, so every box sits over its shape.
+        const check = async () => {
+          const [img, layer] = await Promise.all([
+            card.locator("img").boundingBox(),
+            card.locator(".mermaid-shapes").boundingBox(),
+          ]);
+          const round = (b: typeof img) => b && [b.x, b.y, b.width, b.height].map(Math.round);
+          expect(round(layer)).toEqual(round(img));
+        };
+        const wide = page.getByRole("button", { name: "Wide view" });
+        await check();
+        // The drawing is wider than the normal column: it scrolls sideways rather than shrinking past readable.
+        expect(
+          await card.locator(".mermaid-canvas").evaluate((el) => el.scrollWidth > el.clientWidth),
+          "the test diagram overflows the normal column",
+        ).toBe(true);
+        await wide.click();
+        await expect.poll(() => wide.getAttribute("aria-pressed")).toBe("true");
+        await check();
+        await wide.click();
+        await expect.poll(() => wide.getAttribute("aria-pressed")).toBe("false");
+        await check();
+        // A shape far along the drawing is still picked where it is drawn: scroll to it and click it.
+        const last = card.locator('.mermaid-shape[data-node="N9"]');
+        await last.scrollIntoViewIfNeeded();
+        await last.click();
+        await expect.poll(() => page.locator(".cpop .quote").textContent()).toContain("Step 9 with a long label");
+        expect(seen.violations).toEqual([]);
+        expect(seen.errors).toEqual([]);
+        await context.close();
+      }, 60_000);
 
       it("a diagram with no shapes to pick (a sequence diagram) comments on the whole diagram at once", async () => {
         const d = await server.design({

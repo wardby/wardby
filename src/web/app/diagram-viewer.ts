@@ -8,16 +8,36 @@
 import type { DiagramShape } from "./diagram-shapes.js";
 import { h } from "./dom.js";
 
+/** Shapes with a thread, by source id: the thread's id and whether it is the one open now. */
+export type ViewerMarks = ReadonlyMap<string, { threadId: string; active: boolean }>;
+
 /**
  * The drawing's shapes (diagram-shapes.ts) for the full-screen view: shapes with a thread are outlined; with `pick`,
- * every shape is a button that closes the view and starts a comment on it, and `commentWhole` adds a toolbar button
- * for the whole diagram.
+ * every shape is a button that starts a comment on it, and `commentWhole` adds a toolbar button for the whole
+ * diagram. The view stays open: the comment popover opens inside it (see `openViewer`). `owner` is the card the view
+ * was opened from; `moved` is called whenever what is on screen moves (zoom, drag, close), so a popover can follow.
  */
 export interface ViewerShapes {
   shapes: DiagramShape[];
-  marks: ReadonlyMap<string, { threadId: string; active: boolean }>;
+  marks: ViewerMarks;
   pick?: (node: string) => void;
   commentWhole?: () => void;
+  owner?: HTMLElement;
+  moved?: () => void;
+}
+
+/** The open full-screen view, for a popover to open in and be placed by. */
+export interface OpenViewer {
+  /** The card it was opened from (ViewerShapes.owner). */
+  owner: HTMLElement | null;
+  /** The modal dialog: the page behind it is inert, so a popover for it must be inside it. */
+  root: HTMLElement;
+  /** The toolbar, for placing a popover about the whole diagram below it. */
+  bar: HTMLElement;
+  /** The box over shape `node`, as drawn now; null when not drawn. */
+  shapeEl(node: string): HTMLElement | null;
+  /** Outlines the shapes with a thread (markDiagramShapes calls this as threads and the active one change). */
+  mark(marks: ViewerMarks): void;
 }
 
 /** The view: scale and where the drawing's top-left corner sits in the stage, in CSS pixels. */
@@ -56,7 +76,12 @@ export function zoomAt(view: ViewState, factor: number, at: { x: number; y: numb
 }
 
 /** The open viewer, if any: one at a time. */
-let current: { close(): void } | null = null;
+let current: (OpenViewer & { close(): void }) | null = null;
+
+/** The full-screen view open now, if any. */
+export function openViewer(): OpenViewer | null {
+  return current;
+}
 
 /**
  * Opens the drawing `src` (a data: image URL from the diagram frame) full screen. `opener` gets focus back when it
@@ -72,10 +97,14 @@ export function openDiagramViewer(
   const img = h("img", { class: "dv-img", attrs: { alt: label, draggable: "false" } });
   // The drawing and its shape boxes move and zoom together: boxes are placed in fractions of the drawing.
   const layer = h("div", { class: "dv-layer" }, img);
-  const { pick, commentWhole } = withShapes;
+  const { pick, commentWhole, moved } = withShapes;
+  // A zoom or move eases into place (styles.css, unless reduced motion): what is on screen moves again when it ends.
+  if (moved) layer.addEventListener("transitionend", () => moved());
+  // A press turned into a click (below) and the browser's own click arrive together: one comment, not two.
+  let lastPick = 0;
+  const boxes = new Map<string, HTMLElement>();
   for (const s of withShapes.shapes) {
     const name = s.label || s.id;
-    const mark = withShapes.marks.get(s.id);
     const box = pick
       ? h(
           "button",
@@ -85,25 +114,30 @@ export function openDiagramViewer(
             title: `Comment on “${name}”`,
             aria: { label: `Comment on “${name}”` },
             onClick: () => {
-              // Once: a press turned into a click here, and the browser's own click, never start two comments.
-              if (closed) return;
-              close();
+              if (closed || performance.now() - lastPick < 300) return;
+              lastPick = performance.now();
               pick(s.id);
             },
           },
           "",
         )
       : h("div", { class: "dv-shape", aria: { hidden: "true" } });
-    if (!pick && !mark) continue;
     box.dataset.node = s.id;
-    box.classList.toggle("is-commented", !!mark);
-    box.classList.toggle("is-active", !!mark?.active);
     box.style.left = `${s.x * 100}%`;
     box.style.top = `${s.y * 100}%`;
     box.style.width = `${s.w * 100}%`;
     box.style.height = `${s.h * 100}%`;
+    boxes.set(s.id, box);
     layer.append(box);
   }
+  const mark = (marks: ViewerMarks) => {
+    for (const [node, box] of boxes) {
+      const m = marks.get(node);
+      box.classList.toggle("is-commented", !!m);
+      box.classList.toggle("is-active", !!m?.active);
+    }
+  };
+  mark(withShapes.marks);
   const stage = h("div", { class: `dv-stage${pick ? " can-pick" : ""}` }, layer);
   const readout = h("span", { class: "dv-zoom", aria: { live: "polite" } }, "100%");
   const button = (cls: string, text: string, aria: string, onClick: () => void) =>
@@ -115,6 +149,7 @@ export function openDiagramViewer(
     // CSSOM, not a style attribute: the page's CSP allows it.
     layer.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
     readout.textContent = `${Math.round(view.scale * 100)}%`;
+    moved?.();
   };
   const reset = () =>
     show(
@@ -132,20 +167,22 @@ export function openDiagramViewer(
     readout,
     button("dv-in", "+", "Zoom in", () => zoom(ZOOM_STEP)),
     button("dv-reset", "Reset", "Reset zoom and position", reset),
-    commentWhole
-      ? button("dv-comment", "Comment", "Comment on the whole diagram", () => {
-          close();
-          commentWhole();
-        })
-      : null,
+    commentWhole ? button("dv-comment", "Comment", "Comment on the whole diagram", () => commentWhole()) : null,
     button("dv-close", "Close", "Close full screen", () => close()),
   );
   const dialog = h("dialog", { class: "diagram-viewer", aria: { label: `${label}, full screen` } }, bar, stage);
 
+  // What the page put in the view (the comment popover): anything but the toolbar and the stage.
+  const hosted = () => [...dialog.children].filter((c) => c !== bar && c !== stage);
+
   // Keys: Escape closes; + / - zoom; 0 resets; arrows move. No key reaches the page behind (comment shortcuts,
-  // the version view's own Escape).
+  // the version view's own Escape). Keys typed in a popover opened in the view are its own; while one is open,
+  // Escape closes it (the comments dialog's own Escape), not the view.
   const onKey = (e: KeyboardEvent) => {
     if (!dialog.open) return;
+    const popover = hosted();
+    if (popover.some((p) => p.contains(e.target as Node))) return;
+    if (e.key === "Escape" && popover.length) return;
     const inBar = (e.target as Element | null)?.closest?.("button");
     let handled = true;
     if (e.key === "Escape") close();
@@ -232,12 +269,25 @@ export function openDiagramViewer(
     if (closed) return;
     closed = true;
     document.removeEventListener("keydown", onKey, true);
+    // A popover open in the view goes back to the page, where it is placed again (moved).
+    const popover = hosted();
+    const typing = popover.find((p) => p.contains(document.activeElement)) ? document.activeElement : null;
     if (dialog.open) dialog.close();
     dialog.remove();
     if (current === handle) current = null;
-    if (opener?.isConnected) opener.focus();
+    document.body.append(...popover);
+    if (typing instanceof HTMLElement) typing.focus();
+    else if (opener?.isConnected) opener.focus();
+    moved?.();
   }
-  const handle = { close };
+  const handle: OpenViewer & { close(): void } = {
+    owner: withShapes.owner ?? null,
+    root: dialog,
+    bar,
+    shapeEl: (node) => boxes.get(node) ?? null,
+    mark,
+    close,
+  };
   current = handle;
 
   document.body.append(dialog);
