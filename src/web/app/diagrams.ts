@@ -258,7 +258,41 @@ interface Card {
 const cards = new Map<number, Card>();
 let nextBlockId = 0;
 
-function newCard(id: number, onToggle: () => void, onRevert: (source: string) => void): Card {
+/** The diagrams plugin's key (one plugin per editor, each with its own state). */
+const diagramKey = new PluginKey<DiagramState>("wardby-mermaid");
+
+/** The event a card's Comment button sends up from the editor's DOM (text-surface.ts starts the comment). */
+export const DIAGRAM_COMMENT_EVENT = "wardby-diagram-comment";
+/** Its detail: the diagram block's text, as document positions (the code block's content). */
+export type DiagramCommentDetail = { from: number; to: number };
+
+/** The diagram block holding document position `pos` (inside its code), as the block's position and size. */
+function blockAt(state: EditorState, pos: number): { id: number; pos: number; end: number } | null {
+  for (const b of diagramKey.getState(state)?.blocks ?? []) {
+    const node = state.doc.nodeAt(b.pos);
+    if (node && pos > b.pos && pos < b.pos + node.nodeSize) return { id: b.id, pos: b.pos, end: b.pos + node.nodeSize };
+  }
+  return null;
+}
+
+/** The card drawn for the diagram whose code holds `pos`; null when `pos` is not in a diagram. */
+export function diagramCardAt(state: EditorState, pos: number): HTMLElement | null {
+  const b = blockAt(state, pos);
+  return (b && cards.get(b.id)?.top) ?? null;
+}
+
+/** Whether [from, to) is exactly a diagram's whole source (a whole-diagram comment), not words inside it. */
+export function isWholeDiagram(state: EditorState, from: number, to: number): boolean {
+  const b = blockAt(state, from);
+  return !!b && from === b.pos + 1 && to === b.end - 1;
+}
+
+function newCard(
+  id: number,
+  onToggle: () => void,
+  onRevert: (source: string) => void,
+  onComment: (button: HTMLElement) => void,
+): Card {
   const top = document.createElement("div");
   top.className = "mermaid-card is-loading";
   top.contentEditable = "false";
@@ -289,9 +323,16 @@ function newCard(id: number, onToggle: () => void, onRevert: (source: string) =>
   full.className = "mermaid-full";
   full.textContent = "Full screen";
   full.title = "Show the diagram full screen";
-  for (const b of [toggle, copy, revert, full]) b.addEventListener("mousedown", (e) => e.preventDefault());
+  // Comment on the whole diagram: shown only where comments can start now (text-surface.ts, styles.css).
+  const comment = document.createElement("button");
+  comment.type = "button";
+  comment.className = "mermaid-comment";
+  comment.textContent = "Comment";
+  comment.title = "Comment on this diagram";
+  for (const b of [toggle, copy, revert, full, comment]) b.addEventListener("mousedown", (e) => e.preventDefault());
   toggle.addEventListener("click", onToggle);
-  head.append(toggle, status, revert, spacer, full, copy);
+  comment.addEventListener("click", () => onComment(comment));
+  head.append(toggle, status, revert, spacer, comment, full, copy);
   const canvas = document.createElement("div");
   canvas.className = "mermaid-canvas";
   const img = document.createElement("img");
@@ -458,6 +499,13 @@ function decorations(
               );
               view.focus();
             },
+            (button) => {
+              const b = key.getState(view.state)?.blocks.find((x) => x.id === id);
+              const node = b && view.state.doc.nodeAt(b.pos);
+              if (!b || !node) return;
+              const detail: DiagramCommentDetail = { from: b.pos + 1, to: b.pos + node.nodeSize - 1 };
+              button.dispatchEvent(new CustomEvent(DIAGRAM_COMMENT_EVENT, { bubbles: true, detail }));
+            },
           ).top,
         { side: -1, key: `mermaid-card:${id}`, ignoreSelection: true, stopEvent: () => true },
       ),
@@ -477,7 +525,7 @@ function decorations(
 export const MermaidDiagrams = Extension.create({
   name: "wardbyMermaidDiagrams",
   addProseMirrorPlugins() {
-    const key = new PluginKey<DiagramState>("wardby-mermaid");
+    const key = diagramKey;
     return [
       new Plugin<DiagramState>({
         key,

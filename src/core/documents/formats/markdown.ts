@@ -1,5 +1,5 @@
 import { redactExactSecretValues } from "../../secret-spans.js";
-import { locateAnchor, parseTextAnchor, type TextAnchor } from "../anchors.js";
+import { locateAnchor, parseTextAnchor, textAnchorLabel, type TextAnchor } from "../anchors.js";
 import { kindWarnings } from "../kind-check.js";
 import { linkWarnings } from "../link-check.js";
 import { MAX_CONTEXT_CHARS, MAX_MARKDOWN_BYTES, MAX_QUOTE_CHARS } from "../limits.js";
@@ -44,7 +44,8 @@ export const markdownFormat: DocumentFormat = {
       quote: r(a.quote).slice(0, MAX_QUOTE_CHARS),
       prefix: r(a.prefix).slice(-MAX_CONTEXT_CHARS),
       suffix: r(a.suffix).slice(0, MAX_CONTEXT_CHARS),
+      ...(a.block ? { block: a.block } : {}),
     });
   },
-  anchorLabel: (anchor) => `the text ${JSON.stringify((anchor as TextAnchor).quote)}`,
+  anchorLabel: (anchor) => textAnchorLabel(anchor as TextAnchor),
 };

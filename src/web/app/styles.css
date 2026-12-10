@@ -2178,6 +2178,23 @@ button.bubble .icon {
 .mermaid-card.has-error:not(.no-drawing) :is(.mermaid-status, .mermaid-revert) {
   display: inline-block;
 }
+/* Comment on the whole diagram (text-surface.ts): only where a comment can start now, never in a version view. */
+.mermaid-comment {
+  display: none;
+}
+.page.can-comment .editor:not(.version-view) .mermaid-comment {
+  display: inline-block;
+}
+/* A diagram with a comment on it: outlined like highlighted words; the thread open (or being written) stronger. */
+.mermaid-card.has-thread {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: inset 4px 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+  cursor: pointer;
+}
+.mermaid-card.is-active-thread {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 /* Full screen needs a drawing. */
 .mermaid-card:is(.is-loading, .no-drawing) .mermaid-full {
   display: none;

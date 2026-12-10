@@ -88,6 +88,8 @@ export function markdownFormat(db: WebDeps["db"]): LiveFormat {
           }
           continue;
         }
+        // A whole-diagram thread stays one as its source changes.
+        if ((th.anchor as { block?: unknown } | null)?.block === "diagram") r = { ...r, block: "diagram" };
         if (th.status === "open" && JSON.stringify(th.anchor) === JSON.stringify(r)) continue;
         await db.commentThread.update({ where: { id: th.id }, data: { anchor: r, status: "open" } });
         changed++;

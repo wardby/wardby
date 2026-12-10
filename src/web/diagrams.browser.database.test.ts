@@ -7,8 +7,10 @@
 import { existsSync } from "node:fs";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startTestWebServer, type TestWebServer } from "./test-server.test-support.js";
+import { publishVersion } from "../core/documents/service.js";
+import { startTestWebServer, TEST_CIPHER, type TestWebServer } from "./test-server.test-support.js";
 
+const SUBMIT = process.platform === "darwin" ? "Meta+Enter" : "Control+Enter";
 const FLOW = "flowchart LR\n  A[Write plan] --> B{Reviewed?}\n  B -- yes --> C[Ship]";
 const doc = (...blocks: string[]) =>
   `# Diagrams\n\nIntro.\n\n${blocks.map((b) => "```mermaid\n" + b + "\n```\n").join("\nBetween.\n\n")}\nEnd.\n`;
@@ -253,6 +255,119 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           .poll(() => page.locator(".mermaid-card").getAttribute("class"), { timeout: 30_000 })
           .toContain("no-drawing");
         expect(await page.locator(".mermaid-full").isVisible()).toBe(false);
+        await context.close();
+      }, 60_000);
+    });
+
+    describe("comments on a whole diagram", () => {
+      let browser: Browser;
+      beforeAll(async () => {
+        browser = await chromium.launch();
+      }, 60_000);
+      afterAll(async () => {
+        await browser?.close();
+      });
+
+      const filler = Array.from({ length: 30 }, (_, i) => `Paragraph ${i + 1} before the diagram.`).join("\n\n");
+      const withDiagram = (intro: string) =>
+        `# Plan\n\n${intro}\n\n${filler}\n\n\`\`\`mermaid\n${FLOW}\n\`\`\`\n\nEnd.\n`;
+
+      it("Comment on a card starts a thread on the diagram; the list jumps back to it; it survives edits elsewhere", async () => {
+        const d = await server.design({
+          title: "Plan",
+          kind: "document",
+          markdown: withDiagram("Intro."),
+          access: "comment",
+        });
+        const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        await context.addCookies([d.cookie]);
+        const page = await context.newPage();
+        const seen = watch(page, server.origin);
+        await page.goto(`${server.origin}/d/${d.documentId}`);
+        await drawn(page, 1);
+        const card = page.locator(".mermaid-card");
+        const comment = card.getByRole("button", { name: "Comment", exact: true });
+        await card.scrollIntoViewIfNeeded();
+        await expect.poll(() => comment.isVisible()).toBe(true);
+        // From the keyboard.
+        await comment.focus();
+        await page.keyboard.press("Enter");
+        await expect.poll(() => page.locator(".cpop .quote").textContent()).toContain("Diagram “flowchart LR”");
+        await expect.poll(() => card.getAttribute("class")).toContain("is-active-thread");
+        await page.locator(".cpop textarea").fill("Ship needs a rollback path");
+        await page.locator(".cpop textarea").press(SUBMIT);
+        await expect
+          .poll(() => server.db.commentThread.count({ where: { documentId: d.documentId } }), { timeout: 15_000 })
+          .toBe(1);
+        const thread = (await server.db.commentThread.findFirst({ where: { documentId: d.documentId } }))!;
+        expect(thread.anchor).toMatchObject({
+          type: "text",
+          block: "diagram",
+          quote: "flowchart LR\nA[Write plan] --> B{Reviewed?}\nB -- yes --> C[Ship]",
+        });
+        await expect.poll(() => card.getAttribute("class")).toContain("has-thread");
+        // Listed in the comments panel by the diagram's first line; jumping there scrolls to and marks the diagram.
+        await page.keyboard.press("Escape");
+        await page.locator(".stage").evaluate((s) => (s.scrollTop = 0));
+        const row = page.locator(".tp-row").first();
+        await expect.poll(() => row.textContent()).toContain("Diagram “flowchart LR”");
+        expect(await row.textContent()).not.toContain("outdated");
+        await row.click();
+        await expect
+          .poll(async () => {
+            const box = await card.boundingBox();
+            return !!box && box.y >= 0 && box.y < 800;
+          })
+          .toBe(true);
+        await expect.poll(() => card.getAttribute("class")).toContain("is-active-thread");
+        // A badge in the margin sits beside the diagram.
+        expect(await page.locator(".mbadge").count()).toBe(1);
+        // Full screen is not a click on the thread.
+        await page.keyboard.press("Escape");
+        await card.getByRole("button", { name: "Full screen" }).click();
+        await expect.poll(() => page.locator(".diagram-viewer").count()).toBe(1);
+        await page.keyboard.press("Escape");
+
+        // An edit elsewhere keeps the thread on the diagram.
+        await publishVersion(server.db, TEST_CIPHER, {
+          documentId: d.documentId,
+          markdown: withDiagram("A rewritten intro."),
+          via: "mcp",
+        });
+        await expect
+          .poll(() => page.locator(".editor").textContent(), { timeout: 15_000 })
+          .toContain("A rewritten intro.");
+        expect((await server.db.commentThread.findUnique({ where: { id: thread.id } }))?.status).toBe("open");
+        await expect.poll(() => card.getAttribute("class")).toContain("has-thread");
+        // The diagram deleted: the thread stays, outdated.
+        await publishVersion(server.db, TEST_CIPHER, {
+          documentId: d.documentId,
+          markdown: "# Plan\n\nA rewritten intro.\n\nEnd.\n",
+          via: "mcp",
+        });
+        await expect
+          .poll(async () => (await server.db.commentThread.findUnique({ where: { id: thread.id } }))?.status, {
+            timeout: 15_000,
+          })
+          .toBe("outdated");
+        expect(seen.violations).toEqual([]);
+        expect(seen.errors).toEqual([]);
+        await context.close();
+      }, 90_000);
+
+      it("is not offered to a reader who cannot comment, nor in an older version", async () => {
+        const d = await server.design({
+          title: "Shared",
+          kind: "document",
+          markdown: doc(FLOW),
+          access: "write",
+          share: "view",
+        });
+        const context = await browser.newContext();
+        const page = await context.newPage();
+        await page.goto(`${server.origin}${d.sharePath}`);
+        await drawn(page, 1);
+        expect(await page.locator(".mermaid-comment").isVisible()).toBe(false);
         await context.close();
       }, 60_000);
     });

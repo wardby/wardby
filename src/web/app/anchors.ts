@@ -15,6 +15,8 @@ export interface TextAnchor {
   quote: string;
   prefix: string;
   suffix: string;
+  /** "diagram": the quote is a whole Mermaid diagram's source (src/core/documents/anchors.ts). */
+  block?: "diagram";
 }
 
 /** Characters of context stored on each side of a quote. */
