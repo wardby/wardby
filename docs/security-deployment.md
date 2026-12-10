@@ -1,10 +1,17 @@
 # Security deployment and recovery
 
 The secured self-hosted HTTP implementation is protected by database, HTTP,
-browser, migration, and review gates. `npm install @wardby/cli` installs
-audit-clean: the published package no longer installs the Prisma CLI, and the
-repository's development tree is clean by reviewed overrides. Deployment
-controls in this guide still apply.
+browser, migration, and review gates. The published package no longer installs
+the Prisma CLI, and the repository's development tree is audit-clean by
+reviewed overrides. Deployment controls in this guide still apply.
+
+`npm audit` on an install of `@wardby/cli` reports moderate `css-what`
+advisories (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff)
+through `node-html-parser`, until its `css-select` dependency moves to
+`css-what` 8.1.0. They concern parsing or re-emitting untrusted CSS selectors;
+wardby parses HTML with it but queries only its own fixed selectors (`title`,
+`a[href]`), so they are not reachable. To clear the report, add
+`"overrides": { "css-what": "8.1.0" }` to the `package.json` you install from.
 
 ## Supported runtime and delegated operation
 
