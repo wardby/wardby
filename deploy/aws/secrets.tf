@@ -23,6 +23,10 @@ locals {
     "jira-webhook-secret",
     # Optional: left empty when Slack notifications are unused.
     "slack-bot-token",
+    # Optional, both or neither, and only with the bot token: the Sign in with
+    # Slack client, for mention messages.
+    "slack-client-id",
+    "slack-client-secret",
     # Optional: left empty without Redis for live editing (documents are pinned instead).
     "live-redis-url",
     # Optional: left empty when Gemini models are unused.

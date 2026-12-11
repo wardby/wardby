@@ -3,7 +3,17 @@ id: slack-notifications
 title: Send workflow updates to Slack
 summary: Link a Slack channel to a Jira project or an agent to follow cards from pickup to merge, one thread per card.
 audience: operator
-tags: [slack, notifications, channels, jira, pull-requests, link_notification_channel]
+tags:
+  [
+    slack,
+    notifications,
+    channels,
+    jira,
+    pull-requests,
+    link_notification_channel,
+    install,
+    Invalid permissions requested,
+  ]
 appliesTo: >=0.6.0
 ---
 
@@ -25,6 +35,12 @@ per card. This is outbound only: nothing in Slack starts or affects a run.
    (`projectKey`) or to an agent (`agentId`).
 5. Call `test_notification_channel` and confirm "✅ wardby is connected to
    this channel." posts there.
+
+If Slack refuses to install the app with "Invalid permissions requested", the
+app lists user token scopes such as `openid` or `profile`. Remove them from
+**OAuth & Permissions → User Token Scopes** (the manifest lists none) and
+install again. wardby asks each person for those itself when they connect
+their Slack account for mention messages.
 
 People can also get a direct message when someone @-mentions them in a
 document comment, once an admin sets up Sign in with Slack (`WARDBY_SLACK_CLIENT_ID`,

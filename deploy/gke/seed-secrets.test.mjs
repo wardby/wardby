@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { SECRETS, decideSeed, generateHexKey, seed } from "./seed-secrets.mjs";
 
@@ -125,6 +128,10 @@ const jiraEnv = {
   WARDBY_JIRA_WEBHOOK_SECRET: "jira-webhook-secret-value-0000",
 };
 const slackEnv = { WARDBY_SLACK_BOT_TOKEN: "xoxb-slack-token-secret-value" };
+const slackSigninEnv = {
+  WARDBY_SLACK_CLIENT_ID: "0000000000.fake-slack-client-id",
+  WARDBY_SLACK_CLIENT_SECRET: "fake-slack-client-secret-value",
+};
 const geminiEnv = { GEMINI_API_KEY: "gemini-api-key-secret-value-0000" };
 const required = SECRETS.filter((s) => !s.group);
 const inGroup = (group) => SECRETS.filter((s) => s.group === group);
@@ -205,6 +212,58 @@ describe("seed", () => {
     const added = calls.find((c) => c.args.includes("add") && c.args.includes("wardby-slack-bot-token"));
     expect(added.input).toBe(slackEnv.WARDBY_SLACK_BOT_TOKEN);
     for (const call of calls) expect(call.args.join(" ")).not.toContain(slackEnv.WARDBY_SLACK_BOT_TOKEN);
+  });
+
+  it("seeds the Sign in with Slack client over stdin alongside the bot token", async () => {
+    const { exec, calls } = fakeExec({});
+    const env = { ...fullEnv, ...slackEnv, ...slackSigninEnv };
+    const logged = [];
+    const result = await seed({
+      ...base,
+      env,
+      exec,
+      generate: () => "c".repeat(64),
+      log: (line) => logged.push(String(line)),
+    });
+    expect(result.enabledGroups).toEqual(["slack", "slack-signin"]);
+    const id = calls.find((c) => c.args.includes("add") && c.args.includes("wardby-slack-client-id"));
+    const secret = calls.find((c) => c.args.includes("add") && c.args.includes("wardby-slack-client-secret"));
+    expect(id.input).toBe(slackSigninEnv.WARDBY_SLACK_CLIENT_ID);
+    expect(secret.input).toBe(slackSigninEnv.WARDBY_SLACK_CLIENT_SECRET);
+    for (const value of Object.values(slackSigninEnv)) {
+      for (const call of calls) expect(call.args.join(" ")).not.toContain(value);
+      expect(logged.join("\n")).not.toContain(value);
+    }
+  });
+
+  it("writes nothing when only half the Sign in with Slack client is set", async () => {
+    const { exec, calls } = fakeExec({});
+    const env = { ...fullEnv, ...slackEnv, ...slackSigninEnv };
+    delete env.WARDBY_SLACK_CLIENT_SECRET;
+    await expect(seed({ ...base, env, exec, generate: () => "c".repeat(64), log: () => {} })).rejects.toThrow(
+      "WARDBY_SLACK_CLIENT_SECRET",
+    );
+    expect(calls.some((c) => c.args.includes("add"))).toBe(false);
+  });
+
+  it("writes nothing when the Sign in with Slack client is set without the bot token", async () => {
+    const { exec, calls } = fakeExec({});
+    const env = { ...fullEnv, ...slackSigninEnv };
+    const error = await seed({ ...base, env, exec, generate: () => "c".repeat(64), log: () => {} }).catch((e) => e);
+    expect(error.message).toContain("slack-signin: also needs WARDBY_SLACK_BOT_TOKEN");
+    for (const value of Object.values(slackSigninEnv)) expect(error.message).not.toContain(value);
+    expect(calls.some((c) => c.args.includes("add"))).toBe(false);
+  });
+
+  it("syncs every Slack group's keys, and only the bot token without the sign-in client", () => {
+    const dir = join(
+      dirname(fileURLToPath(import.meta.url)),
+      "../kind-coding/manifests/overlays/gke-autopilot/secrets",
+    );
+    const keysOf = (file) => [...readFileSync(join(dir, file), "utf8").matchAll(/secretKey: (\S+)/g)].map((m) => m[1]);
+    const envOf = (...groups) => SECRETS.filter((s) => groups.includes(s.group)).map((s) => s.env);
+    expect(keysOf("external-secrets-slack.yaml")).toEqual(envOf("slack"));
+    expect(keysOf("external-secrets-slack-signin.yaml")).toEqual(envOf("slack", "slack-signin"));
   });
 
   it("seeds the live-editing Redis URL over stdin and reports its group only when it is set", async () => {

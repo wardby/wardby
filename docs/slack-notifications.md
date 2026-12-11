@@ -123,8 +123,13 @@ optional, and are set together or not at all:
 
 Store `WARDBY_SLACK_BOT_TOKEN` in your secrets backend the same way you store
 other provider credentials (`GITHUB_APP_PRIVATE_KEY`, `WARDBY_JIRA_API_TOKEN`)
-— never in a committed file. On the GKE reference deployment, see
-[Getting started on GKE](getting-started-gke.md). Restart wardby after setting
+— never in a committed file, and `WARDBY_SLACK_CLIENT_SECRET` the same way.
+On the GKE reference deployment, see
+[Getting started on GKE](getting-started-gke.md), which seeds all three from
+`.env.local`; the AWS module creates matching secrets (see
+[`deploy/aws/README.md`](../deploy/aws/README.md#optional-secrets)). With the
+Helm chart, put them in the `wardby-slack-env` Secret, which the control plane
+loads if it exists. Restart wardby after setting
 it. The startup log line `chat notifications acting as` names the Slack team
 and bot user id wardby authenticated as. If that check fails instead, wardby
 only logs an error and still starts: it does not fail to boot, and delivery
@@ -155,7 +160,10 @@ you can clean up old links. See
 | `im:write`             | Mentions    | Opening the bot's direct message with a person for [mention messages](#mention-messages-direct-messages)  |
 
 Mention messages also use Sign in with Slack, which asks each person only for
-the `openid` and `profile` user scopes when they connect their own account.
+`openid` and `profile` when they connect their own account. wardby asks for
+those itself at sign-in, so don't add them to the app as **User Token Scopes**:
+Slack can't request them together with other scopes, and installing or
+reinstalling the app then fails with "Invalid permissions requested".
 
 Without `channels:read`/`groups:read`, linking still accepts a raw channel id
 but skips validating it. Any other authentication error while linking (an
@@ -248,6 +256,11 @@ cannot connect one on someone's behalf.
    origin of `MCP_CANONICAL_URI`.
 3. Set `WARDBY_SLACK_CLIENT_ID` and `WARDBY_SLACK_CLIENT_SECRET` from the
    app's **Basic Information → App Credentials**, and restart wardby.
+
+Leave the app's **User Token Scopes** empty: wardby asks each person for
+`openid` and `profile` when they connect. If you added them, Slack refuses to
+install or reinstall the app with "Invalid permissions requested"; remove them
+and install again.
 
 The **Connect Slack** item appears in the account menu (the initials at the top
 right of the document, design and work pages) only when `WARDBY_SLACK_BOT_TOKEN`

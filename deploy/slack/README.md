@@ -33,8 +33,10 @@ for the full setup, the channel-linking tools, and failure modes.
 To let people get a direct message when they are @-mentioned in a document
 comment, also set `WARDBY_SLACK_CLIENT_ID` and `WARDBY_SLACK_CLIENT_SECRET`
 from the app's **Basic Information → App Credentials** page, and restart
-wardby. The manifest already asks for the `im:write` bot scope and the
-`openid`/`profile` user scopes Sign in with Slack needs. See
+wardby. The manifest already asks for the `im:write` bot scope. Don't add
+`openid` or `profile` as user token scopes: wardby asks each person for them
+when they connect, and with them on the app Slack refuses to install it
+("Invalid permissions requested"). See
 [Mention messages](../../docs/slack-notifications.md#mention-messages-direct-messages).
 
 ## Optional: per-agent display names

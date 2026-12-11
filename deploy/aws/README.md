@@ -90,6 +90,33 @@ deleting it fails until you have done that and applied again.
 The DNS record for `hostname` itself points at the load balancer, which does not
 exist until the Gateway is created, so the module does not manage it.
 
+## Optional secrets
+
+`secrets.tf` creates every secret the deployment can use, including optional
+ones that stay empty until you add a value. Fill only the ones you use:
+
+- **Jira** (`jira-*`): all five or none.
+- **Slack notifications** (`slack-bot-token`): the bot token on its own.
+- **Slack mention messages** (`slack-client-id`, `slack-client-secret`): the
+  Slack app's client id and secret, both or neither, and only together with
+  `slack-bot-token`. See
+  [Slack notifications](../../docs/slack-notifications.md#mention-messages-direct-messages).
+- **Live editing across copies** (`live-redis-url`) and **Gemini models**
+  (`gemini-api-key`): each on its own.
+
+Add a value over stdin so it never appears in a command line, for example:
+
+```bash
+printf '%s' "$VALUE" | aws secretsmanager put-secret-value --secret-id <name_prefix>/slack-client-secret --secret-string file:///dev/stdin
+```
+
+Whatever deploys Wardby to the cluster delivers these to the control plane. The
+Helm chart (`deploy/helm/wardby`) loads the Slack values from an optional
+`wardby-slack-env` Secret with the keys `WARDBY_SLACK_BOT_TOKEN`,
+`WARDBY_SLACK_CLIENT_ID` and `WARDBY_SLACK_CLIENT_SECRET`; sync it from these
+secrets with an External Secrets `ExternalSecret`, and leave the client keys out
+when they are empty. **Connect Slack** appears only when all three are set.
+
 ## Bring your own VPC
 
 Set `existing_vpc_id` together with all three subnet lists, or none of them:
