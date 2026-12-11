@@ -381,7 +381,13 @@ describe("substrate bridges, warm rounds", () => {
                 });
                 socket.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
               });
-            await new Promise<void>((resolve, reject) => socket.once("connect", resolve).once("error", reject));
+            // Destroyed while still connecting (afterEach), the socket emits only "close": that fails too.
+            await new Promise<void>((resolve, reject) =>
+              socket
+                .once("connect", resolve)
+                .once("error", reject)
+                .once("close", () => reject(new Error("agent socket closed"))),
+            );
             await call(1, "initialize", {
               protocolVersion: "2025-06-18",
               capabilities: {},
