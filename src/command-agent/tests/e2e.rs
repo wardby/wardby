@@ -2,7 +2,7 @@
 #![cfg(target_os = "linux")]
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStderr, Command, Output, Stdio};
@@ -24,9 +24,41 @@ fn tempdir() -> PathBuf {
     dir
 }
 
-fn free_addr() -> String {
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    l.local_addr().unwrap().to_string()
+/// A loopback port nobody is listening on, held for as long as the guard lives.
+///
+/// The socket is bound but never listens, so connections to it are refused, and no other
+/// socket can bind the port meanwhile (it does not set `SO_REUSEADDR`). Dropping a listener
+/// and using its port later would race with every other test binding port 0.
+struct ClosedPort {
+    fd: libc::c_int,
+    addr: String,
+}
+
+impl Drop for ClosedPort {
+    fn drop(&mut self) {
+        // SAFETY: `fd` is a socket this guard opened and still owns.
+        unsafe { libc::close(self.fd) };
+    }
+}
+
+fn closed_port() -> ClosedPort {
+    // SAFETY: plain socket calls on a zeroed `sockaddr_in`; the result is checked each step.
+    unsafe {
+        let fd = libc::socket(libc::AF_INET, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
+        assert!(fd >= 0, "socket");
+        let mut sa: libc::sockaddr_in = std::mem::zeroed();
+        sa.sin_family = libc::AF_INET as libc::sa_family_t;
+        sa.sin_addr.s_addr = u32::from(std::net::Ipv4Addr::LOCALHOST).to_be();
+        let len = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
+        let sp = &mut sa as *mut libc::sockaddr_in as *mut libc::sockaddr;
+        assert_eq!(libc::bind(fd, sp, len), 0, "bind");
+        let mut got = len;
+        assert_eq!(libc::getsockname(fd, sp, &mut got), 0, "getsockname");
+        ClosedPort {
+            fd,
+            addr: format!("127.0.0.1:{}", u16::from_be(sa.sin_port)),
+        }
+    }
 }
 
 struct Agent {
@@ -56,10 +88,11 @@ fn start(opts: Opts) -> Agent {
     let dir = tempdir();
     let token_file = dir.join("token");
     std::fs::write(&token_file, "test-token-0123456789abcdef\n").unwrap();
-    let addr = free_addr();
     let mut cmd = Command::new(BIN);
     cmd.arg("serve")
-        .args(["--listen", &addr])
+        // An OS-assigned port, read back from the listening line: no window for another
+        // test to take the port between choosing it and binding it.
+        .args(["--listen", "127.0.0.1:0"])
         .arg("--token-file")
         .arg(&token_file)
         .args(&opts.args)
@@ -77,7 +110,11 @@ fn start(opts: Opts) -> Agent {
     let mut stderr = BufReader::new(child.stderr.take().unwrap());
     let mut line = String::new();
     stderr.read_line(&mut line).unwrap();
-    assert_eq!(line, "wardby-cmd: listening\n");
+    let addr = line
+        .strip_prefix("wardby-cmd: listening on ")
+        .and_then(|rest| rest.strip_suffix('\n'))
+        .unwrap_or_else(|| panic!("unexpected first line: {line:?}"))
+        .to_string();
     Agent {
         child,
         stderr,
@@ -248,9 +285,10 @@ fn missing_token_file_is_unusable() {
 #[test]
 fn nothing_listening_is_unusable() {
     let agent = start(Opts::default());
+    let closed = closed_port();
     let out = Command::new(BIN)
         .arg("run")
-        .arg(free_addr())
+        .arg(&closed.addr)
         .arg(&agent.token_file)
         .args(["--", "/bin/true"])
         .stdin(Stdio::null())
