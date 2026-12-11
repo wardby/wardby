@@ -196,6 +196,24 @@ export function renderMention(p: MentionPayload, origin: string | null): { text:
 }
 
 /**
+ * A notifier agent's message_owner text (already redacted). Escaped, so the model's text cannot hide a link's target
+ * behind a label or mention anyone; a bare link still shows as itself.
+ */
+export function renderAgentMessage(agentName: string, text: string): { text: string; blocks: unknown[] } {
+  const out = `🔔 *${escapeMrkdwn(agentName)}*\n${escapeMrkdwn(text)}`;
+  return { text: out, blocks: [section(out)] };
+}
+
+/** Sent once when a notifier agent's budget runs out. */
+export function renderNotifierStopped(agentName: string): { text: string; blocks: unknown[] } {
+  const out =
+    `⏸ Your notifier agent *${escapeMrkdwn(agentName)}* stopped: its budget ran out. ` +
+    "Events you marked “always tell me” still come straight to you; the rest are not sent until it starts again. " +
+    "Raise its budget, then run update_notifier to start it.";
+  return { text: out, blocks: [section(out)] };
+}
+
+/**
  * A direct message about a subscribed event: the subject line a channel thread's parent shows, then the same line the
  * channel post shows, so a DM and a channel post word an event the same way. Template inputs only.
  */

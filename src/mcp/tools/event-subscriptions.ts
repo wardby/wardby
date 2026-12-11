@@ -63,8 +63,9 @@ interface FilterArgs {
 interface SubscribeArgs {
   event: string | string[];
   filter?: FilterArgs;
-  deliverTo?: { type: string; channel?: string; provider?: "slack" };
+  deliverTo?: { type: string; channel?: string; provider?: "slack"; agent?: string };
   team?: string;
+  alwaysTellMe?: boolean;
 }
 
 /** The team a subscription is for: its backing principal, when the caller belongs to it. A Personal team is the caller. */
@@ -120,6 +121,9 @@ async function subscribe(ctx: McpRequestContext, args: SubscribeArgs) {
     if (!(info.targets as readonly string[]).includes(deliverTo.type)) {
       throw badTarget(`${kind} can only be delivered as ${info.targets.join(" or ")}.`);
     }
+  }
+  if (args.alwaysTellMe && deliverTo.type !== "agent") {
+    throw invalid("alwaysTellMe goes with deliverTo { type: 'agent' }: a dm subscription already tells you directly.");
   }
   if (events.includes(COMMENT_MENTION) && events.length > 1) {
     throw invalid("subscribe to comment_mention on its own.");
@@ -207,6 +211,28 @@ async function subscribe(ctx: McpRequestContext, args: SubscribeArgs) {
       throw badTarget(`channel ${channelId} is not linked. Ask an admin to link it with link_notification_channel.`);
     }
     data.target = { provider, channelId };
+  } else if (deliverTo.type === "agent") {
+    const ref = (deliverTo.agent ?? "").trim();
+    if (!ref) throw badTarget("pass your notifier agent's id or name as deliverTo.agent.");
+    const agent = await ctx.db.agent.findFirst({
+      where: liveAgentWhere({ OR: [{ id: ref }, { name: ref }] }),
+      select: { id: true, ownerId: true, notifier: { select: { agentId: true } } },
+    });
+    if (!agent || !agent.notifier) {
+      throw badTarget(`"${ref}" is not a notifier agent. Make one with create_notifier_agent.`);
+    }
+    if (agent.ownerId !== ownerId) {
+      throw badTarget(
+        args.team !== undefined
+          ? "the notifier agent must be owned by that team."
+          : "the notifier agent must be yours (for a team's notifier, pass team).",
+      );
+    }
+    if (data.agentId === agent.id) throw invalid("a notifier agent cannot watch itself.");
+    data.target = {};
+    data.targetAgentId = agent.id;
+    data.alwaysDirect = args.alwaysTellMe === true;
+    warnings.push(...(await dmWarnings(ctx)));
   } else {
     data.target = {};
     warnings.push(...(await dmWarnings(ctx)));
@@ -301,6 +327,9 @@ export function registerEventSubscriptionTools(mcp: WardbyMcpServer): void {
         targets: {
           dm: "A direct message to you (or each member of the team) through your linked Slack account.",
           channel: "A Slack channel an admin has linked with link_notification_channel.",
+          agent:
+            "A notifier agent you (or the team) own (create_notifier_agent): it gets the events in batches and " +
+            "messages you by your preferences. alwaysTellMe also sends them to you directly.",
         },
       }),
   });
@@ -314,7 +343,10 @@ export function registerEventSubscriptionTools(mcp: WardbyMcpServer): void {
       "projectKey, document, mine or watching; an agent filter watches that agent or router, its runs and every run " +
       "it starts. verdicts narrows review_posted (for example CHANGES_REQUESTED) and statuses narrows run_failed and " +
       "run_completed. `deliverTo` is { type: 'dm' } (default: a direct message through your linked Slack account) or " +
-      "{ type: 'channel', channel: 'C…' } (only a channel an admin linked). `team` makes it the team's: every member " +
+      "{ type: 'channel', channel: 'C…' } (only a channel an admin linked) or { type: 'agent', agent: '<id>' } (a " +
+      "notifier agent you own, from create_notifier_agent: it gets the events in batches and decides what to tell " +
+      "you; alwaysTellMe: true also sends every event straight to you, so an alert never depends on the agent). " +
+      "`team` makes it the team's: every member " +
       "is told, and each can mute it for themselves. You only hear about what you could open yourself, checked " +
       "before every message. comment_mention with no filter turns your default mention messages back on.",
     inputSchema: {
@@ -349,8 +381,14 @@ export function registerEventSubscriptionTools(mcp: WardbyMcpServer): void {
             type: { type: "string", enum: [...TARGET_TYPES] },
             channel: { type: "string", maxLength: 64 },
             provider: { type: "string", enum: ["slack"] },
+            agent: { type: "string", maxLength: 200, description: "type agent: your notifier agent's id or name." },
           },
           required: ["type"],
+        },
+        alwaysTellMe: {
+          type: "boolean",
+          description:
+            "With deliverTo type agent: these events also go straight to you as direct messages, whatever the agent decides.",
         },
         team: { type: "string", description: "A team you belong to (name or id): the subscription is the team's." },
       },
@@ -364,7 +402,7 @@ export function registerEventSubscriptionTools(mcp: WardbyMcpServer): void {
     permission: "agents:read",
     description:
       "Lists your event subscriptions and your teams' (with whether you muted each team one), plus your default " +
-      "comment mention subscription.",
+      "comment mention subscription. A notifier agent target shows as deliverTo { type: 'agent', agent, alwaysTellMe }.",
     inputSchema: { type: "object", additionalProperties: false, properties: {} },
     handler: async (_args: Record<string, never>, ctx) => {
       const subs = await ctx.db.eventSubscription.findMany({

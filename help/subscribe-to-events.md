@@ -20,6 +20,8 @@ tags:
     run_failed,
     review_posted,
     team,
+    notifier,
+    alwaysTellMe,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -49,8 +51,12 @@ Watching a router also covers every agent it starts.
   `mine` (agents you or your team own) or `watching` (every agent you watch).
   `verdicts` narrows `review_posted`; `statuses` narrows `run_failed` and
   `run_completed`.
-- `deliverTo`: `{ "type": "dm" }` (a Slack direct message, the default) or
-  `{ "type": "channel", "channel": "C…" }` for a channel an admin linked.
+- `deliverTo`: `{ "type": "dm" }` (a Slack direct message, the default),
+  `{ "type": "channel", "channel": "C…" }` for a channel an admin linked, or
+  `{ "type": "agent", "agent": "<id>" }` for your
+  [notifier agent](notifier-agents.md), which reads the events in batches and
+  messages you what matters. With an agent, `"alwaysTellMe": true` also sends
+  every event straight to you.
 - `team`: a team you belong to. Every member is told; each can mute it.
 
 ## Before you get messages
@@ -65,7 +71,8 @@ Watching a router also covers every agent it starts.
 
 You get one message per event, however many of your subscriptions match.
 
-See also [List your subscriptions](list-subscriptions.md),
+See also [Notifier agents](notifier-agents.md),
+[List your subscriptions](list-subscriptions.md),
 [Unsubscribe or mute](unsubscribe-from-events.md), and the full guide,
 [Subscribe to events](../docs/event-subscriptions.md).
 

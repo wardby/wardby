@@ -118,23 +118,27 @@ model Agent {
   subAgentEdgesAsChild  AgentSubAgent[] @relation("SubAgentChild")
 
   /// What work this agent takes, in plain words (request_work ranks routers by it; required for a router).
-  description          String?
+  description           String?
   /// The agent routes work (review actions, request_work); see docs/documents.md "Review routing".
-  router               Boolean               @default(false)
+  router                Boolean               @default(false)
   /// Native agents: people who can run it may pass a task in trigger_agent (its owner always can). Owner-only.
-  allowTaskOverride    Boolean               @default(false)
+  allowTaskOverride     Boolean               @default(false)
   /// On a writer or planner: where reviews of its documents go when no router started the work.
-  reviewRouterId       String?
-  reviewRouter         Agent?                @relation("ReviewRouter", fields: [reviewRouterId], references: [id], onDelete: SetNull)
-  reviewRoutedWriters  Agent[]               @relation("ReviewRouter")
+  reviewRouterId        String?
+  reviewRouter          Agent?                @relation("ReviewRouter", fields: [reviewRouterId], references: [id], onDelete: SetNull)
+  reviewRoutedWriters   Agent[]               @relation("ReviewRouter")
   /// On a router: the most agents one review job (one person decision) may start.
-  maxStartsPerDecision Int                   @default(20)
-  routedDocuments      Document[]            @relation("DocumentRouter")
-  routedSets           DocumentSet[]         @relation("DocumentSetRouter")
-  writtenSets          DocumentSet[]         @relation("DocumentSetAgent")
-  issueDocumentsBlocks IssueDocumentsBlock[] @relation("IssueDocumentsBlockAgent")
-  reviewJobs           ReviewJob[]
-  eventSubscriptions   EventSubscription[]
+  maxStartsPerDecision  Int                   @default(20)
+  routedDocuments       Document[]            @relation("DocumentRouter")
+  routedSets            DocumentSet[]         @relation("DocumentSetRouter")
+  writtenSets           DocumentSet[]         @relation("DocumentSetAgent")
+  issueDocumentsBlocks  IssueDocumentsBlock[] @relation("IssueDocumentsBlockAgent")
+  reviewJobs            ReviewJob[]
+  eventSubscriptions    EventSubscription[]   @relation("SubscriptionWatchAgent")
+  /// Subscriptions that deliver to this agent (it is a notifier agent).
+  notifierSubscriptions EventSubscription[]   @relation("SubscriptionTargetAgent")
+  notifier              AgentNotifier?
+  notifierEvents        NotifierEvent[]
 
   @@index([reviewRouterId])
 }
@@ -2649,7 +2653,8 @@ model PersonalNotificationSetting {
 /// the notification dispatcher works. Written only for a person with a linked account and the event turned on.
 model PersonalNotification {
   id            String         @id @default(cuid())
-  /// "mention" (a comment @-mention) or "event" (an event subscription matched: eventId).
+  /// "mention" (a comment @-mention), "event" (an event subscription matched: eventId), "agent_message" (a notifier
+  /// agent's message_owner call) or "notifier_stopped" (a notifier agent's budget ran out).
   kind          String
   /// Idempotency key: once per comment (or event), person and provider.
   dedupeKey     String         @unique
@@ -2685,7 +2690,7 @@ model EventSubscription {
   events        String[]
   /// Watch: this agent's runs and every run they start (Run.parentRunId, any depth).
   agentId       String?
-  agent         Agent?                  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  agent         Agent?                  @relation("SubscriptionWatchAgent", fields: [agentId], references: [id], onDelete: Cascade)
   /// The event's pull request repository ("org/repo").
   repository    String?
   /// The event's work item project.
@@ -2702,11 +2707,15 @@ model EventSubscription {
   verdicts      String[]                @default([])
   /// run_failed / run_completed only: statuses to keep; empty = all.
   statuses      String[]                @default([])
-  /// Where messages go: "dm" or "channel" today; an open set (validated in code).
+  /// Where messages go: "dm", "channel" or "agent" (a notifier agent); an open set (validated in code).
   targetType    String
-  /// The target's settings: {} for dm, { provider, channelId } for channel. Never secrets.
+  /// The target's settings: {} for dm and agent, { provider, channelId } for channel. Never secrets.
   target        Json                    @default("{}")
-  /// Reserved for notifier agents (#760): these events always go straight to the DM path. Not read yet.
+  /// targetType "agent": the notifier agent the events go to (owned by the subscription's owner).
+  targetAgentId String?
+  targetAgent   Agent?                  @relation("SubscriptionTargetAgent", fields: [targetAgentId], references: [id], onDelete: Cascade)
+  /// targetType "agent" only: "always tell me". These events also go straight to the DM path, as a dm subscription's
+  /// would; the agent gets them for context only. Null or false otherwise.
   alwaysDirect  Boolean?
   /// Off without being deleted: only a person's default comment_mention subscription is ever off.
   enabled       Boolean                 @default(true)
@@ -2720,9 +2729,50 @@ model EventSubscription {
 
   @@index([ownerId])
   @@index([agentId])
+  @@index([targetAgentId])
   @@index([documentId])
   @@index([repository])
   @@index([issueProvider, projectKey])
+}
+
+/// A notifier agent (docs/event-subscriptions.md, "Notifier agents"): an agent that gets its owner's subscribed events
+/// in batches and messages its owner with the built-in message_owner tool, which is the only tool its runs get.
+/// Batches go out every `everyMinutes`, or at each of `at` ("HH:MM" in the agent's timezone): exactly one is set.
+model AgentNotifier {
+  agentId      String    @id
+  agent        Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  everyMinutes Int?
+  at           String[]  @default([])
+  /// When the last batch was taken (or the notifier was set up); the next one is due from here.
+  lastBatchAt  DateTime  @default(now())
+  /// The latest batch run (audit only, no FK): the next batch waits for it to end and checks how it ended.
+  lastRunId    String?
+  /// The budget ran out: no batches until the owner runs update_notifier. The owner is told once.
+  stoppedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+/// One event waiting for (or taken by) a notifier agent's batch. Written by the workflow event recorder.
+model NotifierEvent {
+  id           String        @id @default(cuid())
+  agentId      String
+  agent        Agent         @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  eventId      String
+  event        WorkflowEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  /// An "always tell me" subscription matched too: the event already went to the owner directly.
+  alwaysDirect Boolean       @default(false)
+  /// "pending" | "batched" | "dropped"
+  state        String        @default("pending")
+  /// The batch run that took it (audit only, no FK).
+  runId        String?
+  /// Why it was dropped: no_access, stopped, expired.
+  reason       String?
+  createdAt    DateTime      @default(now())
+
+  @@unique([agentId, eventId])
+  @@index([agentId, state])
+  @@index([eventId])
 }
 
 /// A team member's mute of one of the team's subscriptions: messages stop for them only.
@@ -2757,6 +2807,7 @@ model WorkflowEvent {
   deliveries         NotificationDelivery[]
   hookDeliveries     RunHookDelivery[]
   personalDeliveries PersonalNotification[]
+  notifierEvents     NotifierEvent[]
 
   @@index([createdAt])
 }

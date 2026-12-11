@@ -82,6 +82,7 @@ import { scheduleStartFields } from "./core/schedule-start.js";
 import { assertAgentModelAvailable } from "./core/run-pricing.js";
 import { markRunFailedFromExecutorError } from "./core/dispatch.js";
 import { startScheduler } from "./core/scheduler.js";
+import { drainNotifierBatches } from "./core/notifier/batches.js";
 import { runFollowUpHandlersFor } from "./core/run-follow-up-handlers.js";
 import { drainRunFollowUps } from "./core/run-follow-ups.js";
 import { RunStepSweeper } from "./core/run-steps/sweep.js";
@@ -1125,6 +1126,8 @@ async function scheduler(args: string[]): Promise<void> {
         db: prisma,
         handlers: runFollowUpHandlersFor({ db: prisma, executor, issueTrackers }),
       });
+      // Notifier agents' due batches: one run per agent with waiting events (core/notifier/batches.ts).
+      await drainNotifierBatches({ db: prisma, executor, selfDefects });
       await power.sleepIfIdle().catch((err) => cliLog.warn({ err }, "power_sleep_failed"));
       await runStepSweeper.maybeSweep();
     },

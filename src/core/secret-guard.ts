@@ -140,8 +140,8 @@ export function createDbSecretWriteGuard(db: SecretGuardDb, cipher: SecretGuardC
  * (body). Jira: jira_comment and jira_edit_own_comment (body), jira_update_fields (labels,
  * components, priority, custom fields), jira_create_issue (summary, description, labels,
  * components, custom fields, fingerprint), jira_set_property (a stored value), jira_transition
- * (toStatus, which Jira may echo in an error). Read tools and jira_link_issues (a link type name
- * checked against an allowlist) are left out.
+ * (toStatus, which Jira may echo in an error). A notifier agent's message_owner (text, sent as a direct
+ * message). Read tools and jira_link_issues (a link type name checked against an allowlist) are left out.
  */
 export const POSTING_TOOL_NAMES: ReadonlySet<string> = new Set([
   "repo_publish_review",
@@ -152,4 +152,5 @@ export const POSTING_TOOL_NAMES: ReadonlySet<string> = new Set([
   "jira_create_issue",
   "jira_set_property",
   "jira_transition",
+  "message_owner",
 ]);

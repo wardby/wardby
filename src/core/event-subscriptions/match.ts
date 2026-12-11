@@ -15,6 +15,10 @@
  *   with the team's.
  * - DMs: the owner, or each member of an owning team who has not muted it. Channels: only one an admin has linked
  *   (a NotificationChannel row) and still has.
+ * - Notifier agents (targetType "agent"): the target must be a live notifier agent the subscription's owner still
+ *   owns, and the event is checked with the owner's access (as a channel post is). An event whose run tree includes
+ *   the target agent never reaches it (no loops). "Always tell me" (alwaysDirect) also tells the owner directly, as a
+ *   dm subscription would.
  * Reads ids, names and statuses only; nothing is logged here.
  */
 import type { Prisma, PrismaClient } from "#prisma";
@@ -30,7 +34,13 @@ const MAX_DEPTH = 32;
 export type MatchDb = DocumentDb &
   Pick<
     PrismaClient,
-    "eventSubscription" | "eventSubscriptionMute" | "team" | "issuePullRequest" | "reviewJob" | "notificationChannel"
+    | "eventSubscription"
+    | "eventSubscriptionMute"
+    | "team"
+    | "issuePullRequest"
+    | "reviewJob"
+    | "notificationChannel"
+    | "agentNotifier"
   >;
 
 /** The facts of one event, from the recorder's input or a stored WorkflowEvent row. */
@@ -187,6 +197,7 @@ function plainFiltersMatch(sub: Sub, ctx: Context): boolean {
 class Matcher {
   readonly standing: Standing;
   private watchers: Promise<Set<string>> | null = null;
+  private readonly notifiers = new Map<string, Promise<string | null>>();
   constructor(
     private readonly db: MatchDb,
     readonly ctx: Context,
@@ -231,6 +242,18 @@ class Matcher {
     return true;
   }
 
+  /** Whether the agent is a live notifier agent that `ownerId` owns (read live: ownership can move). */
+  notifierOwnedBy(agentId: string, ownerId: string): Promise<boolean> {
+    let hit = this.notifiers.get(agentId);
+    if (!hit) {
+      hit = this.db.agentNotifier
+        .findFirst({ where: { agentId, agent: liveAgentWhere({}) }, select: { agent: { select: { ownerId: true } } } })
+        .then((n) => n?.agent.ownerId ?? null);
+      this.notifiers.set(agentId, hit);
+    }
+    return hit.then((owner) => owner !== null && owner === ownerId);
+  }
+
   /** The people a matched DM subscription tells: the owner, or the owning team's current members who have not muted it. */
   async dmRecipients(sub: Sub): Promise<string[]> {
     const team = await this.standing.team(sub.ownerId);
@@ -256,21 +279,40 @@ export interface Matches {
   people: Set<string>;
   /** "provider\0channelId" → channel. */
   channels: Map<string, ChannelTarget>;
+  /** Notifier agent id → whether an "always tell me" subscription to it matched (the owner was told directly). */
+  agents: Map<string, boolean>;
 }
+
+const noMatches = (): Matches => ({ people: new Set(), channels: new Map(), agents: new Map() });
+
+/** expand's `onlyPerson` when no person is asked about: nobody is added to `people`. */
+const NO_PERSON = "\u0000";
 
 const SUB_INCLUDE = { mutes: { select: { principalId: true } } } as const;
 
 async function expand(db: MatchDb, m: Matcher, subs: Sub[], onlyPerson?: string): Promise<Matches> {
-  const out: Matches = { people: new Set(), channels: new Map() };
+  const out = noMatches();
   const linked = new Map<string, Promise<boolean>>();
+  const addPeople = async (sub: Sub) => {
+    for (const person of await m.dmRecipients(sub)) {
+      if (onlyPerson && person !== onlyPerson) continue;
+      if (out.people.has(person)) continue;
+      if (await m.visible(sub, person, await m.standing.actsFor(person))) out.people.add(person);
+    }
+  };
   for (const sub of subs) {
     if (!(await m.filtersMatch(sub))) continue;
     if (sub.targetType === "dm") {
-      for (const person of await m.dmRecipients(sub)) {
-        if (onlyPerson && person !== onlyPerson) continue;
-        if (out.people.has(person)) continue;
-        if (await m.visible(sub, person, await m.standing.actsFor(person))) out.people.add(person);
-      }
+      await addPeople(sub);
+    } else if (sub.targetType === "agent") {
+      const agentId = sub.targetAgentId;
+      // No loops: the notifier's own runs (and runs it started) never reach it.
+      if (!agentId || m.ctx.agentIds.has(agentId)) continue;
+      if (!(await m.notifierOwnedBy(agentId, sub.ownerId))) continue;
+      if (!(await m.visible(sub, sub.ownerId, await m.standing.actsFor(sub.ownerId)))) continue;
+      const direct = sub.alwaysDirect === true;
+      if (direct) await addPeople(sub);
+      out.agents.set(agentId, (out.agents.get(agentId) ?? false) || direct);
     } else if (sub.targetType === "channel") {
       const target = channelTarget(sub.target);
       if (!target) continue;
@@ -286,7 +328,7 @@ async function expand(db: MatchDb, m: Matcher, subs: Sub[], onlyPerson?: string)
       if (!(await isLinked)) continue;
       if (await m.visible(sub, sub.ownerId, await m.standing.actsFor(sub.ownerId))) out.channels.set(key, target);
     }
-    // Any other target type is a later delivery kind (#760) this server does not run: it matches nothing.
+    // Any other target type is a later delivery kind this server does not run: it matches nothing.
   }
   return out;
 }
@@ -311,7 +353,7 @@ export async function matchSubscriptions(db: MatchDb, facts: EventFacts): Promis
     for (const id of watchers) for (const member of (await m.standing.team(id))?.members ?? []) ids.add(member);
     or.push({ watching: true, ownerId: { in: [...ids] } });
   }
-  if (or.length === 0) return { people: new Set(), channels: new Map() };
+  if (or.length === 0) return noMatches();
   const subs = await db.eventSubscription.findMany({
     where: { enabled: true, events: { has: facts.kind }, OR: or },
     include: SUB_INCLUDE,
@@ -326,10 +368,27 @@ export async function personStillSubscribed(db: MatchDb, facts: EventFacts, prin
   const m = new Matcher(db, ctx);
   const owners = await m.standing.actsFor(principalId);
   const subs = await db.eventSubscription.findMany({
-    where: { enabled: true, events: { has: facts.kind }, targetType: "dm", ownerId: { in: owners } },
+    where: {
+      enabled: true,
+      events: { has: facts.kind },
+      ownerId: { in: owners },
+      OR: [{ targetType: "dm" }, { targetType: "agent", alwaysDirect: true }],
+    },
     include: SUB_INCLUDE,
   });
   return (await expand(db, m, subs, principalId)).people.has(principalId);
+}
+
+/** Batch-time check for a notifier agent: a subscription to it still matches and its owner may see the event. */
+export async function agentStillSubscribed(db: MatchDb, facts: EventFacts, agentId: string): Promise<boolean> {
+  const ctx = await loadContext(db, facts);
+  const m = new Matcher(db, ctx);
+  const subs = await db.eventSubscription.findMany({
+    where: { enabled: true, events: { has: facts.kind }, targetType: "agent", targetAgentId: agentId },
+    include: SUB_INCLUDE,
+  });
+  // Only the agent's own entry counts: an always-direct copy for the owner is not asked about here.
+  return (await expand(db, m, subs, NO_PERSON)).agents.has(agentId);
 }
 
 /** Send-time check for a subscription channel post: a subscription to that channel still matches and its owner may see it. */
