@@ -48,6 +48,7 @@ export interface RunFollowUpHandlerDeps {
     | "principal"
     | "resourceGrant"
     | "runHook"
+    | "eventSubscription"
     | "planSet"
     | "codingRun"
     | "runHostCheck"

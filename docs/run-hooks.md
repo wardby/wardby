@@ -15,8 +15,9 @@ lives in the tool you write, so any service with an HTTP API works.
 
 1. Something happens on the agent: a run finishes, a pull request opens, a
    review is posted. wardby records a workflow event — the same events
-   [Slack notifications](slack-notifications.md) use, plus `run_completed`,
-   which only hooks receive.
+   [Slack notifications](slack-notifications.md) and
+   [event subscriptions](event-subscriptions.md) use, plus `run_completed`,
+   which channel links never receive.
 2. Every enabled hook on that agent whose filters take the event gets a
    delivery.
 3. A delivery loop (one sender across replicas) calls the hook's tool in the
@@ -46,6 +47,16 @@ delegated to (each child separately, with `parentRunId` set).
 
 `run_blocked` fires only when the run's status comment would show ⛔, by the
 rule in [When a refusal blocks the run](../help/errors/package-refusals.md#when-a-refusal-blocks-the-run).
+
+## Hooks, channel links and subscriptions
+
+A hook is one of three readers of the same workflow events. Use a hook when
+you want your own code to decide where results go; an admin's
+[channel link](slack-notifications.md) when a team channel should follow a
+project or agent; and an [event subscription](event-subscriptions.md) when a
+person (or team) wants a direct message about an agent or router they watch,
+without writing a tool. An event that a hook and a subscription both want is
+delivered to each of them once.
 
 ## What the tool receives
 

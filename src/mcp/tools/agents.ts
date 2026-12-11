@@ -5,6 +5,7 @@
  * the agents:admin escape hatch. See
  * docs/private/2026-09-26-resource-sharing-grants-spec-and-plan.md.
  */
+import { watchersOf } from "../../core/event-subscriptions/views.js";
 import { AgentRunInProgressError, deleteAgentInTx, type AgentDeleteResult } from "../../core/agent-delete.js";
 import { LIVE_AGENT, liveAgentWhere } from "../../core/live-agent.js";
 import { Prisma, type CodingAgentProfile, type NativeExecutionMode } from "#prisma";
@@ -1841,6 +1842,8 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         access,
         mcpServers: await agentMcpServerViews(ctx.db, agent.id),
         skills: await agentSkillViews(ctx.db, agent.id),
+        // Who watches the agent (event subscriptions on it): its owner sees them, and cannot add or remove them.
+        ...(access === "owner" ? { watchers: await watchersOf(ctx.db, agent.id) } : {}),
         // Zod 3 window: the caller's own tools carry their warnings (see core/zod3-window.ts).
         tools: await Promise.all(
           agent.tools.map(async (attachment) => ({

@@ -11,7 +11,7 @@ import { createWorkflowEventRecorder } from "./workflow-event-recorder.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("workflow event recorder (database)", () => {
   const db = createPrismaClient();
-  const recorder = createWorkflowEventRecorder(db, ["slack"]);
+  const recorder = createWorkflowEventRecorder(db, { chat: ["slack"] });
   const PREFIX = "wfrec-";
   const s = randomUUID();
   const id = (name: string) => `${PREFIX}${name}-${s}`;
@@ -180,7 +180,7 @@ describe.skipIf(!process.env.DATABASE_URL)("workflow event recorder (database)",
   });
 
   it("ignores links for providers that are not enabled", async () => {
-    const off = createWorkflowEventRecorder(db, []);
+    const off = createWorkflowEventRecorder(db, { chat: [] });
     await off({
       dedupeKey: `off-${s}`,
       runId: runA,

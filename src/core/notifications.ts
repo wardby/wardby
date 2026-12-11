@@ -17,8 +17,12 @@ import { setWorkflowEventSink } from "./workflow-events.js";
 const log = logger.child({ module: "notifications" });
 
 /** Always installed: run hooks need recorded events even when no chat provider is configured. */
-export function installWorkflowEventRecorder(db: PrismaClient, chat: ChatProviderRegistry): void {
-  setWorkflowEventSink(createWorkflowEventRecorder(db, Object.keys(chat)));
+export function installWorkflowEventRecorder(
+  db: PrismaClient,
+  chat: ChatProviderRegistry,
+  personal: PersonalNotifierRegistry = {},
+): void {
+  setWorkflowEventSink(createWorkflowEventRecorder(db, { chat: Object.keys(chat), personal: Object.keys(personal) }));
 }
 
 export async function startNotifications(opts: {
@@ -30,7 +34,7 @@ export async function startNotifications(opts: {
   origin?: string | null;
   holder?: string;
 }): Promise<{ stop(): Promise<void> }> {
-  installWorkflowEventRecorder(opts.db, opts.chat);
+  installWorkflowEventRecorder(opts.db, opts.chat, opts.personal);
   if (Object.keys(opts.chat).length === 0) return { stop: async () => {} };
   // Identity checks run in the background: Slack being slow or unreachable
   // must never delay process startup. The dispatcher starts immediately

@@ -76,6 +76,9 @@ A native agent can be a document's writer too: see [Documents from native agents
 
 ## Related
 
+- [Subscribe to events](../docs/event-subscriptions.md) (0.12.0+), including
+  Slack messages when you're mentioned, (be told when an agent's work
+  fails or needs changes)
 - [Documents](documents.md)
 - [Documents from native agents](native-agent-documents.md) (a native writer takes sends too)
 - [Review and approve documents](document-review.md) (an approved, rejected or archived document takes no agent edit)

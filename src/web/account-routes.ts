@@ -39,6 +39,7 @@ import {
 } from "../core/personal-notify/types.js";
 import { isJsonObject, resolveContext, sendRedirect, sendWebJson, type WebContext, type WebDeps } from "./context.js";
 import { isSafeReturnTo } from "./return-to.js";
+import { mentionsOn, setMentions } from "../core/event-subscriptions/mentions.js";
 import { assertCsrf, assertSameOrigin } from "./security.js";
 
 const API = "/web/api/account/notify";
@@ -88,7 +89,7 @@ export function matchAccountRoute(
         const notifier = readyNotifier(deps, provider);
         if (action === "connect") sendWebJson(res, 200, await connect(deps, who, notifier, body));
         else if (action === "disconnect") sendWebJson(res, 200, await disconnect(deps, who, notifier));
-        else sendWebJson(res, 200, await settings(deps, who, notifier, body));
+        else sendWebJson(res, 200, await settings(deps, who, body));
       },
     };
   }
@@ -118,15 +119,12 @@ async function notifyState(deps: WebDeps, who: Member) {
   const ready = Object.values(deps.personal ?? {}).filter((n): n is PersonalNotifier => !!n);
   if (ready.length === 0) return { providers: [] };
   const names = ready.map((n) => n.provider);
-  const [links, prefs] = await Promise.all([
+  const [links, mentions] = await Promise.all([
     deps.db.hostIdentity.findMany({
       where: { principalId: who.principalId, provider: { in: names } },
       select: { provider: true, login: true },
     }),
-    deps.db.personalNotificationSetting.findMany({
-      where: { principalId: who.principalId, provider: { in: names } },
-      select: { provider: true, mentions: true },
-    }),
+    mentionsOn(deps.db, who.principalId),
   ]);
   return {
     providers: ready.map((n) => {
@@ -135,7 +133,8 @@ async function notifyState(deps: WebDeps, who: Member) {
         provider: n.provider,
         label: n.label,
         account: link ? { name: link.login } : null,
-        mentions: prefs.find((p) => p.provider === n.provider)?.mentions ?? true,
+        // One switch for every provider: the person's default comment_mention subscription.
+        mentions,
       };
     }),
   };
@@ -172,14 +171,11 @@ async function disconnect(deps: WebDeps, who: Member, notifier: PersonalNotifier
   return { disconnected: count > 0 };
 }
 
-async function settings(deps: WebDeps, who: Member, notifier: PersonalNotifier, body: Record<string, unknown>) {
+/** The mention switch: one for every provider (the person's default comment_mention subscription). */
+async function settings(deps: WebDeps, who: Member, body: Record<string, unknown>) {
   if (typeof body.mentions !== "boolean") throw new Error("invalid_request");
   const mentions = body.mentions;
-  await deps.db.personalNotificationSetting.upsert({
-    where: { principalId_provider: { principalId: who.principalId, provider: notifier.provider } },
-    create: { principalId: who.principalId, provider: notifier.provider, mentions },
-    update: { mentions },
-  });
+  await setMentions(deps.db, who.principalId, mentions);
   return { mentions };
 }
 

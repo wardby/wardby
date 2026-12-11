@@ -113,6 +113,7 @@ import { registerRepositoryTools } from "./tools/repositories.js";
 import { registerIssueProjectTools } from "./tools/issue-projects.js";
 import { registerNotificationChannelTools } from "./tools/notification-channels.js";
 import { registerRunHookTools } from "./tools/run-hooks.js";
+import { registerEventSubscriptionTools } from "./tools/event-subscriptions.js";
 import { registerSystemToolTools } from "./tools/system-tools.js";
 import { registerHostAccountTools } from "./tools/host-accounts.js";
 import { registerMemoryTools } from "./tools/memory.js";
@@ -243,6 +244,7 @@ export function registerAllTools(
   registerIssueProjectTools(mcp);
   registerNotificationChannelTools(mcp);
   registerRunHookTools(mcp);
+  registerEventSubscriptionTools(mcp);
   registerSystemToolTools(mcp);
   registerHostAccountTools(mcp);
   registerMemoryTools(mcp);
@@ -287,9 +289,9 @@ export function buildMcpProviders(): McpProviderComposition {
   // webhooks, records events too; only serve and the scheduler command start
   // the dispatcher.
   const chat = buildChatProviders();
-  installWorkflowEventRecorder(prisma, chat);
-  // Slack DMs on @-mention: only when an admin has set up both the bot and Sign in with Slack.
+  // Slack DMs (mentions, event subscriptions): only when an admin has set up both the bot and Sign in with Slack.
   const personal = buildPersonalNotifiers(chat);
+  installWorkflowEventRecorder(prisma, chat, personal);
   installMentionNotifications(personal);
   // One gate (and one cache) for the whole process: set-time checks in the
   // MCP tools, repo_* calls in native runs, coding runs, and host events.
