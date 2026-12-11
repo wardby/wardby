@@ -56,6 +56,10 @@ writer or planner the team owns works for the member's documents the same way.
 Each check reads membership again, so once a member is removed these stop at
 their next review action or send (see `route-work-from-reviews`).
 
+To make a team a document's owner, pass the team's `principalId` as `ownerId` to
+`create_document`, or move a document with `transfer_resource` (see
+`team-owned-documents`).
+
 A team that owns an agent also stands in for its owner on repository access:
 Wardby checks each member's linked GitHub account (the oldest 20; members
 without one are skipped) and the agent may use a repository when at least one
