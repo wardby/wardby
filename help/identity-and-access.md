@@ -50,6 +50,9 @@ models. Seven sensitive permissions have an additional role requirement:
   every client holding that person's token then acts as owner of everything.
 - `documents:read` and `documents:write` need no role; access is per document
   (`grant_access` with `resourceType: "document"`). Search help for "documents".
+- Access to a resource is not a scope or a role. Every resource has an owner (a person or a team), is private until
+  the owner shares it with `grant_access`, and is public with an `everyone` grant. Search help for "sharing-agents"
+  (agents, tools, skills, solution groups and the rest) and "teams" (creating a resource for a team with `ownerId`).
 - `power:manage` requires the `admin` role. It reads low-power state and
   sleeps the coding proxy and native gateway now (`power_status`,
   `power_sleep`); see

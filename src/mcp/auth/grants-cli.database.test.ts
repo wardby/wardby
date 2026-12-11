@@ -13,7 +13,9 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaClient } from "#prisma";
 import {
+  adoptOwnerless,
   adoptPublic,
+  formatAdoptOwnerlessResult,
   formatAdoptResult,
   grantsCommand,
   migrationReport,
@@ -412,6 +414,62 @@ describe.skipIf(!process.env.DATABASE_URL)("wardby grants CLI (PostgreSQL)", () 
         select: { granteeKey: true, level: true, source: true },
       }),
     ).toEqual([{ granteeKey: "everyone", level: "execute", source: "import" }]);
+  });
+
+  it("adopt-ownerless: the report counts owner-less rows, a dry run changes nothing, a clash is skipped", async () => {
+    const FAKE_VALUE = "fake-ownerless-secret-value";
+    await db.budgetGroup.create({ data: { id: "ol-bg", name: "ol-budget" } });
+    await db.solutionGroup.create({ data: { id: "ol-sg", name: "ol-group" } });
+    await db.datastore.create({ data: { id: "ol-ds", name: "ol-store" } });
+    await db.datastore.create({ data: { id: "ol-ds-clash", name: "alice-store-clash" } });
+    await db.datastore.create({ data: { id: "ol-ds-own", name: "alice-store-clash", ownerId: "alice" } });
+    await db.secret.create({ data: { id: "ol-sec", name: "ol-secret", ciphertext: FAKE_VALUE, keyId: "k" } });
+    await db.webhook.create({ data: { id: "ol-wh", agentId: "owned", secretHash: "h" } });
+
+    const report = await migrationReport(rawDb(client));
+    const ids = report.ownerlessRows.map((r) => `${r.kind}:${r.id}`);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        "budget_group:ol-bg",
+        "solution_group:ol-sg",
+        "datastore:ol-ds",
+        "secret:ol-sec",
+        "webhook:ol-wh",
+        "tool:t-pub", // owner-less, so public
+      ]),
+    );
+
+    const dry = await adoptOwnerless(db, { ownerSubject: "sub-alice", dryRun: true });
+    expect(dry.adopted.length).toBeGreaterThanOrEqual(5);
+    expect((await db.budgetGroup.findUniqueOrThrow({ where: { id: "ol-bg" } })).ownerId).toBeNull();
+
+    const real = await adoptOwnerless(db, { ownerSubject: "sub-alice", dryRun: false });
+    const text = formatAdoptOwnerlessResult(real);
+    expect(text).not.toContain(FAKE_VALUE);
+    expect(real.skipped.map((r) => r.id)).toEqual(["ol-ds-clash"]);
+    for (const [model, id] of [
+      [db.budgetGroup, "ol-bg"],
+      [db.solutionGroup, "ol-sg"],
+      [db.datastore, "ol-ds"],
+      [db.secret, "ol-sec"],
+      [db.webhook, "ol-wh"],
+    ] as const) {
+      const row = await (
+        model as unknown as { findUniqueOrThrow(a: unknown): Promise<{ ownerId: string | null }> }
+      ).findUniqueOrThrow({ where: { id } });
+      expect(row.ownerId).toBe("alice");
+    }
+    expect((await db.datastore.findUniqueOrThrow({ where: { id: "ol-ds-clash" } })).ownerId).toBeNull();
+    // An owner-less tool gets the owner and stays public through an everyone grant.
+    expect((await db.tool.findUniqueOrThrow({ where: { id: "t-pub" } })).ownerId).toBe("alice");
+    expect(
+      await db.resourceGrant.findMany({
+        where: { resourceType: "tool", resourceId: "t-pub" },
+        select: { granteeKey: true, level: true },
+      }),
+    ).toEqual([{ granteeKey: "everyone", level: "use" }]);
+    expect((await migrationReport(rawDb(client))).ownerlessRows.map((r) => r.id)).toEqual(["ol-ds-clash"]);
+    await expect(adoptOwnerless(db, { ownerSubject: "nobody", dryRun: false })).rejects.toThrow(/No principal/);
   });
 
   it("an unknown grants subcommand prints usage", async () => {

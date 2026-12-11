@@ -4,7 +4,7 @@ import { computeGroupSpend } from "../../core/budget-groups.js";
 import { Prisma } from "#prisma";
 import { atLeast, deleteGrantsFor } from "../../core/grants.js";
 import { withSerializableRetry } from "../../core/serializable-retry.js";
-import { agentAccessResolver } from "../auth/access.js";
+import { OWNER_ID_PROP, agentAccessResolver, resolveCreateOwner } from "../auth/access.js";
 import { readableBudgetGroupsWhere, requireBudgetGroupAccess } from "../auth/ownership.js";
 import { McpError } from "../errors.js";
 import type { WardbyMcpServer } from "../server.js";
@@ -22,6 +22,7 @@ const CreateBudgetGroupSchema = z
     weeklyBudgetUsd: capField.optional(),
     monthlyBudgetUsd: capField.optional(),
     warnThresholdRatio: z.number().finite().gt(0).lte(1).optional(),
+    ownerId: z.string().min(1).max(128).optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -68,14 +69,15 @@ export function registerBudgetGroupTools(mcp: WardbyMcpServer): void {
     inputSchema: {
       type: "object",
       additionalProperties: false,
-      properties: { name: { type: "string" }, ...capSchemaProps },
+      properties: { name: { type: "string" }, ...capSchemaProps, ownerId: OWNER_ID_PROP },
       required: ["name"],
     },
     handler: async (rawArgs: unknown, ctx) => {
       const result = CreateBudgetGroupSchema.safeParse(rawArgs);
       if (!result.success) throw invalidArguments("create_budget_group arguments", result.error);
+      const { ownerId, ...fields } = result.data;
       const group = await ctx.db.budgetGroup.create({
-        data: { ...result.data, ownerId: ctx.principal.id },
+        data: { ...fields, ownerId: await resolveCreateOwner(ctx, ownerId) },
       });
       return textResult(group);
     },

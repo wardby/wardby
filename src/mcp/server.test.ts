@@ -272,7 +272,11 @@ describe("buildMcpServer", () => {
   it("verifyRequestState rejects a tampered token", async () => {
     const mcp = buildMcpServer({ providers: fakeProviders, db: fakeDb, config: { canonicalUri: "https://host/mcp" } });
     const token = await mcp.mintRequestState({ ok: true });
-    await expect(mcp.verifyRequestState(token.slice(0, -2) + "xx")).rejects.toThrow();
+    // Flip a character well inside the token: the final characters of a base64url string carry
+    // padding bits, so a fixed "xx" suffix can decode to the same bytes and still verify.
+    const i = token.length - 6;
+    const tampered = token.slice(0, i) + (token[i] === "A" ? "B" : "A") + token.slice(i + 1);
+    await expect(mcp.verifyRequestState(tampered)).rejects.toThrow();
   });
 
   it("REQUEST_STATE_KEY unset: two instances mint independent keys, so one instance's token fails on the other", async () => {

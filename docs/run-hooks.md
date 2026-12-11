@@ -195,9 +195,9 @@ token stays on the server; the tool never sees it. This needs a **system
 tool** — a public tool an admin granted the Slack connection:
 
 1. Write the tool (as in the example above, but with `slack.post` instead of
-   `fetch`), then have an admin make it public with `make_tool_public`. From
-   then on it has no owner: everyone can attach or hook it, and only an admin
-   (`update_tool`, `delete_tool`) or the operator's CLI can change it.
+   `fetch`), then have an admin make it public with `make_tool_public`. It keeps
+   its owner, who still changes it: everyone can attach or hook it, and the
+   owner can make it private again by revoking the everyone grant.
 2. An admin grants it the connection and limits where it may post:
 
    ```json
@@ -237,7 +237,7 @@ running from a run hook. Agents can't call `slack.post` from their own tool
 calls; only hook deliveries and `test_run_hook` get the connection.
 
 Changing a system tool is safe for the teams using it: when an admin updates a
-public tool, every attachment and hook on an agent with an owner loses that
+public tool, every attachment and hook on another owner's agent loses that
 owner's capability grants (secrets, hosts) until the owner grants them again.
 The Slack grant belongs to the tool, so a hook that only uses `slack.post`
 keeps working. `wardby tool make-public`, `grant-connection` and

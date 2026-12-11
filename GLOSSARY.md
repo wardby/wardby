@@ -35,9 +35,17 @@ _Avoid_: Scope (a different thing), right, privilege
 A named set of Permissions granted to a User directly (from the identity provider) or through a Team.
 _Avoid_: Group (that means an identity-provider group)
 
+**Owner**:
+The one Principal, a User or a Team's Principal, a resource belongs to. Every resource has one (platform tools are the intentional exception). A resource is private to its owner until the owner shares it.
+_Avoid_: Creator (who made it may differ: a member can create a resource for their Team)
+
 **Grant**:
 A level of access to one resource given to a Principal, a Team's Principal, or everyone. Ownership is separate and always the highest level.
 _Avoid_: Share, ACL
+
+**Public (everyone grant)**:
+A Grant to everyone: any signed-in Principal holds that level, capped per resource type. Secrets, datastores and webhooks cannot be public.
+_Avoid_: Visibility flag (there is none; no Grant means private)
 
 **Wardby owner**:
 A User with the `wardby_owner` Role and an owner-tier token, who bypasses per-resource ownership and Grants.

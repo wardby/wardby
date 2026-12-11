@@ -36,13 +36,45 @@ grants it: `admin` or `team-manager`.
   nothing.
 - A team cannot be a member of another team.
 
+## Owners, private and public
+
+Every resource has one owner: a person or a team. A resource is **private** by default: only its owner can see it,
+and a caller with no grant gets "not found". The owner shares it with `grant_access`, to a person or a team
+(`{"principalId": ...}`, a team's `principalId` from `list_teams`) at a level, and takes the access back with
+`revoke_access`; `list_access` shows who holds what. A resource is **public** when the owner grants it to
+`"everyone"`: any signed-in principal then gets that level, capped per type.
+
+| Resource       | Levels, lowest first     | Most an `everyone` grant gives |
+| -------------- | ------------------------ | ------------------------------ |
+| agent          | read, execute, write     | write                          |
+| tool           | read, use, write         | use                            |
+| budget group   | read, use, write         | use                            |
+| MCP server     | read, use, write         | use                            |
+| skill          | read, use, write         | use                            |
+| solution group | read, write              | read                           |
+| document       | read, comment, write     | comment                        |
+| secret         | read (name and metadata) | not allowed                    |
+| datastore      | read (name and metadata) | not allowed                    |
+| webhook        | read                     | not allowed                    |
+
+`use` lets another owner's agent attach or spend against the resource. Secrets, datastores and webhooks are never
+public: using a secret means binding its value, which a grant never gives. To let every team use a secret, an
+owner-tier caller marks it org-wide. A public tool keeps its owner and carries an everyone grant at `use`; see "Share a tool" in the sharing help.
+
+A person creates a resource for a team in one call: `create_agent`, `create_budget_group`, `create_document`,
+`register_mcp_server`, `register_skill`, `create_tool`, `create_secret`, `create_datastore` and
+`create_solution_group` take an optional `ownerId`. Leave it out to own the resource yourself, or pass the
+`principalId` of a team you belong to. Any other principal is refused. A brokered secret created for a team needs the
+same `ownerId` on its second call (a different `ownerId` is a different secret). OAuth secret connects are for
+yourself only.
+
 ## Agents and other resources a team owns
 
 A team can own agents, budget groups, solution groups, tools, MCP servers, documents, secrets, datastores and webhooks. Every
 member acts as an owner of what their team owns: they can read and change it and
 grant access to it, with no per-person grant. A grant made to a team reaches every member at the granted level.
 To give a solution group to a team, pass the team's `principalId` as `ownerId` to `create_solution_group` or
-`update_solution_group`. Removing a member takes this away on their next request. The token's scope still
+`update_solution_group`; the other create tools take the same `ownerId`. Removing a member takes this away on their next request. The token's scope still
 caps what a member can do, so a member whose token only carries a read scope
 cannot change a team agent. Members bind the team's own secrets and datastores
 to the team's agents and grant tool capabilities as the team (the runner honours
@@ -111,3 +143,14 @@ The release adds the `teams:manage` scope and the `team-manager` role. In
 delegating mode, define `teams:manage` in your identity provider and map it like
 `agents:admin`, or clients that request every advertised scope fail with
 `invalid_scope`. The database migration is additive.
+
+### Rows with no owner
+
+Older deployments can hold budget groups, datastores, secrets, tools, webhooks and solution groups with no owner. Run
+`wardby grants migration-report` and read the section "Owner-less rows"; then give them an owner with
+`wardby grants adopt-ownerless --owner <subject> [--dry-run]`. It runs in one transaction and skips, and lists, a row
+whose name the new owner already uses. A solution group with no owner is readable only by a wardby owner until it
+is adopted. A tool or budget group with no owner was public: the upgrade gives it an everyone grant at `use`, and
+a tool made public by a person is now owned by them. Adopting an owner-less tool or budget group keeps it public.
+Making the owner column
+required in the database is a later step, once the report shows none.

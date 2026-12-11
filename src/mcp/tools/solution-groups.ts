@@ -1,14 +1,16 @@
 /** SolutionGroup CRUD and membership. A group is a label and a view: no behaviour hangs off it. */
 import { z } from "zod";
 import { Prisma } from "#prisma";
-import { atLeast, accessFor } from "../../core/grants.js";
+import { atLeast, accessFor, deleteGrantsFor } from "../../core/grants.js";
 import { parseModelKey, SOLUTION_MEMBER_TYPES, type SolutionMemberType } from "../../core/solution-groups.js";
 import { loadAdminModels } from "../../viewer/models.js";
-import { actsForOf, agentAccessResolver, ownsResource, requireAgentAccess } from "../auth/access.js";
+import { actsForOf, agentAccessResolver, requireAgentAccess, resolveOwner } from "../auth/access.js";
 import {
   readableSolutionGroupsWhere,
+  requireSkillAccess,
   requireSolutionGroupAccess,
   requireToolAccess,
+  skillAccess,
   toolAccess,
 } from "../auth/ownership.js";
 import { isOwnerAll } from "../auth/resource-server.js";
@@ -69,11 +71,9 @@ async function requireMemberReadable(ctx: McpRequestContext, type: SolutionMembe
     case "tool":
       await requireToolAccess(ctx, key, "read");
       return;
-    case "skill": {
-      const skill = await ctx.db.skill.findUnique({ where: { id: key }, select: { ownerId: true } });
-      if (!skill || !(isOwnerAll(ctx) || ownsResource(ctx, skill.ownerId))) throw notFound();
+    case "skill":
+      await requireSkillAccess(ctx, key, "read");
       return;
-    }
     case "mcp_server": {
       const server = await ctx.db.mcpServer.findUnique({ where: { id: key }, select: { id: true, ownerId: true } });
       const access = server
@@ -126,7 +126,7 @@ async function resolveMembers(
     where: { id: { in: keys("skill") } },
     select: { id: true, name: true, ownerId: true },
   });
-  for (const s of skills) if (isOwnerAll(ctx) || ownsResource(ctx, s.ownerId)) add("skill", s.id, s.name);
+  for (const s of skills) if (atLeast("skill", await skillAccess(ctx, s), "read")) add("skill", s.id, s.name);
 
   const servers = await ctx.db.mcpServer.findMany({
     where: { id: { in: keys("mcp_server") } },
@@ -159,17 +159,6 @@ const OWNER_PROP = {
   type: "string",
   description: "Principal id of the owner: yours (default) or a team you belong to (the principalId from list_teams).",
 };
-
-/** The principal that may own a group: one the caller acts for, or (owner-all/operator) any existing one. */
-async function resolveOwner(ctx: McpRequestContext, ownerId: string): Promise<string> {
-  if (actsForOf(ctx).includes(ownerId)) return ownerId;
-  if (isOwnerAll(ctx) || ctx.operator === true) {
-    if (!(await ctx.db.principal.findUnique({ where: { id: ownerId }, select: { id: true } })))
-      throw new McpError(404, `No principal "${ownerId}" found.`);
-    return ownerId;
-  }
-  throw new McpError(403, "You can only give a solution group to yourself or to a team you belong to.");
-}
 
 export function registerSolutionGroupTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
@@ -215,7 +204,8 @@ export function registerSolutionGroupTools(mcp: WardbyMcpServer): void {
     },
     handler: async (rawArgs: unknown, ctx) => {
       const { id, ...updates } = parse(UpdateSchema, "update_solution_group arguments", rawArgs);
-      await requireSolutionGroupAccess(ctx, id, "write");
+      // Giving a group to another owner is the owner's; a write grantee edits name and members only.
+      await requireSolutionGroupAccess(ctx, id, updates.ownerId !== undefined ? "owner" : "write");
       if (updates.ownerId !== undefined) updates.ownerId = await resolveOwner(ctx, updates.ownerId);
       try {
         return textResult(await ctx.db.solutionGroup.update({ where: { id }, data: updates }));
@@ -241,8 +231,11 @@ export function registerSolutionGroupTools(mcp: WardbyMcpServer): void {
     },
     handler: async (rawArgs: unknown, ctx) => {
       const { id } = parse(IdSchema, "delete_solution_group arguments", rawArgs);
-      await requireSolutionGroupAccess(ctx, id, "write");
-      await ctx.db.solutionGroup.delete({ where: { id } }); // memberships cascade
+      await requireSolutionGroupAccess(ctx, id, "owner");
+      await ctx.db.$transaction(async (tx) => {
+        await tx.solutionGroup.delete({ where: { id } }); // memberships cascade
+        await deleteGrantsFor(tx, "solution_group", id);
+      });
       return textResult({ deleted: id });
     },
   });
@@ -296,7 +289,7 @@ export function registerSolutionGroupTools(mcp: WardbyMcpServer): void {
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     handler: async (_args: Record<string, never>, ctx) => {
       const groups = await ctx.db.solutionGroup.findMany({
-        where: readableSolutionGroupsWhere(ctx),
+        where: await readableSolutionGroupsWhere(ctx),
         orderBy: { name: "asc" },
         include: { members: { select: { memberType: true } } },
       });

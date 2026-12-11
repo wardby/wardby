@@ -706,14 +706,20 @@ do whatever its code does with the granted secrets and hosts. See
 
 ### Public (system) tools and server connections
 
-A public tool has no owner: everyone can see and attach it, never read its
-code. Only the operator (`wardby tool create|update|delete`) and admins over
-MCP (`make_tool_public`, `update_tool`, `delete_tool`; `agents:admin` with the
-admin role) can create or change one. Updating a public tool clears the
-capability grants (secrets, hosts) of every attachment and run hook on an
-agent with an owner, in the same transaction, so changed code never runs with
-an owner's secrets that owner didn't re-approve. Restoring an earlier version
-is the exception (next section).
+A public tool keeps its owner, a person or a team, who stays responsible for it
+and can change or delete it. Public means an everyone grant at `use`: everyone
+can see and attach it, never read its code. An admin makes a tool public with
+`make_tool_public` (`agents:admin` with the admin role; `wardby tool
+make-public` for the operator), and the owner can make it private again by
+revoking that grant, which also detaches it from other owners' agents and drops
+its server connections. A tool made by the operator's CLI (`wardby tool
+create`) or published before owners were kept has no owner: only the operator
+and admins over MCP (`update_tool`, `delete_tool`) change it, until
+`wardby grants adopt-ownerless` gives it one. Updating a public tool clears the
+capability grants (secrets, hosts) of every attachment and run hook on another
+owner's agent, in the same transaction, so changed code never runs with an
+owner's secrets that owner didn't re-approve. Restoring an earlier version is
+the exception (next section).
 
 An admin can grant a public tool a server connection (`grant_tool_connection`,
 `wardby tool grant-connection`). Slack is the only one: a run hook on the tool

@@ -60,14 +60,14 @@ with the tool.
   `changed`.
 - **Read:** anyone who can see the tool. Only its owner gets `code` and `paramsZod`, as with
   `list_tools`; everyone else gets the description, `timeoutMs`, `requires` and `probe`.
-- **Restore:** whoever may `update_tool` it: its owner, or an admin for a public tool.
+- **Restore:** whoever may `update_tool` it: its owner, or an admin for a tool with no owner.
 
 ## What a restore changes
 
 A restore is an `update_tool` with the old values, with one difference:
 
 - **It is not refused while the tool is attached to other owners' agents, and it changes no one's
-  grants.** `update_tool` refuses an owned tool attached to (or hooked on) an agent of another
+  grants.** `update_tool` refuses a private tool attached to (or hooked on) an agent of another
   owner, and clears those owners' grants on a public tool. A restore does neither: every agent the
   tool is attached to runs the restored version on its next run, with the secrets and hosts its
   owner already granted.

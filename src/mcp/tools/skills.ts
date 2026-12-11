@@ -12,9 +12,16 @@ import { z } from "zod";
 import { Prisma, type PrismaClient } from "#prisma";
 import { logger } from "../../core/logger.js";
 import { isCodexCoding } from "../../core/mcp-tools.js";
+import { deleteGrantsFor, ownerCanUseSkill } from "../../core/grants.js";
 import { assertSkillName, fetchSkills, parseSkillSource, SkillError, type SkillFile } from "../../core/skills.js";
-import { actsForOf, assertAgentAccess, ownsResource, requireAgentAccess, requireBindable } from "../auth/access.js";
-import { isOwnerAll } from "../auth/resource-server.js";
+import {
+  OWNER_ID_PROP,
+  assertAgentAccess,
+  requireAgentAccess,
+  requireBindable,
+  resolveCreateOwner,
+} from "../auth/access.js";
+import { readableSkillsWhere, requireSkillAccess } from "../auth/ownership.js";
 import type { McpRequestContext } from "../context.js";
 import { McpError } from "../errors.js";
 import type { WardbyMcpServer } from "../server.js";
@@ -60,19 +67,6 @@ async function mapped<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-/** The caller's own skill, or 404 (whether it is missing or someone else's). */
-async function requireOwnedSkill(
-  ctx: McpRequestContext,
-  id: string,
-  db: Pick<PrismaClient, "skill"> = ctx.db,
-): Promise<SkillRecord> {
-  const skill = await db.skill.findUnique({ where: { id } });
-  if (!skill || !(isOwnerAll(ctx) || ownsResource(ctx, skill.ownerId))) {
-    throw new McpError(404, `Skill "${id}" not found.`);
-  }
-  return skill;
-}
-
 function skillView(skill: SkillRecord) {
   return {
     id: skill.id,
@@ -97,7 +91,12 @@ export async function agentSkillViews(db: Pick<PrismaClient, "agentSkill">, agen
 
 const Id = z.string().min(1).max(64);
 const RegisterSchema = z
-  .object({ name: z.string().max(64), url: z.string().max(2048), commitSha: z.string().max(64) })
+  .object({
+    name: z.string().max(64),
+    url: z.string().max(2048),
+    commitSha: z.string().max(64),
+    ownerId: z.string().min(1).max(128).optional(),
+  })
   .strict();
 const IdSchema = z.object({ id: Id }).strict();
 const AttachSchema = z
@@ -128,6 +127,7 @@ export function registerSkillTools(mcp: WardbyMcpServer, options: { fetchImpl?: 
         name: { type: "string" },
         url: { type: "string", description: "https://github.com/<owner>/<repo>" },
         commitSha: { type: "string", description: "The full 40-character lower-case commit SHA." },
+        ownerId: OWNER_ID_PROP,
       },
     },
     handler: async (rawArgs: unknown, ctx) => {
@@ -136,7 +136,7 @@ export function registerSkillTools(mcp: WardbyMcpServer, options: { fetchImpl?: 
         assertSkillName(input.name);
         return fetchSkills(parseSkillSource(input.url, input.commitSha), fetchImpl);
       });
-      const ownerId = ctx.principal.id;
+      const ownerId = await resolveCreateOwner(ctx, input.ownerId);
       const taken = () => new McpError(409, `You already have a skill named "${input.name}".`);
       if (await ctx.db.skill.findUnique({ where: { ownerId_name: { ownerId, name: input.name } } })) throw taken();
       let skill: SkillRecord;
@@ -162,11 +162,12 @@ export function registerSkillTools(mcp: WardbyMcpServer, options: { fetchImpl?: 
   mcp.registerTool({
     name: "list_skills",
     permission: "agents:read",
-    description: "Your registered skills: id, name, source, pinned commit and the skill names each holds. No content.",
+    description:
+      "Skills you own or were granted read on: id, name, source, pinned commit and the skill names each holds. No content.",
     inputSchema: { type: "object", additionalProperties: false, properties: {} },
     handler: async (_rawArgs: unknown, ctx) => {
       const rows = await ctx.db.skill.findMany({
-        where: isOwnerAll(ctx) ? {} : { ownerId: { in: [...actsForOf(ctx)] } },
+        where: await readableSkillsWhere(ctx),
         orderBy: [{ name: "asc" }, { id: "asc" }],
       });
       return textResult({ skills: rows.map(skillView) });
@@ -176,11 +177,11 @@ export function registerSkillTools(mcp: WardbyMcpServer, options: { fetchImpl?: 
   mcp.registerTool({
     name: "get_skill",
     permission: "agents:read",
-    description: "One of your registered skills, with the saved SKILL.md content of each skill it holds.",
+    description: "A skill you can read, with the saved SKILL.md content of each skill it holds.",
     inputSchema: ID_ONLY,
     handler: async (rawArgs: unknown, ctx) => {
       const { id } = parse(IdSchema, "get_skill arguments", rawArgs);
-      const skill = await requireOwnedSkill(ctx, id);
+      const skill = await requireSkillAccess(ctx, id, "read");
       return textResult({ ...skillView(skill), files: filesOf(skill) });
     },
   });
@@ -192,10 +193,11 @@ export function registerSkillTools(mcp: WardbyMcpServer, options: { fetchImpl?: 
     inputSchema: ID_ONLY,
     handler: async (rawArgs: unknown, ctx) => {
       const { id } = parse(IdSchema, "delete_skill arguments", rawArgs);
-      const skill = await requireOwnedSkill(ctx, id);
+      const skill = await requireSkillAccess(ctx, id, "owner");
       await ctx.db.$transaction(async (tx) => {
         await removeSolutionGroupMemberships(tx, "skill", id);
         await tx.skill.delete({ where: { id } });
+        await deleteGrantsFor(tx, "skill", id);
       });
       audit(ctx, "delete", skill);
       return textResult({ deleted: id });
@@ -206,7 +208,7 @@ export function registerSkillTools(mcp: WardbyMcpServer, options: { fetchImpl?: 
     name: "attach_skill",
     permission: "tools:write",
     description:
-      "Agent owner only: load one of your registered skills into every run of a Claude Code coding agent. skillNames picks skill directories from the source (default: all of them); re-attaching replaces the set. Only SKILL.md is loaded, as untrusted guidance, from <name>-<skill>/SKILL.md; a repository skill of the same name wins. Needs native mode (codingProfile.claudeBareMode false; a workflow agent already is native): in bare mode a skill is listed by its path in the checkout, where a registered skill does not exist. Codex and native agents are refused.",
+      "Agent owner only: load a skill you own or hold use on into every run of a Claude Code coding agent. skillNames picks skill directories from the source (default: all of them); re-attaching replaces the set. Only SKILL.md is loaded, as untrusted guidance, from <name>-<skill>/SKILL.md; a repository skill of the same name wins. Needs native mode (codingProfile.claudeBareMode false; a workflow agent already is native): in bare mode a skill is listed by its path in the checkout, where a registered skill does not exist. Codex and native agents are refused.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -229,7 +231,11 @@ export function registerSkillTools(mcp: WardbyMcpServer, options: { fetchImpl?: 
         );
         // An attachment shapes what the agent does: strict owner only.
         await requireBindable(ctx, agent, tx);
-        const skill = await requireOwnedSkill(ctx, input.skillId, tx);
+        // The agent's owner must be able to use the skill: its own, or one shared with use.
+        const skill = await requireSkillAccess(ctx, input.skillId, "use", tx);
+        if (!(await ownerCanUseSkill(tx, agent.ownerId, skill))) {
+          throw new McpError(403, `Skill "${skill.id}": the agent's owner needs use access to attach it.`);
+        }
         const profile =
           agent.kind === "coding"
             ? await tx.codingAgentProfile.findUnique({
