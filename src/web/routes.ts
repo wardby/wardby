@@ -93,6 +93,7 @@ import { openDocumentStream } from "./events.js";
 import { postLiveTicket } from "./live/ticket.js";
 import { DEFAULT_ASSETS_ROOT, readPageAssets, serveStatic, STATIC_PREFIX } from "./static.js";
 import { matchWorkRoute } from "./work-routes.js";
+import { matchAccountRoute } from "./account-routes.js";
 import { recordVisit } from "../core/work/visits.js";
 
 const routesLog = logger.child({ module: "web" });
@@ -165,6 +166,12 @@ export async function handleWebRequest(
     return true;
   }
   if (!WEB_PREFIXES.test(path)) return false;
+  // The account menu's personal notifications (/web/api/account/…, /web/account/<provider>/callback).
+  const account = matchAccountRoute(req, res, url, method, body, deps);
+  if (account) {
+    await (account.page ? guardPage(res, account.run) : guardJson(res, account.run));
+    return true;
+  }
   let m: RegExpExecArray | null;
   if (method === "GET" && (m = API_EVENTS.exec(path))) {
     await guardJson(res, () => openDocumentStream(req, res, m![1], deps));

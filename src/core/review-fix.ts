@@ -37,7 +37,8 @@ import { logger } from "./logger.js";
 import { requiredLevel, type RepoAccessGate } from "./repo-access.js";
 import { fixRoundLedger, type FixRoundLedger } from "./review-fix-ledger.js";
 import { capReviewText } from "./review-host-tools.js";
-import { composeTaskOverride, splitTaskOverride } from "./untrusted-content.js";
+import { composeTaskOverride } from "./untrusted-content.js";
+import { FIX_REQUEST_PREFIX, isReviewFixTask, reviewFixHeader } from "./review-fix-task.js";
 import { dedupeKeys, emitWorkflowEvent } from "./workflow-events.js";
 import { LIVE_AGENT } from "./live-agent.js";
 
@@ -102,31 +103,6 @@ export function capBody(maxRounds: number): string {
     `🛑 The wardby review still requests changes after ${maxRounds} automatic fix ` +
     `round${maxRounds === 1 ? "" : "s"}, so wardby has stopped fixing this pull request by itself. ` +
     "Review the findings, then fix them by hand or @-mention the App with what to change."
-  );
-}
-
-/** The fix round's header block: written only by wardby (a mention's says "Requested by @<login>"). */
-function reviewFixHeader(prNumber: number, repository: string): string {
-  return [`[GitHub PR #${prNumber}]`, `Repository: ${repository}`, "Requested by the wardby review"].join("\n");
-}
-
-const FIX_REQUEST_PREFIX = "Request comment:\nAutomatic fix round ";
-
-/**
- * Whether a run's stored task is an automatic fix round's for this pull
- * request: the continuation hint, then exactly the fix header, then the fix
- * request. Every one of those sections is written by wardby, and a mention's
- * header (the first section after the hint a person could influence) names
- * its author instead, so a comment cannot pass for a fix round.
- */
-export function isReviewFixTask(taskOverride: string | null, repository: string, prNumber: number): boolean {
-  if (!taskOverride) return false;
-  const sections = splitTaskOverride(taskOverride).task.split("\n\n");
-  return (
-    sections.length >= 3 &&
-    sections[0].startsWith(`[This request is a follow-up on PR #${prNumber}, `) &&
-    sections[1] === reviewFixHeader(prNumber, repository) &&
-    sections[2].startsWith(`${FIX_REQUEST_PREFIX}`)
   );
 }
 

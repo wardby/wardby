@@ -5,6 +5,8 @@
  * the agents:admin escape hatch. See
  * docs/private/2026-09-26-resource-sharing-grants-spec-and-plan.md.
  */
+import { watchersOf } from "../../core/event-subscriptions/views.js";
+import { notifierView } from "./notifiers.js";
 import { AgentRunInProgressError, deleteAgentInTx, type AgentDeleteResult } from "../../core/agent-delete.js";
 import { LIVE_AGENT, liveAgentWhere } from "../../core/live-agent.js";
 import { Prisma, type CodingAgentProfile, type NativeExecutionMode } from "#prisma";
@@ -63,9 +65,11 @@ import { PROJECT_KEY } from "../../providers/issue-tracker/types.js";
 import { LLM_EFFORT_LEVELS, isLlmEffort } from "../../providers/llm/types.js";
 import { requireBudgetGroupUsableBy } from "../auth/ownership.js";
 import {
+  OWNER_ID_PROP,
   actsForOf,
   agentAccessResolver,
   ownsAgent,
+  resolveCreateOwner,
   agentNotFound,
   assertAgentAccess,
   readableAgentsWhere,
@@ -78,6 +82,7 @@ import {
   deleteGrantsFor,
   accessFor,
   isPublicWritable,
+  publicToolIds,
   filterUnusableMcpServers,
 } from "../../core/grants.js";
 import { projectTool, TOOL_GRANTS_INCLUDE } from "./tools.js";
@@ -422,6 +427,7 @@ const DEFECT_DESCRIPTION =
 
 const CreateAgentSchema = z
   .object({
+    ownerId: z.string().min(1).max(128).optional(),
     name: agentFields.name,
     systemPrompt: agentFields.systemPrompt,
     model: agentFields.model,
@@ -985,6 +991,11 @@ async function requireCatalogServiceNames(
   }
 }
 
+async function notifierField(ctx: McpRequestContext, agentId: string) {
+  const notifier = await notifierView(ctx.db, agentId);
+  return notifier ? { notifier } : {};
+}
+
 export function registerAgentTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "create_agent",
@@ -993,6 +1004,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       type: "object",
       additionalProperties: false,
       properties: {
+        ownerId: OWNER_ID_PROP,
         name: { type: "string" },
         systemPrompt: { type: "string" },
         model: { type: "string" },
@@ -1081,6 +1093,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
     },
     handler: async (rawArgs: unknown, ctx) => {
       const args = await withCanonicalRepository(parseCreateAgent(rawArgs));
+      const ownerId = await resolveCreateOwner(ctx, args.ownerId);
       if (args.codingProfile?.workerImageRef != null) requireWorkerImageRefScope(ctx);
       const packages = args.codingProfile;
       if (
@@ -1101,9 +1114,10 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       validatePodResources(args.codingProfile);
       if (args.codingProfile) await requireCatalogServiceNames(ctx.db, args.codingProfile.services);
       if (args.budgetGroupId) {
-        await requireBudgetGroupUsableBy(ctx, args.budgetGroupId, ctx.principal.id);
+        await requireBudgetGroupUsableBy(ctx, args.budgetGroupId, ownerId);
       }
       const {
+        ownerId: _requestedOwner,
         codingProfile,
         repositoryAdminOverride,
         nativeExecutionMode,
@@ -1112,16 +1126,11 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         ...agentFieldsData
       } = args;
       const documentToolsChecked = documentTools
-        ? await checkDocumentTools(
-            ctx.db,
-            { id: "", ownerId: ctx.principal.id, kind: args.kind },
-            actsForOf(ctx),
-            documentTools,
-          )
+        ? await checkDocumentTools(ctx.db, { id: "", ownerId, kind: args.kind }, actsForOf(ctx), documentTools)
         : undefined;
       await checkRouter(ctx.db, {
         agentId: null,
-        ownerId: ctx.principal.id,
+        ownerId,
         kind: args.kind,
         description: args.description ?? null,
         documentTools: documentToolsChecked ?? null,
@@ -1140,7 +1149,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       // The creator is the owner, so it's the creator's GitHub access that counts.
       const authorization = codingProfile
         ? await authorizeRepositoryForSet(ctx, {
-            ownerId: ctx.principal.id,
+            ownerId,
             provider: codeProviderOf(codingProfile.repository),
             repository: codingProfile.repository,
             kind: "coding",
@@ -1150,11 +1159,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       let planChecked: PlanDocument | null = null;
       if (codingProfile?.planDocument) {
         try {
-          planChecked = await checkPlanDocumentSetting(
-            ctx.db,
-            { id: "", ownerId: ctx.principal.id },
-            codingProfile.planDocument,
-          );
+          planChecked = await checkPlanDocumentSetting(ctx.db, { id: "", ownerId }, codingProfile.planDocument);
         } catch (err) {
           throw new McpError(400, err instanceof Error ? err.message : "plan_settings_invalid");
         }
@@ -1170,7 +1175,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
               timezone: agentData.timezone ?? "UTC",
               scheduleEnabled: agentData.scheduleEnabled ?? true,
             })),
-            ownerId: ctx.principal.id,
+            ownerId,
             ...(codingProfile && authorization
               ? {
                   codingProfile: {
@@ -1837,16 +1842,21 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       );
       // A7: a tool's code and schema are its owner's, whoever can read the
       // agent (the agent's owner included). Capabilities stay visible: config.
+      const publicIds = await publicToolIds(ctx.db);
       return textResult({
         ...withRunStepsWarning(withProfileWarnings(withOperatorMode(withReviewRouter(agent)))),
         access,
         mcpServers: await agentMcpServerViews(ctx.db, agent.id),
         skills: await agentSkillViews(ctx.db, agent.id),
+        // Who watches the agent (event subscriptions on it): its owner sees them, and cannot add or remove them.
+        ...(access === "owner" ? { watchers: await watchersOf(ctx.db, agent.id) } : {}),
+        // A notifier agent's batching and state, to its owner (tools/notifiers.ts).
+        ...(access === "owner" ? await notifierField(ctx, agent.id) : {}),
         // Zod 3 window: the caller's own tools carry their warnings (see core/zod3-window.ts).
         tools: await Promise.all(
           agent.tools.map(async (attachment) => ({
             ...attachment,
-            tool: await withZod3ToolWarnings(projectTool(attachment.tool, actsForOf(ctx), isOwnerAll(ctx))),
+            tool: await withZod3ToolWarnings(projectTool(attachment.tool, actsForOf(ctx), isOwnerAll(ctx), publicIds)),
           })),
         ),
       });

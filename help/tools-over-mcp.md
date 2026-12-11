@@ -43,7 +43,8 @@ an internal host, where starting an agent run for every question would be slow a
 ```
 
 - Only the tool's owner can call `expose_tool` (`tools:write`), and only for a tool with an owner.
-  Public tools can't be exposed.
+  A tool with no owner can't be exposed. A public tool that has an owner can: everyone who holds `use` on it
+  (an everyone grant included) can then call it with the secrets and hosts its owner granted.
 - `allowedSecrets` are **secret names**: secrets the owner owns, or [org secrets](org-secrets.md).
   Another owner's private secret and a host provider's webhook secret are refused. A
   [brokered secret](brokered-secrets.md) can only be sent with `fetch`, never read.

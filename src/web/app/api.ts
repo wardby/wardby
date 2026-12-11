@@ -198,7 +198,7 @@ export interface DownloadedFile {
   filename: string;
 }
 
-export type ExportFileFormat = "board-html" | "prototype";
+export type ExportFileFormat = "board-html" | "prototype" | "markdown";
 export type RenderedFormat = "png" | "pdf";
 
 export class ApiError extends Error {
@@ -236,6 +236,11 @@ export class Api {
 
   constructor(private readonly boot: Bootstrap) {
     this.csrf = boot.csrf;
+  }
+
+  /** The session's CSRF value now (it changes when a visitor registers as a guest). */
+  currentCsrf(): string {
+    return this.csrf;
   }
 
   /** One request; a non-2xx answer throws ApiError with the server's fixed code. */
@@ -340,7 +345,7 @@ export class Api {
     return Array.isArray(r?.boards) ? r.boards : [];
   }
 
-  /** A board (HTML) or the whole prototype (HTML) of a design version, computed on request. */
+  /** A board (HTML) or the whole prototype (HTML) of a design version, or a document's stored Markdown, computed on request. */
   exportFile(opts: { format: ExportFileFormat; board?: string; version?: number }): Promise<DownloadedFile> {
     const q = new URLSearchParams({ format: opts.format });
     if (opts.board) q.set("board", opts.board);

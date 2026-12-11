@@ -6,7 +6,12 @@
  */
 import * as Y from "yjs";
 import { parseTextAnchor } from "../../../core/documents/anchors.js";
-import { LIVE_ANCHORS, reanchorByQuote, readLiveAnchors } from "../../../core/documents/live/anchors.js";
+import {
+  LIVE_ANCHORS,
+  keepStoredForm,
+  reanchorByQuote,
+  readLiveAnchors,
+} from "../../../core/documents/live/anchors.js";
 import { LIVE_SCHEMA, liveDocToMarkdown, normalMarkdown, seedLiveDoc } from "../../../core/documents/live/markdown.js";
 import { mergePublish } from "../../../core/documents/live/merge.js";
 import { showsSecret } from "../../../core/documents/live/text.js";
@@ -88,6 +93,7 @@ export function markdownFormat(db: WebDeps["db"]): LiveFormat {
           }
           continue;
         }
+        r = keepStoredForm(th.anchor, r);
         if (th.status === "open" && JSON.stringify(th.anchor) === JSON.stringify(r)) continue;
         await db.commentThread.update({ where: { id: th.id }, data: { anchor: r, status: "open" } });
         changed++;

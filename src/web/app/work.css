@@ -610,9 +610,6 @@ a.c-link:hover .c-title {
 }
 
 @media (max-width: 600px) {
-  .work-page .who-am-i {
-    display: none;
-  }
   /* The groups stack: Documents' tabs on one line, Projects on the next. */
   .work-tabs {
     flex-direction: column;

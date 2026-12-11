@@ -207,6 +207,23 @@ control plane's `env` in the same `control-plane.yaml` if you need them. If you
 later remove the bot token, remove these two entries too: the control plane
 refuses to start with either one set and no token.
 
+To send [mention messages](slack-notifications.md#mention-messages-direct-messages)
+(a Slack direct message when someone is @-mentioned in a document comment), also
+add the Slack app's client id and secret, from the app's **Basic Information →
+App Credentials**:
+
+```dotenv
+WARDBY_SLACK_CLIENT_ID="..."
+WARDBY_SLACK_CLIENT_SECRET="..."
+```
+
+Set both or neither, and only with `WARDBY_SLACK_BOT_TOKEN`: `seed-secrets.mjs`
+stops with nothing written if only one is set, or if the bot token is missing.
+When both are in Secret Manager, `up.sh` adds them to the same
+`wardby-slack-env` Secret, and **Connect Slack** appears in the account menu.
+Also add the redirect URL to the Slack app, as
+[Turn it on](slack-notifications.md#turn-it-on) describes.
+
 `WARDBY_GITHUB_ALLOWED_ACCOUNTS` (optional, not a secret) adds GitHub accounts
 the App serves besides its owner. Pass it to `up.sh` on every run, for example
 `WARDBY_GITHUB_ALLOWED_ACCOUNTS=acme-labs WARDBY_HOSTNAME=app.example.com deploy/gke/up.sh`;
@@ -869,7 +886,8 @@ For a Jira setting, add the version to its `wardby-jira-*` secret, wait on
 `wardby-jira-env` instead, and restart only `deploy/wardby-control-plane`.
 Rotate the token and its `jira-api-token-expires-at` together. The Slack bot
 token works the same way: add the version to `wardby-slack-bot-token`, wait on
-`wardby-slack-env`, and restart only `deploy/wardby-control-plane`.
+`wardby-slack-env`, and restart only `deploy/wardby-control-plane`. So does the
+Slack client secret, in `wardby-slack-client-secret`.
 
 Pods read their environment only at start, hence the restart. The LLM API
 keys and the database URL are read by both Deployments; the other secrets only

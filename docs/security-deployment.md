@@ -1,10 +1,17 @@
 # Security deployment and recovery
 
 The secured self-hosted HTTP implementation is protected by database, HTTP,
-browser, migration, and review gates. `npm install @wardby/cli` installs
-audit-clean: the published package no longer installs the Prisma CLI, and the
-repository's development tree is clean by reviewed overrides. Deployment
-controls in this guide still apply.
+browser, migration, and review gates. The published package no longer installs
+the Prisma CLI, and the repository's development tree is audit-clean by
+reviewed overrides. Deployment controls in this guide still apply.
+
+`npm audit` on an install of `@wardby/cli` reports moderate `css-what`
+advisories (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff)
+through `node-html-parser`, until its `css-select` dependency moves to
+`css-what` 8.1.0. They concern parsing or re-emitting untrusted CSS selectors;
+wardby parses HTML with it but queries only its own fixed selectors (`title`,
+`a[href]`), so they are not reachable. To clear the report, add
+`"overrides": { "css-what": "8.1.0" }` to the `package.json` you install from.
 
 ## Supported runtime and delegated operation
 
@@ -699,14 +706,20 @@ do whatever its code does with the granted secrets and hosts. See
 
 ### Public (system) tools and server connections
 
-A public tool has no owner: everyone can see and attach it, never read its
-code. Only the operator (`wardby tool create|update|delete`) and admins over
-MCP (`make_tool_public`, `update_tool`, `delete_tool`; `agents:admin` with the
-admin role) can create or change one. Updating a public tool clears the
-capability grants (secrets, hosts) of every attachment and run hook on an
-agent with an owner, in the same transaction, so changed code never runs with
-an owner's secrets that owner didn't re-approve. Restoring an earlier version
-is the exception (next section).
+A public tool keeps its owner, a person or a team, who stays responsible for it
+and can change or delete it. Public means an everyone grant at `use`: everyone
+can see and attach it, never read its code. An admin makes a tool public with
+`make_tool_public` (`agents:admin` with the admin role; `wardby tool
+make-public` for the operator), and the owner can make it private again by
+revoking that grant, which also detaches it from other owners' agents and drops
+its server connections. A tool made by the operator's CLI (`wardby tool
+create`) or published before owners were kept has no owner: only the operator
+and admins over MCP (`update_tool`, `delete_tool`) change it, until
+`wardby grants adopt-ownerless` gives it one. Updating a public tool clears the
+capability grants (secrets, hosts) of every attachment and run hook on another
+owner's agent, in the same transaction, so changed code never runs with an
+owner's secrets that owner didn't re-approve. Restoring an earlier version is
+the exception (next section).
 
 An admin can grant a public tool a server connection (`grant_tool_connection`,
 `wardby tool grant-connection`). Slack is the only one: a run hook on the tool
@@ -885,6 +898,16 @@ Issue titles are posted regardless of Jira issue security, so link a project
 only to a channel whose members may see every issue in it. The bot token is a provider credential like any other and never
 reaches a sandboxed tool or coding-run worker. See
 [Send workflow updates to Slack](slack-notifications.md).
+
+Mention messages (Wardby 0.12.0 or later, only when `WARDBY_SLACK_CLIENT_ID`
+and `WARDBY_SLACK_CLIENT_SECRET` are set) add one inbound path:
+`/web/account/slack/callback`, where Sign in with Slack returns. It accepts
+only a sign-in that the same signed-in member started, checks the ID token's
+issuer, audience, nonce, expiry and workspace, and keeps only the Slack user id
+and name; Slack's access token is revoked at once and never stored. Sending
+adds `conversations.open` (the `im:write` scope) to the calls above. A message
+carries the author's name, the document title and link, and at most 200
+characters of the comment, run through the secret redactor first.
 
 ## Coding runs on Kubernetes
 

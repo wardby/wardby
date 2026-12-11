@@ -289,7 +289,7 @@ controlPlane:
   # Changing the order restarts the pods, so match it when adopting an existing Deployment.
   envOrder: []
   envFromSecret: wardby-control-plane-env
-  # -- Optional Secrets/ConfigMaps loaded with envFrom after `envFromSecret`.
+  # -- Optional Secrets/ConfigMaps loaded with envFrom after `envFromSecret`. `wardby-slack-env` holds `WARDBY_SLACK_BOT_TOKEN` and, for Slack mention messages, `WARDBY_SLACK_CLIENT_ID` and `WARDBY_SLACK_CLIENT_SECRET` (both or neither, only with the bot token).
   extraEnvFrom:
     - secretRef: { name: wardby-jira-env, optional: true }
     - secretRef: { name: wardby-slack-env, optional: true }

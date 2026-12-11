@@ -2342,6 +2342,58 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect((await call(`/d/api/${exportDesignId}/export?format=prototype`)).status).toBe(401);
     });
 
+    it("serves a Markdown document's stored text, frontmatter included, for the version asked and to readers only", async () => {
+      const original =
+        "---\ntitle: Launch plan\ntags: [a, b]\n---\n# Launch *plan*\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";
+      const own = (
+        await createDocument(db, cipher, { ownerId: owner.id, title: "Launch Plan: Q3!", markdown: original })
+      ).id;
+      await db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: own,
+          granteeKind: "principal",
+          granteePrincipalId: member.id,
+          granteeKey: `principal:${member.id}`,
+          level: "read",
+        },
+      });
+      const o = await session(owner.id);
+      expect(
+        (
+          await call(`/d/api/${own}/content`, {
+            method: "PUT",
+            jar: o.jar,
+            csrf: o.csrf,
+            body: { markdown: "---\ntitle: Launch plan\n---\nsecond\n", baseNumber: 1 },
+          })
+        ).status,
+      ).toBe(200);
+
+      // A read-only member gets the current version, byte for byte.
+      const { jar } = await session(member.id);
+      const res = await call(`/d/api/${own}/export?format=markdown`, { jar });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+      expect(res.headers.get("content-disposition")).toBe('attachment; filename="launch-plan-q3.md"');
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(await res.text()).toBe("---\ntitle: Launch plan\n---\nsecond\n");
+      // An older version: exactly what was stored then.
+      const v1 = await call(`/d/api/${own}/export?format=markdown&version=1`, { jar });
+      expect(await v1.text()).toBe(original);
+
+      // No access: the same answer as reading the document; no session: sign in.
+      const out = await session(outsider.id);
+      const refused = await call(`/d/api/${own}/export?format=markdown`, { jar: out.jar });
+      expect(refused.status).toBe(404);
+      expect(await refused.json()).toEqual({ error: "document_not_found" });
+      expect((await call(`/d/api/${own}/export?format=markdown`)).status).toBe(401);
+      // A design has no Markdown export.
+      const design = await call(`/d/api/${exportDesignId}/export?format=markdown`, { jar });
+      expect(design.status).toBe(400);
+      expect(await design.json()).toEqual({ error: "export_format_unsupported" });
+    });
+
     it("lets a share-link reader without a session download a board, not request a render", async () => {
       const link = await createShareLink(db, {
         documentId: exportDesignId,

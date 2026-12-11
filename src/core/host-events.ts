@@ -5,6 +5,7 @@
  * module decides which agents run. See
  * docs/private/2026-09-25-code-review-host-design.md §6.3.
  */
+import { handleVulnerabilityAlert } from "./vulnerability-events.js";
 import type { SecretCipher } from "./plans/publish.js";
 import { Prisma, type PrismaClient } from "#prisma";
 import { codeProviderOf, pullRequestWebUrl } from "../coding/code-host.js";
@@ -1693,6 +1694,12 @@ export async function routeHostEvent(event: HostEvent, deps: RouteHostEventDeps)
           }),
       ],
     };
+  }
+  if (event.kind === "vulnerability_alert") {
+    // Recorded after the response: it reads the host's alert list. No trigger or link authorization is involved:
+    // the event only names ids, and its readers are checked against the repository's linked agents.
+    const host = deps.hosts[event.provider];
+    return { runIds: [], followUps: [() => handleVulnerabilityAlert(deps.db, host, event)] };
   }
   const host = deps.hosts[event.provider];
   if (!host) return none;

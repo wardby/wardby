@@ -2,6 +2,7 @@ import { Prisma } from "#prisma";
 import type { PrismaClient } from "#prisma";
 import { redactSecrets } from "../../coding/redact.js";
 import { atLeast } from "../grants.js";
+import { actsForPrincipal } from "../teams/standing.js";
 import { preferIndexScans, withSerializableRetry } from "../serializable-retry.js";
 import type { loadAgentSecretValues } from "../secret-guard.js";
 import { cutUntrustedText } from "../untrusted-content.js";
@@ -18,6 +19,7 @@ import { formatFor, type Anchor } from "./formats/index.js";
 import { documentSecretValues, redactForDocumentAgent } from "./redact.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { logger } from "../logger.js";
+import { mentionNotificationsOn, recordMentionNotifications } from "../personal-notify/mentions.js";
 
 type Cipher = Parameters<typeof loadAgentSecretValues>[1];
 const log = logger.child({ module: "documents-comments" });
@@ -108,21 +110,95 @@ export async function principalNames(db: CommentDb, ids: string[]): Promise<Map<
 export const MAX_MENTIONS_CHECKED = 20;
 
 /**
- * Deduped mentioned member ids that cannot see the document, among the first
- * MAX_MENTIONS_CHECKED mentions of either kind (a long body could otherwise
- * cost hundreds of access queries per comment). Guest mentions count toward
- * the cap but need no check: a guest already holds the link. The body is not
- * changed.
+ * Deduped mentioned member ids, among the first MAX_MENTIONS_CHECKED mentions of either kind (a long body could
+ * otherwise cost hundreds of access queries per comment), split by whether they can see the document. Guest mentions
+ * count toward the cap but need no check: a guest already holds the link. The body is not changed.
  */
-async function mentionsWithoutAccess(db: CommentDb, documentId: string, body: string): Promise<string[]> {
-  const missing: string[] = [];
+async function mentionAccess(
+  db: CommentDb,
+  documentId: string,
+  body: string,
+): Promise<{ withAccess: string[]; withoutAccess: string[] }> {
+  const withAccess: string[] = [];
+  const withoutAccess: string[] = [];
   for (const ref of parseMentionRefs(body).slice(0, MAX_MENTIONS_CHECKED)) {
     if (ref.kind !== "principal") continue;
     const id = ref.id;
-    const access = await documentAccess(db, documentId, { kind: "principal", principalId: id });
-    if (access === "none") missing.push(id);
+    // Through their teams too: a member of the owning team, or of a team it is shared with, can see it.
+    const access = await documentAccess(db, documentId, {
+      kind: "principal",
+      principalId: id,
+      actsFor: await actsForPrincipal(db, id),
+    });
+    (access === "none" ? withoutAccess : withAccess).push(id);
   }
-  return missing;
+  return { withAccess, withoutAccess };
+}
+
+/**
+ * The mention event (personal-notify/mentions.ts): messages for the mentioned members who can see the document, when
+ * a personal-notification provider is set up. `storedBody` is the comment as saved (already redacted). Never throws:
+ * the comment is saved whatever happens here, and only the error's name is logged.
+ */
+async function queueMentionMessages(
+  db: CommentDb,
+  cipher: Cipher,
+  input: {
+    doc: { id: string; title: string; agentId: string | null };
+    threadNumber: number;
+    commentId: string;
+    viewer: Viewer;
+    storedBody: string;
+    recipients: string[];
+  },
+): Promise<void> {
+  if (!mentionNotificationsOn() || input.recipients.length === 0) return;
+  try {
+    const refs = parseMentionRefs(input.storedBody);
+    const authorPrincipalId = input.viewer.kind === "principal" ? input.viewer.principalId : null;
+    const memberIds = [
+      ...refs.flatMap((r) => (r.kind === "principal" ? [r.id] : [])),
+      ...(authorPrincipalId ? [authorPrincipalId] : []),
+    ];
+    const guestIds = [
+      ...refs.flatMap((r) => (r.kind === "guest" ? [r.id] : [])),
+      ...(input.viewer.kind === "guest" ? [input.viewer.guestId] : []),
+    ];
+    const [names, guests] = await Promise.all([
+      principalNames(db, memberIds),
+      guestIds.length
+        ? db.documentGuest.findMany({ where: { id: { in: guestIds } }, select: { id: true, name: true } })
+        : Promise.resolve([]),
+    ]);
+    const guestName = new Map(guests.map((g) => [g.id, g.name]));
+    const authorName =
+      input.viewer.kind === "principal"
+        ? (names.get(input.viewer.principalId) ?? FORMER_MEMBER)
+        : input.viewer.kind === "guest"
+          ? `${guestName.get(input.viewer.guestId) ?? "Guest"} (guest)`
+          : "An agent";
+    const text = input.storedBody.replace(
+      /@\[(guest:)?([A-Za-z0-9_-]{1,64})\]/g,
+      (_m, guest: string | undefined, id: string) =>
+        guest ? `@${guestName.get(id) ?? "Guest"}` : `@${names.get(id) ?? FORMER_MEMBER}`,
+    );
+    await recordMentionNotifications(db, {
+      documentId: input.doc.id,
+      documentTitle: input.doc.title,
+      threadNumber: input.threadNumber,
+      commentId: input.commentId,
+      authorName,
+      authorPrincipalId,
+      recipients: input.recipients,
+      text,
+      secretValues: await documentSecretValues(db, cipher, input.doc.agentId),
+    });
+  } catch (err) {
+    log.warn(
+      { errorName: err instanceof Error ? err.name : typeof err, commentId: input.commentId },
+      "could not queue mention messages; the comment is saved",
+    );
+  }
 }
 
 /** Whether `viewer` wrote this comment as itself (an agent's comment is never a person's). */
@@ -176,15 +252,26 @@ export async function createThread(
           const thread = await tx.commentThread.create({
             data: { documentId: doc.id, number, versionId: doc.currentVersionId!, anchor },
           });
-          await tx.comment.create({ data: { threadId: thread.id, body, ...authorFields(input.viewer) } });
-          return { threadId: thread.id, number };
+          const comment = await tx.comment.create({
+            data: { threadId: thread.id, body, ...authorFields(input.viewer) },
+          });
+          return { threadId: thread.id, number, commentId: comment.id };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       ),
     { attempts: DOCUMENT_WRITE_ATTEMPTS },
   );
   await notifyDocumentChange(db, doc.id, "thread");
-  return { ...created, mentionsWithoutAccess: await mentionsWithoutAccess(db, doc.id, input.body) };
+  const mentioned = await mentionAccess(db, doc.id, input.body);
+  await queueMentionMessages(db, cipher, {
+    doc,
+    threadNumber: created.number,
+    commentId: created.commentId,
+    viewer: input.viewer,
+    storedBody: body,
+    recipients: mentioned.withAccess,
+  });
+  return { threadId: created.threadId, number: created.number, mentionsWithoutAccess: mentioned.withoutAccess };
 }
 
 export async function reply(
@@ -205,7 +292,16 @@ export async function reply(
   }
   const c = await db.comment.create({ data: { threadId: thread.id, body, ...authorFields(input.viewer) } });
   await notifyDocumentChange(db, doc.id, "comment");
-  return { commentId: c.id, mentionsWithoutAccess: await mentionsWithoutAccess(db, doc.id, input.body) };
+  const mentioned = await mentionAccess(db, doc.id, input.body);
+  await queueMentionMessages(db, cipher, {
+    doc,
+    threadNumber: thread.number,
+    commentId: c.id,
+    viewer: input.viewer,
+    storedBody: body,
+    recipients: mentioned.withAccess,
+  });
+  return { commentId: c.id, mentionsWithoutAccess: mentioned.withoutAccess };
 }
 
 /** When the document's newest comment (thread or reply, any author) was written; the epoch when it has none. */
@@ -289,6 +385,17 @@ export async function editComment(
   const body = await redactForDocumentAgent(db, cipher, doc.agentId, input.body);
   await db.comment.update({ where: { id: c.id }, data: { body, editedAt: new Date() } });
   await notifyDocumentChange(db, doc.id, "comment");
+  // An edit that adds a mention reaches only the newly mentioned (one message per comment and person).
+  if (mentionNotificationsOn()) {
+    await queueMentionMessages(db, cipher, {
+      doc,
+      threadNumber: c.thread.number,
+      commentId: c.id,
+      viewer: input.viewer,
+      storedBody: body,
+      recipients: (await mentionAccess(db, doc.id, input.body)).withAccess,
+    });
+  }
 }
 
 export async function deleteComment(db: CommentDb, input: { commentId: string; viewer: Viewer }): Promise<void> {
@@ -441,6 +548,15 @@ export async function mentionCandidates(
   }
   if (everyone) {
     for (const p of await db.principalProfile.findMany({ select: { principalId: true } })) ids.add(p.principalId);
+  }
+  // A team (an owning team, or one the document is shared with) is offered as its members: they can see it.
+  const teams = await db.team.findMany({
+    where: { principalId: { in: [...ids] }, personal: false },
+    select: { principalId: true, members: { select: { principalId: true } } },
+  });
+  for (const t of teams) {
+    ids.delete(t.principalId);
+    for (const m of t.members) ids.add(m.principalId);
   }
   const names = await principalNames(db, [...ids]);
   return [...ids].filter((id) => names.has(id)).map((principalId) => ({ principalId, name: names.get(principalId)! }));

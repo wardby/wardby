@@ -8,6 +8,7 @@
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "#prisma";
 import type { ChatProviderRegistry } from "../providers/chat/types.js";
+import type { PersonalNotifierRegistry } from "./personal-notify/types.js";
 import { logger } from "./logger.js";
 import { startNotificationDispatcher } from "./notification-dispatcher.js";
 import { createWorkflowEventRecorder } from "./workflow-event-recorder.js";
@@ -16,16 +17,24 @@ import { setWorkflowEventSink } from "./workflow-events.js";
 const log = logger.child({ module: "notifications" });
 
 /** Always installed: run hooks need recorded events even when no chat provider is configured. */
-export function installWorkflowEventRecorder(db: PrismaClient, chat: ChatProviderRegistry): void {
-  setWorkflowEventSink(createWorkflowEventRecorder(db, Object.keys(chat)));
+export function installWorkflowEventRecorder(
+  db: PrismaClient,
+  chat: ChatProviderRegistry,
+  personal: PersonalNotifierRegistry = {},
+): void {
+  setWorkflowEventSink(createWorkflowEventRecorder(db, { chat: Object.keys(chat), personal: Object.keys(personal) }));
 }
 
 export async function startNotifications(opts: {
   db: PrismaClient;
   chat: ChatProviderRegistry;
+  /** Personal messages (a Slack DM when someone is mentioned); absent or empty = none are sent. */
+  personal?: PersonalNotifierRegistry;
+  /** The origin links in messages use (MCP_CANONICAL_URI's); null = no links. */
+  origin?: string | null;
   holder?: string;
 }): Promise<{ stop(): Promise<void> }> {
-  installWorkflowEventRecorder(opts.db, opts.chat);
+  installWorkflowEventRecorder(opts.db, opts.chat, opts.personal);
   if (Object.keys(opts.chat).length === 0) return { stop: async () => {} };
   // Identity checks run in the background: Slack being slow or unreachable
   // must never delay process startup. The dispatcher starts immediately
@@ -44,5 +53,11 @@ export async function startNotifications(opts: {
         );
       });
   }
-  return startNotificationDispatcher({ db: opts.db, chat: opts.chat, holder: opts.holder ?? `notify-${randomUUID()}` });
+  return startNotificationDispatcher({
+    db: opts.db,
+    chat: opts.chat,
+    ...(opts.personal ? { personal: opts.personal } : {}),
+    origin: opts.origin ?? null,
+    holder: opts.holder ?? `notify-${randomUUID()}`,
+  });
 }

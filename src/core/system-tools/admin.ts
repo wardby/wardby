@@ -5,19 +5,16 @@
  * the rules here are the same for both.
  */
 import { Prisma, type PrismaClient, type Tool, type ToolConnectionGrant } from "#prisma";
-import { deleteGrantsFor } from "../grants.js";
-import { attachedAgents, type AttachedAgent } from "../tool-admin.js";
+import { EVERYONE_KEY, everyoneGrantData, isPublicTool, publicToolIds } from "../grants.js";
 import type { ToolConnectionName } from "./connections.js";
 
 export type SystemToolErrorCode =
-  "tool_not_found" | "tool_already_public" | "public_tool_name_taken" | "tool_used_by_other_owners" | "tool_not_public";
+  "tool_not_found" | "tool_already_public" | "public_tool_name_taken" | "tool_not_public";
 
 export class SystemToolError extends Error {
   constructor(
     readonly code: SystemToolErrorCode,
     message: string,
-    /** For tool_used_by_other_owners: the agents (callers decide how much to reveal). */
-    readonly agents: AttachedAgent[] = [],
   ) {
     super(`${code}: ${message}`);
     this.name = "SystemToolError";
@@ -25,11 +22,10 @@ export class SystemToolError extends Error {
 }
 
 /**
- * Makes an owned tool public: no owner, changed only by an admin or the
- * operator from now on. Refused while it runs for an agent whose owner isn't
- * the tool's owner -- publishing would put that owner's secrets and hosts
- * behind code nobody owns. Attachments and hooks on the former owner's agents
- * keep working: their grants came from the agent's owner, not the tool's.
+ * Makes a tool public: it keeps its owner, who stays responsible for it and may change it, and gets an
+ * everyone grant at use, so anyone can attach or hook it (never read its code). Existing grants stay.
+ * Every attachment and hook stays, other owners' agents included: their grants came from the agent's owner,
+ * not the tool's. Records who published it (null: the operator's CLI).
  */
 export async function makeToolPublic(
   db: Pick<PrismaClient, "$transaction">,
@@ -40,41 +36,42 @@ export async function makeToolPublic(
     async (tx) => {
       const tool = await tx.tool.findUnique({ where: { id: toolId } });
       if (!tool) throw new SystemToolError("tool_not_found", `Tool "${toolId}" not found.`);
-      if (tool.ownerId === null)
+      if (await isPublicTool(tx, tool))
         throw new SystemToolError("tool_already_public", `Tool "${tool.name}" is already public.`);
-      // (ownerId, name) is unique per owner only: NULL owners don't collide in the index.
-      if (await tx.tool.findFirst({ where: { ownerId: null, name: tool.name }, select: { id: true } })) {
+      // (ownerId, name) is unique per owner only, so two owners can both publish one name.
+      const publicIds = await publicToolIds(tx);
+      if (
+        await tx.tool.findFirst({
+          where: { id: { not: toolId }, name: tool.name, OR: [{ ownerId: null }, { id: { in: [...publicIds] } }] },
+          select: { id: true },
+        })
+      ) {
         throw new SystemToolError(
           "public_tool_name_taken",
           `A public tool named "${tool.name}" already exists; rename this one (create a new tool) first.`,
         );
       }
-      const others = (await attachedAgents(tx, toolId)).filter((agent) => agent.ownerId !== tool.ownerId);
-      if (others.length > 0) {
-        throw new SystemToolError(
-          "tool_used_by_other_owners",
-          `Tool "${tool.name}" runs for ${others.length} agent(s) owned by someone else; detach it there first.`,
-          others,
-        );
-      }
-      // A public tool is open to everyone; grants on its private form no longer mean anything.
-      await deleteGrantsFor(tx, "tool", toolId);
-      return tx.tool.update({
-        where: { id: toolId },
-        data: { ownerId: null, publishedById, publishedAt: new Date() },
+      const grant = everyoneGrantData("tool", toolId, "use", publishedById === null ? "operator" : "owner");
+      await tx.resourceGrant.upsert({
+        where: {
+          resourceType_resourceId_granteeKey: { resourceType: "tool", resourceId: toolId, granteeKey: EVERYONE_KEY },
+        },
+        create: { ...grant, grantedById: publishedById },
+        update: { level: "use", grantedById: publishedById },
       });
+      return tx.tool.update({ where: { id: toolId }, data: { publishedById, publishedAt: new Date() } });
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
   );
 }
 
-async function requirePublicTool(db: Pick<PrismaClient, "tool">, toolId: string): Promise<Tool> {
+async function requirePublicTool(db: Pick<PrismaClient, "tool" | "resourceGrant">, toolId: string): Promise<Tool> {
   const tool = await db.tool.findUnique({ where: { id: toolId } });
   if (!tool) throw new SystemToolError("tool_not_found", `Tool "${toolId}" not found.`);
-  if (tool.ownerId !== null) {
+  if (!(await isPublicTool(db, tool))) {
     throw new SystemToolError(
       "tool_not_public",
-      `Tool "${tool.name}" is owned; only a public tool can use a server connection (make it public first).`,
+      `Tool "${tool.name}" is private; only a public tool can use a server connection (make it public first).`,
     );
   }
   return tool;
@@ -82,7 +79,7 @@ async function requirePublicTool(db: Pick<PrismaClient, "tool">, toolId: string)
 
 /** Grants (or replaces) a connection on a public tool. `channels` must already be parsed (parseChannelScope). */
 export async function grantToolConnection(
-  db: Pick<PrismaClient, "tool" | "toolConnectionGrant">,
+  db: Pick<PrismaClient, "tool" | "toolConnectionGrant" | "resourceGrant">,
   toolId: string,
   connection: ToolConnectionName,
   channels: string[],

@@ -168,7 +168,11 @@ function fakeDb(
     webhook: { findMany: async () => [], deleteMany: none },
     // get_agent's mcpServers and make_owner's cleanup; these fixtures attach none.
     agentMcpServer: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },
+    agentNotifier: { findUnique: async () => null },
     agentSkill: { findMany: async () => [], deleteMany: none },
+    // get_agent's watchers for the owner; these fixtures have no subscriptions.
+    eventSubscription: { findMany: async () => [] },
+    team: { findMany: async () => [] },
     agent: {
       create: async ({
         data,

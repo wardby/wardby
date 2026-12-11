@@ -78,3 +78,5 @@ A readable org secret can be read by any owner's tool code that binds it, so
 
 Related: `brokered-secrets`, `tool-requirements`, `sharing-agents`, `teams`,
 `identity-and-access`.
+
+To move a private secret to a team, see `teams` (`transfer_resource`); an org-wide secret must be made private first.

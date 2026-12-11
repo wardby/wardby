@@ -44,6 +44,28 @@ export function actsForOf(ctx: Pick<McpRequestContext, "principal" | "actsFor">)
   return ctx.actsFor ?? [ctx.principal.id];
 }
 
+/** The principal that may own a resource: one the caller acts for, or (owner-all/operator) any existing one. */
+export async function resolveOwner(ctx: McpRequestContext, ownerId: string): Promise<string> {
+  if (actsForOf(ctx).includes(ownerId)) return ownerId;
+  if (isOwnerAll(ctx) || ctx.operator === true) {
+    if (!(await ctx.db.principal.findUnique({ where: { id: ownerId }, select: { id: true } })))
+      throw new McpError(404, `No principal "${ownerId}" found.`);
+    return ownerId;
+  }
+  throw new McpError(403, "You can only give a resource to yourself or to a team you belong to.");
+}
+
+/** Owner for a create tool's optional `ownerId`: the caller by default, else checked by resolveOwner. */
+export function resolveCreateOwner(ctx: McpRequestContext, ownerId?: string): Promise<string> {
+  return resolveOwner(ctx, ownerId ?? ctx.principal.id);
+}
+
+/** JSON-schema property shared by every create tool's `ownerId`. */
+export const OWNER_ID_PROP = {
+  type: "string",
+  description: "Principal id of the owner: yours (default), or a team you belong to (its principalId from list_teams).",
+};
+
 /** True when the caller owns a resource: its owner is the caller or a Team the caller belongs to. */
 export function ownsResource(ctx: Pick<McpRequestContext, "principal" | "actsFor">, ownerId: string | null): boolean {
   return actsForOwner(actsForOf(ctx), ownerId);

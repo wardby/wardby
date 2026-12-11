@@ -164,6 +164,7 @@ function fakeDb(
     },
     // No MCP servers attached (src/core/mcp-tools.ts).
     agentMcpServer: { findMany: async () => [], findUnique: async () => null },
+    agentNotifier: { findUnique: async () => null },
     agentSecret: {
       findMany: (async ({ where }: any) =>
         secretsData.filter((s) => s.agentId === where.agentId).map((s) => ({ boundName: s.boundName }))) as any,
@@ -947,6 +948,71 @@ describe("runAgent", () => {
     expect(results[1]).not.toContain("fake-secret-value-123");
     expect(JSON.parse(results[1])).toMatchObject({ error: "secret_in_value", secretNames: ["API_KEY"] });
     expect(badges).toEqual([{ runId: run.id, key: "repository", value: "your-org/your-repo" }]);
+  });
+
+  it("a notifier agent's run offers message_owner only, and masks the agent's secret values in its text", async () => {
+    const tool: FakeTool = {
+      id: "t1",
+      name: "ping",
+      description: "x",
+      code: "export default async () => 'pong'",
+      paramsZod: "z.object({})",
+      jsonSchema: { type: "object" },
+    };
+    const db = fakeDb(
+      [
+        {
+          id: "a1",
+          name: "notifier",
+          systemPrompt: "sys",
+          model: "m",
+          budgetUsd: 5,
+          maxTurns: 10,
+          kind: "native",
+          memoryEnabled: true,
+        },
+      ],
+      [tool],
+      [{ agentId: "a1", toolId: "t1" }],
+      [{ agentId: "a1", boundName: "API_KEY", value: "fake-secret-value-760" }],
+    );
+    (db as any).agentNotifier = { findUnique: async () => ({ agentId: "a1" }) };
+    (db as any).team = { findUnique: async () => null };
+    (db as any).hostIdentity = {
+      findMany: async () => [{ principalId: FAKE_OWNER, provider: "slack" }],
+    };
+    const queued: any[] = [];
+    (db as any).personalNotification = {
+      findMany: async () => [],
+      createMany: async ({ data }: any) => {
+        queued.push(...data);
+        return { count: data.length };
+      },
+    };
+    let toolNames: string[] = [];
+    const results: string[] = [];
+    const engine: Engine = {
+      async run(ctx) {
+        toolNames = ctx.tools.map((t) => t.name);
+        results.push(
+          await ctx.runSandboxTool("message_owner", JSON.stringify({ text: "key is fake-secret-value-760, see PR" })),
+        );
+        return { status: "succeeded", finalText: "ok", turns: 1, usage: { tokensIn: 1, tokensOut: 1, costUsd: 0.001 } };
+      },
+    };
+
+    await runAgent(
+      "notifier",
+      { llm: noopLlm, engine, datastore: fakeDatastore(), secrets: fakeCipher(), memory: fakeMemory() },
+      db,
+    );
+
+    expect(toolNames).toEqual(["message_owner"]);
+    expect(JSON.parse(results[0])).toMatchObject({ sent: true, recipients: 1 });
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({ kind: "agent_message", principalId: FAKE_OWNER, provider: "slack" });
+    expect(JSON.stringify(queued)).not.toContain("fake-secret-value-760");
+    expect(queued[0].payload.text).toContain("[REDACTED]");
   });
 
   it("runSandboxTool treats an empty argsJson as {} for a zero-parameter tool (some providers stream no delta at all for empty args)", async () => {

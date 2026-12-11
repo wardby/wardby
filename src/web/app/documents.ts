@@ -10,6 +10,7 @@
  * read only.
  */
 import "./styles.css";
+import { mountAccountMenu } from "./account-menu.js";
 import { icon, type IconName } from "./icons.js";
 import {
   Api,
@@ -24,7 +25,7 @@ import {
 import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
 import { renderCrumbs, workingBarHost } from "./crumbs.js";
-import { pdfExportButton } from "./exports-menu.js";
+import { documentExportMenu } from "./exports-menu.js";
 import { shareButton } from "./share-ui.js";
 import { pageWidthToggle } from "./page-width.js";
 import { EditsTray } from "./edits-ui.js";
@@ -127,19 +128,13 @@ async function mount(
   const version = h("span", { class: "badge" }, `v${baseNumber}`);
   const saveState = h("span", { class: "save", aria: { live: "polite" } });
   const liveNote = h("span", { class: "live-note", hidden: true, role: "status" });
-  // Export PDF: only when this server can render (a renderer is set up); same client as the design Export menu.
-  const exportPdfBtn = h(
-    "button",
-    { type: "button", hidden: payload.document.canRender !== true, data: { action: "export-pdf" } },
-    "Export PDF",
-  );
+  // Export: PDF and Markdown, the same menu component as the design page's (exports-menu.ts).
+  const exportBtn = h("button", { type: "button", data: { action: "export" } }, "Export");
   // Share: a member with write access copies a comment link in one click (share-ui.ts).
   const share = shareButton(api);
   const canShare = () => viewer.kind === "member" && atLeast(viewer.access, "write");
   share.setAllowed(canShare());
   const exportNote = h("span", { class: "export-note", role: "status" });
-  pdfExportButton(exportPdfBtn, exportNote, api);
-  const who = h("span", { class: "who-am-i" });
   const account = h("span", { class: "account" });
   const reviewBanner = h("div", { class: "review-banner", role: "status" });
   const banner = h("div", { class: "banner", hidden: true, role: "note" });
@@ -270,11 +265,10 @@ async function mount(
         renderCrumbs(payload.crumbs ?? [], title, version),
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
-        h("div", { class: "group page-actions" }, widthBtn, exportPdfBtn, share.el, commentBtn),
+        h("div", { class: "group page-actions" }, widthBtn, exportBtn, share.el, commentBtn),
         exportNote,
         saveState,
         liveNote,
-        who,
         account,
       ),
       workingBar.el,
@@ -313,28 +307,23 @@ async function mount(
   // ---- who is viewing ----
   const renderViewer = () => {
     share.setAllowed(canShare());
-    clear(who);
     clear(account);
-    if (viewer.kind === "member") who.append(`Signed in as ${viewer.name ?? "member"}`);
-    else if (viewer.kind === "guest") who.append(`${viewer.name ?? "Guest"} (guest)`);
+    // Who is signed in, Sign out and Slack messages, in the account menu (account-menu.ts): the top bar's room goes to
+    // the status.
     if (viewer.kind === "anonymous") {
       account.append(h("a", { class: "button", attrs: { href: boot.loginUrl } }, "Sign in"));
     } else {
-      account.append(
-        h(
-          "button",
-          {
-            type: "button",
-            onClick: () => {
-              api
-                .logout()
-                .catch(() => undefined)
-                .finally(() => location.reload());
-            },
-          },
-          "Sign out",
-        ),
-      );
+      mountAccountMenu(account, {
+        name: viewer.name ?? (viewer.kind === "guest" ? "Guest" : "member"),
+        guest: viewer.kind === "guest",
+        csrf: () => api.currentCsrf(),
+        onSignOut: () => {
+          api
+            .logout()
+            .catch(() => undefined)
+            .finally(() => location.reload());
+        },
+      });
     }
     // Share-link visitors who are not signed in as members.
     clear(banner);
@@ -488,6 +477,13 @@ async function mount(
     },
   });
   openHistory = () => void edits.open();
+  documentExportMenu(
+    exportBtn,
+    exportNote,
+    api,
+    () => edits.viewingNumber ?? undefined,
+    payload.document.canRender === true,
+  );
   // History asked for on arrival (or picked while the editor was on its way): load it now.
   if (!editsPanel.hidden) openHistory();
   comments.apply(payload);

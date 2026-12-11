@@ -27,7 +27,9 @@ import { DISABLED_POWER } from "./core/power.js";
 import { runFollowUpHandlersFor } from "./core/run-follow-up-handlers.js";
 import { drainRunFollowUps, type RunFollowUpObserver } from "./core/run-follow-ups.js";
 import { drainQueuedRouting } from "./core/review-routing/hook.js";
+import { drainNotifierBatches } from "./core/notifier/batches.js";
 import { startNotifications } from "./core/notifications.js";
+import { httpOrigin } from "./mcp/tools/document-context.js";
 import { startRunHookDispatcher } from "./core/run-hooks/dispatcher.js";
 import { startReconciler } from "./core/reconciler.js";
 import { createRepoAccessGate } from "./core/repo-access.js";
@@ -163,7 +165,12 @@ export async function startServe(options: ServeOptions = {}): Promise<ServeHandl
         }
       : {}),
   });
-  const notifications = await startNotifications({ db: prisma, chat: providers.chat ?? {} });
+  const notifications = await startNotifications({
+    db: prisma,
+    chat: providers.chat ?? {},
+    ...(providers.personal ? { personal: providers.personal } : {}),
+    origin: httpOrigin(process.env.MCP_CANONICAL_URI),
+  });
   // Run hooks deliver with or without a chat provider (every replica; a lease elects one sender).
   const runHooks = startRunHookDispatcher({
     db: prisma,
@@ -200,6 +207,8 @@ export async function startServe(options: ServeOptions = {}): Promise<ServeHandl
       });
       // Review actions that waited for their work's router run to end: one router run for each such piece of work.
       await drainQueuedRouting(prisma);
+      // Notifier agents' due batches: one run per agent with waiting events (core/notifier/batches.ts).
+      await drainNotifierBatches({ db: prisma, executor: providers.executor, selfDefects });
       // Scale idle coding-proxy/native-gateway Deployments to zero (no-op unless WARDBY_LOW_POWER=1).
       await power.sleepIfIdle().catch((err) => serveLog.warn({ err }, "power_sleep_failed"));
       await runStepSweeper.maybeSweep();

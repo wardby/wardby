@@ -620,7 +620,8 @@ export async function startReconcileRun(
     const sender = threads[0].sentById;
     if (sender === null || threads.some((t) => t.sentById !== sender)) return "refused";
     senderId = sender;
-    const viewer: Viewer = { kind: "principal", principalId: senderId };
+    // The sender's teams count, as when they sent: a member of the owning team sends as an owner.
+    const viewer: Viewer = { kind: "principal", principalId: senderId, actsFor: await actsForPrincipal(db, senderId) };
     const link = await sendableLink(db, documentId, viewer);
     // A native writer's run is never reconciled (onDocumentRunFinished): it publishes its own edit.
     if (link.kind !== "coding") return "refused";

@@ -138,6 +138,9 @@ A readable org secret can be read by any owner's tool code that binds it, so
 tools only send them to an API. See the help article
 [Org secrets](../help/org-secrets.md).
 
+To move a private secret to a team, so agents that use it can move there with `make_owner`, use `transfer_resource`
+([Teams](teams.md#moving-resources-to-a-team)).
+
 ## Making a secret brokered
 
 There are three ways to set a broker config:

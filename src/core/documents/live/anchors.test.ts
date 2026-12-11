@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { LIVE_ANCHORS, readLiveAnchors, reanchorByQuote, repointRestoredAnchors } from "./anchors.js";
+import { keepStoredForm, LIVE_ANCHORS, readLiveAnchors, reanchorByQuote, repointRestoredAnchors } from "./anchors.js";
 
 /** A page and the server, kept in step by updates (the server never sees the page's undo links). */
 function pageAndServer() {
@@ -94,5 +94,45 @@ describe("reanchorByQuote", () => {
       t.insert(0, "Nothing about the first week here, only other words entirely.");
     });
     expect(reanchorByQuote(server, before as never)).toBeNull();
+  });
+});
+
+describe("keepStoredForm", () => {
+  const read = { type: "text" as const, quote: "flowchart LR\nA --> C", prefix: "", suffix: "" };
+
+  it("keeps a diagram thread's block and shape hints on the new reading", () => {
+    expect(
+      keepStoredForm({ type: "text", quote: "x", prefix: "", suffix: "", block: "diagram", node: "B" }, read),
+    ).toEqual({
+      ...read,
+      block: "diagram",
+      node: "B",
+    });
+    expect(keepStoredForm({ type: "text", quote: "x", prefix: "", suffix: "", block: "diagram" }, read)).toEqual({
+      ...read,
+      block: "diagram",
+    });
+  });
+
+  it("adds nothing to a plain thread, and copes with no stored anchor", () => {
+    expect(keepStoredForm({ type: "text", quote: "x", prefix: "", suffix: "" }, read)).toBe(read);
+    expect(keepStoredForm(null, read)).toBe(read);
+  });
+});
+
+describe("live readings keep line breaks as the plain text does", () => {
+  it("a quote across a code block's lines keeps them, with each line's spacing collapsed", () => {
+    const doc = new Y.Doc();
+    const block = new Y.XmlElement("codeBlock");
+    doc.getXmlFragment("default").insert(0, [block]);
+    const t = new Y.XmlText();
+    block.insert(0, [t]);
+    const source = "flowchart LR\n  A[Write]   -->  B\n\n  B --> C";
+    t.insert(0, source);
+    doc.getMap(LIVE_ANCHORS).set("t1", {
+      from: Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(t, 0)),
+      to: Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(t, source.length)),
+    });
+    expect(readLiveAnchors(doc).get("t1")).toMatchObject({ quote: "flowchart LR\nA[Write] --> B\nB --> C" });
   });
 });

@@ -9,8 +9,11 @@ export const WORKFLOW_EVENT_KINDS = [
   "pr_opened",
   "review_posted",
   "review_fix",
+  "fix_ready",
   "pr_closed",
   "packages_audited",
+  "vulnerability_found",
+  "vulnerability_fixed",
 ] as const;
 export type WorkflowEventKind = (typeof WORKFLOW_EVENT_KINDS)[number];
 
@@ -46,6 +49,21 @@ export type RunCompletedPayload = {
 /** Every payload the recorder stores: the Slack kinds plus hook-only kinds. */
 export type RecordedPayload = WorkflowPayload | RunCompletedPayload;
 
+/**
+ * One known vulnerability (advisory) in a repository's dependencies, as an event names it: ids, names and versions,
+ * never the advisory's summary or description. Every string is checked against its own shape at the source.
+ */
+export type AdvisoryRef = {
+  /** The advisory id (GHSA-…). */
+  id: string;
+  cveId: string | null;
+  severity: "low" | "medium" | "high" | "critical";
+  ecosystem: string;
+  packageName: string;
+  vulnerableVersions: string | null;
+  patchedVersion: string | null;
+};
+
 /** Template inputs per kind. Every string here may be shown in Slack (escaped). */
 export type WorkflowPayload =
   | { kind: "run_blocked"; agentName: string; packageRefusals: RegistryRefusalSummary[] }
@@ -66,8 +84,37 @@ export type WorkflowPayload =
       ciPending: boolean;
     }
   | { kind: "review_fix"; prLabel: string; round: number; maxRounds: number; state: "started" | "capped" }
+  | {
+      kind: "fix_ready";
+      agentName: string;
+      prLabel: string;
+      prUrl: string | null;
+      /** What the pushed changes answer: the wardby review (an automatic fix round) or a comment mentioning the App. */
+      answers: "review" | "comment";
+      /** The automatic fix round's number and cap; null when the changes answer a comment. */
+      round: number | null;
+      maxRounds: number | null;
+    }
   | { kind: "pr_closed"; prLabel: string; prUrl: string; merged: boolean; movedTo: string | null }
-  | ({ kind: "packages_audited"; agentName: string; mode: PackageAuditMode } & PackageAuditDigest);
+  | ({ kind: "packages_audited"; agentName: string; mode: PackageAuditMode } & PackageAuditDigest)
+  | {
+      kind: "vulnerability_found";
+      /** Who raised it, as shown: "Dependabot" (the code host's alerts). */
+      source: string;
+      repositoryLabel: string;
+      repositoryUrl: string | null;
+      advisories: AdvisoryRef[];
+    }
+  | {
+      kind: "vulnerability_fixed";
+      source: string;
+      repositoryLabel: string;
+      repositoryUrl: string | null;
+      advisories: AdvisoryRef[];
+      /** The pull request that best matches the fix (the last one merged before it); null when none was found. */
+      prLabel: string | null;
+      prUrl: string | null;
+    };
 
 /** What a thread's parent message shows about its subject. */
 export interface ThreadSubject {
@@ -85,15 +132,23 @@ export const dedupeKeys = {
   reviewPosted: (runId: string) => `review_posted:${runId}`,
   reviewFix: (repository: string, n: number, round: number, state: "started" | "capped") =>
     `review_fix:${repository}#${n}:${round}:${state}`,
+  fixReady: (runId: string) => `fix_ready:${runId}`,
   prClosed: (codeProvider: string, repository: string, n: number) => `pr_closed:${codeProvider}:${repository}#${n}`,
   packagesAudited: (runId: string) => `packages_audited:${runId}`,
   runCompleted: (runId: string) => `run_completed:${runId}`,
+  /** One per advisory per repository each time it becomes open (openedAt: when it last opened). */
+  vulnerabilityFound: (codeProvider: string, repository: string, advisoryId: string, openedAt: string) =>
+    `vulnerability_found:${codeProvider}:${repository}:${advisoryId}:${openedAt}`,
+  /** One per pull request that fixed them; without a matched pull request, one per advisory and fix time. */
+  vulnerabilityFixed: (codeProvider: string, repository: string, fix: number | string) =>
+    `vulnerability_fixed:${codeProvider}:${repository}${typeof fix === "number" ? `#${fix}` : `:${fix}`}`,
 };
 
 export const threadKeys = {
   issue: (provider: string, key: string) => `issue:${provider}:${key}`,
   pr: (codeProvider: string, repository: string, n: number) => `pr:${codeProvider}:${repository}#${n}`,
   run: (runId: string) => `run:${runId}`,
+  repository: (codeProvider: string, repository: string) => `repo:${codeProvider}:${repository}`,
 };
 
 /** First line of an error, at most 200 characters; null for empty. */
@@ -112,6 +167,11 @@ export interface WorkflowEventInput {
   /** Known work item; otherwise resolved from runId's RunAttribution, then the PR's IssuePullRequest. */
   workItem?: { provider: string; key: string };
   pullRequest?: { codeProvider: string; repository: string; number: number };
+  /**
+   * A repository-level event (no run, agent or pull request: a vulnerability alert). Its readers, channel links and
+   * run hooks are those of the live agents linked to the repository; its channel thread is the repository's.
+   */
+  repository?: { codeProvider: string; repository: string };
 }
 
 export type WorkflowEventSink = (input: WorkflowEventInput) => Promise<void>;

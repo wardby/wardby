@@ -55,7 +55,7 @@ afterEach(async () => {
 describe("Slack sim through wardby's own Slack client", () => {
   it("auth.test, conversations.info, a post, a thread reply and an update", async () => {
     const slack = client();
-    expect(await slack.authTest()).toEqual({ team: "Sim Workspace", botUserId: "USIMBOT01" });
+    expect(await slack.authTest()).toEqual({ team: "Sim Workspace", teamId: "TSIM00001", botUserId: "USIMBOT01" });
     expect(await slack.channelInfo("CPUB")).toEqual({ id: "CPUB", name: "builds", isPrivate: false });
     expect(await slack.channelInfo("#secret-team")).toEqual({ id: "CPRIV", name: "secret-team", isPrivate: true });
     const { ts } = await slack.postMessage("CPUB", { text: "run started" });
@@ -67,6 +67,16 @@ describe("Slack sim through wardby's own Slack client", () => {
       expect.objectContaining({ ts: reply.ts, threadTs: ts, replyBroadcast: true }),
     ]);
     expect(JSON.stringify(sim.state.calls.list())).not.toContain(SIM_SLACK_TOKEN);
+  });
+
+  it("conversations.open: a direct message with one person, posted to like a channel", async () => {
+    const slack = client();
+    const { channelId } = await slack.openDirectMessage("UPERSON01");
+    expect(channelId).toBe("DUPERSON01");
+    await slack.postMessage(channelId, { text: "you were mentioned" });
+    const [{ messages }] = await script([{ action: "slack.messages", channel: channelId }]);
+    expect(messages).toEqual([expect.objectContaining({ text: "you were mentioned" })]);
+    expect(await codeOf(slack.openDirectMessage("nobody"))).toBe("recipient_unreachable:user_not_found");
   });
 
   it("maps every error wardby classifies", async () => {

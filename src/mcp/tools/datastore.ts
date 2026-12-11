@@ -3,7 +3,13 @@ import type { WardbyMcpServer } from "../server.js";
 import type { DatastoreValue } from "../../providers/index.js";
 import { assertCanMutate, canRead, readableOwnedWhere, requireDatastoreAccess } from "../auth/ownership.js";
 import { isOwnerAll } from "../auth/resource-server.js";
-import { requireAgentAccess, requireBindable, requireBindingOwner } from "../auth/access.js";
+import {
+  OWNER_ID_PROP,
+  requireAgentAccess,
+  requireBindable,
+  requireBindingOwner,
+  resolveCreateOwner,
+} from "../auth/access.js";
 import {
   createDatastore,
   listDatastores,
@@ -73,12 +79,13 @@ export function registerDatastoreTools(mcp: WardbyMcpServer): void {
     permission: "datastore:write",
     inputSchema: {
       type: "object",
-      properties: { name: { type: "string" } },
+      properties: { name: { type: "string" }, ownerId: OWNER_ID_PROP },
       required: ["name"],
     },
-    handler: async (args: { name: string }, ctx) => {
+    handler: async (args: { name: string; ownerId?: string }, ctx) => {
+      const ownerId = await resolveCreateOwner(ctx, args.ownerId);
       try {
-        const datastore = await createDatastore(args.name, ctx.principal.id, ctx.db);
+        const datastore = await createDatastore(args.name, ownerId, ctx.db);
         return textResult({ id: datastore.id, name: datastore.name, createdAt: datastore.createdAt });
       } catch (err) {
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {

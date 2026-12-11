@@ -203,6 +203,13 @@ export const ROUTES: readonly RouteEntry[] = [
   unverified(
     "slack",
     "POST",
+    "/conversations.open",
+    "im:write; `users` names one user → the bot's direct message channel {id}, opened on first use; " +
+      "an unknown user → user_not_found. Docs only.",
+  ),
+  unverified(
+    "slack",
+    "POST",
     "/chat.postMessage",
     "chat:write; archived → is_archived; public not-member → not_in_channel; private not-member → channel_not_found; " +
       "an unknown thread_ts → thread_not_found (a guess).",

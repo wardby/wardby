@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emitRunFinishedEvents } from "./workflow-run-events.js";
+import { composeTaskOverride } from "./untrusted-content.js";
 import { setWorkflowEventSink, type WorkflowEventInput } from "./workflow-events.js";
 
 const db = (check: unknown = null) => ({
@@ -144,6 +145,88 @@ describe("emitRunFinishedEvents", () => {
       await emitRunFinishedEvents(auditDb([]) as never, { ...run, status: "succeeded" });
       await emitRunFinishedEvents(auditDb([row("x", "top-level")]) as never, { ...run, parentRunId: "p" });
       expect(events.filter(audited)).toEqual([]);
+    });
+  });
+
+  describe("fix_ready", () => {
+    const SECRET = "sk-fake-759-secret";
+    const fixTask = [
+      "[This request is a follow-up on PR #12, continuing run root1.]",
+      ["[GitHub PR #12]", "Repository: acme/api", "Requested by the wardby review"].join("\n"),
+      `Request comment:\nAutomatic fix round 2 of 3 for PR #12: the wardby code review of abc1234 requested changes.`,
+    ].join("\n\n");
+    const fixDb = (opts: { status?: unknown; result?: unknown; taskOverride?: string | null }) => ({
+      ...db(),
+      runHostStatus: { findUnique: vi.fn(async () => opts.status ?? null) },
+      run: {
+        findMany: vi.fn(async () => []),
+        findUnique: vi.fn(async () => ({
+          parentRunId: null,
+          codingRun: { result: opts.result ?? null, repositories: [] },
+          taskOverride: opts.taskOverride ?? null,
+        })),
+      },
+      registryFetch: { findMany: vi.fn(async () => []) },
+      registryAuditRecord: { findMany: vi.fn(async () => []) },
+    });
+    const status = { provider: "github", repository: "acme/api", number: 12 };
+    const updated = {
+      outcome: "pull_request_updated",
+      repository: "acme/api",
+      pullRequestNumber: 12,
+      pullRequestUrl: "https://github.com/acme/api/pull/12",
+      summary: `final text ${SECRET}`,
+    };
+    const ready = (e: WorkflowEventInput) => e.payload.kind === "fix_ready";
+
+    it("emits for an automatic fix round that pushed to its pull request, with the round", async () => {
+      const task = composeTaskOverride(fixTask, `review body ${SECRET}`);
+      await emitRunFinishedEvents(fixDb({ status, result: updated, taskOverride: task }) as never, {
+        ...run,
+        status: "succeeded",
+      });
+      expect(events.filter(ready)).toEqual([
+        {
+          dedupeKey: "fix_ready:r1",
+          runId: "r1",
+          agentId: "a1",
+          pullRequest: { codeProvider: "github", repository: "acme/api", number: 12 },
+          payload: {
+            kind: "fix_ready",
+            agentName: "lead",
+            prLabel: "acme/api#12",
+            prUrl: "https://github.com/acme/api/pull/12",
+            answers: "review",
+            round: 2,
+            maxRounds: 3,
+          },
+        },
+      ]);
+      expect(JSON.stringify(events)).not.toContain(SECRET);
+    });
+
+    it("says a comment when the run answers a mention", async () => {
+      const task = `[GitHub PR #12]\nRepository: acme/api\nRequested by @someone\n\nRequest comment:\nfix it ${SECRET}`;
+      await emitRunFinishedEvents(fixDb({ status, result: updated, taskOverride: task }) as never, {
+        ...run,
+        status: "succeeded",
+      });
+      expect(events.filter(ready).map((e) => e.payload)).toEqual([
+        expect.objectContaining({ answers: "comment", round: null, maxRounds: null }),
+      ]);
+      expect(JSON.stringify(events)).not.toContain(SECRET);
+    });
+
+    it("emits nothing without a push to that pull request, without a status row, or when the run failed", async () => {
+      const cases: [Parameters<typeof fixDb>[0], string][] = [
+        [{ status, result: { outcome: "no_changes" } }, "succeeded"],
+        [{ status, result: { ...updated, pullRequestNumber: 13 } }, "succeeded"],
+        [{ status, result: { ...updated, outcome: "pull_request_opened" } }, "succeeded"],
+        [{ result: updated }, "succeeded"],
+        [{ status, result: updated }, "failed"],
+      ];
+      for (const [opts, s] of cases) await emitRunFinishedEvents(fixDb(opts) as never, { ...run, status: s });
+      expect(events.filter(ready)).toEqual([]);
     });
   });
 

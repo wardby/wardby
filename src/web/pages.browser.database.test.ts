@@ -1162,28 +1162,61 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.close();
     }, 60_000);
 
-    it("offers Export PDF on a Markdown page only when the server can render, and downloads <slug>.pdf", async () => {
-      const make = async (srv: TestWebServer) => {
-        const { documentId, cookie } = await srv.design({
-          title: "Weekly Notes",
-          kind: "document",
-          markdown: "# Weekly\n\nHello.\n",
-          access: "write",
-        });
-        const context = await browser.newContext({ acceptDownloads: true });
+    it("Export on a Markdown page: PDF as <slug>.pdf, Markdown as <slug>.md with its frontmatter; PDF without a renderer says so", async () => {
+      const markdown = "---\ntitle: Weekly\ntags: [notes]\n---\n# Weekly\n\nHello.\n";
+      const make = async (
+        srv: TestWebServer,
+        access: "write" | "read",
+        viewport?: { width: number; height: number },
+      ) => {
+        const { documentId, cookie } = await srv.design({ title: "Weekly Notes", kind: "document", markdown, access });
+        const context = await browser.newContext({ acceptDownloads: true, ...(viewport ? { viewport } : {}) });
         await context.addCookies([cookie]);
         const page = await context.newPage();
         await page.goto(`${srv.origin}/d/${documentId}`);
         await expect.poll(() => page.locator(".topbar .title").textContent(), { timeout: 20_000 }).toContain("Weekly");
         return { page, context };
       };
-      const withRenderer = await make(server);
+      const exportBtn = (page: Page) => page.locator(".topbar").getByRole("button", { name: "Export" });
+
+      const withRenderer = await make(server, "write");
+      await exportBtn(withRenderer.page).click();
       const pdf = withRenderer.page.waitForEvent("download", { timeout: 20_000 });
-      await withRenderer.page.getByRole("button", { name: "Export PDF" }).click();
+      await withRenderer.page.getByRole("menuitem", { name: "PDF" }).click();
       expect((await pdf).suggestedFilename()).toBe("weekly-notes.pdf");
+      const md = withRenderer.page.waitForEvent("download", { timeout: 20_000 });
+      await withRenderer.page.getByRole("menuitem", { name: "Markdown (.md)" }).click();
+      const mdFile = await md;
+      expect(mdFile.suggestedFilename()).toBe("weekly-notes.md");
+      expect(readFileSync(await mdFile.path(), "utf8")).toBe(markdown);
       await withRenderer.context.close();
-      const without = await make(bare);
-      expect(await without.page.getByRole("button", { name: "Export PDF" }).count()).toBe(0);
+
+      // No renderer, a read-only viewer, a phone-width window: the menu fits, PDF says it isn't set up, Markdown downloads.
+      const without = await make(bare, "read", { width: 375, height: 700 });
+      let downloads = 0;
+      without.page.on("download", () => downloads++);
+      await exportBtn(without.page).focus();
+      await without.page.keyboard.press("Enter");
+      const menu = without.page.locator(".exp-menu");
+      expect(await menu.isVisible()).toBe(true);
+      const box = (await menu.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(375);
+      // Opened from the keyboard: focus is on the first entry.
+      expect(await without.page.evaluate("document.activeElement?.textContent")).toBe("PDF");
+      await without.page.keyboard.press("Enter");
+      await expect
+        .poll(() => without.page.locator(".export-note").textContent())
+        .toBe("PNG and PDF export isn't set up on this server.");
+      await without.page.waitForTimeout(300);
+      expect(downloads).toBe(0);
+      await without.page.keyboard.press("ArrowDown");
+      const readOnlyMd = without.page.waitForEvent("download", { timeout: 20_000 });
+      await without.page.keyboard.press("Enter");
+      expect(readFileSync(await (await readOnlyMd).path(), "utf8")).toBe(markdown);
+      await without.page.keyboard.press("Escape");
+      await expect.poll(() => menu.isVisible()).toBe(false);
+      expect(await without.page.evaluate("document.activeElement?.textContent")).toBe("Export");
       await without.context.close();
     }, 90_000);
   },

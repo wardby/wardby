@@ -2,8 +2,8 @@
  * Workflow notifications a run's finalizer emits: run_failed for a top-level
  * run that did not succeed, run_blocked for package refusals without changes
  * (children are summarized by their parent), packages_audited when its coding
- * children installed anything under package audit mode, and
- * review_posted when the run published a verdict on its own check. Also writes
+ * children installed anything under package audit mode, fix_ready when a
+ * run answering a pull request pushed its fix there, and review_posted when the run published a verdict on its own check. Also writes
  * the run's `run.finished` log line. Called only by the finalizer that made the
  * run terminal. Never throws.
  */
@@ -13,10 +13,19 @@ import { pullRequestWebUrl } from "../coding/code-host.js";
 import { packageAuditDigest } from "../coding/registry/audit-mode.js";
 import { logRunFinished } from "../observability/run-finished.js";
 import { planChainHook } from "./plans/chain-hook.js";
-import { blockingRefusals, collectPackageAudit, collectRunOutcome, isBlockedByRefusals } from "./host-status.js";
+import {
+  blockingRefusals,
+  collectPackageAudit,
+  collectRunOutcome,
+  isBlockedByRefusals,
+  type PullRequestOutcome,
+} from "./host-status.js";
 import { logger } from "./logger.js";
 import { dedupeKeys, emitWorkflowEvent, RUN_END_STATUSES, shortReason, type RunEndStatus } from "./workflow-events.js";
 import { liveAgentWhere } from "./live-agent.js";
+import { anySubscriptionFor } from "./event-subscriptions/match.js";
+import { reviewFixRoundOf } from "./review-fix-task.js";
+import { sameRepository } from "./run-pull-request.js";
 
 const log = logger.child({ module: "workflow-run-events" });
 const FAILED = new Set(["failed", "budget_exhausted", "cancelled", "lost", "refused"]);
@@ -26,11 +35,13 @@ export type RunEventsDb = Pick<
   PrismaClient,
   | "agent"
   | "runHostCheck"
+  | "runHostStatus"
   | "run"
   | "runBudgetEvent"
   | "registryFetch"
   | "registryAuditRecord"
   | "runHook"
+  | "eventSubscription"
   | "planSet"
   | "codingRun"
   | "principal"
@@ -40,6 +51,7 @@ export type RunEventsDb = Pick<
 export type RunCompletedDb = Pick<
   PrismaClient,
   | "run"
+  | "eventSubscription"
   | "runHook"
   | "runBudgetEvent"
   | "registryFetch"
@@ -59,11 +71,12 @@ const RUN_END_STATUSES_SET = new Set<string>(RUN_END_STATUSES);
  * through emitRunFinishedEvents, the reconciler's lost marking, the coding
  * queue's timeout, stop_run's own cancel). First the plan build chain hears
  * of it (a ticket run that ended without success stops its chain; its work
- * runs in the background). Then run_completed, for run hooks only (Slack
- * links never match it): every terminal status of a top-level run; a child
- * run only when a hook on its agent asks for child runs. The payload is
- * metadata: the final text is read at delivery time, never stored on the
- * event. Recorded only when a hook on the agent wants it. Never throws.
+ * runs in the background). Then run_completed, for run hooks and event
+ * subscriptions (Slack links never match it): every terminal status of a
+ * top-level run; a child run only when a hook on its agent asks for child
+ * runs, or any subscription takes run_completed (the recorder decides which
+ * match). The payload is metadata: the final text is read at delivery time,
+ * never stored on the event. Never throws.
  */
 export async function emitRunCompletedEvent(db: RunCompletedDb, runId: string): Promise<void> {
   try {
@@ -98,7 +111,8 @@ export async function emitRunCompletedEvent(db: RunCompletedDb, runId: string): 
         OR: [{ events: { isEmpty: true } }, { events: { has: "run_completed" } }],
       },
     });
-    if (wanting === 0) return;
+    // An event subscription to run_completed may want any run (a router watch covers its children).
+    if (wanting === 0 && !(await anySubscriptionFor(db, "run_completed"))) return;
     let pullRequests: { repository: string; number: number; url: string | null; outcome: string }[] = [];
     try {
       const outcome = await collectRunOutcome(db, { id: run.id, status: run.status, finalText: null });
@@ -131,6 +145,49 @@ export async function emitRunCompletedEvent(db: RunCompletedDb, runId: string): 
   } catch (err) {
     log.warn({ err, runId }, "could not emit run_completed");
   }
+}
+
+/**
+ * fix_ready: a succeeded run that answers a pull request (its status row is on that pull request: an automatic fix
+ * round, or a follow-up from a comment mentioning the App) pushed changes to that same pull request. A run that
+ * pushed nothing there fires nothing; one that did not succeed is run_failed's. Template inputs only: the task, the
+ * review it answers and the run's output never reach the payload.
+ */
+async function emitFixReady(
+  db: Pick<RunEventsDb, "run" | "runHostStatus">,
+  run: { id: string; agentId: string },
+  agentName: string,
+  pullRequests: readonly PullRequestOutcome[],
+): Promise<void> {
+  const status = await db.runHostStatus.findUnique({
+    where: { runId: run.id },
+    select: { provider: true, repository: true, number: true },
+  });
+  if (!status) return;
+  const pr = pullRequests.find(
+    (p) =>
+      p.outcome === "pull_request_updated" &&
+      p.pullRequestNumber === status.number &&
+      sameRepository(p.repository, status.repository),
+  );
+  if (!pr) return;
+  const task = (await db.run.findUnique({ where: { id: run.id }, select: { taskOverride: true } }))?.taskOverride;
+  const fixRound = reviewFixRoundOf(task ?? null, status.repository, status.number);
+  await emitWorkflowEvent({
+    dedupeKey: dedupeKeys.fixReady(run.id),
+    runId: run.id,
+    agentId: run.agentId,
+    pullRequest: { codeProvider: status.provider, repository: status.repository, number: status.number },
+    payload: {
+      kind: "fix_ready",
+      agentName,
+      prLabel: `${status.repository}#${status.number}`,
+      prUrl: pullRequestWebUrl(status.provider, status.repository, status.number) ?? pr.pullRequestUrl ?? null,
+      answers: fixRound ? "review" : "comment",
+      round: fixRound?.round ?? null,
+      maxRounds: fixRound?.maxRounds ?? null,
+    },
+  });
 }
 
 /** Emits top-level run outcomes and published review verdicts. Never throws. */
@@ -171,6 +228,7 @@ export async function emitRunFinishedEvents(
             },
           });
         }
+        if (outcome) await emitFixReady(db, run, agentName, outcome.pullRequests);
       } catch {
         // A reporting read failure must not prevent other workflow events.
       }

@@ -12,18 +12,21 @@ wardby exposes no new inbound endpoint for it.
 
 ### Events
 
-Eight kinds of lifecycle event can post to a linked channel:
+Eleven kinds of lifecycle event can post to a linked channel:
 
-| Kind               | Posts when                                                                                                                                     | Content                                                                                                                                                  |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `issue_picked_up`  | A Jira event starts a run on a linked issue                                                                                                    | Issue key, title, and link; agent name; trigger kind                                                                                                     |
-| `run_failed`       | A top-level run ends `failed`, `refused`, `budget_exhausted`, `cancelled`, or `lost`                                                           | Agent name, status, a short first-line reason (never the full error)                                                                                     |
-| `run_blocked`      | A top-level run succeeds without a pull request, but a coding child refused packages and made no changes or failed                             | ⛔ Blocked status, refused packages, and code-specific fixes                                                                                             |
-| `pr_opened`        | A coding run opens a pull request                                                                                                              | Repository#number and link, the issue it is for, any Jira status move                                                                                    |
-| `review_posted`    | wardby's own review check posts a verdict                                                                                                      | `APPROVE` / `CHANGES_REQUESTED` / `COMMENT`, the reviewer agent, the PR link                                                                             |
-| `review_fix`       | An automatic [fix round](../help/review-fix-rounds.md) starts or hits the cap                                                                  | Round number of the cap, started or capped                                                                                                               |
-| `pr_closed`        | A pull request is merged or closed                                                                                                             | Merged or closed, any Jira status move                                                                                                                   |
-| `packages_audited` | A top-level run ends (any status) and its coding children installed anything under [package audit mode](coding-packages.md#package-audit-mode) | The mode, up to ten package names to approve, any names of unknown relation listed apart, and counts of their dependencies and of advisories served past |
+| Kind                  | Posts when                                                                                                                                     | Content                                                                                                                                                  |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `issue_picked_up`     | A Jira event starts a run on a linked issue                                                                                                    | Issue key, title, and link; agent name; trigger kind                                                                                                     |
+| `run_failed`          | A top-level run ends `failed`, `refused`, `budget_exhausted`, `cancelled`, or `lost`                                                           | Agent name, status, a short first-line reason (never the full error)                                                                                     |
+| `run_blocked`         | A top-level run succeeds without a pull request, but a coding child refused packages and made no changes or failed                             | ⛔ Blocked status, refused packages, and code-specific fixes                                                                                             |
+| `pr_opened`           | A coding run opens a pull request                                                                                                              | Repository#number and link, the issue it is for, any Jira status move                                                                                    |
+| `review_posted`       | wardby's own review check posts a verdict                                                                                                      | `APPROVE` / `CHANGES_REQUESTED` / `COMMENT`, the reviewer agent, the PR link                                                                             |
+| `review_fix`          | An automatic [fix round](../help/review-fix-rounds.md) starts or hits the cap                                                                  | Round number of the cap, started or capped                                                                                                               |
+| `fix_ready`           | A fix round or a follow-up from a comment succeeds and pushed changes to its pull request                                                      | The agent, the PR link, and what it answers: the review (with the round number) or a comment                                                             |
+| `vulnerability_found` | GitHub's Dependabot opens an alert on a repository a linked agent works on ([details](event-subscriptions.md#vulnerability-events))            | The repository; per advisory its GHSA and CVE ids, severity, package, affected range and fixed version                                                   |
+| `vulnerability_fixed` | Dependabot marks alerts fixed                                                                                                                  | The same per advisory, and the pull request that most likely fixed them                                                                                  |
+| `pr_closed`           | A pull request is merged or closed                                                                                                             | Merged or closed, any Jira status move                                                                                                                   |
+| `packages_audited`    | A top-level run ends (any status) and its coding children installed anything under [package audit mode](coding-packages.md#package-audit-mode) | The mode, up to ten package names to approve, any names of unknown relation listed apart, and counts of their dependencies and of advisories served past |
 
 A successful run normally shows up as `pr_opened` or `review_posted`. A run
 blocked by package refusals instead emits `run_blocked`, once per run, using
@@ -43,13 +46,17 @@ issue mention, the same as for a Jira issue: GitHub issues record the pull
 requests opened for them. The thread is the issue's, one per GitHub issue
 (`issue:github:owner/repo#N`) however many pull requests it has, not one per
 pull request. Once a pull request is recorded for the issue, its
-`review_posted` and `review_fix` events reply in that thread too. The run
+`review_posted`, `review_fix` and `fix_ready` events reply in that thread too. The run
 events (`run_failed`, `run_blocked`, `packages_audited`) of a run a GitHub
 issue mention started are not tied to the issue and post in a thread of
 their own.
 
 A pull request linked to several issues posts `pr_opened` and `pr_closed`
 only to the first linked issue's thread.
+
+The vulnerability events belong to a repository, not to an agent or a run: they
+post through the channel links of every agent linked to that repository, in one
+thread per repository (`repo:github:owner/repo`).
 
 ### Threads
 
@@ -60,18 +67,21 @@ posts a parent message naming the issue or pull request; every later event
 for the same card is a reply in that thread, and the parent is kept updated
 with a short status line. The statuses are:
 
-| Status                 | Set by                                                           |
-| ---------------------- | ---------------------------------------------------------------- |
-| `picked up`            | `issue_picked_up` on a new thread, or after `merged ✅`/`closed` |
-| `PR open`              | `pr_opened`                                                      |
-| `changes requested`    | a `CHANGES_REQUESTED` review                                     |
-| `approved`             | an `APPROVE` review                                              |
-| `fixing`               | a fix round starting (the round number is in the thread reply)   |
-| `fix rounds exhausted` | fix rounds reaching the cap with changes still requested         |
-| `merged ✅`            | the pull request merged                                          |
-| `closed`               | the pull request closed without merging                          |
-| `blocked ⛔`           | `run_blocked`                                                    |
-| `failed ❌`            | `run_failed`                                                     |
+| Status                 | Set by                                                             |
+| ---------------------- | ------------------------------------------------------------------ |
+| `picked up`            | `issue_picked_up` on a new thread, or after `merged ✅`/`closed`   |
+| `PR open`              | `pr_opened`                                                        |
+| `changes requested`    | a `CHANGES_REQUESTED` review                                       |
+| `approved`             | an `APPROVE` review                                                |
+| `fixing`               | a fix round starting (the round number is in the thread reply)     |
+| `fix rounds exhausted` | fix rounds reaching the cap with changes still requested           |
+| `fix ready`            | `fix_ready`: a fix was pushed and the PR is ready for review again |
+| `vulnerable ⚠️`        | `vulnerability_found` (a repository thread)                        |
+| `vulnerability fixed`  | `vulnerability_fixed` (a repository thread)                        |
+| `merged ✅`            | the pull request merged                                            |
+| `closed`               | the pull request closed without merging                            |
+| `blocked ⛔`           | `run_blocked`                                                      |
+| `failed ❌`            | `run_failed`                                                       |
 
 A `COMMENT` review and `packages_audited` leave the status as it was. `merged ✅` and `closed` stick:
 a late review, fix round, failure, or repeated close does not change them.
@@ -113,10 +123,23 @@ walkthrough, including the optional per-agent display-name scope.
 | `WARDBY_SLACK_API_BASE_URL` | Optional. Overrides the Slack Web API base URL (`https://slack.com/api`); must be `https`.        |
 | `WARDBY_SLACK_CUSTOMIZE`    | Optional, `true` or `false` (default `false`). Needs `chat:write.customize` in the installed app. |
 
+The two variables for [mention messages](#mention-messages-direct-messages) are
+optional, and are set together or not at all:
+
+| Variable                     | Value                                                                                         |
+| ---------------------------- | --------------------------------------------------------------------------------------------- |
+| `WARDBY_SLACK_CLIENT_ID`     | The app's **Client ID** (Basic Information → App Credentials), `digits.digits`.               |
+| `WARDBY_SLACK_CLIENT_SECRET` | The app's **Client Secret**. Store it like the bot token. Both need `WARDBY_SLACK_BOT_TOKEN`. |
+
 Store `WARDBY_SLACK_BOT_TOKEN` in your secrets backend the same way you store
 other provider credentials (`GITHUB_APP_PRIVATE_KEY`, `WARDBY_JIRA_API_TOKEN`)
-— never in a committed file. On the GKE reference deployment, see
-[Getting started on GKE](getting-started-gke.md). Restart wardby after setting
+— never in a committed file, and `WARDBY_SLACK_CLIENT_SECRET` the same way.
+On the GKE reference deployment, see
+[Getting started on GKE](getting-started-gke.md), which seeds all three from
+`.env.local`; the AWS module creates matching secrets (see
+[`deploy/aws/README.md`](../deploy/aws/README.md#optional-secrets)). With the
+Helm chart, put them in the `wardby-slack-env` Secret, which the control plane
+loads if it exists. Restart wardby after setting
 it. The startup log line `chat notifications acting as` names the Slack team
 and bot user id wardby authenticated as. If that check fails instead, wardby
 only logs an error and still starts: it does not fail to boot, and delivery
@@ -144,6 +167,13 @@ you can clean up old links. See
 | `channels:read`        | Recommended | Validating a channel id and recording its name when linking                                               |
 | `groups:read`          | Recommended | The same, for private channels                                                                            |
 | `chat:write.customize` | Optional    | Posting under the name of the agent an event is about instead of `wardby` (`WARDBY_SLACK_CUSTOMIZE=true`) |
+| `im:write`             | Mentions    | Opening the bot's direct message with a person for [mention messages](#mention-messages-direct-messages)  |
+
+Mention messages also use Sign in with Slack, which asks each person only for
+`openid` and `profile` when they connect their own account. wardby asks for
+those itself at sign-in, so don't add them to the app as **User Token Scopes**:
+Slack can't request them together with other scopes, and installing or
+reinstalling the app then fails with "Invalid permissions requested".
 
 Without `channels:read`/`groups:read`, linking still accepts a raw channel id
 but skips validating it. Any other authentication error while linking (an
@@ -215,6 +245,90 @@ Listing your own agent's links needs read access to that agent; listing
 everything (or filtering by `projectKey`) needs `agents:admin` with the admin
 role. `unlink_notification_channel` removes a link by `id`.
 
+## Subscriptions: each person chooses
+
+Channel links are set up by an admin and post everything for a project or
+agent. People can also choose for themselves: with
+[event subscriptions](event-subscriptions.md) anyone can watch an agent or
+router, pick event kinds (for example `run_failed` and changes-requested
+`review_posted`), and get a direct message or a post in a channel an admin has
+already linked. A subscription cannot reach a channel no admin linked. A post
+that a link and a subscription both want goes to that channel once, in the same
+thread, with the same wording.
+
+## Mention messages (direct messages)
+
+When someone @-mentions a person in a document comment (a new thread, a reply,
+or an edit that adds the mention), the wardby bot sends that person a Slack
+direct message: who mentioned them, on which document (linked straight to the
+comment thread), and the comment's opening lines.
+
+Each person connects their own Slack account. wardby stores no email address
+for people, so it cannot find their Slack account by itself, and an admin
+cannot connect one on someone's behalf.
+
+### Turn it on
+
+1. Add the `im:write` bot scope to the app and reinstall it to the workspace
+   (the manifest in [`deploy/slack/app-manifest.yaml`](../deploy/slack/app-manifest.yaml)
+   already has it).
+2. On the app's **OAuth & Permissions** page, add the redirect URL
+   `https://<your wardby address>/web/account/slack/callback`, using the
+   origin of `MCP_CANONICAL_URI`.
+3. Set `WARDBY_SLACK_CLIENT_ID` and `WARDBY_SLACK_CLIENT_SECRET` from the
+   app's **Basic Information → App Credentials**, and restart wardby.
+
+Leave the app's **User Token Scopes** empty: wardby asks each person for
+`openid` and `profile` when they connect. If you added them, Slack refuses to
+install or reinstall the app with "Invalid permissions requested"; remove them
+and install again.
+
+The **Connect Slack** item appears in the account menu (the initials at the top
+right of the document, design and work pages) only when `WARDBY_SLACK_BOT_TOKEN`
+and both sign-in variables are set. Without them, people see no Slack item at
+all. Guests never see it.
+
+### What people do
+
+1. Open the account menu and choose **Connect Slack**.
+2. Sign in to Slack and allow wardby to see who they are. They return to the
+   page they started from.
+3. The menu now reads **Slack: @name**, with **Slack message when mentioned**
+   (on by default; choose it to turn messages off or on) and **Disconnect
+   Slack**.
+
+**Slack message when mentioned** is the person's default `comment_mention`
+[subscription](event-subscriptions.md#comment-mentions): `unsubscribe` and
+`subscribe` over MCP change the same switch. A linked account also carries the
+person's other [subscription](event-subscriptions.md) direct messages.
+
+They must sign in to the same Slack workspace the bot is installed in. A Slack
+account can be connected to only one wardby person; an operator can free one
+with `wardby auth host-account unlink --subject <subject> --provider slack`.
+
+### Who gets a message
+
+- Each mentioned person once per comment, even when they are mentioned more
+  than once, or the comment is edited.
+- Never the person who wrote the comment, and never someone who cannot see the
+  document.
+- Only people who connected Slack and left mention messages on. Nothing is
+  posted to a channel for anyone else.
+- Only while they can still open the document: access is checked again just
+  before the message is sent.
+
+Sign in with Slack returns only the person's Slack user id and name, which
+wardby keeps. The sign-in token Slack issues is revoked at once and never
+stored. The comment excerpt is cut to 200 characters, and secret values (the
+document agent's secrets, and anything shaped like a token) are replaced with
+`[REDACTED]` before it leaves wardby.
+
+### If an admin removes the setup
+
+Connected accounts and settings stay stored, but no messages are sent and the
+menu item disappears. They work again once the setup is back. Mentions and
+subscription events from while it was removed are not sent later.
+
 ## Failure modes
 
 - **Channel not found, bot not in channel, or channel archived.** That
@@ -250,12 +364,21 @@ role. `unlink_notification_channel` removes a link by `id`.
   database connection right after Slack accepts a message, that message can
   be posted again. A rare duplicate thread reply is possible.
 - **Retention.** Delivery records are kept for 30 days and then pruned.
+- **Mention messages** follow the same pause, rate-limit and retry rules. A
+  message to a Slack account that no longer exists or is deactivated fails at
+  once, as does one to a person who disconnected Slack or turned mention
+  messages off after the comment was saved. A sign-in to another workspace is
+  refused: see
+  [`errors/slack-wrong-workspace`](../help/errors/slack-wrong-workspace.md).
 
 ## Security
 
-Phase 1 is outbound only: wardby requests no event subscriptions and no
-interactivity in the manifest, so there is no new inbound endpoint and
-nothing posted in Slack can start or affect a run.
+wardby requests no event subscriptions and no interactivity in the manifest,
+and nothing posted in Slack can start or affect a run. The only thing that
+comes back from Slack is a person's browser returning from Sign in with Slack
+(`/web/account/slack/callback`). That return works only for the signed-in
+person who started it, once, within 10 minutes, and it checks that the
+sign-in is for this app and this attempt.
 
 What leaves to Slack: issue keys, titles, and their links; pull request
 numbers and links; agent names; review verdicts; fix-round numbers; a failed
@@ -269,8 +392,11 @@ Issue titles go to the linked channel regardless of Jira issue security: an
 issue restricted by a Jira security level still has its key and title posted.
 Link a project only to a channel whose members may see every issue in it.
 
-The bot token stays on the wardby server; agents, sandboxed tools, and
-coding-run workers never see it.
+The bot token and the Sign in with Slack client secret stay on the wardby
+server; agents, sandboxed tools, coding-run workers and the pages never see
+them. A mention message carries the comment author's name, the document's
+title and link, and a short excerpt with secret values removed (see
+[Mention messages](#mention-messages-direct-messages)).
 
 To send a run's report, or to post somewhere wardby has no built-in support
 for, use [run hooks](run-hooks.md): your own sandbox tool, called on the same

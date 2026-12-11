@@ -7,7 +7,8 @@
 import { existsSync } from "node:fs";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startTestWebServer, type TestWebServer } from "./test-server.test-support.js";
+import { reviewDocument, setReadOnly, submitForReview } from "../core/documents/review.js";
+import { startTestWebServer, TEST_CIPHER, type TestDesign, type TestWebServer } from "./test-server.test-support.js";
 
 const DOC = "---\ntitle: Budget plan\nstatus: draft\ntags: [budget, q3]\n---\n\n# Budget plan\n\nBody text.\n";
 
@@ -151,6 +152,156 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(latest?.number).toBe(1);
     await context.close();
   }, 60_000);
+
+  describe("read only, every way in", () => {
+    const md = "---\ntitle: Locked\nstatus: draft\n---\n\n# Locked\n\nBody.\n";
+    const yaml = "title: Locked\nstatus: draft";
+    const readOnlyNow = (page: Page) =>
+      page.locator(".fm-yaml").evaluate((b) => (b as unknown as { readOnly: boolean }).readOnly);
+    const latestNumber = async (documentId: string) =>
+      (await server.db.documentVersion.findFirst({ where: { documentId }, orderBy: { number: "desc" } }))?.number;
+
+    /** The box takes no typing, Remove is gone, Copy is there and copies the whole block. */
+    async function expectLockedBox(page: Page) {
+      const box = page.locator(".fm-yaml");
+      await expect.poll(() => readOnlyNow(page)).toBe(true);
+      expect(await page.locator(".fm-remove").isVisible()).toBe(false);
+      await box.click();
+      await page.keyboard.type("x: 1");
+      await page.keyboard.press("Backspace");
+      expect(await box.inputValue()).toBe(yaml);
+      expect(await page.locator(".fm-copy").isVisible()).toBe(true);
+      await page.locator(".fm-copy").click();
+      await expect.poll(() => page.locator(".fm-copy").textContent()).toBe("Copied");
+      expect(await page.evaluate<string>("navigator.clipboard.readText()")).toBe(`---\n${yaml}\n---\n`);
+      // Done on the locked box closes it; the frontmatter stays.
+      await page.locator(".fm-done").click();
+      expect(await page.locator(".fm-line").isVisible()).toBe(true);
+    }
+
+    async function openPage(cookie: TestDesign["cookie"], documentId: string): Promise<Page> {
+      const context = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] });
+      await context.addCookies([cookie]);
+      const page = await context.newPage();
+      await page.goto(`${server.origin}/d/${documentId}`);
+      await expect.poll(() => page.locator(".fm-line").count(), { timeout: 30_000 }).toBe(1);
+      return page;
+    }
+
+    it("opened after read only is on: the box is read-only, Remove hidden, Copy works", async () => {
+      const d = await server.design({ title: "Locked", kind: "document", markdown: md, access: "write" });
+      await server.db.document.update({ where: { id: d.documentId }, data: { readOnly: true } });
+      const page = await openPage(d.cookie, d.documentId);
+      await expect.poll(() => page.locator(".save").textContent()).toBe("Read only");
+      await page.locator(".fm-line").click();
+      await expectLockedBox(page);
+      await page.waitForTimeout(1500);
+      expect(await latestNumber(d.documentId)).toBe(1);
+      await page.context().close();
+    }, 60_000);
+
+    it("switched on by someone else while the box is open with the cursor in it", async () => {
+      const d = await server.design({ title: "Locked", kind: "document", markdown: md, access: "write" });
+      const page = await openPage(d.cookie, d.documentId);
+      await expect.poll(() => page.locator(".editor .ProseMirror").getAttribute("contenteditable")).toBe("true");
+      await page.locator(".fm-line").click();
+      const box = page.locator(".fm-yaml");
+      expect(await readOnlyNow(page)).toBe(false);
+      expect(await page.locator(".fm-remove").isVisible()).toBe(true);
+      await box.press("ControlOrMeta+End");
+      await setReadOnly(server.db, {
+        documentId: d.documentId,
+        viewer: { kind: "principal", principalId: d.principalIds.owner },
+        readOnly: true,
+      });
+      await expect.poll(() => page.locator(".save").textContent()).toBe("Read only");
+      // The box still has the cursor: it turns read-only and Remove goes without the box being focused again.
+      expect(await box.evaluate((b) => b === b.ownerDocument.activeElement)).toBe(true);
+      await expect.poll(() => readOnlyNow(page)).toBe(true);
+      expect(await page.locator(".fm-remove").isVisible()).toBe(false);
+      await page.keyboard.type("x: 1");
+      expect(await box.inputValue()).toBe(yaml);
+      await expectLockedBox(page);
+      // Switched off again: the box takes edits and Remove is back.
+      await setReadOnly(server.db, {
+        documentId: d.documentId,
+        viewer: { kind: "principal", principalId: d.principalIds.owner },
+        readOnly: false,
+      });
+      await expect.poll(() => page.locator(".save").textContent()).toBe("Saved");
+      await page.locator(".fm-line").click();
+      await expect.poll(() => readOnlyNow(page)).toBe(false);
+      expect(await page.locator(".fm-remove").isVisible()).toBe(true);
+      expect(await latestNumber(d.documentId)).toBe(1);
+      await page.context().close();
+    }, 60_000);
+
+    it("approved while the box is open, and opened while approved", async () => {
+      const d = await server.design({ title: "Locked", kind: "document", markdown: md, access: "write" });
+      await submitForReview(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: { kind: "principal", principalId: d.principalIds.owner },
+        reviewers: [d.principalIds.second],
+      });
+      const page = await openPage(d.cookie, d.documentId);
+      await expect.poll(() => page.locator(".editor .ProseMirror").getAttribute("contenteditable")).toBe("true");
+      await page.locator(".fm-line").click();
+      await page.locator(".fm-yaml").press("ControlOrMeta+End");
+      await reviewDocument(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: { kind: "principal", principalId: d.principalIds.second },
+        verdict: "approve",
+        versionNumber: 1,
+      });
+      await expect.poll(() => page.locator(".save").textContent()).toBe("Read only: approved");
+      await expect.poll(() => readOnlyNow(page)).toBe(true);
+      expect(await page.locator(".fm-remove").isVisible()).toBe(false);
+      await page.keyboard.type("x: 1");
+      expect(await page.locator(".fm-yaml").inputValue()).toBe(yaml);
+      await expectLockedBox(page);
+      const later = await openPage(d.cookie, d.documentId);
+      await expect.poll(() => later.locator(".save").textContent()).toBe("Read only: approved");
+      await later.locator(".fm-line").click();
+      await expectLockedBox(later);
+      expect(await latestNumber(d.documentId)).toBe(1);
+      await page.context().close();
+      await later.context().close();
+    }, 60_000);
+
+    it("the --- shortcut and pasted frontmatter make nothing while read only", async () => {
+      const d = await server.design({
+        title: "Plain",
+        kind: "document",
+        markdown: "&nbsp;\n\n# Plain\n\nBody.\n",
+        access: "write",
+      });
+      await server.db.document.update({ where: { id: d.documentId }, data: { readOnly: true } });
+      const context = await browser.newContext();
+      await context.addCookies([d.cookie]);
+      const page = await context.newPage();
+      await page.goto(`${server.origin}/d/${d.documentId}`);
+      await expect.poll(() => page.locator(".save").textContent(), { timeout: 30_000 }).toBe("Read only");
+      expect(await page.locator(".editor .ProseMirror").getAttribute("contenteditable")).toBe("false");
+      // Typed: the first line takes no keys.
+      await page.locator(".editor .ProseMirror p").first().click();
+      await page.keyboard.type("---\ntitle: x\n---\n");
+      // Pasted onto the empty first line (as the paste test above does when editable).
+      await page.evaluate(`(() => {
+        const ed = document.querySelector(".editor .ProseMirror").editor;
+        ed.commands.setTextSelection(1);
+        const dt = new DataTransfer();
+        dt.setData("text/plain", "---\\ntitle: Plan\\n---\\n\\nHello");
+        ed.view.dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+      })()`);
+      // No toolbar, so no frontmatter button either.
+      expect(await page.locator(".toolbar").isVisible()).toBe(false);
+      expect(await page.locator(".fm").count()).toBe(0);
+      expect(await page.locator(".editor .ProseMirror hr").count()).toBe(0);
+      await page.waitForTimeout(1500);
+      expect(await latestNumber(d.documentId)).toBe(1);
+      await context.close();
+    }, 60_000);
+  });
 
   it("shows a reader on a view link the line and the YAML, read-only", async () => {
     const d = await server.design({ title: "Shared", kind: "document", markdown: DOC, access: "write", share: "view" });

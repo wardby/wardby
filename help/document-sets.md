@@ -80,6 +80,10 @@ A set and a document can each be on several issues. When documents join a set, t
 
 If a set changes between `create_document`'s check and its join (approved meanwhile), the document is still created, outside the set: the result has `set: null` and `setRefused` with the code.
 
+## Changing the owner
+
+`transfer_resource` with `kind: "document"` on any document of a set moves the whole set to the new owner (see [Team-owned documents](team-owned-documents.md)). A set and its documents always have one owner.
+
 ## Access
 
 A set started over MCP has no creating agent, and that gives no agent access to its documents. Agents reach a set's documents as they reach any set's: a native agent that writes one document of the set reads its others with the same owner.

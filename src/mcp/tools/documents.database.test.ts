@@ -1150,10 +1150,16 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
           resource: { mimeType: "application/pdf", blob: Buffer.from("PDF").toString("base64") },
         });
         expect(JSON.parse(pdf.content[1].text)).toEqual({ filename: "coffee-boards.pdf" });
-        // A Markdown document exports as PDF only.
+        // A Markdown document exports as PDF or as its stored Markdown.
         const md = (await call("create_document", { title: "Plan", markdown: "# Plan" })).json.documentId as string;
         const mdPdf = await call("export_document", { documentId: md, format: "pdf" });
         expect(JSON.parse(mdPdf.content[1].text)).toEqual({ filename: "plan.pdf" });
+        const mdFile = await call("export_document", { documentId: md, format: "markdown" });
+        expect(mdFile.json).toMatchObject({ filename: "plan.md", mime: "text/markdown; charset=utf-8" });
+        expect(mdFile.json.fileText).toContain("# Plan");
+        const noMd = await call("export_document", { documentId: docId, format: "markdown" });
+        expect(noMd.isError).toBe(true);
+        expect(noMd.text).toContain("export_format_unsupported");
         const bad = await call("export_document", { documentId: md, format: "png", board: "home" });
         expect(bad.isError).toBe(true);
         expect(bad.text).toContain("export_format_unsupported");
@@ -1687,7 +1693,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       const theirs = (await asOther("create_document", { title: "O", markdown: "# O\n" })).json.documentId as string;
       const refused = await asOther("link_document", { documentId: theirs, routerAgentId: router.id });
       expect(refused.isError).toBe(true);
-      expect(refused.text).toContain("review_router_invalid: routerAgentId must name a router agent you can run.");
+      expect(refused.text).toContain("review_router_invalid: routerAgentId must name a router agent you can run");
       // Removed from the team, the owner's next request is refused the same way.
       await removeMember(db, admin, team.id, owner.id);
       const after = await (await connect(owner))("link_document", { documentId, routerAgentId: router.id });
@@ -1947,6 +1953,39 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
     expect((await call("reply_to_thread", { threadId: t.threadId, body: "late" })).text).toContain(
       "comment_thread_closed",
     );
+  });
+
+  it("says what a thread is on: the quoted words, a whole diagram by its first line, or one shape", async () => {
+    const call = await connect(owner);
+    const md = "Intro.\n\n```mermaid\nflowchart LR\n  A --> B\n```\n";
+    const doc = (await call("create_document", { title: "Diagram", markdown: md })).json;
+    const { createThread } = await import("../../core/documents/comments.js");
+    const viewer = { kind: "principal" as const, principalId: owner.id };
+    const words = await createThread(db, cipher, {
+      documentId: doc.documentId,
+      viewer,
+      anchor: { type: "text", quote: "Intro.", prefix: "", suffix: "" },
+      body: "On the words",
+    });
+    const diagram = await createThread(db, cipher, {
+      documentId: doc.documentId,
+      viewer,
+      anchor: { type: "text", quote: "flowchart LR\nA --> B", prefix: "Intro.\n", suffix: "", block: "diagram" },
+      body: "On the diagram",
+    });
+    const shape = await createThread(db, cipher, {
+      documentId: doc.documentId,
+      viewer,
+      anchor: { type: "text", quote: "B", prefix: "A --> ", suffix: "", block: "diagram", node: "B" },
+      body: "On one shape",
+    });
+    const listed = await call("list_comment_threads", { documentId: doc.documentId });
+    expect(listed.json.threadsText).toContain(`id=${shape.threadId} on the diagram shape "B" (id "B") anchor=`);
+    expect(listed.json.threadsText).toContain(`id=${words.threadId} on the text "Intro." anchor=`);
+    expect(listed.json.threadsText).toContain(`id=${diagram.threadId} on the diagram starting "flowchart LR"… anchor=`);
+    const one = await call("get_comment_thread", { threadId: diagram.threadId });
+    expect(one.json.threadsText).toContain('on the diagram starting "flowchart LR"…');
+    expect(one.json.threadsText).toContain('"block":"diagram"');
   });
 
   it("deleted comments: a placeholder with no text or author; an emptied thread is not found", async () => {

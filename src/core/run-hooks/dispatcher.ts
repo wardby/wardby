@@ -23,6 +23,7 @@ import type { safeFetch } from "../../sandbox/safe-fetch.js";
 import { effectiveToolTimeoutMs } from "../../sandbox/tool-timeout.js";
 import { validateParams } from "../../sandbox/zod-params.js";
 import { buildSharedDatastoreAccessor, scopeSharedDatastoreAccessor } from "../datastores.js";
+import { isPublicTool } from "../grants.js";
 import { tryAcquireLease } from "../lease.js";
 import { logger } from "../logger.js";
 import { backoffMs, MAX_ATTEMPTS } from "../notification-dispatcher.js";
@@ -63,7 +64,6 @@ export interface HookRow {
 export interface HookToolRow {
   id: string;
   name: string;
-  /** Null for a public tool: only a public tool may use a connection grant. */
   ownerId: string | null;
   connectionGrants: { connection: string; channels: string[] }[];
   code: string;
@@ -136,10 +136,11 @@ export async function callRunHook(
       return { ok: false, permanent: true, error: mask(`hook_params_rejected: ${validated.errorMessage}`) };
     }
     const consented = agent.ownerId !== null && hook.capabilitiesGrantedById === agent.ownerId;
-    // The server's Slack connection: an admin's grant on a public tool, not
+    // The server's Slack connection: an admin's grant on a public tool not
     // the agent owner's consent (the token is the server's, not the agent's).
-    const slackGrant =
-      tool.ownerId === null ? tool.connectionGrants.find((grant) => grant.connection === "slack") : undefined;
+    const slackGrant = (await isPublicTool(rt.db, tool)) // grants die with public; this also covers a stale row
+      ? tool.connectionGrants.find((grant) => grant.connection === "slack")
+      : undefined;
     const slack =
       slackGrant && rt.chat?.slack
         ? buildSlackConnection({
