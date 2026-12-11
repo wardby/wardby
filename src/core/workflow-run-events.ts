@@ -182,7 +182,7 @@ async function emitFixReady(
       kind: "fix_ready",
       agentName,
       prLabel: `${status.repository}#${status.number}`,
-      prUrl: pr.pullRequestUrl ?? pullRequestWebUrl(status.provider, status.repository, status.number),
+      prUrl: pullRequestWebUrl(status.provider, status.repository, status.number) ?? pr.pullRequestUrl ?? null,
       answers: fixRound ? "review" : "comment",
       round: fixRound?.round ?? null,
       maxRounds: fixRound?.maxRounds ?? null,
