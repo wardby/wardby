@@ -428,7 +428,9 @@ for the repository's own dependency-override policy.
   send results to Slack, email or any API.
 - [Event subscriptions](https://github.com/wardby/wardby/blob/main/docs/event-subscriptions.md) (0.12.0+): anyone
   can watch an agent or router over MCP and get a Slack direct message (or a
-  linked-channel post) when its work fails, needs changes or merges.
+  linked-channel post) when its work fails, needs changes or merges, or send
+  the events to a cheap notifier agent that batches them and tells you only
+  what your preferences ask for.
 - [Documents](https://github.com/wardby/wardby/blob/main/docs/documents.md) (0.10.0+): Markdown documents with
   anchored comments, share links for guests, and comment threads sent to a
   coding agent that edits the file.

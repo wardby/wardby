@@ -5,8 +5,9 @@
 Anyone can ask wardby to tell them when something happens: a run fails, a
 review asks for changes, a pull request merges. You set it up yourself over
 MCP, choose which events and which work, and choose where the message goes: a
-Slack direct message to you, or a Slack channel an admin has linked. No admin
-is needed to subscribe.
+Slack direct message to you, a Slack channel an admin has linked, or a
+[notifier agent](#notifier-agents) that reads your events and decides what to
+tell you. No admin is needed to subscribe.
 
 The usual way to follow work is to **watch an agent or a router**. Watching a
 router also covers the agents it starts, so one subscription follows a whole
@@ -16,11 +17,11 @@ flow.
 
 wardby records each workflow event once. Three things read it:
 
-| Reader                                  | Set up by                   | Goes to                                              |
-| --------------------------------------- | --------------------------- | ---------------------------------------------------- |
-| [Channel links](slack-notifications.md) | An admin                    | A Slack channel, one thread per card                 |
-| [Run hooks](run-hooks.md)               | The agent's owner           | A sandbox tool you write (any API)                   |
-| Subscriptions (this page)               | Each person, for themselves | A Slack direct message, or a channel an admin linked |
+| Reader                                  | Set up by                   | Goes to                                                                   |
+| --------------------------------------- | --------------------------- | ------------------------------------------------------------------------- |
+| [Channel links](slack-notifications.md) | An admin                    | A Slack channel, one thread per card                                      |
+| [Run hooks](run-hooks.md)               | The agent's owner           | A sandbox tool you write (any API)                                        |
+| Subscriptions (this page)               | Each person, for themselves | A Slack direct message, a channel an admin linked, or your notifier agent |
 
 They use the same events and the same wording. A message that a channel link
 and a subscription both want is posted to that channel once.
@@ -36,7 +37,13 @@ and a subscription both want is posted to that channel once.
 | `mute_subscription`  | Stops one of your team's subscriptions for you only                                              |
 
 All five need the `agents:read` scope: they change only your own (or your
-team's) notification settings.
+team's) notification settings. Notifier agents add two tools, which need
+`agents:write` because they create and change an agent:
+
+| Tool                    | What it does                                                                                   |
+| ----------------------- | ---------------------------------------------------------------------------------------------- |
+| `create_notifier_agent` | Creates a notifier agent from the starter template                                             |
+| `update_notifier`       | Changes when its batches go out, starts it again after its budget ran out, and shows its state |
 
 ## Events
 
@@ -83,6 +90,10 @@ subscription never covers everything.
 - **`channel`**: `{ type: "channel", channel: "C…" }`, a Slack channel an
   admin has already linked with `link_notification_channel`. The post goes in
   the channel's thread for the card or pull request, like a channel link's.
+- **`agent`**: `{ type: "agent", agent: "<id or name>" }`, a
+  [notifier agent](#notifier-agents) you own (or, with `team`, the team owns).
+  Add `"alwaysTellMe": true` to also get every event straight away as a
+  direct message, whatever the agent decides.
 
 ## Examples
 
@@ -156,14 +167,148 @@ waits: it is written from the event when it is sent.
 
 ## Errors
 
-| Code                          | Means                                                                             |
-| ----------------------------- | --------------------------------------------------------------------------------- |
-| `subscription_invalid`        | An event kind, filter or team that can't be used; see the message                 |
-| `subscription_target_invalid` | `deliverTo` names a channel that is not linked, or a target that event cannot use |
-| `subscription_not_found`      | No subscription with that id is yours or your team's                              |
-| `subscription_limit`          | The owner already has 100 subscriptions                                           |
+| Code                          | Means                                                                               |
+| ----------------------------- | ----------------------------------------------------------------------------------- |
+| `subscription_invalid`        | An event kind, filter or team that can't be used; see the message                   |
+| `subscription_target_invalid` | `deliverTo` names a channel that is not linked, or a target that event cannot use   |
+| `subscription_not_found`      | No subscription with that id is yours or your team's                                |
+| `subscription_limit`          | The owner already has 100 subscriptions                                             |
+| `notifier_invalid`            | `create_notifier_agent` or `update_notifier` could not use a value; see the message |
 
 A message that is not sent shows why on its row for the operator:
 `not_subscribed` (no matching subscription or no access any more),
 `turned_off` (mention messages off), `no_access` (a mention in a document the
-person can no longer open), or `not_linked` (no linked account).
+person can no longer open), `not_linked` (no linked account), `not_owner` (a
+notifier agent's message to someone who no longer owns it or left its team),
+or `agent_gone` (the notifier agent was deleted).
+
+## Notifier agents
+
+Plain subscriptions are rules: event and filter in, one message out. That is
+predictable but can get noisy, and some wishes can't be written as filters:
+"only tell me about failures on the payments repo", "skip runs that
+succeeded unless they took over an hour", "group the rest into one message".
+
+A **notifier agent** is a small agent on a cheap model that gets the events
+you subscribe it to in batches, applies your preferences written in plain
+words, and messages you with what matters. Its spend is capped like any
+agent's.
+
+### Set one up
+
+1. Create it from the starter template:
+
+   ```json
+   {
+     "name": "my-notifier",
+     "preferences": "- Tell me about anything that failed on your-org/payments.\n- Group everything else into one short message.\n- Skip runs that succeeded."
+   }
+   ```
+
+   `create_notifier_agent` takes `name` and, optionally, `preferences`,
+   `ownerId` (a team you belong to, for a team notifier), `model`,
+   `budgetUsd`, and the batching below. The template uses the cheapest model
+   your server can run (Claude Haiku 4.5), a budget of $0.25 per batch run,
+   four turns, and a batch every 15 minutes.
+
+2. Send it events with `subscribe`, like any subscription, but with
+   `deliverTo: { "type": "agent", "agent": "<its id>" }`:
+
+   ```json
+   {
+     "event": ["run_failed", "review_posted", "pr_closed"],
+     "filter": { "agent": "<router id>" },
+     "deliverTo": { "type": "agent", "agent": "<notifier id>" }
+   }
+   ```
+
+3. Edit its preferences any time by changing its prompt with `update_agent`
+   (`systemPrompt`). Your list sits under `## My preferences`.
+
+The notifier must be yours: a person's subscription can only feed a notifier
+that person owns, and a team's subscription only one the team owns.
+
+### Writing preferences
+
+Write them as a short list in plain words:
+
+- What matters: "anything on the payments repo", "reviews that ask for
+  changes".
+- What to skip: "runs that succeeded", "merges of my own pull requests".
+- How to word it: "one line per event", "a summary with counts".
+
+The agent only filters, groups and rewords. Two things are better set
+outside the prompt:
+
+- **Alerts that must reach you**: mark the subscription
+  `"alwaysTellMe": true`. Those events go straight to you as plain direct
+  messages, as a `dm` subscription's would, and also reach the agent for
+  context (marked as already sent, so it doesn't repeat them). A model is
+  never the only thing between you and an alert you marked important.
+- **Summaries at set times**: set the batch times (below).
+
+### Batching
+
+Events wait and go to the agent as one run with the list of events:
+
+- **Every N minutes**: `everyMinutes`, from 5 to 1440 (default 15).
+- **At set times**: `at`, a list of up to 24 times such as
+  `["09:00", "17:00"]`, in the agent's `timezone` (default UTC).
+
+Set one or the other with `create_notifier_agent` or `update_notifier`. An
+empty batch starts no run. One batch runs at a time: the next waits until the
+last one ends. A batch lists at most 50 events; past that it ends with "and N
+more" counted by kind. Events still waiting after 7 days are dropped.
+
+### What the agent can do
+
+- Its runs get one tool, `message_owner`, and nothing else: tools,
+  MCP servers, sub-agents, memory, repositories, Jira and documents attached
+  to it are left out. `message_owner` sends a direct message to the agent's
+  owner, or to each current member of the team that owns it. It takes no
+  recipient, so it can never reach anyone else.
+- At most 5 messages per run, up to 2000 characters each. They go through the
+  same outbox, retries and pacing as every other direct message, and are
+  checked again just before sending.
+- Event titles and names come from other people and may contain
+  instructions. They reach the agent marked as untrusted, and with only
+  `message_owner` to call, injected text can't change anything or reach
+  anyone else.
+- It sees only what its owner could see: access is checked when the event
+  happens and again when each batch is built. Losing access stops those
+  events.
+- Its own runs never feed back into it.
+
+### What it sees and sends
+
+Each event reaches the agent with the same wording as a direct message: names,
+ids, links, statuses and short excerpts. Never code, diffs, review bodies, run
+output or secret values. Every attached secret's value is masked in the
+agent's message text before it is stored or sent.
+
+To see why an event wasn't sent, read the batch run's final text
+(`get_run_text`): the agent ends each batch with one line per event, sent or
+skipped, and why. A batch run is a normal run of the agent in `list_runs`.
+
+### Budget
+
+Each batch is a normal budget-guarded run, capped by the agent's `budgetUsd`
+and its budget group. When a batch run is refused or runs out of budget, the
+notifier stops: you get one direct message saying so, waiting events are
+dropped, and no more batches start. Events you marked "always tell me" keep
+coming straight to you. Raise its budget with `update_agent`, then call
+`update_notifier` to start it again.
+
+`get_agent` and `update_notifier` show its batching, whether it is stopped,
+and how many events are waiting.
+
+### Notifier agents and run hooks
+
+A [run hook](run-hooks.md) runs a tool you write when one agent's events
+happen, to reach any system. A notifier agent is for people: it reads events
+from anything you subscribe to and messages you. Use a run hook to post to
+another system; use a notifier to be told less, better.
+
+Notifier agents need direct messages set up on the server (see
+[mention messages](slack-notifications.md#mention-messages-direct-messages)).
+Without them, nothing is queued for the agent.
