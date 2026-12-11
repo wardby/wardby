@@ -21,7 +21,10 @@ describe("org secrets help article", () => {
 });
 
 describe("teams help article", () => {
-  it.each(["transfer_resource secret", "move secret to team", "move mcp server to team"])("finds it for %s", (query) => {
-    expect(top3(query)).toContain("teams");
-  });
+  it.each(["transfer_resource secret", "move secret to team", "move mcp server to team"])(
+    "finds it for %s",
+    (query) => {
+      expect(top3(query)).toContain("teams");
+    },
+  );
 });
