@@ -74,6 +74,7 @@ import { runAgent, type NativeRunProviders } from "./core/runner.js";
 import { cancelRunOnSignal } from "./core/run-heartbeat.js";
 import { buildIssueTrackers } from "./providers/issue-tracker/index.js";
 import { buildChatProviders } from "./providers/chat/index.js";
+import { buildPersonalNotifiers } from "./providers/personal-notify/index.js";
 import { buildReviewHosts } from "./providers/review-host/index.js";
 import { createRepoAccessGate } from "./core/repo-access.js";
 import { validateCronExpression } from "./core/cron.js";
@@ -1090,7 +1091,12 @@ async function scheduler(args: string[]): Promise<void> {
       selfDefects: { db: prisma, issueTrackers },
     },
   });
-  const notifications = await startNotifications({ db: prisma, chat });
+  const notifications = await startNotifications({
+    db: prisma,
+    chat,
+    personal: buildPersonalNotifiers(chat),
+    origin: httpOrigin(process.env.MCP_CANONICAL_URI),
+  });
   // Run hooks deliver with or without a chat provider (every replica; a lease elects one sender).
   const runHooks = startRunHookDispatcher({
     db: prisma,

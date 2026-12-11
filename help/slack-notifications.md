@@ -26,6 +26,11 @@ per card. This is outbound only: nothing in Slack starts or affects a run.
 5. Call `test_notification_channel` and confirm "✅ wardby is connected to
    this channel." posts there.
 
+People can also get a direct message when someone @-mentions them in a
+document comment, once an admin sets up Sign in with Slack (`WARDBY_SLACK_CLIENT_ID`,
+`WARDBY_SLACK_CLIENT_SECRET` and the `im:write` scope; from Wardby 0.12.0): see
+the help article `slack-mention-dms`.
+
 ## Events
 
 `issue_picked_up`, `run_failed` and `run_blocked` (top-level runs only),

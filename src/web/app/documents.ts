@@ -10,6 +10,7 @@
  * read only.
  */
 import "./styles.css";
+import { mountAccountMenu } from "./account-menu.js";
 import { icon, type IconName } from "./icons.js";
 import {
   Api,
@@ -134,7 +135,6 @@ async function mount(
   const canShare = () => viewer.kind === "member" && atLeast(viewer.access, "write");
   share.setAllowed(canShare());
   const exportNote = h("span", { class: "export-note", role: "status" });
-  const who = h("span", { class: "who-am-i" });
   const account = h("span", { class: "account" });
   const reviewBanner = h("div", { class: "review-banner", role: "status" });
   const banner = h("div", { class: "banner", hidden: true, role: "note" });
@@ -269,7 +269,6 @@ async function mount(
         exportNote,
         saveState,
         liveNote,
-        who,
         account,
       ),
       workingBar.el,
@@ -308,28 +307,23 @@ async function mount(
   // ---- who is viewing ----
   const renderViewer = () => {
     share.setAllowed(canShare());
-    clear(who);
     clear(account);
-    if (viewer.kind === "member") who.append(`Signed in as ${viewer.name ?? "member"}`);
-    else if (viewer.kind === "guest") who.append(`${viewer.name ?? "Guest"} (guest)`);
+    // Who is signed in, Sign out and Slack messages, in the account menu (account-menu.ts): the top bar's room goes to
+    // the status.
     if (viewer.kind === "anonymous") {
       account.append(h("a", { class: "button", attrs: { href: boot.loginUrl } }, "Sign in"));
     } else {
-      account.append(
-        h(
-          "button",
-          {
-            type: "button",
-            onClick: () => {
-              api
-                .logout()
-                .catch(() => undefined)
-                .finally(() => location.reload());
-            },
-          },
-          "Sign out",
-        ),
-      );
+      mountAccountMenu(account, {
+        name: viewer.name ?? (viewer.kind === "guest" ? "Guest" : "member"),
+        guest: viewer.kind === "guest",
+        csrf: () => api.currentCsrf(),
+        onSignOut: () => {
+          api
+            .logout()
+            .catch(() => undefined)
+            .finally(() => location.reload());
+        },
+      });
     }
     // Share-link visitors who are not signed in as members.
     clear(banner);

@@ -17,6 +17,7 @@ import type { HostUserAuthorizerRegistry, ReviewHostRegistry } from "../provider
 import type { ExportDeps } from "../core/documents/exports.js";
 import type { Power } from "../core/power.js";
 import type { ChatProviderRegistry } from "../providers/chat/types.js";
+import type { PersonalNotifierRegistry } from "../core/personal-notify/types.js";
 import type { safeFetch, SafeFetchOptions } from "../sandbox/safe-fetch.js";
 
 export type McpProviders = Pick<
@@ -28,6 +29,8 @@ export type McpProviders = Pick<
   issueTrackers?: IssueTrackerRegistry;
   /** Chat providers for workflow notifications (Slack); empty or absent = notifications off. */
   chat?: ChatProviderRegistry;
+  /** Personal notifications (a Slack DM when mentioned); empty or absent = not set up: nothing offered or sent. */
+  personal?: PersonalNotifierRegistry;
   /** Identity linking (link_host_account); empty or absent = linking disabled. */
   hostUserAuthorizers?: HostUserAuthorizerRegistry;
   /**

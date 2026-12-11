@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  renderMention,
   broadcasts,
   escapeMrkdwn,
   nextStatus,
@@ -252,5 +253,30 @@ describe("broadcasts", () => {
     expect(broadcasts({ kind: "pr_closed", ...pr, merged: false, movedTo: null })).toBe(false);
     expect(broadcasts({ kind: "run_failed", agentName: "a", status: "lost", reason: null })).toBe(true);
     expect(broadcasts({ kind: "pr_opened", ...pr, movedTo: null })).toBe(false);
+  });
+});
+
+describe("renderMention", () => {
+  const p = {
+    kind: "mention" as const,
+    authorName: "Ada <@U1>",
+    documentId: "doc1",
+    documentTitle: "Plan <x>",
+    threadNumber: 3,
+    excerpt: "hi <!channel>\nsecond line",
+    excerptCut: true,
+  };
+
+  it("says who, links straight to the thread, and quotes the excerpt; person text cannot ping or link", () => {
+    const { text } = renderMention(p, "https://wardby.example");
+    expect(text).toBe(
+      "💬 *Ada &lt;@U1&gt;* mentioned you in a comment on <https://wardby.example/d/doc1#thread-3|Plan &lt;x&gt;>\n" +
+        ">hi &lt;!channel&gt;\n>second line…",
+    );
+  });
+
+  it("no https origin: the title without a link", () => {
+    expect(renderMention(p, null).text).toContain("comment on Plan &lt;x&gt;\n");
+    expect(renderMention(p, "http://127.0.0.1:8080").text).toContain("comment on Plan &lt;x&gt;\n");
   });
 });

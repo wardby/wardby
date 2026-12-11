@@ -85,7 +85,7 @@ You can delete your own comments (from a thread's ⋯ menu, or over the page API
 
 ## Mentions
 
-Type `@` in a comment to mention someone. Members can mention members and the guests who have commented on this document (shown as "Name (guest)"). Guests get no list. A mention of a guest from another document shows as "@unknown". Wardby stores and highlights mentions but sends no notification yet.
+Type `@` in a comment to mention someone. Members can mention members and the guests who have commented on this document (shown as "Name (guest)"). Guests get no list. A mention of a guest from another document shows as "@unknown". Wardby stores and highlights mentions. A mentioned member who connected Slack gets a direct message: see the help article `slack-mention-dms` (from Wardby 0.12.0).
 
 ## Live updates
 

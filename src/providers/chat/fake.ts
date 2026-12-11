@@ -12,20 +12,31 @@ export class FakeChatProvider implements ChatProvider {
   readonly updates: Array<{ channelId: string; ts: string; msg: ChatMessage }> = [];
   readonly channels = new Map<string, { id: string; name: string; isPrivate: boolean }>();
 
-  private readonly queuedErrors: Record<"postMessage" | "updateMessage" | "channelInfo" | "authTest", ChatError[]> = {
+  private readonly queuedErrors: Record<
+    "postMessage" | "updateMessage" | "channelInfo" | "authTest" | "openDirectMessage",
+    ChatError[]
+  > = {
     postMessage: [],
     updateMessage: [],
     channelInfo: [],
     authTest: [],
+    openDirectMessage: [],
   };
+  /** User ids a direct message was opened with, in order. */
+  readonly openedDirectMessages: string[] = [];
 
   private nextTs = 1;
 
-  failNext(method: "postMessage" | "updateMessage" | "channelInfo" | "authTest", err: ChatError): void {
+  failNext(
+    method: "postMessage" | "updateMessage" | "channelInfo" | "authTest" | "openDirectMessage",
+    err: ChatError,
+  ): void {
     this.queuedErrors[method].push(err);
   }
 
-  private consumeFailure(method: "postMessage" | "updateMessage" | "channelInfo" | "authTest"): void {
+  private consumeFailure(
+    method: "postMessage" | "updateMessage" | "channelInfo" | "authTest" | "openDirectMessage",
+  ): void {
     const err = this.queuedErrors[method].shift();
     if (err) throw err;
   }
@@ -51,8 +62,15 @@ export class FakeChatProvider implements ChatProvider {
     return this.channels.get(channel) ?? null;
   }
 
-  async authTest(): Promise<{ team: string; botUserId: string }> {
+  async authTest(): Promise<{ team: string; teamId: string; botUserId: string }> {
     this.consumeFailure("authTest");
-    return { team: "fake", botUserId: "UFAKE" };
+    return { team: "fake", teamId: "TFAKE", botUserId: "UFAKE" };
+  }
+
+  /** The DM channel is "D" + the user id, so a test can tell which person a post went to. */
+  async openDirectMessage(userId: string): Promise<{ channelId: string }> {
+    this.consumeFailure("openDirectMessage");
+    this.openedDirectMessages.push(userId);
+    return { channelId: `D${userId}` };
   }
 }

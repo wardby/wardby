@@ -18,6 +18,7 @@ import {
   loadSubstrateJobConfig,
   loadJiraConfig,
   loadSlackConfig,
+  loadSlackSignInConfig,
 } from "./providers.js";
 
 describe("provider config", () => {
@@ -815,6 +816,28 @@ describe("loadJiraConfig", () => {
     expect(loadJiraConfig({ ...base, WARDBY_JIRA_API_TOKEN_EXPIRES_AT: "2027-09-01" })?.tokenExpiresAt).toEqual(
       new Date("2027-09-01T00:00:00.000Z"),
     );
+  });
+});
+
+describe("loadSlackSignInConfig", () => {
+  const BOT = { WARDBY_SLACK_BOT_TOKEN: "xoxb-1-2-fake" };
+  it("is null when neither variable is set", () => {
+    expect(loadSlackSignInConfig(BOT)).toBeNull();
+  });
+  it("reads the client id and secret", () => {
+    expect(
+      loadSlackSignInConfig({ ...BOT, WARDBY_SLACK_CLIENT_ID: " 123.456 ", WARDBY_SLACK_CLIENT_SECRET: "fake-secret" }),
+    ).toEqual({ clientId: "123.456", clientSecret: "fake-secret" });
+  });
+  it("needs both, the bot token, and a Slack-shaped client id", () => {
+    expect(() => loadSlackSignInConfig({ ...BOT, WARDBY_SLACK_CLIENT_ID: "123.456" })).toThrow(/set together/);
+    expect(() => loadSlackSignInConfig({ ...BOT, WARDBY_SLACK_CLIENT_SECRET: "x" })).toThrow(/set together/);
+    expect(() => loadSlackSignInConfig({ WARDBY_SLACK_CLIENT_ID: "123.456", WARDBY_SLACK_CLIENT_SECRET: "x" })).toThrow(
+      /need WARDBY_SLACK_BOT_TOKEN/,
+    );
+    expect(() =>
+      loadSlackSignInConfig({ ...BOT, WARDBY_SLACK_CLIENT_ID: "abc", WARDBY_SLACK_CLIENT_SECRET: "x" }),
+    ).toThrow(/client ID/);
   });
 });
 

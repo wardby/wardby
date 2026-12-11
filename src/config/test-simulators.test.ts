@@ -85,6 +85,11 @@ describe("WARDBY_TEST_SIMULATORS refusals", () => {
     ],
     ["real Slack token", { ...ON, WARDBY_SLACK_BOT_TOKEN: "xoxb-1234-5678-abcdefghijkl" }, "slack_token_not_simulator"],
     [
+      "real Slack sign-in secret",
+      { ...ON, WARDBY_SLACK_CLIENT_SECRET: "0123456789abcdef0123456789abcdef" },
+      "slack_client_not_simulator",
+    ],
+    [
       "real Jira token",
       { ...ON, WARDBY_SIM_BASE_URL: "https://localhost:8443", WARDBY_JIRA_API_TOKEN: "ATATT3xFfGF0abc" },
       "jira_token_not_simulator",

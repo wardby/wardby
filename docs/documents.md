@@ -26,8 +26,9 @@ directory.
   **Comment** button for a thread on the whole diagram.
 - Replies, resolve and reopen, edit and delete your own comments (see
   [Deleted comments](#deleted-comments)), and
-  `@`-mentions (stored and highlighted; Wardby sends no notification in this
-  phase). Members can mention members and the guests who have commented on
+  `@`-mentions (stored and highlighted; a mentioned member who connected Slack
+  gets a direct message, see
+  [Mention messages](slack-notifications.md#mention-messages-direct-messages)). Members can mention members and the guests who have commented on
   the document (shown as "Name (guest)"); share-link guests get no list of
   people to mention.
 - Live updates: new comments, replies, resolved threads and new versions show

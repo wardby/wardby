@@ -13,6 +13,7 @@
 import "grapesjs/dist/css/grapes.min.css";
 import "./styles.css";
 import "./designs.css";
+import { mountAccountMenu } from "./account-menu.js";
 import { icon } from "./icons.js";
 import { warningText, type VersionWarning } from "../../core/documents/warnings.js";
 import { BOARD_ID } from "../../core/documents/boards/ids.js";
@@ -386,7 +387,6 @@ async function mount(
   const version = h("span", { class: "badge version" }, `design · v${baseNumber}`);
   const saveState = h("span", { class: "save", aria: { live: "polite" } });
   const liveNote = h("span", { class: "live-note", hidden: true, role: "status" });
-  const who = h("span", { class: "who-am-i" });
   const account = h("span", { class: "account" });
   const banner = h("div", { class: "banner", hidden: true, role: "note" });
   const changedBanner = h(
@@ -592,7 +592,6 @@ async function mount(
         h("div", { class: "group page-actions" }, overviewBtn, playBtn, exportBtn, share.el, commentBtn),
         saveState,
         liveNote,
-        who,
         account,
       ),
       workingBar.el,
@@ -645,28 +644,23 @@ async function mount(
   // ---- who is viewing ----
   const renderViewer = () => {
     share.setAllowed(canShare());
-    clear(who);
     clear(account);
-    if (viewer.kind === "member") who.append(`Signed in as ${viewer.name ?? "member"}`);
-    else if (viewer.kind === "guest") who.append(`${viewer.name ?? "Guest"} (guest)`);
+    // Who is signed in, Sign out and Slack messages, in the account menu (account-menu.ts): the top bar's room goes to
+    // the status.
     if (viewer.kind === "anonymous") {
       account.append(h("a", { class: "button", attrs: { href: boot.loginUrl } }, "Sign in"));
     } else {
-      account.append(
-        h(
-          "button",
-          {
-            type: "button",
-            onClick: () => {
-              api
-                .logout()
-                .catch(() => undefined)
-                .finally(() => location.reload());
-            },
-          },
-          "Sign out",
-        ),
-      );
+      mountAccountMenu(account, {
+        name: viewer.name ?? (viewer.kind === "guest" ? "Guest" : "member"),
+        guest: viewer.kind === "guest",
+        csrf: () => api.currentCsrf(),
+        onSignOut: () => {
+          api
+            .logout()
+            .catch(() => undefined)
+            .finally(() => location.reload());
+        },
+      });
     }
     // Share-link visitors who are not signed in as members.
     clear(banner);

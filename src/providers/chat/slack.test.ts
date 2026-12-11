@@ -124,8 +124,29 @@ describe("SlackChatProvider", () => {
   it("authTest returns team and bot user", async () => {
     const slack = new SlackChatProvider(
       config,
-      vi.fn(async () => reply({ ok: true, team: "Acme", user_id: "U1" })),
+      vi.fn(async () => reply({ ok: true, team: "Acme", team_id: "T1", user_id: "U1" })),
     );
-    await expect(slack.authTest()).resolves.toEqual({ team: "Acme", botUserId: "U1" });
+    await expect(slack.authTest()).resolves.toEqual({ team: "Acme", teamId: "T1", botUserId: "U1" });
   });
+
+  it("openDirectMessage opens the bot's DM with one user (conversations.open)", async () => {
+    const fetchImpl = vi.fn(async () => reply({ ok: true, channel: { id: "D42" } }));
+    await expect(new SlackChatProvider(config, fetchImpl).openDirectMessage("U9")).resolves.toEqual({
+      channelId: "D42",
+    });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://slack.test/api/conversations.open");
+    expect(JSON.parse(init.body as string)).toEqual({ users: "U9", return_im: false });
+  });
+
+  it.each(["user_not_found", "user_disabled", "cannot_dm_bot"])(
+    "openDirectMessage: %s means the person cannot be reached",
+    async (error) => {
+      const slack = new SlackChatProvider(
+        config,
+        vi.fn(async () => reply({ ok: false, error })),
+      );
+      await expect(slack.openDirectMessage("U9")).rejects.toMatchObject({ code: "recipient_unreachable" });
+    },
+  );
 });

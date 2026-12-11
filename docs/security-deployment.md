@@ -893,6 +893,16 @@ only to a channel whose members may see every issue in it. The bot token is a pr
 reaches a sandboxed tool or coding-run worker. See
 [Send workflow updates to Slack](slack-notifications.md).
 
+Mention messages (Wardby 0.12.0 or later, only when `WARDBY_SLACK_CLIENT_ID`
+and `WARDBY_SLACK_CLIENT_SECRET` are set) add one inbound path:
+`/web/account/slack/callback`, where Sign in with Slack returns. It accepts
+only a sign-in that the same signed-in member started, checks the ID token's
+issuer, audience, nonce, expiry and workspace, and keeps only the Slack user id
+and name; Slack's access token is revoked at once and never stored. Sending
+adds `conversations.open` (the `im:write` scope) to the calls above. A message
+carries the author's name, the document title and link, and at most 200
+characters of the comment, run through the secret redactor first.
+
 ## Coding runs on Kubernetes
 
 `JOB_LAUNCHER=kubernetes` runs each coding agent in its own pod instead of a

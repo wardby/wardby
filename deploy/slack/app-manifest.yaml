@@ -1,5 +1,7 @@
-# Slack app manifest for wardby workflow notifications (outbound only).
+# Slack app manifest for wardby workflow notifications (outbound only), and
+# direct messages to people when they are @-mentioned in a document comment.
 # Create the app at https://api.slack.com/apps → Create New App → From a manifest.
+# Replace wardby.example.com with the origin of your MCP_CANONICAL_URI.
 display_information:
   name: wardby
   description: Workflow updates from wardby agents
@@ -8,12 +10,22 @@ features:
     display_name: wardby
     always_online: false
 oauth_config:
+  # Sign in with Slack returns here when a person connects their account for
+  # mention messages (WARDBY_SLACK_CLIENT_ID / WARDBY_SLACK_CLIENT_SECRET).
+  redirect_urls:
+    - https://wardby.example.com/web/account/slack/callback
   scopes:
+    # Asked of each person by Sign in with Slack: who they are, nothing else.
+    user:
+      - openid
+      - profile
     bot:
       - chat:write
       - chat:write.public
       - channels:read
       - groups:read
+      # Mention messages: open the bot's direct message with a person.
+      - im:write
       # Optional: post under the agent's name (also set WARDBY_SLACK_CUSTOMIZE=true)
       # - chat:write.customize
 settings:

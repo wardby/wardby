@@ -8,6 +8,7 @@
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "#prisma";
 import type { ChatProviderRegistry } from "../providers/chat/types.js";
+import type { PersonalNotifierRegistry } from "./personal-notify/types.js";
 import { logger } from "./logger.js";
 import { startNotificationDispatcher } from "./notification-dispatcher.js";
 import { createWorkflowEventRecorder } from "./workflow-event-recorder.js";
@@ -23,6 +24,10 @@ export function installWorkflowEventRecorder(db: PrismaClient, chat: ChatProvide
 export async function startNotifications(opts: {
   db: PrismaClient;
   chat: ChatProviderRegistry;
+  /** Personal messages (a Slack DM when someone is mentioned); absent or empty = none are sent. */
+  personal?: PersonalNotifierRegistry;
+  /** The origin links in messages use (MCP_CANONICAL_URI's); null = no links. */
+  origin?: string | null;
   holder?: string;
 }): Promise<{ stop(): Promise<void> }> {
   installWorkflowEventRecorder(opts.db, opts.chat);
@@ -44,5 +49,11 @@ export async function startNotifications(opts: {
         );
       });
   }
-  return startNotificationDispatcher({ db: opts.db, chat: opts.chat, holder: opts.holder ?? `notify-${randomUUID()}` });
+  return startNotificationDispatcher({
+    db: opts.db,
+    chat: opts.chat,
+    ...(opts.personal ? { personal: opts.personal } : {}),
+    origin: opts.origin ?? null,
+    holder: opts.holder ?? `notify-${randomUUID()}`,
+  });
 }

@@ -238,6 +238,11 @@ export class Api {
     this.csrf = boot.csrf;
   }
 
+  /** The session's CSRF value now (it changes when a visitor registers as a guest). */
+  currentCsrf(): string {
+    return this.csrf;
+  }
+
   /** One request; a non-2xx answer throws ApiError with the server's fixed code. */
   private async raw(method: string, path: string, body?: unknown, accept = "application/json"): Promise<Response> {
     const headers: Record<string, string> = { accept };
