@@ -301,3 +301,79 @@ describe("renderMention", () => {
     expect(renderMention(p, "http://127.0.0.1:8080").text).toContain("comment on Plan &lt;x&gt;\n");
   });
 });
+
+describe("vulnerability events", () => {
+  const advisory = {
+    id: "GHSA-jf85-cpcp-j695",
+    cveId: "CVE-2019-10744",
+    severity: "critical" as const,
+    ecosystem: "npm",
+    packageName: "lodash",
+    vulnerableVersions: "< 4.17.12",
+    patchedVersion: "4.17.12",
+  };
+  const repo = { repositoryLabel: "acme/api", repositoryUrl: "https://github.com/acme/api" };
+
+  it("words found with each advisory's ids, package and versions, escaped", () => {
+    expect(
+      renderEvent({ kind: "vulnerability_found", source: "Dependabot", ...repo, advisories: [advisory] }, null).text,
+    ).toBe(
+      "⚠️ Dependabot found a known vulnerability in <https://github.com/acme/api|acme/api>'s dependencies\n" +
+        "• GHSA-jf85-cpcp-j695 (CVE-2019-10744, critical) — npm `lodash` &lt; 4.17.12, fixed in 4.17.12",
+    );
+  });
+
+  it("words fixed with the best-match pull request, or without one", () => {
+    const two = [advisory, { ...advisory, id: "GHSA-p6mc-m468-83gw", cveId: null, patchedVersion: null }];
+    expect(
+      renderEvent(
+        {
+          kind: "vulnerability_fixed",
+          source: "Dependabot",
+          ...repo,
+          advisories: two,
+          prLabel: "acme/api#10",
+          prUrl: "https://github.com/acme/api/pull/10",
+        },
+        null,
+      ).text,
+    ).toBe(
+      "🩹 2 known vulnerabilities in <https://github.com/acme/api|acme/api> fixed, most likely by " +
+        "<https://github.com/acme/api/pull/10|acme/api#10> (Dependabot)\n" +
+        "• GHSA-jf85-cpcp-j695 (CVE-2019-10744, critical) — npm `lodash` &lt; 4.17.12, fixed in 4.17.12\n" +
+        "• GHSA-p6mc-m468-83gw (critical) — npm `lodash` &lt; 4.17.12",
+    );
+    expect(
+      renderEvent(
+        {
+          kind: "vulnerability_fixed",
+          source: "Dependabot",
+          ...repo,
+          advisories: [advisory],
+          prLabel: null,
+          prUrl: null,
+        },
+        null,
+      ).text.split("\n")[0],
+    ).toBe("🩹 A known vulnerability in <https://github.com/acme/api|acme/api> fixed (Dependabot)");
+  });
+
+  it("lists at most ten advisories", () => {
+    const many = Array.from({ length: 12 }, () => advisory);
+    const text = renderEvent(
+      { kind: "vulnerability_found", source: "Dependabot", ...repo, advisories: many },
+      null,
+    ).text;
+    expect(text.split("\n")).toHaveLength(12);
+    expect(text.endsWith("…and 2 more")).toBe(true);
+  });
+
+  it("sets the repository thread's status and names wardby as the sender", () => {
+    const found = { kind: "vulnerability_found" as const, source: "Dependabot", ...repo, advisories: [advisory] };
+    expect(nextStatus(null, found)).toBe("vulnerable ⚠️");
+    expect(nextStatus("vulnerable ⚠️", { ...found, kind: "vulnerability_fixed", prLabel: null, prUrl: null })).toBe(
+      "vulnerability fixed",
+    );
+    expect(senderName(found)).toBe("wardby");
+  });
+});

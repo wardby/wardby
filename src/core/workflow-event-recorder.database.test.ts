@@ -150,6 +150,45 @@ describe.skipIf(!process.env.DATABASE_URL)("workflow event recorder (database)",
     expect(ev2.deliveries[0]?.threadKey).toBe(`pr:github:${noneRepo}#1`);
   });
 
+  it("records a repository event against the agents linked to the repository, in the repository's thread", async () => {
+    await db.agentRepository.create({
+      data: { agentId: agentB, provider: "github", repository: repo, access: "read", name: "x" },
+    });
+    const advisory = {
+      id: "GHSA-jf85-cpcp-j695",
+      cveId: null,
+      severity: "high",
+      ecosystem: "npm",
+      packageName: "lodash",
+      vulnerableVersions: "< 4.17.12",
+      patchedVersion: null,
+    } as const;
+    const event = (dedupeKey: string, repository: string) =>
+      recorder({
+        dedupeKey,
+        repository: { codeProvider: "github", repository },
+        payload: {
+          kind: "vulnerability_found",
+          source: "Dependabot",
+          repositoryLabel: repository,
+          repositoryUrl: null,
+          advisories: [advisory],
+        },
+      });
+    await event(`vuln-${s}`, repo);
+    const ev = await db.workflowEvent.findUniqueOrThrow({
+      where: { dedupeKey: `vuln-${s}` },
+      include: { deliveries: true },
+    });
+    expect(ev).toMatchObject({ codeProvider: "github", repository: repo, prNumber: null, runId: null, agentId: null });
+    // agentB is linked to the repository, so its channel link (cB) posts, in the repository's thread.
+    expect(ev.deliveries.map((d) => [d.channelId, d.threadKey])).toEqual([[cB, `repo:github:${repo}`]]);
+    // A repository no agent is linked to has nobody to tell.
+    await event(`vuln-none-${s}`, noneRepo);
+    expect(await db.workflowEvent.findUnique({ where: { dedupeKey: `vuln-none-${s}` } })).toBeNull();
+    await db.agentRepository.deleteMany({ where: { repository: repo } });
+  });
+
   it("writes nothing when no link matches, and is idempotent per dedupeKey", async () => {
     await recorder({
       dedupeKey: `none-${s}`,

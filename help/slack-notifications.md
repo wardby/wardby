@@ -52,10 +52,13 @@ the help article `slack-mention-dms`.
 `issue_picked_up`, `run_failed` and `run_blocked` (top-level runs only),
 `pr_opened`, `review_posted` (approve / changes requested / comment),
 `review_fix` (round started, or stopped at the cap), `fix_ready` (from Wardby 0.12.0: a fix was pushed and the pull request is ready for review again; it sets the thread's status to `fix ready`; see the help article `fix-ready`), `pr_closed` (merged or
-closed, with any Jira status move), and `packages_audited` (from Wardby 0.7.0,
+closed, with any Jira status move), `packages_audited` (from Wardby 0.7.0,
 top-level runs only: what its coding runs installed under package audit mode,
 described in the `package-audit-mode` help article; it doesn't change the
-thread's status). `events` on a link narrows which of these post; omitted
+thread's status), and, from Wardby 0.12.0, `vulnerability_found` and
+`vulnerability_fixed` (GitHub's Dependabot alerts on a repository a linked
+agent works on, in one thread per repository; see the help article
+`vulnerability-events`). `events` on a link narrows which of these post; omitted
 means all of them. `includeCost` appends the run's spend line.
 
 A pull request opened from a GitHub issue mention posts `pr_opened` and

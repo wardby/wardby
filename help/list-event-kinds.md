@@ -17,6 +17,7 @@ appliesTo: ">=0.12.0"
 
 Today's kinds: `issue_picked_up`, `run_failed`, `run_blocked`, `pr_opened`,
 `review_posted`, `review_fix`, [`fix_ready`](fix-ready.md), `pr_closed`, `packages_audited`,
+[`vulnerability_found` and `vulnerability_fixed`](vulnerability-events.md),
 `run_completed` and `comment_mention`. New kinds show up here as wardby adds
 them.
 

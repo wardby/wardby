@@ -6,6 +6,17 @@
  */
 import type { HookEventKind, RecordedPayload } from "../workflow-events.js";
 
+const ADVISORY = {
+  id: "GHSA-xxxx-xxxx-xxxx",
+  cveId: "CVE-2026-00000",
+  severity: "high",
+  ecosystem: "npm",
+  packageName: "example-package",
+  vulnerableVersions: "< 1.2.3",
+  patchedVersion: "1.2.3",
+} as const;
+const REPO = { repositoryLabel: "your-org/your-repo", repositoryUrl: "https://github.com/your-org/your-repo" };
+
 const PR = { prLabel: "your-org/your-repo#1", prUrl: "https://github.com/your-org/your-repo/pull/1" };
 
 export const SAMPLE_PAYLOADS: Record<HookEventKind, RecordedPayload> = {
@@ -40,6 +51,15 @@ export const SAMPLE_PAYLOADS: Record<HookEventKind, RecordedPayload> = {
     moreUnknown: 0,
     transitive: 0,
     advisories: 0,
+  },
+  vulnerability_found: { kind: "vulnerability_found", source: "Dependabot", ...REPO, advisories: [ADVISORY] },
+  vulnerability_fixed: {
+    kind: "vulnerability_fixed",
+    source: "Dependabot",
+    ...REPO,
+    advisories: [ADVISORY],
+    prLabel: "your-org/your-repo#1",
+    prUrl: "https://github.com/your-org/your-repo/pull/1",
   },
   run_completed: {
     kind: "run_completed",

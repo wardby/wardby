@@ -8,6 +8,8 @@ import { Prisma, type PrismaClient } from "#prisma";
 import { maybePruneHostEventDeliveries } from "./deliveries.js";
 import type { HostEventDb } from "../../core/host-events.js";
 import { routeHostEvent } from "../../core/host-events.js";
+import { catchUpVulnerabilities } from "../../core/vulnerability-events.js";
+import { normalizeGitHubRepository } from "../../coding/protocol.js";
 import type { SecretCipher } from "../../core/plans/publish.js";
 import { logger } from "../../core/logger.js";
 import type { Executor } from "../../providers/executor/types.js";
@@ -57,6 +59,36 @@ const INSTALLATION_EVENTS = new Set(["installation", "installation_repositories"
 
 function field(value: unknown, key: string): unknown {
   return value !== null && typeof value === "object" ? (value as Record<string, unknown>)[key] : undefined;
+}
+
+/**
+ * When to read a repository's open vulnerability alerts once (core/vulnerability-events.ts): an installation that
+ * accepted new permissions (the Dependabot alerts permission, typically) catches up on every linked repository of its
+ * account; repositories added to an installation catch up on themselves. Anything else: undefined.
+ */
+export function alertCatchUpScope(
+  eventName: string,
+  payload: unknown,
+): { owner: string } | { repositories: string[] } | undefined {
+  const action = field(payload, "action");
+  if (eventName === "installation" && action === "new_permissions_accepted") {
+    const login = field(field(field(payload, "installation"), "account"), "login");
+    return typeof login === "string" && login !== "" ? { owner: login } : undefined;
+  }
+  if (eventName === "installation_repositories" && action === "added") {
+    const added = field(payload, "repositories_added");
+    const repositories = (Array.isArray(added) ? added : []).flatMap((r) => {
+      const name = field(r, "full_name");
+      if (typeof name !== "string") return [];
+      try {
+        return [normalizeGitHubRepository(name)];
+      } catch {
+        return [];
+      }
+    });
+    return repositories.length > 0 ? { repositories } : undefined;
+  }
+  return undefined;
 }
 
 /**
@@ -160,6 +192,15 @@ export async function handleGitHubEventIngress(
             },
           }
         : {}),
+    };
+  }
+  const catchUp = alertCatchUpScope(eventName, payload);
+  if (catchUp) {
+    // Idempotent (the events' dedupe keys), so no delivery record: a redelivery just reads the alerts again.
+    return {
+      status: 202,
+      body: { catchUp: true },
+      afterResponse: () => catchUpVulnerabilities(deps.db, deps.hosts.github, catchUp),
     };
   }
   const event = normalizeGitHubEvent(eventName, payload, app, (dropped) =>
