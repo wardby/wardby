@@ -12,7 +12,7 @@ wardby exposes no new inbound endpoint for it.
 
 ### Events
 
-Eight kinds of lifecycle event can post to a linked channel:
+Nine kinds of lifecycle event can post to a linked channel:
 
 | Kind               | Posts when                                                                                                                                     | Content                                                                                                                                                  |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -22,6 +22,7 @@ Eight kinds of lifecycle event can post to a linked channel:
 | `pr_opened`        | A coding run opens a pull request                                                                                                              | Repository#number and link, the issue it is for, any Jira status move                                                                                    |
 | `review_posted`    | wardby's own review check posts a verdict                                                                                                      | `APPROVE` / `CHANGES_REQUESTED` / `COMMENT`, the reviewer agent, the PR link                                                                             |
 | `review_fix`       | An automatic [fix round](../help/review-fix-rounds.md) starts or hits the cap                                                                  | Round number of the cap, started or capped                                                                                                               |
+| `fix_ready`        | A fix round or a follow-up from a comment succeeds and pushed changes to its pull request                                                      | The agent, the PR link, and what it answers: the review (with the round number) or a comment                                                             |
 | `pr_closed`        | A pull request is merged or closed                                                                                                             | Merged or closed, any Jira status move                                                                                                                   |
 | `packages_audited` | A top-level run ends (any status) and its coding children installed anything under [package audit mode](coding-packages.md#package-audit-mode) | The mode, up to ten package names to approve, any names of unknown relation listed apart, and counts of their dependencies and of advisories served past |
 
@@ -43,7 +44,7 @@ issue mention, the same as for a Jira issue: GitHub issues record the pull
 requests opened for them. The thread is the issue's, one per GitHub issue
 (`issue:github:owner/repo#N`) however many pull requests it has, not one per
 pull request. Once a pull request is recorded for the issue, its
-`review_posted` and `review_fix` events reply in that thread too. The run
+`review_posted`, `review_fix` and `fix_ready` events reply in that thread too. The run
 events (`run_failed`, `run_blocked`, `packages_audited`) of a run a GitHub
 issue mention started are not tied to the issue and post in a thread of
 their own.
@@ -60,18 +61,19 @@ posts a parent message naming the issue or pull request; every later event
 for the same card is a reply in that thread, and the parent is kept updated
 with a short status line. The statuses are:
 
-| Status                 | Set by                                                           |
-| ---------------------- | ---------------------------------------------------------------- |
-| `picked up`            | `issue_picked_up` on a new thread, or after `merged ✅`/`closed` |
-| `PR open`              | `pr_opened`                                                      |
-| `changes requested`    | a `CHANGES_REQUESTED` review                                     |
-| `approved`             | an `APPROVE` review                                              |
-| `fixing`               | a fix round starting (the round number is in the thread reply)   |
-| `fix rounds exhausted` | fix rounds reaching the cap with changes still requested         |
-| `merged ✅`            | the pull request merged                                          |
-| `closed`               | the pull request closed without merging                          |
-| `blocked ⛔`           | `run_blocked`                                                    |
-| `failed ❌`            | `run_failed`                                                     |
+| Status                 | Set by                                                             |
+| ---------------------- | ------------------------------------------------------------------ |
+| `picked up`            | `issue_picked_up` on a new thread, or after `merged ✅`/`closed`   |
+| `PR open`              | `pr_opened`                                                        |
+| `changes requested`    | a `CHANGES_REQUESTED` review                                       |
+| `approved`             | an `APPROVE` review                                                |
+| `fixing`               | a fix round starting (the round number is in the thread reply)     |
+| `fix rounds exhausted` | fix rounds reaching the cap with changes still requested           |
+| `fix ready`            | `fix_ready`: a fix was pushed and the PR is ready for review again |
+| `merged ✅`            | the pull request merged                                            |
+| `closed`               | the pull request closed without merging                            |
+| `blocked ⛔`           | `run_blocked`                                                      |
+| `failed ❌`            | `run_failed`                                                       |
 
 A `COMMENT` review and `packages_audited` leave the status as it was. `merged ✅` and `closed` stick:
 a late review, fix round, failure, or repeated close does not change them.

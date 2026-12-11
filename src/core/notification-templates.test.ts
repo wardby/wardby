@@ -54,6 +54,7 @@ describe("nextStatus", () => {
       },
       "approved",
     ],
+    [{ kind: "fix_ready", agentName: "f", ...pr, answers: "review", round: 1, maxRounds: 2 }, "fix ready"],
     [{ kind: "pr_closed", ...pr, merged: true, movedTo: "Done" }, "merged ✅"],
   ];
   it("walks the happy path", () => {
@@ -97,6 +98,7 @@ describe("nextStatus", () => {
     const late: WorkflowPayload[] = [
       { kind: "review_posted", agentName: "r", verdict: "APPROVE", ...pr, ciPending: false },
       { kind: "review_fix", prLabel: "x", round: 1, maxRounds: 2, state: "started" },
+      { kind: "fix_ready", agentName: "f", ...pr, answers: "comment", round: null, maxRounds: null },
       { kind: "pr_closed", ...pr, merged: false, movedTo: null },
       { kind: "run_failed", agentName: "a", status: "failed", reason: null },
     ];
@@ -111,6 +113,9 @@ describe("senderName", () => {
     expect(
       senderName({ kind: "review_posted", agentName: "reviewer", verdict: "COMMENT", ...pr, ciPending: false }),
     ).toBe("reviewer");
+    expect(
+      senderName({ kind: "fix_ready", agentName: "fixer", ...pr, answers: "review", round: 1, maxRounds: 2 }),
+    ).toBe("fixer");
     expect(senderName({ kind: "pr_opened", ...pr, movedTo: null })).toBe("wardby");
     expect(senderName({ kind: "pr_closed", ...pr, merged: true, movedTo: null })).toBe("wardby");
     expect(senderName({ kind: "review_fix", prLabel: "x", round: 1, maxRounds: 2, state: "started" })).toBe("wardby");
@@ -132,6 +137,22 @@ describe("renderParent", () => {
 
 describe("renderEvent", () => {
   it.each<[WorkflowPayload, string]>([
+    [
+      { kind: "fix_ready", agentName: "fixer", ...pr, answers: "review", round: 1, maxRounds: 2 },
+      "🛠️ *fixer* pushed fix round 1 of 2 to <https://github.com/acme/api/pull/12|acme/api#12> — ready for review",
+    ],
+    [
+      {
+        kind: "fix_ready",
+        agentName: "<!here>",
+        prLabel: "acme/api#12",
+        prUrl: null,
+        answers: "comment",
+        round: null,
+        maxRounds: null,
+      },
+      "🛠️ *&lt;!here&gt;* pushed a fix for a comment to acme/api#12 — ready for review",
+    ],
     [
       { kind: "issue_picked_up", agentName: "lead", trigger: "assigned to wardby" },
       "🟢 Picked up by *lead* (assigned to wardby)",

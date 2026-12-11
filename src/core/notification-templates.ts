@@ -14,6 +14,7 @@ export type ThreadStatus =
   | "changes requested"
   | "fixing"
   | "fix rounds exhausted"
+  | "fix ready"
   | "approved"
   | "merged ✅"
   | "closed"
@@ -48,6 +49,8 @@ export function nextStatus(prev: ThreadStatus | null, p: RecordedPayload): Threa
       return prev ?? "PR open";
     case "review_fix":
       return p.state === "started" ? "fixing" : "fix rounds exhausted";
+    case "fix_ready":
+      return "fix ready";
     case "pr_closed":
       return p.merged ? "merged ✅" : "closed";
     case "run_blocked":
@@ -107,6 +110,16 @@ export function renderEvent(p: RecordedPayload, spend: string | null): { text: s
           ? `🔁 Fix round ${p.round} of ${p.maxRounds} started on ${escapeMrkdwn(p.prLabel)}`
           : `🛑 Still changes requested after ${p.maxRounds} fix rounds on ${escapeMrkdwn(p.prLabel)} — needs a person`;
       break;
+    case "fix_ready": {
+      const what =
+        p.answers === "review"
+          ? p.round !== null && p.maxRounds !== null
+            ? `fix round ${p.round} of ${p.maxRounds}`
+            : "a fix round"
+          : "a fix for a comment";
+      line = `🛠️ *${escapeMrkdwn(p.agentName)}* pushed ${what} to ${link(p.prUrl, p.prLabel)} — ready for review`;
+      break;
+    }
     case "pr_closed":
       line = p.merged
         ? `🎉 ${link(p.prUrl, p.prLabel)} merged${p.movedTo ? ` — moved to ${escapeMrkdwn(p.movedTo)}` : ""}`
@@ -156,6 +169,7 @@ export function senderName(p: RecordedPayload): string {
     case "review_posted":
     case "packages_audited":
     case "run_completed":
+    case "fix_ready":
       return p.agentName;
     default:
       return "wardby";

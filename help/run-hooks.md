@@ -30,7 +30,8 @@ The tool decides where it goes: Slack, email, a ticket, a webhook.
   (for example `["failed", "budget_exhausted"]`); `runs: "all"` adds child
   runs a lead delegated to (default `"top_level"`).
 - The Slack events too: `run_failed`, `run_blocked`, `issue_picked_up`,
-  `pr_opened`, `review_posted`, `review_fix`, `pr_closed`, `packages_audited`.
+  `pr_opened`, `review_posted`, `review_fix`, `fix_ready` (from Wardby 0.12.0; see the help article `fix-ready`),
+  `pr_closed`, `packages_audited`.
   `run_blocked` follows the same rule as the ⛔ status comment:
   [When a refusal blocks the run](errors/package-refusals.md#when-a-refusal-blocks-the-run).
 

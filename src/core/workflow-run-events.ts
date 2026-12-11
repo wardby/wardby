@@ -2,8 +2,8 @@
  * Workflow notifications a run's finalizer emits: run_failed for a top-level
  * run that did not succeed, run_blocked for package refusals without changes
  * (children are summarized by their parent), packages_audited when its coding
- * children installed anything under package audit mode, and
- * review_posted when the run published a verdict on its own check. Also writes
+ * children installed anything under package audit mode, fix_ready when a
+ * run answering a pull request pushed its fix there, and review_posted when the run published a verdict on its own check. Also writes
  * the run's `run.finished` log line. Called only by the finalizer that made the
  * run terminal. Never throws.
  */
@@ -13,11 +13,19 @@ import { pullRequestWebUrl } from "../coding/code-host.js";
 import { packageAuditDigest } from "../coding/registry/audit-mode.js";
 import { logRunFinished } from "../observability/run-finished.js";
 import { planChainHook } from "./plans/chain-hook.js";
-import { blockingRefusals, collectPackageAudit, collectRunOutcome, isBlockedByRefusals } from "./host-status.js";
+import {
+  blockingRefusals,
+  collectPackageAudit,
+  collectRunOutcome,
+  isBlockedByRefusals,
+  type PullRequestOutcome,
+} from "./host-status.js";
 import { logger } from "./logger.js";
 import { dedupeKeys, emitWorkflowEvent, RUN_END_STATUSES, shortReason, type RunEndStatus } from "./workflow-events.js";
 import { liveAgentWhere } from "./live-agent.js";
 import { anySubscriptionFor } from "./event-subscriptions/match.js";
+import { reviewFixRoundOf } from "./review-fix-task.js";
+import { sameRepository } from "./run-pull-request.js";
 
 const log = logger.child({ module: "workflow-run-events" });
 const FAILED = new Set(["failed", "budget_exhausted", "cancelled", "lost", "refused"]);
@@ -27,6 +35,7 @@ export type RunEventsDb = Pick<
   PrismaClient,
   | "agent"
   | "runHostCheck"
+  | "runHostStatus"
   | "run"
   | "runBudgetEvent"
   | "registryFetch"
@@ -138,6 +147,49 @@ export async function emitRunCompletedEvent(db: RunCompletedDb, runId: string): 
   }
 }
 
+/**
+ * fix_ready: a succeeded run that answers a pull request (its status row is on that pull request: an automatic fix
+ * round, or a follow-up from a comment mentioning the App) pushed changes to that same pull request. A run that
+ * pushed nothing there fires nothing; one that did not succeed is run_failed's. Template inputs only: the task, the
+ * review it answers and the run's output never reach the payload.
+ */
+async function emitFixReady(
+  db: Pick<RunEventsDb, "run" | "runHostStatus">,
+  run: { id: string; agentId: string },
+  agentName: string,
+  pullRequests: readonly PullRequestOutcome[],
+): Promise<void> {
+  const status = await db.runHostStatus.findUnique({
+    where: { runId: run.id },
+    select: { provider: true, repository: true, number: true },
+  });
+  if (!status) return;
+  const pr = pullRequests.find(
+    (p) =>
+      p.outcome === "pull_request_updated" &&
+      p.pullRequestNumber === status.number &&
+      sameRepository(p.repository, status.repository),
+  );
+  if (!pr) return;
+  const task = (await db.run.findUnique({ where: { id: run.id }, select: { taskOverride: true } }))?.taskOverride;
+  const fixRound = reviewFixRoundOf(task ?? null, status.repository, status.number);
+  await emitWorkflowEvent({
+    dedupeKey: dedupeKeys.fixReady(run.id),
+    runId: run.id,
+    agentId: run.agentId,
+    pullRequest: { codeProvider: status.provider, repository: status.repository, number: status.number },
+    payload: {
+      kind: "fix_ready",
+      agentName,
+      prLabel: `${status.repository}#${status.number}`,
+      prUrl: pr.pullRequestUrl ?? pullRequestWebUrl(status.provider, status.repository, status.number),
+      answers: fixRound ? "review" : "comment",
+      round: fixRound?.round ?? null,
+      maxRounds: fixRound?.maxRounds ?? null,
+    },
+  });
+}
+
 /** Emits top-level run outcomes and published review verdicts. Never throws. */
 export async function emitRunFinishedEvents(
   db: RunEventsDb,
@@ -176,6 +228,7 @@ export async function emitRunFinishedEvents(
             },
           });
         }
+        if (outcome) await emitFixReady(db, run, agentName, outcome.pullRequests);
       } catch {
         // A reporting read failure must not prevent other workflow events.
       }

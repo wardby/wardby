@@ -21,6 +21,14 @@ export const SAMPLE_PAYLOADS: Record<HookEventKind, RecordedPayload> = {
     ciPending: false,
   },
   review_fix: { kind: "review_fix", prLabel: PR.prLabel, round: 1, maxRounds: 2, state: "started" },
+  fix_ready: {
+    kind: "fix_ready",
+    agentName: "example-agent",
+    ...PR,
+    answers: "review",
+    round: 1,
+    maxRounds: 2,
+  },
   pr_closed: { kind: "pr_closed", ...PR, merged: true, movedTo: null },
   packages_audited: {
     kind: "packages_audited",

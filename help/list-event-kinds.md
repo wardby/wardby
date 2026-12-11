@@ -16,7 +16,7 @@ appliesTo: ">=0.12.0"
 - `targets`: where its messages can go (`dm`, `channel`).
 
 Today's kinds: `issue_picked_up`, `run_failed`, `run_blocked`, `pr_opened`,
-`review_posted`, `review_fix`, `pr_closed`, `packages_audited`,
+`review_posted`, `review_fix`, [`fix_ready`](fix-ready.md), `pr_closed`, `packages_audited`,
 `run_completed` and `comment_mention`. New kinds show up here as wardby adds
 them.
 

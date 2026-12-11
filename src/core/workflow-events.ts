@@ -9,6 +9,7 @@ export const WORKFLOW_EVENT_KINDS = [
   "pr_opened",
   "review_posted",
   "review_fix",
+  "fix_ready",
   "pr_closed",
   "packages_audited",
 ] as const;
@@ -66,6 +67,17 @@ export type WorkflowPayload =
       ciPending: boolean;
     }
   | { kind: "review_fix"; prLabel: string; round: number; maxRounds: number; state: "started" | "capped" }
+  | {
+      kind: "fix_ready";
+      agentName: string;
+      prLabel: string;
+      prUrl: string | null;
+      /** What the pushed changes answer: the wardby review (an automatic fix round) or a comment mentioning the App. */
+      answers: "review" | "comment";
+      /** The automatic fix round's number and cap; null when the changes answer a comment. */
+      round: number | null;
+      maxRounds: number | null;
+    }
   | { kind: "pr_closed"; prLabel: string; prUrl: string; merged: boolean; movedTo: string | null }
   | ({ kind: "packages_audited"; agentName: string; mode: PackageAuditMode } & PackageAuditDigest);
 
@@ -85,6 +97,7 @@ export const dedupeKeys = {
   reviewPosted: (runId: string) => `review_posted:${runId}`,
   reviewFix: (repository: string, n: number, round: number, state: "started" | "capped") =>
     `review_fix:${repository}#${n}:${round}:${state}`,
+  fixReady: (runId: string) => `fix_ready:${runId}`,
   prClosed: (codeProvider: string, repository: string, n: number) => `pr_closed:${codeProvider}:${repository}#${n}`,
   packagesAudited: (runId: string) => `packages_audited:${runId}`,
   runCompleted: (runId: string) => `run_completed:${runId}`,

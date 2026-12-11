@@ -51,18 +51,18 @@ the help article `slack-mention-dms`.
 
 `issue_picked_up`, `run_failed` and `run_blocked` (top-level runs only),
 `pr_opened`, `review_posted` (approve / changes requested / comment),
-`review_fix` (round started, or stopped at the cap), `pr_closed` (merged or
+`review_fix` (round started, or stopped at the cap), `fix_ready` (from Wardby 0.12.0: a fix was pushed and the pull request is ready for review again; it sets the thread's status to `fix ready`; see the help article `fix-ready`), `pr_closed` (merged or
 closed, with any Jira status move), and `packages_audited` (from Wardby 0.7.0,
 top-level runs only: what its coding runs installed under package audit mode,
 described in the `package-audit-mode` help article; it doesn't change the
 thread's status). `events` on a link narrows which of these post; omitted
-means all eight. `includeCost` appends the run's spend line.
+means all of them. `includeCost` appends the run's spend line.
 
 A pull request opened from a GitHub issue mention posts `pr_opened` and
 `pr_closed` too, the same as one opened for a Jira issue. Its thread is the
 issue's, one per GitHub issue, not one per pull request; once the pull request
-is recorded for the issue, its `review_posted` and `review_fix` events reply
-there as well. The run events of a run a GitHub issue mention started keep a
+is recorded for the issue, its `review_posted`, `review_fix` and `fix_ready`
+events reply there as well. The run events of a run a GitHub issue mention started keep a
 thread of their own.
 
 A `run_blocked` event uses the same ⛔ package registry wording and fixes as

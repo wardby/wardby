@@ -38,6 +38,7 @@ Hooks deliver whether or not Slack is configured.
 | `pr_opened`        | A pull request was opened                                                                       |
 | `review_posted`    | A review verdict was posted                                                                     |
 | `review_fix`       | A review fix round started, or stopped at the round cap                                         |
+| `fix_ready`        | A fix round or a follow-up from a comment pushed its changes to the pull request                |
 | `pr_closed`        | A pull request was merged or closed                                                             |
 | `packages_audited` | What a run's coding runs installed under package audit mode                                     |
 

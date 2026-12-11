@@ -48,6 +48,7 @@ team's) notification settings.
 | `pr_opened`        | An agent opened a pull request                                                                  |              |
 | `review_posted`    | A review agent posted its verdict                                                               | `verdicts`   |
 | `review_fix`       | A fix round started, or the fix rounds ran out and a person is needed                           |              |
+| `fix_ready`        | A fix was pushed to a pull request, which is ready for review again                             |              |
 | `pr_closed`        | A pull request an agent opened was merged or closed                                             |              |
 | `packages_audited` | A run installed packages under package audit mode                                               |              |
 | `run_completed`    | Any run ended, including runs other runs started                                                | `statuses`   |

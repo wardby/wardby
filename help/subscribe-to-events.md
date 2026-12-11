@@ -65,6 +65,9 @@ Watching a router also covers every agent it starts.
 
 You get one message per event, however many of your subscriptions match.
 
+For "a fix is ready for me to look at", subscribe to
+[`fix_ready`](fix-ready.md).
+
 See also [List your subscriptions](list-subscriptions.md),
 [Unsubscribe or mute](unsubscribe-from-events.md), and the full guide,
 [Subscribe to events](../docs/event-subscriptions.md).

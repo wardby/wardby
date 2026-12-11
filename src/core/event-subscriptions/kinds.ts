@@ -42,6 +42,8 @@ const DESCRIPTIONS: Record<HookEventKind, string> = {
   pr_opened: "An agent opened a pull request.",
   review_posted: "A review agent posted its verdict on a pull request: approve, changes requested, or a comment.",
   review_fix: "A fix round started on a pull request, or the fix rounds ran out and a person is needed.",
+  fix_ready:
+    "A fix round or a follow-up from a comment pushed its changes to a pull request, which is ready for review again.",
   pr_closed: "A pull request an agent opened was merged or closed.",
   packages_audited: "A run installed packages under package audit mode.",
   run_completed: "Any run ended, however it ended, including runs other runs started.",

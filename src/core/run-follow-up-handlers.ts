@@ -52,6 +52,7 @@ export interface RunFollowUpHandlerDeps {
     | "planSet"
     | "codingRun"
     | "runHostCheck"
+    | "runHostStatus"
     | "runBudgetEvent"
     | "registryFetch"
     | "registryAuditRecord"
