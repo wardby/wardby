@@ -123,8 +123,13 @@ optional, and are set together or not at all:
 
 Store `WARDBY_SLACK_BOT_TOKEN` in your secrets backend the same way you store
 other provider credentials (`GITHUB_APP_PRIVATE_KEY`, `WARDBY_JIRA_API_TOKEN`)
-— never in a committed file. On the GKE reference deployment, see
-[Getting started on GKE](getting-started-gke.md). Restart wardby after setting
+— never in a committed file, and `WARDBY_SLACK_CLIENT_SECRET` the same way.
+On the GKE reference deployment, see
+[Getting started on GKE](getting-started-gke.md), which seeds all three from
+`.env.local`; the AWS module creates matching secrets (see
+[`deploy/aws/README.md`](../deploy/aws/README.md#optional-secrets)). With the
+Helm chart, put them in the `wardby-slack-env` Secret, which the control plane
+loads if it exists. Restart wardby after setting
 it. The startup log line `chat notifications acting as` names the Slack team
 and bot user id wardby authenticated as. If that check fails instead, wardby
 only logs an error and still starts: it does not fail to boot, and delivery

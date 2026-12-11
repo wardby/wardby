@@ -731,7 +731,7 @@ echo "==> 5/${TOTAL_STEPS} seed Secret Manager"
 # then .env.local, then -- for the two auth keys only -- a new random key. Values
 # go over stdin and are never printed. Stops before writing anything if a value
 # has no source.
-# Optional groups (Jira, Slack, Gemini) are seeded all or none; the ones fully set are
+# Optional groups (Jira, Slack, Slack sign-in, Gemini) are seeded all or none; the ones fully set are
 # listed in SEED_GROUPS_FILE for step 7.
 SEED_GROUPS_FILE="$(mktemp)"
 node deploy/gke/seed-secrets.mjs --project "$PROJECT_ID" --prefix "$SECRET_PREFIX" \
@@ -740,6 +740,8 @@ JIRA_ENABLED=0
 grep -qx jira "$SEED_GROUPS_FILE" && JIRA_ENABLED=1
 SLACK_ENABLED=0
 grep -qx slack "$SEED_GROUPS_FILE" && SLACK_ENABLED=1
+SLACK_SIGNIN_ENABLED=0
+grep -qx slack-signin "$SEED_GROUPS_FILE" && SLACK_SIGNIN_ENABLED=1
 LIVE_REDIS_ENABLED=0
 grep -qx live-redis "$SEED_GROUPS_FILE" && LIVE_REDIS_ENABLED=1
 GEMINI_ENABLED=0
@@ -798,9 +800,17 @@ else
   kubectl -n "$NAMESPACE" delete externalsecret wardby-jira-env --ignore-not-found >/dev/null
 fi
 # Slack notifications are optional the same way (wardby-slack-env, optional: true).
+# With the Sign in with Slack client too (seed-secrets.mjs allows it only with the
+# bot token), the same Secret also carries the client id and secret.
 if ((SLACK_ENABLED)); then
-  echo "    Slack is configured; syncing wardby-slack-env"
-  if ! render_secrets external-secrets-slack.yaml | kubectl apply -f - >/dev/null; then
+  SLACK_SECRETS_FILE=external-secrets-slack.yaml
+  if ((SLACK_SIGNIN_ENABLED)); then
+    SLACK_SECRETS_FILE=external-secrets-slack-signin.yaml
+    echo "    Slack and Sign in with Slack are configured; syncing wardby-slack-env"
+  else
+    echo "    Slack is configured; syncing wardby-slack-env"
+  fi
+  if ! render_secrets "$SLACK_SECRETS_FILE" | kubectl apply -f - >/dev/null; then
     echo "up.sh: applying the Slack ExternalSecret failed; running pods are unaffected." >&2
     exit 1
   fi
