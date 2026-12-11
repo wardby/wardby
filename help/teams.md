@@ -19,6 +19,9 @@ tags:
     create for team,
     skill,
     public,
+    transfer_resource,
+    move secret to team,
+    move mcp server to team,
   ]
 appliesTo: ">=0.10.2"
 ---
@@ -72,6 +75,22 @@ link). Moving an agent to a team with `make_owner` keeps its repository links
 working. `make_owner` takes the team's `principalId` (shown by `create_team` and
 `list_teams`) as `ownerId`, not the team id, so to move an agent to a team, read
 that id and pass it. See `errors/repo-access` if a check fails.
+
+## Move resources to a team
+
+`make_owner` removes the secret, datastore, MCP server and skill bindings the new owner does not own. To keep them,
+move the resources first, then the agents:
+
+1. `transfer_resource { kind, id, ownerId }` for each secret, datastore, MCP server and skill the agents use. `kind` is
+   `secret`, `datastore`, `mcp_server` or `skill`; `ownerId` is the team's `principalId`. It needs `agents:admin`, and
+   you must own the resource and belong to the team.
+2. `make_owner` for each agent. Nothing is removed.
+
+Bindings on the old owner's agents stay until step 2; bindings on any other owner's agents are removed and listed under
+`bindingsRemoved`. Grants are kept. A transfer is refused (409) and changes nothing when the new owner already has
+one of that kind with the same name, when a secret is org-wide, used by a host provider, or named by an MCP server you
+keep, or when an MCP server names secrets the new owner lacks (pass `includeSecrets: true` to move the private ones).
+Tools, budget groups and webhooks are not moved this way; a document moves with `kind: "document"` (above). See `org-secrets` for org-wide secrets.
 
 ## Give a team roles
 

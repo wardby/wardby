@@ -19,3 +19,9 @@ describe("org secrets help article", () => {
     expect(top3(query)).toContain("org-secrets");
   });
 });
+
+describe("teams help article", () => {
+  it.each(["transfer_resource secret", "move secret to team", "move mcp server to team"])("finds it for %s", (query) => {
+    expect(top3(query)).toContain("teams");
+  });
+});

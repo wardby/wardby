@@ -104,6 +104,37 @@ id: read the team's `principalId` from `create_team` or `list_teams` and pass it
 as `ownerId`. See
 [code-review-agents.md](code-review-agents.md#who-may-give-an-agent-a-repository).
 
+### Moving resources to a team
+
+`make_owner` moves an agent to a team but removes every secret, datastore, MCP server and skill binding that the
+new owner does not own. To keep them, move the resources first with `transfer_resource`, then the agents.
+`transfer_resource { kind, id, ownerId }` takes `kind` of `secret`, `datastore`, `mcp_server` or `skill`, and the
+team's `principalId` as `ownerId`. For these kinds it needs `agents:admin`, and the caller must own the resource and
+belong to the team (a wardby owner may also pick any existing principal as the new owner).
+
+1. Move each secret, datastore, MCP server and skill the agents use: `transfer_resource`.
+2. Move each agent: `make_owner`. Its bindings now belong to its owner, so none are removed.
+
+Bindings on the old owner's agents are kept until step 2. An agent that has not been moved yet cannot use a
+resource that already belongs to the team: runs ignore a binding whose resource owner is not the agent's owner.
+Bindings on agents of any other owner are removed and listed under `bindingsRemoved`. Grants on the resource are kept;
+a grant to the new owner itself is dropped as redundant.
+
+A transfer is refused (409) and changes nothing when:
+
+- the new owner already has a resource of that kind with the same name. Delete or transfer the other one first;
+  nothing is renamed or overwritten;
+- the secret is org-wide (make it private first with `set_secret_org_wide`), is used by a host provider, or is named
+  by an MCP server its owner keeps. Move the server with `includeSecrets: true` instead;
+- an MCP server names secrets the new owner does not have. Create them for the new owner, or pass
+  `includeSecrets: true` to move the private ones it names that the new owner lacks.
+
+A secret's value is never read or returned by the transfer. A one-time browser link still open for a moved
+secret is cancelled; `create_secret` mints a new one.
+
+A document moves with `kind: "document"` (see above). Tools and budget groups are not moved this way: share them with
+a `use` grant, or create them for the team with `ownerId`. Webhooks stay tied to their creator.
+
 ## Roles carried by a team
 
 A team can carry any Wardby role. Every member holds the team's roles in
