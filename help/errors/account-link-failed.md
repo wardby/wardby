@@ -20,7 +20,8 @@ If it keeps happening, an operator should check:
 - The app's **OAuth & Permissions** page lists the redirect URL
   `https://<your wardby address>/web/account/slack/callback`, with the origin
   of `MCP_CANONICAL_URI`.
-- The app has the `openid` and `profile` user scopes.
+- The app has no user token scopes. wardby asks for `openid` and `profile`
+  itself when a person connects; listing them on the app stops it installing.
 - `WARDBY_SLACK_BOT_TOKEN` still works: wardby checks the person's workspace
   against the bot's.
 

@@ -272,6 +272,7 @@ describe("Slack notification help", () => {
       "link_notification_channel",
       "test_notification_channel",
       "slack thread",
+      "Invalid permissions requested",
     ]) {
       const results = searchHelp(catalog, query);
       expect(
