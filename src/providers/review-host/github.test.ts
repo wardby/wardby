@@ -4,6 +4,7 @@ import { RELATED_SECTION_END, RELATED_SECTION_START, type GitHubAppClient } from
 import { GitHubReviewHost, MAX_REVIEW_DESCRIPTION_PROPOSAL_BYTES } from "./github.js";
 import { APP_ID, BY_APP, fakeGitHub, json, OLD_SHA, PATCH, PR, REPO, SHA } from "./github.test-support.js";
 import { reviewMarker } from "./review-format.js";
+import { dependabotAlert } from "./github-alerts.test-support.js";
 import { GITHUB_END, GITHUB_START } from "../../core/work/block-render.js";
 import { descriptionAppliedComment, descriptionFallbackComment } from "../vcs/pr-description.js";
 
@@ -1731,5 +1732,49 @@ describe("GitHubReviewHost.replaceIssueSection", () => {
     ).resolves.toBe("updated");
     const written = (calls.find((c) => c.method === "PATCH")?.body as { body: string }).body;
     expect(written).toBe(section("a &lt;!-- wardby:run_9 --> b"));
+  });
+});
+
+describe("GitHubReviewHost vulnerability alerts", () => {
+  it("lists alerts with the Dependabot alerts permission alone, skipping malformed ones", async () => {
+    const { client, grants, calls } = fakeGitHub(({ method, path }) => {
+      if (method === "GET" && path.startsWith(`${BASE}/dependabot/alerts?`)) {
+        return json([dependabotAlert(), { number: 9 }]);
+      }
+      return undefined;
+    });
+    const alerts = await new GitHubReviewHost(client).vulnerabilityAlerts(REPO, "open");
+    expect(grants).toEqual([{ vulnerability_alerts: "read" }]);
+    expect(calls.map((c) => c.path).find((p) => p.includes("/dependabot/"))).toContain("state=open");
+    expect(alerts.map((a) => a.advisoryId)).toEqual(["GHSA-jf85-cpcp-j695"]);
+  });
+
+  it("refuses when alerts are off for the repository", async () => {
+    const { client } = fakeGitHub(({ path }) =>
+      path.includes("/dependabot/alerts") ? json({ message: "Dependabot alerts are disabled" }, 403) : undefined,
+    );
+    await expect(new GitHubReviewHost(client).vulnerabilityAlerts(REPO, "open")).rejects.toThrow();
+  });
+
+  it("picks the pull request merged into the default branch most recently at or before the fix", async () => {
+    const { client, calls } = fakeGitHub(({ method, path }) => {
+      if (method === "GET" && path === BASE) return json({ default_branch: "main" });
+      if (method === "GET" && path.startsWith(`${BASE}/pulls?`)) {
+        return json([
+          { number: 12, merged_at: "2026-12-06T00:05:00Z" }, // after the fix
+          { number: 11, merged_at: null }, // closed unmerged
+          { number: 10, merged_at: "2026-12-05T23:50:00Z" },
+          { number: 9, merged_at: "2026-12-05T20:00:00Z" },
+        ]);
+      }
+      return undefined;
+    });
+    const host = new GitHubReviewHost(client);
+    await expect(host.mergedPullRequestBefore(REPO, "2026-12-06T00:00:00.000Z")).resolves.toEqual({
+      number: 10,
+      url: `https://github.com/${REPO}/pull/10`,
+    });
+    expect(calls.find((c) => c.path.startsWith(`${BASE}/pulls?`))?.path).toContain("base=main");
+    await expect(host.mergedPullRequestBefore(REPO, "2026-01-01T00:00:00.000Z")).resolves.toBeNull();
   });
 });

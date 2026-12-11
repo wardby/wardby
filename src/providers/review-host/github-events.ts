@@ -5,6 +5,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { normalizeGitHubRepository } from "../../coding/protocol.js";
 import { withoutMarkdownCode } from "../../core/markdown-code.js";
+import { dependabotAlertChange } from "./github-alerts.js";
 import type { HostEvent } from "./types.js";
 
 const PR_ACTIONS = new Set(["opened", "synchronize", "reopened", "ready_for_review"]);
@@ -245,6 +246,12 @@ export function normalizeGitHubEvent(
         : {}),
       subject: { title, body },
     };
+  }
+
+  if (eventName === "dependabot_alert") {
+    // No author gate: GitHub raises these, and they only record ids and names (core/vulnerability-events.ts).
+    const found = dependabotAlertChange(p.action, p.alert);
+    return found ? { kind: "vulnerability_alert", provider: "github", repository, ...found } : null;
   }
 
   if (eventName === "issue_comment" || eventName === "pull_request_review_comment") {

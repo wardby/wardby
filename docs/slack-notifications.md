@@ -12,18 +12,21 @@ wardby exposes no new inbound endpoint for it.
 
 ### Events
 
-Eight kinds of lifecycle event can post to a linked channel:
+Eleven kinds of lifecycle event can post to a linked channel:
 
-| Kind               | Posts when                                                                                                                                     | Content                                                                                                                                                  |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `issue_picked_up`  | A Jira event starts a run on a linked issue                                                                                                    | Issue key, title, and link; agent name; trigger kind                                                                                                     |
-| `run_failed`       | A top-level run ends `failed`, `refused`, `budget_exhausted`, `cancelled`, or `lost`                                                           | Agent name, status, a short first-line reason (never the full error)                                                                                     |
-| `run_blocked`      | A top-level run succeeds without a pull request, but a coding child refused packages and made no changes or failed                             | ⛔ Blocked status, refused packages, and code-specific fixes                                                                                             |
-| `pr_opened`        | A coding run opens a pull request                                                                                                              | Repository#number and link, the issue it is for, any Jira status move                                                                                    |
-| `review_posted`    | wardby's own review check posts a verdict                                                                                                      | `APPROVE` / `CHANGES_REQUESTED` / `COMMENT`, the reviewer agent, the PR link                                                                             |
-| `review_fix`       | An automatic [fix round](../help/review-fix-rounds.md) starts or hits the cap                                                                  | Round number of the cap, started or capped                                                                                                               |
-| `pr_closed`        | A pull request is merged or closed                                                                                                             | Merged or closed, any Jira status move                                                                                                                   |
-| `packages_audited` | A top-level run ends (any status) and its coding children installed anything under [package audit mode](coding-packages.md#package-audit-mode) | The mode, up to ten package names to approve, any names of unknown relation listed apart, and counts of their dependencies and of advisories served past |
+| Kind                  | Posts when                                                                                                                                     | Content                                                                                                                                                  |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `issue_picked_up`     | A Jira event starts a run on a linked issue                                                                                                    | Issue key, title, and link; agent name; trigger kind                                                                                                     |
+| `run_failed`          | A top-level run ends `failed`, `refused`, `budget_exhausted`, `cancelled`, or `lost`                                                           | Agent name, status, a short first-line reason (never the full error)                                                                                     |
+| `run_blocked`         | A top-level run succeeds without a pull request, but a coding child refused packages and made no changes or failed                             | ⛔ Blocked status, refused packages, and code-specific fixes                                                                                             |
+| `pr_opened`           | A coding run opens a pull request                                                                                                              | Repository#number and link, the issue it is for, any Jira status move                                                                                    |
+| `review_posted`       | wardby's own review check posts a verdict                                                                                                      | `APPROVE` / `CHANGES_REQUESTED` / `COMMENT`, the reviewer agent, the PR link                                                                             |
+| `review_fix`          | An automatic [fix round](../help/review-fix-rounds.md) starts or hits the cap                                                                  | Round number of the cap, started or capped                                                                                                               |
+| `fix_ready`           | A fix round or a follow-up from a comment succeeds and pushed changes to its pull request                                                      | The agent, the PR link, and what it answers: the review (with the round number) or a comment                                                             |
+| `vulnerability_found` | GitHub's Dependabot opens an alert on a repository a linked agent works on ([details](event-subscriptions.md#vulnerability-events))            | The repository; per advisory its GHSA and CVE ids, severity, package, affected range and fixed version                                                   |
+| `vulnerability_fixed` | Dependabot marks alerts fixed                                                                                                                  | The same per advisory, and the pull request that most likely fixed them                                                                                  |
+| `pr_closed`           | A pull request is merged or closed                                                                                                             | Merged or closed, any Jira status move                                                                                                                   |
+| `packages_audited`    | A top-level run ends (any status) and its coding children installed anything under [package audit mode](coding-packages.md#package-audit-mode) | The mode, up to ten package names to approve, any names of unknown relation listed apart, and counts of their dependencies and of advisories served past |
 
 A successful run normally shows up as `pr_opened` or `review_posted`. A run
 blocked by package refusals instead emits `run_blocked`, once per run, using
@@ -43,13 +46,17 @@ issue mention, the same as for a Jira issue: GitHub issues record the pull
 requests opened for them. The thread is the issue's, one per GitHub issue
 (`issue:github:owner/repo#N`) however many pull requests it has, not one per
 pull request. Once a pull request is recorded for the issue, its
-`review_posted` and `review_fix` events reply in that thread too. The run
+`review_posted`, `review_fix` and `fix_ready` events reply in that thread too. The run
 events (`run_failed`, `run_blocked`, `packages_audited`) of a run a GitHub
 issue mention started are not tied to the issue and post in a thread of
 their own.
 
 A pull request linked to several issues posts `pr_opened` and `pr_closed`
 only to the first linked issue's thread.
+
+The vulnerability events belong to a repository, not to an agent or a run: they
+post through the channel links of every agent linked to that repository, in one
+thread per repository (`repo:github:owner/repo`).
 
 ### Threads
 
@@ -60,18 +67,21 @@ posts a parent message naming the issue or pull request; every later event
 for the same card is a reply in that thread, and the parent is kept updated
 with a short status line. The statuses are:
 
-| Status                 | Set by                                                           |
-| ---------------------- | ---------------------------------------------------------------- |
-| `picked up`            | `issue_picked_up` on a new thread, or after `merged ✅`/`closed` |
-| `PR open`              | `pr_opened`                                                      |
-| `changes requested`    | a `CHANGES_REQUESTED` review                                     |
-| `approved`             | an `APPROVE` review                                              |
-| `fixing`               | a fix round starting (the round number is in the thread reply)   |
-| `fix rounds exhausted` | fix rounds reaching the cap with changes still requested         |
-| `merged ✅`            | the pull request merged                                          |
-| `closed`               | the pull request closed without merging                          |
-| `blocked ⛔`           | `run_blocked`                                                    |
-| `failed ❌`            | `run_failed`                                                     |
+| Status                 | Set by                                                             |
+| ---------------------- | ------------------------------------------------------------------ |
+| `picked up`            | `issue_picked_up` on a new thread, or after `merged ✅`/`closed`   |
+| `PR open`              | `pr_opened`                                                        |
+| `changes requested`    | a `CHANGES_REQUESTED` review                                       |
+| `approved`             | an `APPROVE` review                                                |
+| `fixing`               | a fix round starting (the round number is in the thread reply)     |
+| `fix rounds exhausted` | fix rounds reaching the cap with changes still requested           |
+| `fix ready`            | `fix_ready`: a fix was pushed and the PR is ready for review again |
+| `vulnerable ⚠️`        | `vulnerability_found` (a repository thread)                        |
+| `vulnerability fixed`  | `vulnerability_fixed` (a repository thread)                        |
+| `merged ✅`            | the pull request merged                                            |
+| `closed`               | the pull request closed without merging                            |
+| `blocked ⛔`           | `run_blocked`                                                      |
+| `failed ❌`            | `run_failed`                                                       |
 
 A `COMMENT` review and `packages_audited` leave the status as it was. `merged ✅` and `closed` stick:
 a late review, fix round, failure, or repeated close does not change them.

@@ -53,7 +53,7 @@ import {
   type ChatProviderName,
   type ChatProviderRegistry,
 } from "../providers/chat/types.js";
-import { pullRequestWebUrl } from "../coding/code-host.js";
+import { pullRequestWebUrl, repositoryWebUrl } from "../coding/code-host.js";
 import { startInterval } from "./interval.js";
 import { tryAcquireLease } from "./lease.js";
 import { logger } from "./logger.js";
@@ -186,6 +186,8 @@ async function subjectOf(db: PrismaClient, d: { event: EventRow; threadKey: stri
     return { label: `${ev.repository}#${ev.prNumber}`, title: null, url };
   }
   if (ev.runId) return { label: `run ${ev.runId.slice(0, 8)}`, title: null, url: null };
+  if (ev.repository)
+    return { label: ev.repository, title: null, url: repositoryWebUrl(ev.codeProvider ?? "", ev.repository) };
   return { label: d.threadKey, title: null, url: null };
 }
 

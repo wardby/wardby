@@ -370,6 +370,16 @@ export interface CodeReviewHost {
     opts: { sinceSha?: string; maxPatchChars: number; agentMarker: string; patchCursor?: string },
   ): Promise<PullRequestView>;
   pullRequestHead(repository: string, prNumber: number): Promise<PullRequestHead>;
+  /**
+   * The repository's vulnerability alerts in one state, newest first (at most 100). Hosts without alerts omit it;
+   * throws when the host refuses (alerts turned off for the repository, or the permission not granted).
+   */
+  vulnerabilityAlerts?(repository: string, state: "open" | "fixed"): Promise<VulnerabilityAlert[]>;
+  /**
+   * The pull request most recently merged into the default branch at or before `at` (ISO 8601), among the latest
+   * closed ones; null when none. A best match for "the change that fixed an alert".
+   */
+  mergedPullRequestBefore?(repository: string, at: string): Promise<{ number: number; url: string | null } | null>;
   /** CI on one commit, excluding wardby's own checks. Never throws. Hosts that can't say leave it out. */
   readCi?(repository: string, headSha: string): Promise<CiView>;
   /** Head, labels, and (on an App-authored PR) the run marker. Hosts that can't say leave it out. */
@@ -489,6 +499,30 @@ export interface HostUserAuthorizer {
 export type HostUserAuthorizerRegistry = Partial<Record<ReviewHostProvider, HostUserAuthorizer>>;
 
 /**
+ * One known-vulnerability alert a code host raised on a repository's dependencies (GitHub: a Dependabot alert).
+ * Ids, names, versions and times only: never the advisory's summary or description.
+ */
+export interface VulnerabilityAlert {
+  /** The host's alert number in the repository. */
+  number: number;
+  /** The advisory id (GHSA-…), which every source shares. */
+  advisoryId: string;
+  cveId: string | null;
+  severity: "low" | "medium" | "high" | "critical";
+  /** The package ecosystem as the host names it (npm, pip, maven, …). */
+  ecosystem: string;
+  packageName: string;
+  /** The affected range, as the host writes it ("< 4.17.21"). */
+  vulnerableVersions: string | null;
+  /** The first version that is not affected, when there is one. */
+  patchedVersion: string | null;
+  state: "open" | "fixed" | "dismissed";
+  /** When the alert last became open: created, or reopened / reintroduced (ISO 8601). */
+  openedAt: string;
+  fixedAt: string | null;
+}
+
+/**
  * Host-neutral shape a webhook adapter (github-events.ts) normalises its
  * provider payload into, for src/core/host-events.ts to route.
  */
@@ -564,4 +598,12 @@ export type HostEvent =
       subject?: { title: string; body: string };
       /** The run that opened this PR, when its description carries a valid run marker. */
       priorRunId?: string;
+    }
+  | {
+      /** The host found a known vulnerability in the repository's dependencies, or saw it fixed. */
+      kind: "vulnerability_alert";
+      provider: ReviewHostProvider;
+      repository: string;
+      change: "found" | "fixed";
+      alert: VulnerabilityAlert;
     };

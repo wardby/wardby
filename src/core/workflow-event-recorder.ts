@@ -19,7 +19,7 @@
  */
 import { Prisma, type PrismaClient } from "#prisma";
 import { projectOf } from "../providers/issue-tracker/types.js";
-import { matchSubscriptions, type MatchDb } from "./event-subscriptions/match.js";
+import { matchSubscriptions, repositoryAgentIds, type MatchDb } from "./event-subscriptions/match.js";
 import { hookWants } from "./run-hooks/match.js";
 import { threadKeys, type WorkflowEventInput, type WorkflowEventSink } from "./workflow-events.js";
 
@@ -47,11 +47,12 @@ async function matchChannels(
   input: WorkflowEventInput,
   item: { provider: string; key: string } | null,
   enabledProviders: readonly string[],
+  agentIds: readonly string[],
 ): Promise<ChannelRow[]> {
   if (enabledProviders.length === 0 || input.payload.kind === "run_completed") return [];
   const or: Prisma.NotificationChannelWhereInput[] = [];
   if (item) or.push({ issueProvider: item.provider, projectKey: projectOf(item.key) });
-  if (input.agentId) or.push({ agentId: input.agentId });
+  if (agentIds.length > 0) or.push({ agentId: { in: [...agentIds] } });
   if (or.length === 0) return [];
   const links = await db.notificationChannel.findMany({
     where: { provider: { in: [...enabledProviders] }, OR: or },
@@ -73,11 +74,11 @@ async function matchChannels(
   return [...byChannel.values()];
 }
 
-/** The enabled run hooks on the event's agent that take it. */
-async function matchHooks(db: RecorderDb, input: WorkflowEventInput): Promise<string[]> {
-  if (!input.agentId) return [];
+/** The enabled run hooks on the event's agents (its agent, or a repository event's linked agents) that take it. */
+async function matchHooks(db: RecorderDb, input: WorkflowEventInput, agentIds: readonly string[]): Promise<string[]> {
+  if (agentIds.length === 0) return [];
   const hooks = await db.runHook.findMany({
-    where: { agentId: input.agentId, enabled: true },
+    where: { agentId: { in: [...agentIds] }, enabled: true },
     select: { id: true, events: true, statuses: true, runs: true },
   });
   const payload = input.payload as { kind: string; status?: unknown; parentRunId?: unknown };
@@ -125,8 +126,14 @@ export function createWorkflowEventRecorder(db: RecorderDb, opts: RecorderOption
     // Without a chat or personal provider only an agent's run hooks can take the event:
     // look for them first, so an event no hook takes costs one query.
     const noDelivery = enabledProviders.length === 0 && personalProviders.length === 0;
-    if (noDelivery && !input.agentId) return;
-    const hookIds = await matchHooks(db, input);
+    if (noDelivery && !input.agentId && !input.repository) return;
+    // A repository event has no agent of its own: the live agents linked to the repository stand in.
+    const agentIds = input.agentId
+      ? [input.agentId]
+      : input.repository
+        ? await repositoryAgentIds(db, input.repository.codeProvider, input.repository.repository)
+        : [];
+    const hookIds = await matchHooks(db, input, agentIds);
     if (noDelivery && hookIds.length === 0) return;
     const existing = await db.workflowEvent.findUnique({
       where: { dedupeKey: input.dedupeKey },
@@ -134,15 +141,16 @@ export function createWorkflowEventRecorder(db: RecorderDb, opts: RecorderOption
     });
     if (existing) return;
     const item = await resolveWorkItem(db, input);
-    const channels = await matchChannels(db, input, item, enabledProviders);
+    const channels = await matchChannels(db, input, item, enabledProviders, agentIds);
+    const where = input.pullRequest ?? input.repository;
     const subscribed = noDelivery
       ? null
       : await matchSubscriptions(db, {
           kind: input.payload.kind,
           runId: input.runId ?? null,
           agentId: input.agentId ?? null,
-          codeProvider: input.pullRequest?.codeProvider ?? null,
-          repository: input.pullRequest?.repository ?? null,
+          codeProvider: where?.codeProvider ?? null,
+          repository: where?.repository ?? null,
           prNumber: input.pullRequest?.number ?? null,
           workItem: item,
           payload: input.payload,
@@ -166,7 +174,9 @@ export function createWorkflowEventRecorder(db: RecorderDb, opts: RecorderOption
         ? threadKeys.pr(input.pullRequest.codeProvider, input.pullRequest.repository, input.pullRequest.number)
         : input.runId
           ? threadKeys.run(input.runId)
-          : null;
+          : input.repository
+            ? threadKeys.repository(input.repository.codeProvider, input.repository.repository)
+            : null;
     const notifiers = personalProviders.length > 0 ? [...(subscribed?.agents ?? [])] : [];
     // Channel deliveries need a thread; hook deliveries, DMs and notifier agents don't.
     const channelRows = threadKey ? [...allChannels.values()] : [];
@@ -182,8 +192,8 @@ export function createWorkflowEventRecorder(db: RecorderDb, opts: RecorderOption
             agentId: input.agentId ?? null,
             workItemProvider: item?.provider ?? null,
             workItemKey: item?.key ?? null,
-            codeProvider: input.pullRequest?.codeProvider ?? null,
-            repository: input.pullRequest?.repository ?? null,
+            codeProvider: where?.codeProvider ?? null,
+            repository: where?.repository ?? null,
             prNumber: input.pullRequest?.number ?? null,
             payload: input.payload,
           },

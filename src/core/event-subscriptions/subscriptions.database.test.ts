@@ -292,6 +292,49 @@ describe.skipIf(!process.env.DATABASE_URL)("event subscriptions (database)", () 
     }
   });
 
+  it("tells a repository's vulnerability event only to readers who can run an agent linked to it", async () => {
+    const repository = `org/vuln-${tag}`;
+    await db.agentRepository.create({
+      data: { agentId: child, provider: "github", repository, access: "read", name: "vuln" },
+    });
+    try {
+      const events = ["vulnerability_found"];
+      await sub(watcher.id, { repository, events });
+      await sub(outsider.id, { repository, events });
+      await recorder({
+        dedupeKey: `vulnerability_found:${s}`,
+        repository: { codeProvider: "github", repository },
+        payload: {
+          kind: "vulnerability_found",
+          source: "Dependabot",
+          repositoryLabel: repository,
+          repositoryUrl: `https://github.com/${repository}`,
+          advisories: [
+            {
+              id: "GHSA-jf85-cpcp-j695",
+              cveId: null,
+              severity: "high",
+              ecosystem: "npm",
+              packageName: "lodash",
+              vulnerableVersions: "< 4.17.12",
+              patchedVersion: null,
+            },
+          ],
+        },
+      });
+      // The outsider can read the router but not run the linked agent.
+      expect((await dms()).map((r) => r.principalId)).toEqual([watcher.id]);
+      const before = chat.posts.length;
+      await pass();
+      const text = chat.posts[before]?.msg.text ?? "";
+      expect(text.split("\n")[0]).toBe(`<https://github.com/${repository}|${repository}>`);
+      expect(text).toContain("Dependabot found a known vulnerability");
+      expect(text).toContain("GHSA-jf85-cpcp-j695");
+    } finally {
+      await db.agentRepository.deleteMany({ where: { repository } });
+    }
+  });
+
   it("keeps an event while a message about it is pending", async () => {
     await sub(watcher.id, { agentId: router });
     const input = review("CHANGES_REQUESTED");

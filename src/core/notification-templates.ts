@@ -6,7 +6,7 @@
  */
 import { packageAuditStatusText } from "../coding/registry/audit-mode.js";
 import { packageRefusalWording } from "../coding/registry/refusal-wording.js";
-import type { RecordedPayload, ThreadSubject } from "./workflow-events.js";
+import type { AdvisoryRef, RecordedPayload, ThreadSubject } from "./workflow-events.js";
 
 export type ThreadStatus =
   | "picked up"
@@ -14,6 +14,9 @@ export type ThreadStatus =
   | "changes requested"
   | "fixing"
   | "fix rounds exhausted"
+  | "fix ready"
+  | "vulnerable ⚠️"
+  | "vulnerability fixed"
   | "approved"
   | "merged ✅"
   | "closed"
@@ -48,6 +51,12 @@ export function nextStatus(prev: ThreadStatus | null, p: RecordedPayload): Threa
       return prev ?? "PR open";
     case "review_fix":
       return p.state === "started" ? "fixing" : "fix rounds exhausted";
+    case "fix_ready":
+      return "fix ready";
+    case "vulnerability_found":
+      return "vulnerable ⚠️";
+    case "vulnerability_fixed":
+      return "vulnerability fixed";
     case "pr_closed":
       return p.merged ? "merged ✅" : "closed";
     case "run_blocked":
@@ -81,6 +90,24 @@ function refusalSections(text: string): ReturnType<typeof section>[] {
   return parts.map(section);
 }
 
+/** Advisories listed in one message; the rest are counted. */
+const MAX_LISTED_ADVISORIES = 10;
+
+/** One line per advisory: id (CVE, severity) — ecosystem `package` range, fixed in version. All escaped. */
+function advisoryLines(advisories: readonly AdvisoryRef[]): string {
+  const lines = advisories.slice(0, MAX_LISTED_ADVISORIES).map((a) => {
+    const meta = [a.cveId, a.severity]
+      .filter((x): x is string => !!x)
+      .map(escapeMrkdwn)
+      .join(", ");
+    const range = a.vulnerableVersions ? ` ${escapeMrkdwn(a.vulnerableVersions)}` : "";
+    const patched = a.patchedVersion ? `, fixed in ${escapeMrkdwn(a.patchedVersion)}` : "";
+    return `• ${escapeMrkdwn(a.id)} (${meta}) — ${escapeMrkdwn(a.ecosystem)} \`${escapeMrkdwn(a.packageName)}\`${range}${patched}`;
+  });
+  const more = advisories.length - MAX_LISTED_ADVISORIES;
+  return lines.join("\n") + (more > 0 ? `\n…and ${more} more` : "");
+}
+
 export function renderEvent(p: RecordedPayload, spend: string | null): { text: string; blocks: unknown[] } {
   let line: string;
   switch (p.kind) {
@@ -107,6 +134,31 @@ export function renderEvent(p: RecordedPayload, spend: string | null): { text: s
           ? `🔁 Fix round ${p.round} of ${p.maxRounds} started on ${escapeMrkdwn(p.prLabel)}`
           : `🛑 Still changes requested after ${p.maxRounds} fix rounds on ${escapeMrkdwn(p.prLabel)} — needs a person`;
       break;
+    case "fix_ready": {
+      const what =
+        p.answers === "review"
+          ? p.round !== null && p.maxRounds !== null
+            ? `fix round ${p.round} of ${p.maxRounds}`
+            : "a fix round"
+          : "a fix for a comment";
+      line = `🛠️ *${escapeMrkdwn(p.agentName)}* pushed ${what} to ${link(p.prUrl, p.prLabel)} — ready for review`;
+      break;
+    }
+    case "vulnerability_found": {
+      const what = p.advisories.length === 1 ? "a known vulnerability" : `${p.advisories.length} known vulnerabilities`;
+      line =
+        `⚠️ ${escapeMrkdwn(p.source)} found ${what} in ${link(p.repositoryUrl, p.repositoryLabel)}'s dependencies\n` +
+        advisoryLines(p.advisories);
+      break;
+    }
+    case "vulnerability_fixed": {
+      const what = p.advisories.length === 1 ? "A known vulnerability" : `${p.advisories.length} known vulnerabilities`;
+      const by = p.prLabel ? `, most likely by ${link(p.prUrl, p.prLabel)}` : "";
+      line =
+        `🩹 ${what} in ${link(p.repositoryUrl, p.repositoryLabel)} fixed${by} (${escapeMrkdwn(p.source)})\n` +
+        advisoryLines(p.advisories);
+      break;
+    }
     case "pr_closed":
       line = p.merged
         ? `🎉 ${link(p.prUrl, p.prLabel)} merged${p.movedTo ? ` — moved to ${escapeMrkdwn(p.movedTo)}` : ""}`
@@ -156,6 +208,7 @@ export function senderName(p: RecordedPayload): string {
     case "review_posted":
     case "packages_audited":
     case "run_completed":
+    case "fix_ready":
       return p.agentName;
     default:
       return "wardby";

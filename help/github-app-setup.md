@@ -44,13 +44,14 @@ For coding agents only, untick **Active** under Webhook instead.
 
 ## 3. Repository permissions
 
-| Permission      | Access                                             |
-| --------------- | -------------------------------------------------- |
-| Contents        | Read and write (Read for an App that only reviews) |
-| Pull requests   | Read and write                                     |
-| Checks          | Read and write                                     |
-| Issues          | Read and write                                     |
-| Commit statuses | Read (optional)                                    |
+| Permission        | Access                                             |
+| ----------------- | -------------------------------------------------- |
+| Contents          | Read and write (Read for an App that only reviews) |
+| Pull requests     | Read and write                                     |
+| Checks            | Read and write                                     |
+| Issues            | Read and write                                     |
+| Commit statuses   | Read (optional)                                    |
+| Dependabot alerts | Read (optional)                                    |
 
 - **Contents: Read and write** lets coding agents push a branch for each pull
   request. A review-only App can have Read, but its reviewers then can't
@@ -58,11 +59,18 @@ For coding agents only, untick **Active** under Webhook instead.
 - **Checks** carries the `wardby review` and `wardby merge order` checks.
 - **Issues** covers mentions in issues and the labels used by
   [automatic review fix rounds](review-fix-rounds.md).
+- **Dependabot alerts** (from Wardby 0.12.0) lets wardby report known
+  vulnerabilities found and fixed in linked repositories: the
+  `vulnerability_found` and `vulnerability_fixed` events (see the help article
+  `vulnerability-events`). It also needs the **Dependabot alert** event, and
+  Dependabot alerts turned on in each repository's **Code security** settings.
 - **Commit statuses** lets reviewers see CI that reports commit statuses
   rather than check runs.
 
 If you change permissions later, every installation must accept the new set
-before its webhooks resume.
+before its webhooks resume. Until an organization's owner accepts, **all** of
+that installation's events pause (pull requests, reviews, mentions, pushes),
+not only the new permission's. Arrange the change with each owner first.
 
 ## 4. Events
 
@@ -77,6 +85,7 @@ Tick each one; every event is its own checkbox.
 | Issues                      | `@`-mentions in a newly opened or edited issue                                                              |
 | Pull request review comment | `@`-mentions in inline review threads                                                                       |
 | Push                        | The `push` trigger (merge-watcher agents)                                                                   |
+| Dependabot alert            | The vulnerability events (optional; needs the Dependabot alerts permission)                                 |
 
 Missing an event fails quietly: the matching trigger never starts. A common
 case is leaving out Check suite, so drafts that should be marked ready stay

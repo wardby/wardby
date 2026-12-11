@@ -10,7 +10,8 @@
  *   them (Run.parentRunId, up to MAX_DEPTH levels), so a router watch covers the agents it starts.
  * - An event's run is the run it names, else (pull request events with no run) the run that opened the pull request.
  * - Access: the reader must be able to read that run (core/run-visibility.ts); an event with no run needs execute on
- *   its agent, by the same rule; an event with neither is never delivered. A document filter also needs read access
+ *   its agent, by the same rule; a repository event (no run, agent or pull request: a vulnerability alert) needs
+ *   that on any live agent linked to the repository; an event with none of these is never delivered. A document filter also needs read access
  *   to the document. A person reads with their own grants and their teams' (read live); a team owner (channel posts)
  *   with the team's.
  * - DMs: the owner, or each member of an owning team who has not muted it. Channels: only one an admin has linked
@@ -25,7 +26,7 @@ import type { Prisma, PrismaClient } from "#prisma";
 import { projectOf } from "../../providers/issue-tracker/types.js";
 import { documentAccess, type DocumentDb } from "../documents/access.js";
 import { accessFor, atLeast } from "../grants.js";
-import { liveAgentWhere } from "../live-agent.js";
+import { LIVE_AGENT, liveAgentWhere } from "../live-agent.js";
 import { canReadRun } from "../run-visibility.js";
 import { actsForPrincipal } from "../teams/standing.js";
 
@@ -40,8 +41,23 @@ export type MatchDb = DocumentDb &
     | "issuePullRequest"
     | "reviewJob"
     | "notificationChannel"
+    | "agentRepository"
     | "agentNotifier"
   >;
+
+/** The live agents linked to a repository: who may read, post and hook a repository-level event. */
+export async function repositoryAgentIds(
+  db: Pick<PrismaClient, "agentRepository">,
+  codeProvider: string,
+  repository: string,
+): Promise<string[]> {
+  const links = await db.agentRepository.findMany({
+    where: { provider: codeProvider, repository, agent: LIVE_AGENT },
+    select: { agentId: true },
+    orderBy: { createdAt: "asc" },
+  });
+  return [...new Set(links.map((l) => l.agentId))];
+}
 
 /** The facts of one event, from the recorder's input or a stored WorkflowEvent row. */
 export interface EventFacts {
@@ -90,6 +106,8 @@ interface Context {
   agentOwnerId: string | null;
   /** Documents whose review started work in the run tree. */
   documentIds: Set<string>;
+  /** A repository event's readers' agents: the live agents linked to its repository; empty for any other event. */
+  repositoryAgents: string[];
 }
 
 async function loadContext(db: MatchDb, facts: EventFacts): Promise<Context> {
@@ -133,7 +151,11 @@ async function loadContext(db: MatchDb, facts: EventFacts): Promise<Context> {
       })
     : [];
   const documentIds = new Set(jobs.map((j) => j.documentId).filter((d): d is string => d !== null));
-  return { facts, run, runIds, agentIds, agentOwnerId, documentIds };
+  const repositoryAgents =
+    !facts.runId && !facts.agentId && facts.repository && facts.prNumber === null
+      ? await repositoryAgentIds(db, facts.codeProvider ?? "github", facts.repository)
+      : [];
+  return { facts, run, runIds, agentIds, agentOwnerId, documentIds, repositoryAgents };
 }
 
 type Sub = Prisma.EventSubscriptionGetPayload<{ include: { mutes: { select: { principalId: true } } } }>;
@@ -234,7 +256,19 @@ class Matcher {
     const reader = { principalId, actsFor };
     const run =
       this.ctx.run ?? (this.ctx.facts.agentId ? { agentId: this.ctx.facts.agentId, triggeredById: null } : null);
-    if (!run || !(await canReadRun(this.db, run, reader))) return false;
+    if (run) {
+      if (!(await canReadRun(this.db, run, reader))) return false;
+    } else {
+      // A repository event: the reader may run one of the agents linked to the repository.
+      let any = false;
+      for (const agentId of this.ctx.repositoryAgents) {
+        if (await canReadRun(this.db, { agentId, triggeredById: null }, reader)) {
+          any = true;
+          break;
+        }
+      }
+      if (!any) return false;
+    }
     if (sub.documentId) {
       const access = await documentAccess(this.db, sub.documentId, { kind: "principal", principalId, actsFor });
       if (access === "none") return false;
