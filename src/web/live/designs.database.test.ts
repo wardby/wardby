@@ -575,7 +575,17 @@ describe.skipIf(!process.env.DATABASE_URL)("live editing of designs (database)",
     const footer = [...boardMaps(a.ydoc, "home").nodes.entries()].find(([, n]) => n.get(F.tag) === "footer")![0];
     move(a.ydoc, BOARD_ROOT);
     move(b.ydoc, footer);
-    await sleep(800);
+    // Wait until both pages have heard each other's move (and any repair) rather than a fixed time: a busy machine
+    // can take longer than any fixed wait to deliver both updates.
+    await expect
+      .poll(
+        () => {
+          const pa = parentsOf(a.ydoc, h1);
+          return pa.length === 1 && JSON.stringify(parentsOf(b.ydoc, h1)) === JSON.stringify(pa);
+        },
+        { timeout: 15_000, interval: 50 },
+      )
+      .toBe(true);
     const pa = parentsOf(a.ydoc, h1);
     expect(pa).toHaveLength(1);
     expect(parentsOf(b.ydoc, h1)).toEqual(pa);
