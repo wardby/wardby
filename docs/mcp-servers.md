@@ -368,6 +368,9 @@ using the server through a grant gets the generic message above. Each failure
 also writes one operator `warn` log line with
 `reason: "mcp_secret_decrypt_failed"`, the server and the secret name.
 
+To move a server (and, with `includeSecrets: true`, the secrets it names) to a team before `make_owner`, use
+`transfer_resource` ([Teams](teams.md#moving-resources-to-a-team)).
+
 An attachment acts with the server owner's secrets. When `make_owner` gives an
 agent a new owner, servers the new owner neither owns nor holds `use` on are
 detached and listed under `bindingsRemoved` with `kind: "mcp_server"`.

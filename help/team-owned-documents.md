@@ -45,6 +45,8 @@ Call `transfer_resource`:
 
 Moving a team's document to yourself takes it away from the other members.
 
+The same tool moves secrets, datastores, MCP servers and skills (`kind` `secret`, `datastore`, `mcp_server` or `skill`), for admins; see [teams](teams.md).
+
 ## Agents and routers work as the team
 
 A team's document uses its writer agent, coding agent and router as the team, so the team must be able to run them: they are owned by the team, or shared with it at `execute`. Linking one that only you can run is refused (`review_router_invalid`, [document_agent_unavailable](errors/document-agent-unavailable.md)), because it would not work for the other members. A move is refused for the same reason rather than quietly breaking the link.

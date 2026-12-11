@@ -81,7 +81,8 @@ registered as `okf` that holds `validate`, the run sees `okf-validate`.
   total). A skill that does not fit is left out of the run, never fails it.
 - `codingProfile.repoSkills: false` turns off the repository's skills only; attached registered
   skills still load.
-- Changing an agent's owner (`make_owner`) detaches every attached skill the new owner does not own.
+- Changing an agent's owner (`make_owner`) detaches every attached skill the new owner does not own; move the skill first with
+  `transfer_resource` ([Teams](teams.md#moving-resources-to-a-team)) to keep it.
 - Like repository skills they are untrusted guidance: they shape a run's work but never relax the
   worker's sandbox rules. See [Repository instructions and skills](../help/repo-instructions-and-skills.md)
   for how bare and native mode load them.
