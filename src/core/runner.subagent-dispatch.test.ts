@@ -312,6 +312,7 @@ function fakeDb(
     agentTool: { findMany: (async () => []) as any },
     // No MCP servers attached (src/core/mcp-tools.ts).
     agentMcpServer: { findMany: async () => [], findUnique: async () => null },
+    agentNotifier: { findUnique: async () => null },
     agentSecret: { findFirst: (async () => null) as any, findMany: (async () => []) as any },
     agentDatastore: { findFirst: (async () => null) as any },
     budgetGroup: {

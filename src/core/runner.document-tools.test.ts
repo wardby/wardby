@@ -81,6 +81,7 @@ function harness(opts: { kind?: "native" | "coding"; documentTools?: unknown; sc
     },
     agentTool: { findMany: async () => [] },
     agentMcpServer: { findMany: async () => [], findUnique: async () => null },
+    agentNotifier: { findUnique: async () => null },
     agentSecret: { findMany: async () => [] },
     budgetGroup: { findUnique: async () => null },
     agentSubAgent: { findMany: async () => [] },

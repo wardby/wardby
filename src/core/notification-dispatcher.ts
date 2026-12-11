@@ -39,7 +39,9 @@
  *   matched again (event-subscriptions/match.ts): unsubscribed, muted, off the team or without access now
  *   fails the row (`not_subscribed`); a mention needs the person's mention subscription and read access to the
  *   document now (`turned_off`, `no_access`). Channel posts that only a subscription asked for
- *   (viaSubscription) are checked the same way before posting. recipient_unreachable (the account is
+ *   (viaSubscription) are checked the same way before posting. A notifier agent's message (agent_message) and its
+ *   budget notice (notifier_stopped) go only while the agent is live and the person is still its owner or a member
+ *   of the team that owns it (`agent_gone`, `not_owner`). recipient_unreachable (the account is
  *   gone or deactivated) fails the row; rate_limited holds that provider until Retry-After; at most one
  *   call per second per person. A provider not set up any more (absent from `personal`) sends nothing and
  *   its rows wait.
@@ -64,7 +66,15 @@ import {
   type ThreadStatus,
 } from "./notification-templates.js";
 import { spendLine } from "./run-spend.js";
-import { renderEventMessage, renderMention, type MentionPayload } from "./notification-templates.js";
+import {
+  renderAgentMessage,
+  renderEventMessage,
+  renderMention,
+  renderNotifierStopped,
+  type MentionPayload,
+} from "./notification-templates.js";
+import { liveAgentWhere } from "./live-agent.js";
+import { ownerRecipients } from "./notifier/recipients.js";
 import { documentAccess } from "./documents/access.js";
 import { channelStillSubscribed, factsOfEvent, personStillSubscribed } from "./event-subscriptions/match.js";
 import { peopleWantingMention } from "./event-subscriptions/mentions.js";
@@ -115,6 +125,8 @@ export interface DispatcherDeps {
   origin?: string | null;
   /** Test-only: deliver only personal messages to these people (keeps parallel DB suites apart). */
   personalPrincipalIds?: readonly string[];
+  /** Test-only: the lease scope (default DISPATCH_LEASE_SCOPE), so a suite's passes never take another suite's lease. */
+  leaseScope?: string;
 }
 
 /** Exponential back-off: 5s · 2^(attempts-1), capped at 1h. */
@@ -177,6 +189,15 @@ async function subjectOf(db: PrismaClient, d: { event: EventRow; threadKey: stri
   if (ev.repository)
     return { label: ev.repository, title: null, url: repositoryWebUrl(ev.codeProvider ?? "", ev.repository) };
   return { label: d.threadKey, title: null, url: null };
+}
+
+/** A subscribed event as a direct message (and a notifier batch) words it: the same template inputs as a channel post. */
+export async function renderSubscribedEvent(
+  db: PrismaClient,
+  event: EventRow,
+): Promise<{ text: string; blocks: unknown[] }> {
+  const subject = await subjectOf(db, { event, threadKey: event.dedupeKey });
+  return renderEventMessage(subject, event.payload as unknown as RecordedPayload);
 }
 
 /** Posts the thread's parent and records it; a lost create race adopts the winner's parent. */
@@ -387,8 +408,20 @@ async function personalMessage(pass: Pass, d: PersonalRow): Promise<{ text: stri
     const event = await db.workflowEvent.findUnique({ where: { id: d.eventId } });
     if (!event) return "event_gone";
     if (!(await personStillSubscribed(db, factsOfEvent(event), d.principalId))) return "not_subscribed";
-    const subject = await subjectOf(db, { event, threadKey: event.dedupeKey });
-    return renderEventMessage(subject, event.payload as unknown as RecordedPayload);
+    return renderSubscribedEvent(db, event);
+  }
+  if (d.kind === "agent_message" || d.kind === "notifier_stopped") {
+    const payload = d.payload as unknown as { agentId?: unknown; text?: unknown };
+    if (typeof payload.agentId !== "string") return "unknown_kind";
+    const agent = await db.agent.findUnique({
+      where: liveAgentWhere({ id: payload.agentId }),
+      select: { name: true, ownerId: true },
+    });
+    if (!agent) return "agent_gone";
+    // Only the agent's owner, or a current member of the team that owns it: never anyone else.
+    if (!(await ownerRecipients(db, agent.ownerId)).includes(d.principalId)) return "not_owner";
+    if (d.kind === "notifier_stopped") return renderNotifierStopped(agent.name);
+    return typeof payload.text === "string" ? renderAgentMessage(agent.name, payload.text) : "unknown_kind";
   }
   return "unknown_kind";
 }
@@ -490,7 +523,7 @@ async function personalPass(pass: Pass, clock: () => Date, attemptedBefore: numb
   for (const d of due) {
     if (stopped.has(d.provider)) continue;
     if (attemptedBefore + attempted > 0 && clock().getTime() - now.getTime() >= PASS_BUDGET_MS) return attempted;
-    if (!(await tryAcquireLease(deps.db, DISPATCH_LEASE_SCOPE, deps.holder, LEASE_TTL_MS))) {
+    if (!(await tryAcquireLease(deps.db, deps.leaseScope ?? DISPATCH_LEASE_SCOPE, deps.holder, LEASE_TTL_MS))) {
       log.warn({ holder: deps.holder }, "lost the dispatch lease mid-pass; stopping");
       return attempted;
     }
@@ -508,7 +541,7 @@ export async function dispatchOnce(deps: DispatcherDeps): Promise<number> {
   const clock = deps.now ?? (() => new Date());
   const now = clock();
   const { db } = deps;
-  if (!(await tryAcquireLease(db, DISPATCH_LEASE_SCOPE, deps.holder, LEASE_TTL_MS))) return 0;
+  if (!(await tryAcquireLease(db, deps.leaseScope ?? DISPATCH_LEASE_SCOPE, deps.holder, LEASE_TTL_MS))) return 0;
   if (state.pausedUntil) {
     if (state.pausedUntil > now) return 0;
     if (!(await recheckAuth(deps, state, now))) return 0;
@@ -561,7 +594,7 @@ async function channelPass(pass: Pass, clock: () => Date): Promise<{ attempted: 
     for (const d of group) {
       if (pass.blocked.has(channelKey(d))) break;
       if (attempted > 0 && clock().getTime() - now.getTime() >= PASS_BUDGET_MS) return { attempted, stop: true };
-      if (!(await tryAcquireLease(db, DISPATCH_LEASE_SCOPE, deps.holder, LEASE_TTL_MS))) {
+      if (!(await tryAcquireLease(db, deps.leaseScope ?? DISPATCH_LEASE_SCOPE, deps.holder, LEASE_TTL_MS))) {
         log.warn({ holder: deps.holder }, "lost the dispatch lease mid-pass; stopping");
         return { attempted, stop: true };
       }
@@ -592,6 +625,7 @@ export async function pruneWorkflowEvents(
       deliveries: { none: { state: "pending" } },
       hookDeliveries: { none: { state: "pending" } },
       personalDeliveries: { none: { state: "pending" } },
+      notifierEvents: { none: { state: "pending" } },
     },
   });
   return count;

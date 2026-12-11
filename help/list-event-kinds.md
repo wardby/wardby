@@ -13,7 +13,8 @@ appliesTo: ">=0.12.0"
 
 - `description`: what happened, in plain words;
 - `filters`: the filters [`subscribe`](subscribe-to-events.md) accepts for it;
-- `targets`: where its messages can go (`dm`, `channel`).
+- `targets`: where its messages can go (`dm`, `channel`, or `agent`: your
+  [notifier agent](notifier-agents.md)).
 
 Today's kinds: `issue_picked_up`, `run_failed`, `run_blocked`, `pr_opened`,
 `review_posted`, `review_fix`, [`fix_ready`](fix-ready.md), `pr_closed`, `packages_audited`,

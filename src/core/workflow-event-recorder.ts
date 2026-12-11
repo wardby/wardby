@@ -11,7 +11,9 @@
  * matched channel joins the link channels (one post per channel, marked
  * viaSubscription when no link asked for it), and each person to tell gets one
  * PersonalNotification per ready personal provider they linked (once per event,
- * person and provider), rendered from the event when it is sent.
+ * person and provider), rendered from the event when it is sent. A matched notifier agent gets one NotifierEvent
+ * (core/notifier/batches.ts takes them in batches), only when a personal provider is set up: without one its
+ * messages could reach nobody.
  * A dedupeKey that already exists is a no-op, so redeliveries and repeated
  * finalizers record a fact once. Writes nothing when nothing matches.
  */
@@ -33,6 +35,7 @@ export type RecorderDb = MatchDb &
     | "runHookDelivery"
     | "hostIdentity"
     | "personalNotification"
+    | "notifierEvent"
     | "$transaction"
   >;
 
@@ -174,9 +177,10 @@ export function createWorkflowEventRecorder(db: RecorderDb, opts: RecorderOption
           : input.repository
             ? threadKeys.repository(input.repository.codeProvider, input.repository.repository)
             : null;
-    // Channel deliveries need a thread; hook deliveries and DMs don't.
+    const notifiers = personalProviders.length > 0 ? [...(subscribed?.agents ?? [])] : [];
+    // Channel deliveries need a thread; hook deliveries, DMs and notifier agents don't.
     const channelRows = threadKey ? [...allChannels.values()] : [];
-    if (channelRows.length === 0 && hookIds.length === 0 && dms.length === 0) return;
+    if (channelRows.length === 0 && hookIds.length === 0 && dms.length === 0 && notifiers.length === 0) return;
     const kind = input.payload.kind;
     try {
       await db.$transaction(async (tx) => {
@@ -220,6 +224,12 @@ export function createWorkflowEventRecorder(db: RecorderDb, opts: RecorderOption
               eventId: event.id,
               payload: { kind: "event" },
             })),
+            skipDuplicates: true,
+          });
+        }
+        if (notifiers.length > 0) {
+          await tx.notifierEvent.createMany({
+            data: notifiers.map(([agentId, alwaysDirect]) => ({ agentId, eventId: event.id, alwaysDirect })),
             skipDuplicates: true,
           });
         }

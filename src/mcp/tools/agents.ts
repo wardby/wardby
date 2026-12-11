@@ -6,6 +6,7 @@
  * docs/private/2026-09-26-resource-sharing-grants-spec-and-plan.md.
  */
 import { watchersOf } from "../../core/event-subscriptions/views.js";
+import { notifierView } from "./notifiers.js";
 import { AgentRunInProgressError, deleteAgentInTx, type AgentDeleteResult } from "../../core/agent-delete.js";
 import { LIVE_AGENT, liveAgentWhere } from "../../core/live-agent.js";
 import { Prisma, type CodingAgentProfile, type NativeExecutionMode } from "#prisma";
@@ -990,6 +991,11 @@ async function requireCatalogServiceNames(
   }
 }
 
+async function notifierField(ctx: McpRequestContext, agentId: string) {
+  const notifier = await notifierView(ctx.db, agentId);
+  return notifier ? { notifier } : {};
+}
+
 export function registerAgentTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "create_agent",
@@ -1844,6 +1850,8 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         skills: await agentSkillViews(ctx.db, agent.id),
         // Who watches the agent (event subscriptions on it): its owner sees them, and cannot add or remove them.
         ...(access === "owner" ? { watchers: await watchersOf(ctx.db, agent.id) } : {}),
+        // A notifier agent's batching and state, to its owner (tools/notifiers.ts).
+        ...(access === "owner" ? await notifierField(ctx, agent.id) : {}),
         // Zod 3 window: the caller's own tools carry their warnings (see core/zod3-window.ts).
         tools: await Promise.all(
           agent.tools.map(async (attachment) => ({

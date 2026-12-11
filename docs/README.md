@@ -61,7 +61,9 @@
 - [Subscribe to events](event-subscriptions.md) (0.12.0+) lets each person
   watch an agent or router (and the agents it starts) and get a Slack direct
   message or a linked-channel post when a run fails, a review asks for
-  changes, a pull request merges, and more.
+  changes, a pull request merges, and more. A
+  [notifier agent](event-subscriptions.md#notifier-agents) reads those events
+  in batches and messages you only what your plain-words preferences ask for.
 - [Documents](documents.md) (0.10.0+) covers Markdown documents with anchored
   comments, share links for guests, browser sign-in and sending comment threads
   to a coding agent or a native agent (`documentTools`).

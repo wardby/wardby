@@ -124,6 +124,7 @@ function buildCombinedDb(
     },
     // No MCP servers attached (src/core/mcp-tools.ts).
     agentMcpServer: { findMany: async () => [], findUnique: async () => null },
+    agentNotifier: { findUnique: async () => null },
     agentSecret: {
       findFirst: async () => null,
     },

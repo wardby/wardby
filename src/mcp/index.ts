@@ -114,6 +114,7 @@ import { registerIssueProjectTools } from "./tools/issue-projects.js";
 import { registerNotificationChannelTools } from "./tools/notification-channels.js";
 import { registerRunHookTools } from "./tools/run-hooks.js";
 import { registerEventSubscriptionTools } from "./tools/event-subscriptions.js";
+import { registerNotifierTools } from "./tools/notifiers.js";
 import { registerSystemToolTools } from "./tools/system-tools.js";
 import { registerHostAccountTools } from "./tools/host-accounts.js";
 import { registerMemoryTools } from "./tools/memory.js";
@@ -245,6 +246,7 @@ export function registerAllTools(
   registerNotificationChannelTools(mcp);
   registerRunHookTools(mcp);
   registerEventSubscriptionTools(mcp);
+  registerNotifierTools(mcp);
   registerSystemToolTools(mcp);
   registerHostAccountTools(mcp);
   registerMemoryTools(mcp);

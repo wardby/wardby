@@ -14,8 +14,8 @@ export function isEventKind(value: string): value is EventKind {
   return (EVENT_KINDS as readonly string[]).includes(value);
 }
 
-/** Where a subscription's messages go. An open set: notifier agents (#760) add "agent". */
-export const TARGET_TYPES = ["dm", "channel"] as const;
+/** Where a subscription's messages go: a direct message, a linked channel, or a notifier agent the owner owns. */
+export const TARGET_TYPES = ["dm", "channel", "agent"] as const;
 export type TargetType = (typeof TARGET_TYPES)[number];
 
 export const SCOPE_FILTERS = ["agent", "repository", "project", "document", "mine", "watching"] as const;

@@ -25,3 +25,7 @@ use part of what you asked for. The message names it:
   value.
 - "is not a team you belong to": `team` must be a team you are a member of.
 - "comment_mention is personal": a team can't subscribe to mentions.
+- "alwaysTellMe goes with deliverTo { type: 'agent' }": a `dm` subscription
+  already tells you directly; `alwaysTellMe` is for a
+  [notifier agent](../notifier-agents.md) subscription.
+- "a notifier agent cannot watch itself".

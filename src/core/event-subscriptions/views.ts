@@ -36,10 +36,15 @@ export function filterView(sub: SubscriptionRow): SubscriptionFilterView {
   return out;
 }
 
-export function deliverToView(sub: Pick<SubscriptionRow, "targetType" | "target">): Record<string, string> {
+export function deliverToView(
+  sub: Pick<SubscriptionRow, "targetType" | "target" | "targetAgentId" | "alwaysDirect">,
+): Record<string, string | boolean> {
   if (sub.targetType === "channel") {
     const target = channelTarget(sub.target);
     return { type: "channel", provider: target?.provider ?? "slack", channel: target?.channelId ?? "" };
+  }
+  if (sub.targetType === "agent") {
+    return { type: "agent", agent: sub.targetAgentId ?? "", alwaysTellMe: sub.alwaysDirect === true };
   }
   return { type: sub.targetType };
 }

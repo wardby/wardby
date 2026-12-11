@@ -188,6 +188,7 @@ describe.skipIf(!process.env.DATABASE_URL)("DbosExecutor (database)", () => {
       agent: db.agent,
       agentTool: db.agentTool,
       agentMcpServer: db.agentMcpServer,
+      agentNotifier: db.agentNotifier,
       agentSecret: db.agentSecret,
       budgetGroup: db.budgetGroup,
       agentSubAgent: db.agentSubAgent,
