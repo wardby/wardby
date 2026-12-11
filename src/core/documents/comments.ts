@@ -2,6 +2,7 @@ import { Prisma } from "#prisma";
 import type { PrismaClient } from "#prisma";
 import { redactSecrets } from "../../coding/redact.js";
 import { atLeast } from "../grants.js";
+import { actsForPrincipal } from "../teams/standing.js";
 import { preferIndexScans, withSerializableRetry } from "../serializable-retry.js";
 import type { loadAgentSecretValues } from "../secret-guard.js";
 import { cutUntrustedText } from "../untrusted-content.js";
@@ -119,7 +120,12 @@ async function mentionsWithoutAccess(db: CommentDb, documentId: string, body: st
   for (const ref of parseMentionRefs(body).slice(0, MAX_MENTIONS_CHECKED)) {
     if (ref.kind !== "principal") continue;
     const id = ref.id;
-    const access = await documentAccess(db, documentId, { kind: "principal", principalId: id });
+    // Through their teams too: a member of the owning team, or of a team it is shared with, can see it.
+    const access = await documentAccess(db, documentId, {
+      kind: "principal",
+      principalId: id,
+      actsFor: await actsForPrincipal(db, id),
+    });
     if (access === "none") missing.push(id);
   }
   return missing;
@@ -441,6 +447,15 @@ export async function mentionCandidates(
   }
   if (everyone) {
     for (const p of await db.principalProfile.findMany({ select: { principalId: true } })) ids.add(p.principalId);
+  }
+  // A team (an owning team, or one the document is shared with) is offered as its members: they can see it.
+  const teams = await db.team.findMany({
+    where: { principalId: { in: [...ids] }, personal: false },
+    select: { principalId: true, members: { select: { principalId: true } } },
+  });
+  for (const t of teams) {
+    ids.delete(t.principalId);
+    for (const m of t.members) ids.add(m.principalId);
   }
   const names = await principalNames(db, [...ids]);
   return [...ids].filter((id) => names.has(id)).map((principalId) => ({ principalId, name: names.get(principalId)! }));

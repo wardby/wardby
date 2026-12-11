@@ -56,6 +56,10 @@ a native writer, coding agent or planner the team owns stays linked to a
 member's documents. Membership is read again at each check, so removing a member
 stops these at their next review action or send.
 
+A document's owner can be a team too: `create_document` with `ownerId` set to
+the team's `principalId`, or move an existing document with `transfer_resource`
+(`kind: "document"`). See [Team-owned documents](documents.md#team-owned-documents).
+
 A team that owns an agent also stands in for its owner on repository access.
 The team has no GitHub account, so wardby checks the linked GitHub account of
 each member (the oldest 20; members without one are skipped) and the agent may

@@ -209,6 +209,7 @@ export async function deleteTeam(db: TeamDb, actor: TeamActor, teamId: string): 
                   budgetGroups: true,
                   solutionGroups: true,
                   mcpServers: true,
+                  ownedDocuments: true,
                 },
               },
             },
@@ -218,7 +219,9 @@ export async function deleteTeam(db: TeamDb, actor: TeamActor, teamId: string): 
       if (!team) throw notFound(teamId);
       const owned = Object.entries(team.principal._count).filter(([, count]) => count > 0);
       if (owned.length > 0) {
-        const what = owned.map(([kind, count]) => `${count} ${kind}`).join(", ");
+        const what = owned
+          .map(([kind, count]) => `${count} ${kind === "ownedDocuments" ? "documents" : kind}`)
+          .join(", ");
         throw new TeamError("conflict", `Team "${team.name}" still owns ${what}; transfer them before deleting it.`);
       }
       const grants = await tx.resourceGrant.deleteMany({ where: { granteePrincipalId: team.principalId } });

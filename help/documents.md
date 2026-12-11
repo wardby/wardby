@@ -41,6 +41,8 @@ tags:
     metadata,
     properties,
     add frontmatter,
+    team-owned documents,
+    transfer_resource,
   ]
 appliesTo: ">=0.10.0"
 ---
@@ -65,6 +67,7 @@ To link one document or design from another, use its page path in a Markdown lin
 - Versions: `list_document_versions`, `restore_document_version`.
 - Comments: `list_comment_threads`, `get_comment_thread`, `reply_to_thread`, `resolve_thread`.
 - Sharing: `create_share_link`, `list_share_links`, `revoke_share_link`, and `grant_access` / `revoke_access` / `list_access` for people.
+- Ownership: `create_document` `ownerId` makes a team you belong to the owner, and `transfer_resource` (`kind: "document"`) moves a document to yourself or a team of yours (see Team-owned documents (help article `team-owned-documents`)).
 - Export: the page's **Export** menu (PDF, or Markdown as a `.md` file) or `export_document` (see [Exports](document-exports.md)).
 - Review: `submit_for_review`, `review_document`, `force_approve_document`, `reject_document`, `choose_plan_option`, `reopen_document`, `archive_document`, `wait_for_review` (see [Review and approve documents](document-review.md)).
 - Read only: `set_document_read_only`, and `readOnly` on `create_document` (see Read-only documents (help article `read-only-documents`)).
@@ -131,6 +134,7 @@ Codes such as `document_not_found`, `document_access_denied`, `document_too_larg
 - [Review and approve documents](document-review.md)
 - [Plan documents](plan-documents.md)
 - [Share a document by link](document-share-links.md)
+- Team-owned documents (help article `team-owned-documents`)
 - [Send comment threads to a coding agent](comment-threads-and-agents.md)
 - [Documents from native agents](native-agent-documents.md)
 - Documents in Claude (help article `documents-in-claude`): the card `get_document` and `list_work` show in clients that support MCP Apps

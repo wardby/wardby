@@ -123,6 +123,8 @@ import {
 } from "../../core/documents/set-membership.js";
 import type { McpRequestContext } from "../context.js";
 import { liveAgentWhere } from "../../core/live-agent.js";
+import { actsForPrincipal } from "../../core/teams/standing.js";
+import { assertOwnerTarget } from "../../core/documents/transfer.js";
 
 /** What a set argument means, for create_document and add_to_set. */
 const SET_ARG_NOTE =
@@ -167,6 +169,10 @@ const EXACT_STATUS: Record<string, number> = {
   document_set_approved: 409,
   document_in_other_set: 409,
   document_not_in_set: 409,
+  document_owner_invalid: 400,
+  document_transfer_plan: 409,
+  document_transfer_agent_unavailable: 409,
+  document_transfer_set_name_taken: 409,
   issue_not_tracked: 400,
   work_not_found: 404,
 };
@@ -543,6 +549,7 @@ const createDocArgs = z.object({
   set: z.string().trim().min(1).max(100).optional(),
   option: z.string().trim().min(1).max(100).optional(),
   routerAgentId: id.optional(),
+  ownerId: id.optional(),
 });
 const addToSetArgs = z
   .object({
@@ -672,6 +679,7 @@ async function checkedLink(
   ctx: McpRequestContext,
   input: { agentId?: string; repository?: string; path?: string; baseRef?: string },
   design: boolean,
+  owner: DocumentOwner = callerOwner(ctx),
 ): Promise<{ repository?: string; path?: string; baseRef?: string }> {
   if ((input.repository === undefined) !== (input.path === undefined)) {
     throw new McpError(400, "document_repo_link_invalid");
@@ -693,7 +701,11 @@ async function checkedLink(
       },
     });
     const { agent } = await assertAgentAccess(ctx, row, input.agentId, "execute");
-    await mapped(async () => assertDocumentAgentOverride(ctx.principal.id, agent));
+    // A send re-checks both against the document's owner (agent-loop.ts sendableLink): a team owner must hold them too.
+    if (owner.id !== ctx.principal.id && !(await canExecute(ctx.db, agent, owner.acting))) {
+      throw new McpError(403, "document_agent_unavailable");
+    }
+    await mapped(async () => assertDocumentAgentOverride(owner.id, agent));
     if (repository !== undefined) {
       if (agent.kind !== "coding") throw new McpError(400, "document_repo_link_invalid");
       path = await mapped(async () => (design ? validDesignDir(input.path!) : validDocumentPath(input.path!)));
@@ -716,6 +728,7 @@ async function checkedLink(
 async function checkedNativeWriter(
   ctx: McpRequestContext,
   input: { agentId?: string; repository?: string; path?: string; baseRef?: string },
+  owner: DocumentOwner = callerOwner(ctx),
 ): Promise<boolean> {
   if (input.agentId === undefined) return false;
   const target = await ctx.db.agent.findUnique({
@@ -726,18 +739,49 @@ async function checkedNativeWriter(
   if (input.repository !== undefined || input.path !== undefined || input.baseRef !== undefined) {
     throw new McpError(400, "document_repo_link_invalid");
   }
-  await mapped(() => assertNativeWriter(ctx.db, actsForOf(ctx), input.agentId!));
+  await mapped(() => assertNativeWriter(ctx.db, owner.acting, input.agentId!));
   return true;
 }
 
-/** A routerAgentId argument names a router agent the caller can run (link_document, create_document, add_to_set). */
-async function checkedRouter(ctx: McpRequestContext, routerAgentId: string): Promise<void> {
+/**
+ * The owner a link is checked for: its id and every principal it acts for. A link to a writer or a router is
+ * re-checked against the document's owner whenever it is used (agent-link.ts, review-routing/lineage.ts), so it is
+ * checked for that owner when it is made: the caller for their own document, the team itself for a team's.
+ */
+type DocumentOwner = { id: string; acting: readonly string[] };
+
+function callerOwner(ctx: McpRequestContext): DocumentOwner {
+  return { id: ctx.principal.id, acting: actsForOf(ctx) };
+}
+
+async function documentOwner(ctx: McpRequestContext, ownerId: string): Promise<DocumentOwner> {
+  return ownerId === ctx.principal.id
+    ? callerOwner(ctx)
+    : { id: ownerId, acting: await actsForPrincipal(ctx.db, ownerId) };
+}
+
+/**
+ * A routerAgentId argument names a router agent the caller can run and, for a team's document, the team too
+ * (link_document, create_document, add_to_set).
+ */
+async function checkedRouter(
+  ctx: McpRequestContext,
+  routerAgentId: string,
+  owner: DocumentOwner = callerOwner(ctx),
+): Promise<void> {
   const router = await ctx.db.agent.findUnique({
     where: liveAgentWhere({ id: routerAgentId }),
     select: { id: true, ownerId: true, router: true },
   });
-  if (!router?.router || !(await canExecute(ctx.db, router, actsForOf(ctx)))) {
-    throw new McpError(400, "review_router_invalid: routerAgentId must name a router agent you can run.");
+  if (
+    !router?.router ||
+    !(await canExecute(ctx.db, router, actsForOf(ctx))) ||
+    !(await canExecute(ctx.db, router, owner.acting))
+  ) {
+    throw new McpError(
+      400,
+      "review_router_invalid: routerAgentId must name a router agent you can run (and, for a team's document, the team can run).",
+    );
   }
 }
 
@@ -746,7 +790,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "create_document",
     permission: "documents:write",
     description:
-      "Creates a Markdown document you own (max 1 MiB) and returns its id and URL. To let a coding agent edit it from comments, link it to a repository file: give repository and path together plus agentId (a coding agent you own, or one whose owner allows others' task text: codingProfile.allowWebhookTaskOverride). path is a repo-relative .md file; baseRef is optional. A native agent with documentTools write that you can execute can be its writer with agentId alone (no repository). " +
+      "Creates a Markdown document you own, or a team you belong to owns (ownerId), (max 1 MiB) and returns its id and URL. To let a coding agent edit it from comments, link it to a repository file: give repository and path together plus agentId (a coding agent you own, or one whose owner allows others' task text: codingProfile.allowWebhookTaskOverride). path is a repo-relative .md file; baseRef is optional. A native agent with documentTools write that you can execute can be its writer with agentId alone (no repository). " +
       "kind design: files (manifest.json, boards/<id>.html, optional brand.md; board format v1, see help design-boards-format) or, when linked to a repository directory (path) with baseRef, imported from it. " +
       BOARD_PICTURE_NOTE +
       " The result lists warnings. " +
@@ -781,16 +825,24 @@ function registerContentTools(mcp: WardbyMcpServer): void {
             "Makes this document one of a group of alternatives a person chooses between: documents of the set whose labels share a family (wireframes-a, wireframes-b) are one group, and choosing one rejects the others of that group only. Only with set.",
         },
         routerAgentId: { type: "string", description: SET_ROUTER_NOTE + " Only with set." },
+        ownerId: {
+          type: "string",
+          description:
+            "Who owns the document: the principalId of a team you belong to (list_teams), so every member manages it as its owner. Default: you. Refused with document_owner_invalid for anyone else. A writer agent, router or set given here must work for that owner: the team must be able to run the agent and the router, and a set must be the team's.",
+        },
       },
       required: ["title"],
     },
     handler: async (args: unknown, ctx) => {
       const input = createDocArgs.parse(args);
+      const ownerId = input.ownerId ?? ctx.principal.id;
+      await mapped(async () => assertOwnerTarget({ principalId: ctx.principal.id, actsFor: actsForOf(ctx) }, ownerId));
+      const owner = await documentOwner(ctx, ownerId);
       // An option label and a set router describe the document's place in a set: never on their own.
       if ((input.option ?? input.routerAgentId) !== undefined && input.set === undefined) {
         throw new McpError(400, "document_set_invalid");
       }
-      if (input.routerAgentId) await checkedRouter(ctx, input.routerAgentId);
+      if (input.routerAgentId) await checkedRouter(ctx, input.routerAgentId, owner);
       const design = input.kind === "design";
       if (!design && input.markdown === undefined) throw new McpError(400, "document_format_mismatch");
       if (!design && input.files !== undefined) throw new McpError(400, "document_format_mismatch");
@@ -798,15 +850,15 @@ function registerContentTools(mcp: WardbyMcpServer): void {
       if (design && input.files === undefined && input.repository === undefined) {
         throw new McpError(400, "document_format_mismatch");
       }
-      const native = await checkedNativeWriter(ctx, input);
-      const { repository, path, baseRef } = native ? {} : await checkedLink(ctx, input, design);
+      const native = await checkedNativeWriter(ctx, input, owner);
+      const { repository, path, baseRef } = native ? {} : await checkedLink(ctx, input, design, owner);
       // The set is checked before anything is created; the join (addToSet) checks it again under its locks.
       if (input.set !== undefined) {
         const set = input.set;
         await mapped(() =>
           checkSetForNewDocument(ctx.db, {
             set,
-            ownerId: ctx.principal.id,
+            ownerId,
             viewer: viewerOf(ctx),
             ...(input.routerAgentId ? { routerAgentId: input.routerAgentId } : {}),
           }),
@@ -827,7 +879,9 @@ function registerContentTools(mcp: WardbyMcpServer): void {
       const created = await mapped(() =>
         createDocument(ctx.db, ctx.providers.secrets, {
           kind: design ? "design" : "document",
-          ownerId: ctx.principal.id,
+          ownerId,
+          // Version 1 is the caller's, whoever owns the document.
+          createdById: ctx.principal.id,
           title: input.title,
           ...(design ? { files } : { markdown: input.markdown }),
           agentId: input.agentId,
@@ -863,6 +917,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         documentId: created.id,
         versionId: created.versionId,
         kind: design ? "design" : "document",
+        ownerId,
         ...(joined
           ? {
               set: { id: joined.setId, name: joined.name, created: joined.created },
@@ -909,6 +964,8 @@ function registerContentTools(mcp: WardbyMcpServer): void {
       const input = linkArgs.parse(args);
       const viewer = viewerOf(ctx);
       const doc = await mapped(() => requireDocumentAccess(ctx.db, input.documentId, viewer, "owner"));
+      // The link is used as the document's owner (a team's, for a team's document): check it for them.
+      const owner = await documentOwner(ctx, doc.ownerId);
       const design = doc.kind === "design";
       const given = [input.agentId, input.repository, input.path, input.baseRef].some((v) => v !== undefined);
       // routerAgentId alone changes only the router; the agent and repository link stay as they are.
@@ -920,7 +977,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
       if (input.routerAgentId !== undefined && (doc.setId !== null || doc.planSetId !== null)) {
         throw new McpError(400, "review_router_invalid: this document is in a set; its set's router applies.");
       }
-      if (input.routerAgentId) await checkedRouter(ctx, input.routerAgentId);
+      if (input.routerAgentId) await checkedRouter(ctx, input.routerAgentId, owner);
       let link = {
         agentId: null as string | null,
         repository: null as string | null,
@@ -932,12 +989,12 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         if (design && input.repository !== undefined && input.baseRef === undefined) {
           throw new McpError(400, "document_repo_link_invalid");
         }
-        if (await checkedNativeWriter(ctx, input)) {
+        if (await checkedNativeWriter(ctx, input, owner)) {
           // Never a plan document: checked after the agent, so the answer is the same as for any agent refused.
           if (doc.planSetId) throw new McpError(400, "document_agent_unavailable");
           link = { agentId: input.agentId!, repository: null, path: null, baseRef: null };
         } else {
-          const checked = await checkedLink(ctx, input, design);
+          const checked = await checkedLink(ctx, input, design, owner);
           link = {
             agentId: input.agentId!,
             repository: checked.repository ?? null,
@@ -992,7 +1049,15 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     },
     handler: async (args: unknown, ctx) => {
       const input = addToSetArgs.parse(args);
-      if (input.routerAgentId) await checkedRouter(ctx, input.routerAgentId);
+      if (input.routerAgentId) {
+        // The set is its documents' owner's: a router must work for them (addToSet checks the documents themselves).
+        const first = await ctx.db.document.findUnique({
+          where: { id: input.documentIds[0] },
+          select: { ownerId: true },
+        });
+        const owner = first ? await documentOwner(ctx, first.ownerId) : callerOwner(ctx);
+        await checkedRouter(ctx, input.routerAgentId, owner);
+      }
       const out = await mapped(() =>
         addToSet(ctx.db, {
           documentIds: input.documentIds,
