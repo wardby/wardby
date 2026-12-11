@@ -6,26 +6,37 @@
  * by channel, and writes one WorkflowEvent plus one NotificationDelivery per
  * channel in a transaction. The same transaction writes one RunHookDelivery
  * per run hook on the event's agent that takes the event (hookWants), so Slack
- * and run hooks share one event stream. Channels never take run_completed.
+ * and run hooks share one event stream. Channel links never take run_completed.
+ * Event subscriptions are the third reader (core/event-subscriptions/match.ts): a
+ * matched channel joins the link channels (one post per channel, marked
+ * viaSubscription when no link asked for it), and each person to tell gets one
+ * PersonalNotification per ready personal provider they linked (once per event,
+ * person and provider), rendered from the event when it is sent.
  * A dedupeKey that already exists is a no-op, so redeliveries and repeated
- * finalizers record a fact once. Writes nothing when no link or hook matches.
+ * finalizers record a fact once. Writes nothing when nothing matches.
  */
 import { Prisma, type PrismaClient } from "#prisma";
 import { projectOf } from "../providers/issue-tracker/types.js";
+import { matchSubscriptions, type MatchDb } from "./event-subscriptions/match.js";
 import { hookWants } from "./run-hooks/match.js";
 import { threadKeys, type WorkflowEventInput, type WorkflowEventSink } from "./workflow-events.js";
 
-export type RecorderDb = Pick<
-  PrismaClient,
-  | "notificationChannel"
-  | "workflowEvent"
-  | "notificationDelivery"
-  | "runAttribution"
-  | "issuePullRequest"
-  | "runHook"
-  | "runHookDelivery"
-  | "$transaction"
->;
+export type RecorderDb = MatchDb &
+  Pick<
+    PrismaClient,
+    | "notificationChannel"
+    | "workflowEvent"
+    | "notificationDelivery"
+    | "runAttribution"
+    | "issuePullRequest"
+    | "runHook"
+    | "runHookDelivery"
+    | "hostIdentity"
+    | "personalNotification"
+    | "$transaction"
+  >;
+
+type ChannelRow = { provider: string; channelId: string; includeCost: boolean; viaSubscription: boolean };
 
 /** The channel deliveries an event gets: none for run_completed or without a chat provider. */
 async function matchChannels(
@@ -33,7 +44,7 @@ async function matchChannels(
   input: WorkflowEventInput,
   item: { provider: string; key: string } | null,
   enabledProviders: readonly string[],
-): Promise<{ provider: string; channelId: string; includeCost: boolean }[]> {
+): Promise<ChannelRow[]> {
   if (enabledProviders.length === 0 || input.payload.kind === "run_completed") return [];
   const or: Prisma.NotificationChannelWhereInput[] = [];
   if (item) or.push({ issueProvider: item.provider, projectKey: projectOf(item.key) });
@@ -44,7 +55,7 @@ async function matchChannels(
     select: { provider: true, channelId: true, events: true, includeCost: true },
   });
   const kind = input.payload.kind;
-  const byChannel = new Map<string, { provider: string; channelId: string; includeCost: boolean }>();
+  const byChannel = new Map<string, ChannelRow>();
   for (const link of links) {
     if (link.events.length > 0 && !link.events.includes(kind)) continue;
     const key = `${link.provider}\u0000${link.channelId}`;
@@ -53,6 +64,7 @@ async function matchChannels(
       provider: link.provider,
       channelId: link.channelId,
       includeCost: (prev?.includeCost ?? false) || link.includeCost,
+      viaSubscription: false,
     });
   }
   return [...byChannel.values()];
@@ -96,14 +108,23 @@ async function resolveWorkItem(
   return null;
 }
 
-export function createWorkflowEventRecorder(db: RecorderDb, enabledProviders: readonly string[]): WorkflowEventSink {
+export interface RecorderOptions {
+  /** Chat providers configured (channel posts). */
+  chat: readonly string[];
+  /** Personal-notification providers set up fully (subscription DMs). */
+  personal?: readonly string[];
+}
+
+export function createWorkflowEventRecorder(db: RecorderDb, opts: RecorderOptions): WorkflowEventSink {
+  const enabledProviders = opts.chat;
+  const personalProviders = opts.personal ?? [];
   return async (input) => {
-    // Without a chat provider only an agent's run hooks can take the event:
+    // Without a chat or personal provider only an agent's run hooks can take the event:
     // look for them first, so an event no hook takes costs one query.
-    const noChat = enabledProviders.length === 0;
-    if (noChat && !input.agentId) return;
+    const noDelivery = enabledProviders.length === 0 && personalProviders.length === 0;
+    if (noDelivery && !input.agentId) return;
     const hookIds = await matchHooks(db, input);
-    if (noChat && hookIds.length === 0) return;
+    if (noDelivery && hookIds.length === 0) return;
     const existing = await db.workflowEvent.findUnique({
       where: { dedupeKey: input.dedupeKey },
       select: { id: true },
@@ -111,6 +132,31 @@ export function createWorkflowEventRecorder(db: RecorderDb, enabledProviders: re
     if (existing) return;
     const item = await resolveWorkItem(db, input);
     const channels = await matchChannels(db, input, item, enabledProviders);
+    const subscribed = noDelivery
+      ? null
+      : await matchSubscriptions(db, {
+          kind: input.payload.kind,
+          runId: input.runId ?? null,
+          agentId: input.agentId ?? null,
+          codeProvider: input.pullRequest?.codeProvider ?? null,
+          repository: input.pullRequest?.repository ?? null,
+          prNumber: input.pullRequest?.number ?? null,
+          workItem: item,
+          payload: input.payload,
+        });
+    const allChannels = new Map(channels.map((c) => [`${c.provider}\u0000${c.channelId}`, c]));
+    for (const [key, target] of subscribed?.channels ?? []) {
+      if (!enabledProviders.includes(target.provider) || allChannels.has(key)) continue;
+      allChannels.set(key, { ...target, includeCost: false, viaSubscription: true });
+    }
+    const people = [...(subscribed?.people ?? [])];
+    const dms =
+      people.length > 0 && personalProviders.length > 0
+        ? await db.hostIdentity.findMany({
+            where: { principalId: { in: people }, provider: { in: [...personalProviders] } },
+            select: { principalId: true, provider: true },
+          })
+        : [];
     const threadKey = item
       ? threadKeys.issue(item.provider, item.key)
       : input.pullRequest
@@ -118,9 +164,9 @@ export function createWorkflowEventRecorder(db: RecorderDb, enabledProviders: re
         : input.runId
           ? threadKeys.run(input.runId)
           : null;
-    // Channel deliveries need a thread; hook deliveries don't.
-    const channelRows = threadKey ? channels : [];
-    if (channelRows.length === 0 && hookIds.length === 0) return;
+    // Channel deliveries need a thread; hook deliveries and DMs don't.
+    const channelRows = threadKey ? [...allChannels.values()] : [];
+    if (channelRows.length === 0 && hookIds.length === 0 && dms.length === 0) return;
     const kind = input.payload.kind;
     try {
       await db.$transaction(async (tx) => {
@@ -146,11 +192,26 @@ export function createWorkflowEventRecorder(db: RecorderDb, enabledProviders: re
               channelId: c.channelId,
               threadKey,
               includeCost: c.includeCost,
+              viaSubscription: c.viaSubscription,
             })),
           });
         }
         if (hookIds.length > 0) {
           await tx.runHookDelivery.createMany({ data: hookIds.map((hookId) => ({ eventId: event.id, hookId })) });
+        }
+        if (dms.length > 0) {
+          // No text is stored: the dispatcher renders the event's own template inputs when it sends.
+          await tx.personalNotification.createMany({
+            data: dms.map((d) => ({
+              kind: "event",
+              dedupeKey: `event:${event.id}:${d.principalId}:${d.provider}`,
+              principalId: d.principalId,
+              provider: d.provider,
+              eventId: event.id,
+              payload: { kind: "event" },
+            })),
+            skipDuplicates: true,
+          });
         }
       });
     } catch (err) {

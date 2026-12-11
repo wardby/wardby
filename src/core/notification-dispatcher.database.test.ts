@@ -64,7 +64,7 @@ class ScopedFake extends FakeChatProvider {
 
 describe.skipIf(!process.env.DATABASE_URL)("notification dispatcher (database)", () => {
   const db = createPrismaClient();
-  const recorder = createWorkflowEventRecorder(db, ["slack"]);
+  const recorder = createWorkflowEventRecorder(db, { chat: ["slack"] });
   const s = randomUUID();
   const tag = s.replace(/-/g, "").slice(0, 10).toUpperCase();
   const prefix = `CDSP${tag}`;

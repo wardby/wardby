@@ -6,7 +6,7 @@
  */
 import { packageAuditStatusText } from "../coding/registry/audit-mode.js";
 import { packageRefusalWording } from "../coding/registry/refusal-wording.js";
-import type { ThreadSubject, WorkflowPayload } from "./workflow-events.js";
+import type { RecordedPayload, ThreadSubject } from "./workflow-events.js";
 
 export type ThreadStatus =
   | "picked up"
@@ -22,7 +22,7 @@ export type ThreadStatus =
 
 const TERMINAL: ReadonlySet<ThreadStatus> = new Set(["merged ✅", "closed"]);
 /** Events that start a new attempt (a new pickup, a new PR) and so reopen a merged/closed thread. */
-const REOPENS: ReadonlySet<WorkflowPayload["kind"]> = new Set(["issue_picked_up", "pr_opened"]);
+const REOPENS: ReadonlySet<RecordedPayload["kind"]> = new Set(["issue_picked_up", "pr_opened"]);
 
 export function escapeMrkdwn(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -34,7 +34,7 @@ function link(url: string | null, label: string): string {
   return url && url.startsWith("https://") && !/[<>|\s]/.test(url) ? `<${url}|${safe}>` : safe;
 }
 
-export function nextStatus(prev: ThreadStatus | null, p: WorkflowPayload): ThreadStatus {
+export function nextStatus(prev: ThreadStatus | null, p: RecordedPayload): ThreadStatus {
   const terminal = prev !== null && TERMINAL.has(prev);
   if (terminal && !REOPENS.has(p.kind)) return prev;
   switch (p.kind) {
@@ -55,6 +55,7 @@ export function nextStatus(prev: ThreadStatus | null, p: WorkflowPayload): Threa
     case "run_failed":
       return "failed ❌";
     case "packages_audited":
+    case "run_completed":
       // A report about the run, not a step in its workflow.
       return prev ?? "picked up";
   }
@@ -80,7 +81,7 @@ function refusalSections(text: string): ReturnType<typeof section>[] {
   return parts.map(section);
 }
 
-export function renderEvent(p: WorkflowPayload, spend: string | null): { text: string; blocks: unknown[] } {
+export function renderEvent(p: RecordedPayload, spend: string | null): { text: string; blocks: unknown[] } {
   let line: string;
   switch (p.kind) {
     case "issue_picked_up":
@@ -117,6 +118,14 @@ export function renderEvent(p: WorkflowPayload, spend: string | null): { text: s
     case "packages_audited":
       line = packageAuditStatusText(p.mode, p, true);
       break;
+    case "run_completed": {
+      const who = `*${escapeMrkdwn(p.agentName)}*`;
+      line =
+        p.status === "succeeded"
+          ? `🏁 ${who} finished`
+          : `🏁 ${who} ended: ${escapeMrkdwn(p.status.replace(/_/g, " "))}${p.reason ? ` (${escapeMrkdwn(p.reason)})` : ""}`;
+      break;
+    }
     case "run_failed": {
       const who = `*${escapeMrkdwn(p.agentName)}*`;
       line =
@@ -139,20 +148,21 @@ export function renderEvent(p: WorkflowPayload, spend: string | null): { text: s
  * when the event names one, otherwise "wardby". Only takes effect when
  * WARDBY_SLACK_CUSTOMIZE is on (chat:write.customize); no icon is set.
  */
-export function senderName(p: WorkflowPayload): string {
+export function senderName(p: RecordedPayload): string {
   switch (p.kind) {
     case "issue_picked_up":
     case "run_blocked":
     case "run_failed":
     case "review_posted":
     case "packages_audited":
+    case "run_completed":
       return p.agentName;
     default:
       return "wardby";
   }
 }
 
-export function broadcasts(p: WorkflowPayload): boolean {
+export function broadcasts(p: RecordedPayload): boolean {
   return (p.kind === "pr_closed" && p.merged) || p.kind === "run_failed" || p.kind === "run_blocked";
 }
 
@@ -183,4 +193,14 @@ export function renderMention(p: MentionPayload, origin: string | null): { text:
     .join("\n");
   const text = `${line}\n${quoted}${p.excerptCut ? "…" : ""}`;
   return { text, blocks: [section(text)] };
+}
+
+/**
+ * A direct message about a subscribed event: the subject line a channel thread's parent shows, then the same line the
+ * channel post shows, so a DM and a channel post word an event the same way. Template inputs only.
+ */
+export function renderEventMessage(subject: ThreadSubject, p: RecordedPayload): { text: string; blocks: unknown[] } {
+  const head = link(subject.url, subject.label) + (subject.title ? ` · ${escapeMrkdwn(subject.title)}` : "");
+  const text = `${head}\n${renderEvent(p, null).text}`;
+  return { text, blocks: p.kind === "run_blocked" ? refusalSections(text) : [section(text)] };
 }

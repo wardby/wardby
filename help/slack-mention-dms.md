@@ -48,11 +48,18 @@ In the account menu, **Slack message when mentioned** turns the messages off
 (choose it again to turn them back on). **Disconnect Slack** removes the link.
 Either way, nothing is sent for mentions while it is off.
 
+The switch is your default `comment_mention` subscription, so
+[`unsubscribe`](unsubscribe-from-events.md) with `default:comment_mention`
+turns it off over MCP too. Your linked account also carries the other events
+you [subscribe to](subscribe-to-events.md), such as a failed run of an agent
+you watch.
+
 ## When you get a message
 
 - Once per comment, however many times it mentions you, and also when someone
   edits a comment to add you.
-- Not for mentioning yourself, and not for documents you can't open.
+- Not for mentioning yourself, and not for documents you can't open (checked
+  again just before it is sent).
 - Never in a channel: only you see it.
 
 Secret values in a comment (tokens, keys) are replaced with `[REDACTED]`, and

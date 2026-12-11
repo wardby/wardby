@@ -98,5 +98,9 @@ include it (`includeFinalText`).
 - [Connect GitHub repositories](github.md) — pull-request events come from
   the same App your coding and review agents already use.
 
+People can also choose for themselves: [subscribe to events](../docs/event-subscriptions.md) (0.12.0+)
+to watch an agent or router and get a direct message or a post in a channel an
+admin linked.
+
 For the full guide, including scopes, threads, and failure modes, see
 [`docs/slack-notifications.md`](../docs/slack-notifications.md).

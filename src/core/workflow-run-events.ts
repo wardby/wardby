@@ -17,6 +17,7 @@ import { blockingRefusals, collectPackageAudit, collectRunOutcome, isBlockedByRe
 import { logger } from "./logger.js";
 import { dedupeKeys, emitWorkflowEvent, RUN_END_STATUSES, shortReason, type RunEndStatus } from "./workflow-events.js";
 import { liveAgentWhere } from "./live-agent.js";
+import { anySubscriptionFor } from "./event-subscriptions/match.js";
 
 const log = logger.child({ module: "workflow-run-events" });
 const FAILED = new Set(["failed", "budget_exhausted", "cancelled", "lost", "refused"]);
@@ -31,6 +32,7 @@ export type RunEventsDb = Pick<
   | "registryFetch"
   | "registryAuditRecord"
   | "runHook"
+  | "eventSubscription"
   | "planSet"
   | "codingRun"
   | "principal"
@@ -40,6 +42,7 @@ export type RunEventsDb = Pick<
 export type RunCompletedDb = Pick<
   PrismaClient,
   | "run"
+  | "eventSubscription"
   | "runHook"
   | "runBudgetEvent"
   | "registryFetch"
@@ -59,11 +62,12 @@ const RUN_END_STATUSES_SET = new Set<string>(RUN_END_STATUSES);
  * through emitRunFinishedEvents, the reconciler's lost marking, the coding
  * queue's timeout, stop_run's own cancel). First the plan build chain hears
  * of it (a ticket run that ended without success stops its chain; its work
- * runs in the background). Then run_completed, for run hooks only (Slack
- * links never match it): every terminal status of a top-level run; a child
- * run only when a hook on its agent asks for child runs. The payload is
- * metadata: the final text is read at delivery time, never stored on the
- * event. Recorded only when a hook on the agent wants it. Never throws.
+ * runs in the background). Then run_completed, for run hooks and event
+ * subscriptions (Slack links never match it): every terminal status of a
+ * top-level run; a child run only when a hook on its agent asks for child
+ * runs, or any subscription takes run_completed (the recorder decides which
+ * match). The payload is metadata: the final text is read at delivery time,
+ * never stored on the event. Never throws.
  */
 export async function emitRunCompletedEvent(db: RunCompletedDb, runId: string): Promise<void> {
   try {
@@ -98,7 +102,8 @@ export async function emitRunCompletedEvent(db: RunCompletedDb, runId: string): 
         OR: [{ events: { isEmpty: true } }, { events: { has: "run_completed" } }],
       },
     });
-    if (wanting === 0) return;
+    // An event subscription to run_completed may want any run (a router watch covers its children).
+    if (wanting === 0 && !(await anySubscriptionFor(db, "run_completed"))) return;
     let pullRequests: { repository: string; number: number; url: string | null; outcome: string }[] = [];
     try {
       const outcome = await collectRunOutcome(db, { id: run.id, status: run.status, finalText: null });

@@ -83,6 +83,7 @@ export type ReconcilerDb = Pick<
   | "run"
   | "codingRunRepository"
   | "runHook"
+  | "eventSubscription"
   | "runHostCheck"
   | "runBudgetEvent"
   | "runHostStatus"

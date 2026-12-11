@@ -34,7 +34,12 @@
  * - Personal messages (PersonalNotification: a Slack DM when someone is @-mentioned) go after the channel
  *   deliveries in the same pass, under the same lease, budget, auth pause and back-off, oldest first. Each
  *   goes to the person's address as it is now (resolveAddress): a person who unlinked or turned mention
- *   messages off since it was queued gets nothing (the row fails). recipient_unreachable (the account is
+ *   messages off since it was queued gets nothing (the row fails). A subscription message (kind "event") is
+ *   rendered from its WorkflowEvent with the channel wording, and only after the person's subscriptions are
+ *   matched again (event-subscriptions/match.ts): unsubscribed, muted, off the team or without access now
+ *   fails the row (`not_subscribed`); a mention needs the person's mention subscription and read access to the
+ *   document now (`turned_off`, `no_access`). Channel posts that only a subscription asked for
+ *   (viaSubscription) are checked the same way before posting. recipient_unreachable (the account is
  *   gone or deactivated) fails the row; rate_limited holds that provider until Retry-After; at most one
  *   call per second per person. A provider not set up any more (absent from `personal`) sends nothing and
  *   its rows wait.
@@ -59,14 +64,18 @@ import {
   type ThreadStatus,
 } from "./notification-templates.js";
 import { spendLine } from "./run-spend.js";
-import { renderMention, type MentionPayload } from "./notification-templates.js";
+import { renderEventMessage, renderMention, type MentionPayload } from "./notification-templates.js";
+import { documentAccess } from "./documents/access.js";
+import { channelStillSubscribed, factsOfEvent, personStillSubscribed } from "./event-subscriptions/match.js";
+import { peopleWantingMention } from "./event-subscriptions/mentions.js";
+import { actsForPrincipal } from "./teams/standing.js";
 import {
   PersonalNotifyError,
   type PersonalNotifierRegistry,
   type PersonalNotifyProvider,
 } from "./personal-notify/types.js";
 import { LOOP_TICK_TIMEOUT_MS } from "./timing.js";
-import { shortReason, type ThreadSubject, type WorkflowPayload } from "./workflow-events.js";
+import { shortReason, type RecordedPayload, type ThreadSubject, type WorkflowPayload } from "./workflow-events.js";
 
 const log = logger.child({ module: "notification-dispatcher" });
 
@@ -149,7 +158,9 @@ async function pace(pass: Pass, key: string): Promise<void> {
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-async function subjectOf(db: PrismaClient, d: Delivery): Promise<ThreadSubject> {
+type EventRow = Delivery["event"];
+
+async function subjectOf(db: PrismaClient, d: { event: EventRow; threadKey: string }): Promise<ThreadSubject> {
   const ev = d.event;
   if (ev.workItemProvider && ev.workItemKey) {
     const item = await db.workItem.findUnique({
@@ -236,6 +247,16 @@ async function deliver(pass: Pass, provider: ChatProvider, d: Delivery): Promise
   const { db } = pass.deps;
   const payload = d.event.payload as unknown as WorkflowPayload;
   try {
+    if (
+      d.viaSubscription &&
+      !(await channelStillSubscribed(db, factsOfEvent(d.event), { provider: d.provider, channelId: d.channelId }))
+    ) {
+      await db.notificationDelivery.update({
+        where: { id: d.id },
+        data: { state: "failed", lastError: "not_subscribed" },
+      });
+      return "ok";
+    }
     const where = { provider: d.provider, channelId: d.channelId, threadKey: d.threadKey };
     const thread =
       (await db.notificationThread.findUnique({ where: { provider_channelId_threadKey: where } })) ??
@@ -346,6 +367,30 @@ async function recheckAuth(deps: DispatcherDeps, state: DispatcherState, now: Da
 
 type PersonalRow = Prisma.PersonalNotificationGetPayload<object>;
 
+/** The message for a personal row, or the reason it must not go out now (checked live, just before sending). */
+async function personalMessage(pass: Pass, d: PersonalRow): Promise<{ text: string; blocks: unknown[] } | string> {
+  const { db } = pass.deps;
+  if (d.kind === "mention") {
+    const payload = d.payload as unknown as MentionPayload;
+    if (!(await peopleWantingMention(db, [d.principalId], payload.documentId)).has(d.principalId)) return "turned_off";
+    const viewer = {
+      kind: "principal" as const,
+      principalId: d.principalId,
+      actsFor: await actsForPrincipal(db, d.principalId),
+    };
+    if ((await documentAccess(db, payload.documentId, viewer)) === "none") return "no_access";
+    return renderMention(payload, pass.deps.origin ?? null);
+  }
+  if (d.kind === "event" && d.eventId) {
+    const event = await db.workflowEvent.findUnique({ where: { id: d.eventId } });
+    if (!event) return "event_gone";
+    if (!(await personStillSubscribed(db, factsOfEvent(event), d.principalId))) return "not_subscribed";
+    const subject = await subjectOf(db, { event, threadKey: event.dedupeKey });
+    return renderEventMessage(subject, event.payload as unknown as RecordedPayload);
+  }
+  return "unknown_kind";
+}
+
 /** Delivers one personal message; "stop_pass" on an auth failure, "stop_provider" on a rate limit. */
 async function deliverPersonal(
   pass: Pass,
@@ -363,17 +408,11 @@ async function deliverPersonal(
       await fail("not_linked");
       return "ok";
     }
-    if (d.kind === "mention") {
-      const setting = await db.personalNotificationSetting.findUnique({
-        where: { principalId_provider: { principalId: d.principalId, provider } },
-        select: { mentions: true },
-      });
-      if (setting && !setting.mentions) {
-        await fail("turned_off");
-        return "ok";
-      }
+    const message = await personalMessage(pass, d);
+    if (typeof message === "string") {
+      await fail(message);
+      return "ok";
     }
-    const message = renderMention(d.payload as unknown as MentionPayload, pass.deps.origin ?? null);
     await pace(pass, `personal\u0000${provider}\u0000${d.principalId}`);
     await notifier.send(address, message);
     await db.personalNotification.update({
@@ -550,6 +589,7 @@ export async function pruneWorkflowEvents(
       createdAt: { lt: cutoff },
       deliveries: { none: { state: "pending" } },
       hookDeliveries: { none: { state: "pending" } },
+      personalDeliveries: { none: { state: "pending" } },
     },
   });
   return count;

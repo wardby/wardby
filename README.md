@@ -426,6 +426,9 @@ for the repository's own dependency-override policy.
 - [Run hooks](https://github.com/wardby/wardby/blob/main/docs/run-hooks.md) (0.9.8+): wardby calls your own
   sandbox tool when an agent's run finishes (or a PR opens, a review posts), to
   send results to Slack, email or any API.
+- [Event subscriptions](https://github.com/wardby/wardby/blob/main/docs/event-subscriptions.md) (0.12.0+): anyone
+  can watch an agent or router over MCP and get a Slack direct message (or a
+  linked-channel post) when its work fails, needs changes or merges.
 - [Documents](https://github.com/wardby/wardby/blob/main/docs/documents.md) (0.10.0+): Markdown documents with
   anchored comments, share links for guests, and comment threads sent to a
   coding agent that edits the file.

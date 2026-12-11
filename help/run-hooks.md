@@ -68,5 +68,8 @@ fixes one and clears `lastError`; `delete_run_hook` removes it.
 - [A run hook delivery failed](errors/run-hook-delivery-failed.md)
 - [A run hook config was refused](errors/hook-config-rejected.md)
 
+To be told about an agent's events without writing a tool, [subscribe to events](../docs/event-subscriptions.md) (0.12.0+) instead: a direct message or a linked-channel
+post, set up by each person.
+
 For the full guide, with Slack and email tool examples and the payload
 reference, see [`docs/run-hooks.md`](../docs/run-hooks.md).

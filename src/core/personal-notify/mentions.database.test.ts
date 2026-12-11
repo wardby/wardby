@@ -17,6 +17,7 @@ import { createThread, editComment, reply } from "../documents/comments.js";
 import { createDocument } from "../documents/service.js";
 import { DISPATCH_LEASE_SCOPE, dispatchOnce, type DispatcherDeps } from "../notification-dispatcher.js";
 import { attachSecret, createSecret } from "../secrets.js";
+import { setMentions } from "../event-subscriptions/mentions.js";
 import { installMentionNotifications, MENTION_EXCERPT_CHARS } from "./mentions.js";
 import type { PersonalNotifierRegistry } from "./types.js";
 
@@ -74,9 +75,7 @@ describe.skipIf(!process.env.DATABASE_URL)("mention messages (database)", () => 
         data: { principalId: p.id, provider: "slack", hostUserId: `U${p.id.slice(-8).toUpperCase()}`, login: "x" },
       });
     }
-    await db.personalNotificationSetting.create({
-      data: { principalId: quiet.id, provider: "slack", mentions: false },
-    });
+    await setMentions(db, quiet.id, false);
     await db.agent.create({
       data: { id: agent, name: agent, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: author.id },
     });
@@ -188,18 +187,51 @@ describe.skipIf(!process.env.DATABASE_URL)("mention messages (database)", () => 
 
   it("sends nothing to someone who disconnected or turned it off after it was queued", async () => {
     await createThread(db, cipher, { documentId: docId, viewer: as(author), anchor, body: `@[${linked.id}] hi` });
-    await db.personalNotificationSetting.create({
-      data: { principalId: linked.id, provider: "slack", mentions: false },
-    });
+    await setMentions(db, linked.id, false);
     try {
       const before = chat.posts.length;
       await pass();
       expect(chat.posts.length).toBe(before);
       expect((await rows())[0]).toMatchObject({ state: "failed", lastError: "turned_off" });
     } finally {
-      await db.personalNotificationSetting.delete({
-        where: { principalId_provider: { principalId: linked.id, provider: "slack" } },
-      });
+      await setMentions(db, linked.id, true);
+    }
+  });
+
+  it("sends nothing to someone who lost access to the document after it was queued", async () => {
+    await createThread(db, cipher, { documentId: docId, viewer: as(author), anchor, body: `@[${linked.id}] hi` });
+    const grant = await db.resourceGrant.findFirstOrThrow({
+      where: { resourceId: docId, granteePrincipalId: linked.id },
+    });
+    await db.resourceGrant.delete({ where: { id: grant.id } });
+    try {
+      const before = chat.posts.length;
+      await pass();
+      expect(chat.posts.length).toBe(before);
+      expect((await rows())[0]).toMatchObject({ state: "failed", lastError: "no_access" });
+    } finally {
+      const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = grant;
+      await db.resourceGrant.create({ data: rest });
+    }
+  });
+
+  it("a mention subscription for one document counts while the default is off", async () => {
+    await db.eventSubscription.create({
+      data: {
+        ownerId: quiet.id,
+        events: ["comment_mention"],
+        documentId: docId,
+        targetType: "dm",
+        createdById: quiet.id,
+      },
+    });
+    try {
+      await createThread(db, cipher, { documentId: docId, viewer: as(author), anchor, body: `@[${quiet.id}] hi` });
+      expect((await rows()).map((r) => r.principalId)).toEqual([quiet.id]);
+      expect(await pass()).toBe(1);
+      expect((await rows())[0]).toMatchObject({ state: "delivered" });
+    } finally {
+      await db.eventSubscription.deleteMany({ where: { ownerId: quiet.id, defaultKey: null } });
     }
   });
 

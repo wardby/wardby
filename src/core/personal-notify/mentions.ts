@@ -1,7 +1,8 @@
 /**
  * The mention event: someone saved a document comment (a new thread, a reply, or an edit) that @-mentions members.
  * comments.ts decides who was mentioned and can see the document; this module queues one PersonalNotification per
- * person and ready provider, for people who linked an account there and have mention messages on.
+ * person and ready provider, for people who linked an account there and want it: their default comment_mention
+ * subscription is on, or they subscribed to mentions in this document (event-subscriptions/mentions.ts).
  *
  * Rules:
  * - Once per comment, person and provider (the dedupe key): an edit that adds a mention reaches only the new person.
@@ -17,6 +18,7 @@ import type { Prisma, PrismaClient } from "#prisma";
 import { redactSecrets } from "../../coding/redact.js";
 import { logger } from "../logger.js";
 import type { MentionPayload } from "../notification-templates.js";
+import { peopleWantingMention } from "../event-subscriptions/mentions.js";
 import { cutUntrustedText } from "../untrusted-content.js";
 import type { PersonalNotifierRegistry, PersonalNotifyProvider } from "./types.js";
 
@@ -42,7 +44,7 @@ export interface MentionNotice {
   secretValues: readonly string[];
 }
 
-type MentionDb = Pick<PrismaClient, "hostIdentity" | "personalNotificationSetting" | "personalNotification">;
+type MentionDb = Pick<PrismaClient, "hostIdentity" | "eventSubscription" | "personalNotification">;
 
 let ready: readonly PersonalNotifyProvider[] = [];
 
@@ -69,18 +71,14 @@ export async function recordMentionNotifications(db: MentionDb, notice: MentionN
   try {
     const recipients = [...new Set(notice.recipients)].filter((id) => id !== notice.authorPrincipalId);
     if (recipients.length === 0) return 0;
-    const [links, settings] = await Promise.all([
+    const [links, wanting] = await Promise.all([
       db.hostIdentity.findMany({
         where: { principalId: { in: recipients }, provider: { in: [...ready] } },
         select: { principalId: true, provider: true },
       }),
-      db.personalNotificationSetting.findMany({
-        where: { principalId: { in: recipients }, provider: { in: [...ready] } },
-        select: { principalId: true, provider: true, mentions: true },
-      }),
+      peopleWantingMention(db, recipients, notice.documentId),
     ]);
-    const off = new Set(settings.filter((s) => !s.mentions).map((s) => `${s.principalId}\u0000${s.provider}`));
-    const targets = links.filter((l) => !off.has(`${l.principalId}\u0000${l.provider}`));
+    const targets = links.filter((l) => wanting.has(l.principalId));
     if (targets.length === 0) return 0;
     const { excerpt, cut } = mentionExcerpt(notice.text, notice.secretValues);
     const payload: MentionPayload = {

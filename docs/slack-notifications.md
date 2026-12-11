@@ -235,6 +235,17 @@ Listing your own agent's links needs read access to that agent; listing
 everything (or filtering by `projectKey`) needs `agents:admin` with the admin
 role. `unlink_notification_channel` removes a link by `id`.
 
+## Subscriptions: each person chooses
+
+Channel links are set up by an admin and post everything for a project or
+agent. People can also choose for themselves: with
+[event subscriptions](event-subscriptions.md) anyone can watch an agent or
+router, pick event kinds (for example `run_failed` and changes-requested
+`review_posted`), and get a direct message or a post in a channel an admin has
+already linked. A subscription cannot reach a channel no admin linked. A post
+that a link and a subscription both want goes to that channel once, in the same
+thread, with the same wording.
+
 ## Mention messages (direct messages)
 
 When someone @-mentions a person in a document comment (a new thread, a reply,
@@ -276,6 +287,11 @@ all. Guests never see it.
    (on by default; choose it to turn messages off or on) and **Disconnect
    Slack**.
 
+**Slack message when mentioned** is the person's default `comment_mention`
+[subscription](event-subscriptions.md#comment-mentions): `unsubscribe` and
+`subscribe` over MCP change the same switch. A linked account also carries the
+person's other [subscription](event-subscriptions.md) direct messages.
+
 They must sign in to the same Slack workspace the bot is installed in. A Slack
 account can be connected to only one wardby person; an operator can free one
 with `wardby auth host-account unlink --subject <subject> --provider slack`.
@@ -288,6 +304,8 @@ with `wardby auth host-account unlink --subject <subject> --provider slack`.
   document.
 - Only people who connected Slack and left mention messages on. Nothing is
   posted to a channel for anyone else.
+- Only while they can still open the document: access is checked again just
+  before the message is sent.
 
 Sign in with Slack returns only the person's Slack user id and name, which
 wardby keeps. The sign-in token Slack issues is revoked at once and never
@@ -298,8 +316,8 @@ document agent's secrets, and anything shaped like a token) are replaced with
 ### If an admin removes the setup
 
 Connected accounts and settings stay stored, but no messages are sent and the
-menu item disappears. They work again once the setup is back. Mentions made
-while it was removed are not sent later.
+menu item disappears. They work again once the setup is back. Mentions and
+subscription events from while it was removed are not sent later.
 
 ## Failure modes
 

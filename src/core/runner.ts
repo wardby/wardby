@@ -584,6 +584,7 @@ export type RunnerDb = Pick<
   | "agentSkill"
   | "codingRunRepository"
   | "runHook"
+  | "eventSubscription"
   | "run"
   | "agentTool"
   | "agentSecret"
