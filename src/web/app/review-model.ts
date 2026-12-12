@@ -10,14 +10,6 @@ export {
 } from "../../core/documents/choose-candidates.js";
 import type { ProjectActionCode, ReviewPayload, ReviewerPayload, ReviewState } from "./api.js";
 
-export const STATE_LABEL: Record<ReviewState, string> = {
-  draft: "Draft",
-  in_review: "In review",
-  changes_requested: "Changes requested",
-  approved: "Approved",
-  rejected: "Rejected",
-  archived: "Archived",
-};
 export const isLockedState = (s: ReviewState) => s === "approved" || s === "rejected" || s === "archived";
 
 export const EVENT_LABEL: Record<string, string> = {
@@ -37,20 +29,12 @@ export const EVENT_LABEL: Record<string, string> = {
   chosen: "chose an option",
 };
 
-/** Who forced an approval and over whom (the notes are the server's). */
-export const forcedText = (r: ReviewPayload): string =>
-  r.forced ? `Approved (forced by ${r.forced.byName}) · ${r.forced.notes.join(" · ")}` : "";
-
 /**
- * The review headline. A document in a set shows its stage's headline exactly as the server wrote it
- * (core/states/words.ts); the page never builds state words of its own for it.
+ * The review headline, exactly as the server wrote it from the state model (core/states/words.ts): the stage's in a
+ * set, the document's own in none. The page never builds state words of its own.
  */
 export function bannerText(r: ReviewPayload): string {
-  if (r.stage) return r.stage.headline;
-  if (r.state === "approved" && r.forced) return forcedText(r);
-  const head = `${STATE_LABEL[r.state]} · v${r.currentVersion}`;
-  if (r.state === "draft" || r.state === "archived" || r.state === "rejected" || r.progress.total === 0) return head;
-  return `${head} · ${r.progress.approved} of ${r.progress.total} approved`;
+  return r.headline;
 }
 
 /**
@@ -239,7 +223,14 @@ export function choiceResult(input: {
  * out (choosing settles those). Null when every other document is approved, or outside a native set.
  */
 export function approveAloneNote(
-  documents: Array<{ title: string; reviewState: string; removed: boolean; current: boolean; option?: string }>,
+  documents: Array<{
+    title: string;
+    reviewState: string;
+    stateWords: string;
+    removed: boolean;
+    current: boolean;
+    option?: string;
+  }>,
   kind: SetKind,
 ): string | null {
   if (kind !== "options") return null;
@@ -254,13 +245,13 @@ export function approveAloneNote(
       !(group !== null && d.option !== undefined && optionGroup(d.option) === group),
   );
   if (open.length === 0) return null;
-  const named = open.map((d) => `${d.title} (${STATE_LABEL[d.reviewState as ReviewState] ?? d.reviewState})`);
+  const named = open.map((d) => `${d.title} (${d.stateWords})`);
   return `Not approved yet in this set: ${listOf(named)}. Approving approves only this document.`;
 }
 
 /** Shown on an approved document to anyone who can't reopen it (a guest, or a member without write access). */
 const ASK_TO_REOPEN_TAIL = "To change it, ask someone who can edit it to reopen it.";
-export const ASK_TO_REOPEN = `Approved and locked. ${ASK_TO_REOPEN_TAIL}`;
+export const ASK_TO_REOPEN = `It's locked. ${ASK_TO_REOPEN_TAIL}`;
 
 /**
  * The banner at the top of a locked page (approved, rejected or archived): why it can't be edited and what to do.
@@ -271,6 +262,8 @@ export const ASK_TO_REOPEN = `Approved and locked. ${ASK_TO_REOPEN_TAIL}`;
  */
 export function lockBannerText(i: {
   state: ReviewState;
+  /** The document's own state words (the server's, states/words.ts). */
+  stateWords: string;
   version: number;
   canAct: boolean;
   agentName: string | null;
@@ -288,7 +281,7 @@ export function lockBannerText(i: {
   action: { kind: "reopen" | "unarchive" | "editable"; label: string; after: string } | null;
 } | null {
   if (!isLockedState(i.state)) return i.readOnly ? readOnlyBannerText(i.agentName, i.canSetReadOnly === true) : null;
-  const head = `${STATE_LABEL[i.state]} (v${i.version})`;
+  const head = `${i.stateWords} (v${i.version})`;
   const archived = i.state === "archived";
   if (!i.canAct) {
     const tail = archived ? " To change it, ask its owner to unarchive it." : i.inStage ? "" : ` ${ASK_TO_REOPEN_TAIL}`;

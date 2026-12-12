@@ -15,7 +15,7 @@ import { isReviewState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { loadDocumentStages, loadSetStages, readableFacts, type LoadedStage } from "../states/load.js";
 import { actionsFor, stageView } from "../states/model.js";
-import { stageWords } from "../states/words.js";
+import { documentListWords, stageWords } from "../states/words.js";
 import type { DocState, RowState } from "./state.js";
 import { COUNTED_LINK } from "./project-issue.js";
 import { workingOnSets, type WorkingMark } from "./working.js";
@@ -89,6 +89,8 @@ export interface WorkRow {
     title: string;
     kind: "document" | "design";
     state: DocState;
+    /** Its state words (states/words.ts documentListWords), display text for the page; MCP strips it. */
+    words: string;
     option: string | null;
     version: number;
     pagePath: string;
@@ -579,6 +581,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
           title: d.title,
           kind: d.kind,
           state: d.state,
+          words: documentListWords({ reviewState: d.state, version: d.version }),
           option: d.option,
           version: d.version,
           pagePath: `/d/${d.id}`,

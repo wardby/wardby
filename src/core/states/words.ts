@@ -3,7 +3,14 @@
  * page's headline and line, the Work card's line, the Projects strip chip and the MCP code. Markers add a page line,
  * a suffix on the Work card and chip, and an MCP marker code. Names are display names only.
  */
-import { parkDue, type StageState, type StageView } from "./model.js";
+import {
+  documentState,
+  parkDue,
+  type DocumentState,
+  type ProjectState,
+  type StageState,
+  type StageView,
+} from "./model.js";
 
 export interface StageWords {
   page: { headline: string; line: string | null; markers: string[] };
@@ -31,6 +38,108 @@ export function shortDate(d: Date, now: Date = new Date()): string {
     : d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
+/** "2 of 3 approved": a stage's or a set's count of approved documents, the one wording every surface uses. */
+export function approvedCount(approved: number, total: number): string {
+  return `${approved} of ${total} approved`;
+}
+
+/** A project's own state line: Open, Parked, Done, or Ended (by whom, when known). */
+export function projectWords(state: ProjectState, endedBy: string | null): string {
+  switch (state) {
+    case "open":
+      return "Open";
+    case "parked":
+      return "Parked";
+    case "done":
+      return "Done";
+    case "ended":
+      return endedBy ? `Ended · by ${endedBy}` : "Ended";
+  }
+}
+
+/** "1 of 3 child projects done". */
+export function childProjectsDone(done: number, total: number): string {
+  return `${done} of ${total} child ${total === 1 ? "project" : "projects"} done`;
+}
+
+/** "stage 2 of 4": where the current stage sits in its project. */
+export function stagePosition(at: number, total: number): string {
+  return `stage ${at} of ${total}`;
+}
+
+/** The marker line for a stage whose last run failed (also what the page's working bar shows then). */
+export const RUN_FAILED_LINE = "The last run failed. Retry, or end the stage.";
+
+/** A document taken out of its plan: listed last, struck through, with this word. */
+export const REMOVED_WORD = "Removed";
+
+/**
+ * A document's own words (spec section 12), for a document read on its own (a not-chosen option, an archived one) and
+ * for each document in a list (the parts list, the plan bar, a Work card's documents). `chosen` names the option a
+ * choice kept, for a not-chosen one.
+ */
+export function documentWords(
+  state: DocumentState,
+  chosen: string | null = null,
+): { headline: string; line: string | null } {
+  switch (state) {
+    case "not_chosen":
+      return { headline: chosen ? `Not chosen · ${chosen} was picked` : "Not chosen", line: null };
+    case "archived":
+      return { headline: "Archived", line: "Unarchive to bring it back" };
+    case "being_written":
+      return { headline: "Being written", line: null };
+    case "being_revised":
+      return { headline: "Being revised", line: null };
+    case "in_review":
+      return { headline: "In review", line: null };
+    case "changes_asked":
+      return { headline: "Changes asked", line: null };
+    case "approved":
+      return { headline: "Approved", line: null };
+  }
+}
+
+/**
+ * The short words for a document in a list, from its stored state through the state model (model.ts documentState):
+ * `writing` is whether a run is writing it now. A document taken out of its plan reads "Removed".
+ */
+export function documentListWords(d: {
+  reviewState: string;
+  version: number;
+  writing?: boolean;
+  removed?: boolean;
+}): string {
+  if (d.removed && d.reviewState !== "rejected" && d.reviewState !== "archived") return REMOVED_WORD;
+  const state = documentState({
+    id: "",
+    reviewState: d.reviewState,
+    version: d.version,
+    run: d.writing ? { agent: "", status: "running" } : null,
+    reviewers: [],
+  });
+  return documentWords(state).headline;
+}
+
+/**
+ * The headline of a document in no set (its own review, no stage): its words, the version, and the count once it is
+ * in review (kept when approved). A forced approval says who forced it, over what (the notes are the server's).
+ */
+export function ownReviewHeadline(r: {
+  reviewState: string;
+  version: number;
+  approved: number;
+  total: number;
+  forced?: { byName: string; notes: readonly string[] } | null;
+}): string {
+  if (r.reviewState === "approved" && r.forced) {
+    return [`Approved (forced by ${r.forced.byName})`, ...r.forced.notes].join(" · ");
+  }
+  const head = `${documentListWords(r)} · v${r.version}`;
+  const counting = ["in_review", "changes_requested", "approved"].includes(r.reviewState);
+  return counting && r.total > 0 ? `${head} · ${approvedCount(r.approved, r.total)}` : head;
+}
+
 export function stageWords(label: string, v: StageView, now: Date = new Date()): StageWords {
   const base = baseWords(label, v);
   const markers: string[] = [];
@@ -38,7 +147,7 @@ export function stageWords(label: string, v: StageView, now: Date = new Date()):
   let work = base.work;
   let projects = base.projects;
   if (v.markers.runFailed) {
-    markers.push("The last run failed. Retry, or end the stage.");
+    markers.push(RUN_FAILED_LINE);
     work += " · run failed";
     projects += " · failed";
     mcpMarkers.push("run_failed");
@@ -98,7 +207,7 @@ function baseWords(
     case "in_review":
       return {
         page: {
-          headline: `In review · ${v.review.approved} of ${v.review.total} approved`,
+          headline: `In review · ${approvedCount(v.review.approved, v.review.total)}`,
           line: v.waitingFor.length > 0 ? `Waiting for ${namesList(v.waitingFor)}` : null,
         },
         work: `${label} · in review · waiting for ${v.waitingFor.join(", ")}`,

@@ -620,11 +620,13 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
       const { jar } = await session(member);
       const doc = (await (await call(`/d/api/${readable}`, { jar })).json()) as {
         crumbs: { label: string; href: string | null }[];
-        working: { agentName: string; status: string; startedAt: string } | null;
+        working: { text: string; status: string; startedAt: string | null } | null;
       };
       expect(doc.crumbs[0]).toEqual({ label: "Work", href: "/d/" });
       expect(doc.crumbs[doc.crumbs.length - 1].href).toBe(null);
-      expect(doc.working).toMatchObject({ agentName: agentId, status: "working" });
+      // The stage's own words from the state model: its writer is writing v1, with when the run started.
+      expect(doc.working).toMatchObject({ status: "working", text: expect.stringContaining("is writing v1") });
+      expect(doc.working?.startedAt).toEqual(expect.any(String));
       const guest = await guestSession(readable);
       const asGuest = (await (await call(`/d/api/${readable}`, { jar: guest.jar })).json()) as {
         crumbs: { label: string; href: string | null }[];

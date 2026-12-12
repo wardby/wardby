@@ -193,7 +193,7 @@ export function mcpRow(row: WorkRow): Omit<WorkRow, "canArchive" | "archiveIds">
     ...rest,
     state: mcpState as RowState,
     documents: documents.map(
-      ({ canApprove: _ap, canOpenReview: _or, canChoose: _ch, ...d }) => d,
+      ({ canApprove: _ap, canOpenReview: _or, canChoose: _ch, words: _dw, ...d }) => d,
     ) as WorkRow["documents"],
   };
 }

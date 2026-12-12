@@ -26,7 +26,6 @@ import {
   bannerTitle,
   changeOnly,
   forceLabel,
-  forcedText,
   stageLines,
   issueChoiceButtons,
   projectButtons,
@@ -54,7 +53,6 @@ import {
   pendingLines,
   raceNote,
   reviewerChip,
-  STATE_LABEL,
   verdictControls,
   MAX_STOP_REASON,
   dateInputValue,
@@ -305,6 +303,7 @@ export class ReviewPanel {
     const r = this.review;
     const b = lockBannerText({
       state: r.state,
+      stateWords: r.stateWords,
       version: r.currentVersion,
       canAct: r.state === "archived" ? r.can.unarchive : r.can.reopen,
       agentName: this.host.agentName?.() ?? null,
@@ -498,7 +497,7 @@ export class ReviewPanel {
         : h(
             "div",
             { class: "rv-state" },
-            h("span", { class: `chip review-chip state-${r.state}` }, STATE_LABEL[r.state]),
+            h("span", { class: `chip review-chip state-${r.state}` }, r.stateWords),
             " ",
             bannerText(r),
           ),
@@ -700,12 +699,12 @@ export class ReviewPanel {
         const when = by ? relativeTime(by.createdAt) : "";
         // "12m" reads as "12m ago"; "just now" as is; an older date as "on 2026-11-20".
         const ago = /^\d+[mhd]$/.test(when) ? `${when} ago` : when === "just now" ? when : `on ${when}`;
-        const who = by ? ` by ${by.actorName}, ${ago}` : "";
-        const lines = [text(r.forced ? forcedText(r) : `Approved v${r.currentVersion}${who}.`)];
+        // The state's words are the server's (the headline); this line says only who and when.
+        const lines = [text(r.forced || !by ? r.headline : `v${r.currentVersion} by ${by.actorName}, ${ago}.`)];
         // In a set the stage decides what comes next (its words are in the banner): nobody is told to ask for a reopen.
         if (!r.stage) lines.push(text(can.reopen ? "Nothing to do here." : ASK_TO_REOPEN));
         else if (!can.review) lines.push(text("Nothing to do here."));
-        return card("done", "Approved", ...lines);
+        return card("done", r.stateWords, ...lines);
       }
       case "rejected": {
         const ev = r.events.find((e) => e.kind === "rejected");
@@ -719,7 +718,7 @@ export class ReviewPanel {
       case "archived":
         return card(
           "out",
-          "Archived",
+          r.stateWords,
           text("Read-only, and out of the document lists."),
           can.unarchive
             ? this.button(
@@ -742,11 +741,9 @@ export class ReviewPanel {
         // In a set the stage says who has it (its line is the server's): no second wording here.
         if (r.stage) return card("wait", "Waiting", ...[bannerText(r), ...stageLines(r)].map(text));
         const waiting = r.reviewers.filter((x) => !(x.verdict === "approved" && x.current)).map((x) => x.name);
-        const lead =
-          r.state === "changes_requested"
-            ? "Changes requested. A new version goes back to the reviewers."
-            : `${r.progress.approved} of ${r.progress.total} approved.`;
-        return card("wait", "Waiting", text(waiting.length ? `${lead} Waiting for ${waiting.join(", ")}.` : lead));
+        // The state and its count are the server's (the headline); the page adds who it waits for.
+        const lead = r.headline;
+        return card("wait", "Waiting", text(waiting.length ? `${lead}. Waiting for ${waiting.join(", ")}.` : lead));
       }
     }
   }

@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import type { PartsDocument, PlanSetPayload, ProjectParts } from "../../core/plans/page-payload.js";
+import { documentListWords } from "../../core/states/words.js";
+
+/** The server's words for a document (api.ts sends them from states/words.ts). */
+const w = (reviewState: string, removed = false) => documentListWords({ reviewState, version: 1, removed });
 import {
   openChoiceStep,
   partsSheetButton,
@@ -18,6 +22,7 @@ const doc = (path: string, reviewState: string, removed = false): PlanSetPayload
   title: path,
   kind: path.endsWith("/") ? "design" : "document",
   reviewState,
+  stateWords: w(reviewState, removed),
   path,
   removed,
   current: false,
@@ -31,12 +36,13 @@ const head = (host: HTMLElement) =>
     .join(" · ");
 
 describe("renderPlanBar", () => {
-  it("labels a rejected document Rejected and a removed one Removed, both struck through", () => {
+  it("labels a rejected document Not chosen and a removed one Removed (the server's words), both struck through", () => {
     const host = document.createElement("nav");
     renderPlanBar(host, {
       number: 7,
       approved: 2,
       counted: 2,
+      summary: "2 of 2 approved",
       documents: [
         doc("plan.md", "approved"),
         doc("option-b/", "approved"),
@@ -47,7 +53,7 @@ describe("renderPlanBar", () => {
     expect(head(host)).toBe("Plan 7 · 2 of 2 approved");
     expect(host.getAttribute("aria-label")).toBe("Documents in this set");
     const states = [...host.querySelectorAll(".plan-state")].map((s) => s.textContent);
-    expect(states).toEqual(["Approved", "Approved", "Rejected", "Removed"]);
+    expect(states).toEqual(["Approved", "Approved", "Not chosen", "Removed"]);
     expect([...host.querySelectorAll(".parts-doc.removed s.plan-title")].map((t) => t.textContent)).toEqual([
       "option-a/",
       "old.md",
@@ -60,6 +66,7 @@ describe("renderPlanBar", () => {
       number: 7,
       approved: 0,
       counted: 2,
+      summary: "0 of 2 approved",
       documents: [doc("plan.md", "in_review"), doc("option-a/", "in_review")],
     };
     renderPlanBar(host, plan);
@@ -111,6 +118,7 @@ describe("Pick an option", () => {
     number: 9,
     approved: 1,
     counted: 5,
+    summary: "1 of 5 approved",
     documents: [
       opt("pm", "plan.md", "approved"),
       opt("a", "option-a/"),
@@ -130,7 +138,7 @@ describe("Pick an option", () => {
     expect(button(host, "Pick an option")).toBeUndefined();
     setPlanBarChooser(host, vi.fn());
     expect(button(host, "Pick an option")).toBeDefined();
-    renderPlanBar(host, { ...PLAN, partial: true });
+    renderPlanBar(host, { ...PLAN, partial: true, summary: undefined });
     expect(button(host, "Pick an option")).toBeUndefined();
     // Decided: one option left beside shared screens; nothing to pick.
     const lone = {
@@ -260,6 +268,7 @@ describe("the plan rail's outline", () => {
       number: 3,
       approved: 1,
       counted: 5,
+      summary: "1 of 5 approved",
       documents: [
         d("pm", "plan.md", "approved"),
         d("a", "option-a/"),
@@ -283,6 +292,7 @@ describe("the plan rail's outline", () => {
       number: 4,
       approved: 0,
       counted: 2,
+      summary: "0 of 2 approved",
       documents: [
         d("pm", "plan.md"),
         d("n", "notes.md"),
@@ -299,7 +309,13 @@ describe("the plan rail's outline", () => {
   it("makes the whole row one link (on the open tab): its kind, its title, and its state on a second line", () => {
     const host = document.createElement("nav");
     setPlanBarTab(host, "history");
-    renderPlanBar(host, { number: 5, approved: 0, counted: 1, documents: [d("pm", "plan.md"), d("w", "flow/")] });
+    renderPlanBar(host, {
+      number: 5,
+      approved: 0,
+      counted: 1,
+      summary: "0 of 1 approved",
+      documents: [d("pm", "plan.md"), d("w", "flow/")],
+    });
     const [page, design] = [...host.querySelectorAll("a.plan-chip")];
     expect(page.getAttribute("href")).toBe("/d/plan.md?tab=history");
     expect(page.querySelector(".plan-kind")?.getAttribute("aria-label")).toBe("Document");
@@ -318,6 +334,7 @@ describe("several option sets", () => {
     number: 8,
     approved: 0,
     counted: 6,
+    summary: "0 of 6 approved",
     documents: [
       d("pm", "plan.md"),
       d("la", "layout-a-tree/"),
@@ -380,6 +397,7 @@ describe("a native set's bar", () => {
     title: `Title of ${option}`,
     kind: "document" as const,
     reviewState,
+    stateWords: w(reviewState, removed),
     path: option,
     option,
     removed,
@@ -393,6 +411,7 @@ describe("a native set's bar", () => {
     number: 0,
     approved: 0,
     counted: 2,
+    summary: "0 of 2 approved",
     documents: [opt("a", "concept-a"), opt("b", "concept-b")],
   };
   const button = (host: HTMLElement, label: string | RegExp) =>
@@ -416,7 +435,7 @@ describe("a native set's bar", () => {
     );
     expect(host.querySelector('[aria-current="page"]')?.getAttribute("href")).toBe("/d/a");
     // A guest's partial bar: the name only.
-    renderPlanBar(host, { ...SET, partial: true });
+    renderPlanBar(host, { ...SET, partial: true, summary: undefined });
     expect(head(host)).toBe("landing");
   });
 
@@ -426,8 +445,22 @@ describe("a native set's bar", () => {
     renderPlanBar(host, {
       ...SET,
       inputs: [
-        { id: "brief", title: "Feature brief", kind: "document", reviewState: "approved", pagePath: "/d/brief" },
-        { id: "tokens", title: "Design tokens", kind: "design", reviewState: "draft", pagePath: "/d/tokens" },
+        {
+          id: "brief",
+          title: "Feature brief",
+          kind: "document",
+          reviewState: "approved",
+          stateWords: w("approved"),
+          pagePath: "/d/brief",
+        },
+        {
+          id: "tokens",
+          title: "Design tokens",
+          kind: "design",
+          reviewState: "draft",
+          stateWords: w("draft"),
+          pagePath: "/d/tokens",
+        },
       ],
     });
     expect(head(host)).toBe("landing · 0 of 2 approved");
@@ -437,7 +470,10 @@ describe("a native set's bar", () => {
       "Feature brief",
       "Design tokens",
     ]);
-    expect([...inputs.querySelectorAll(".plan-state")].map((t) => t.textContent)).toEqual(["Approved", "Draft"]);
+    expect([...inputs.querySelectorAll(".plan-state")].map((t) => t.textContent)).toEqual([
+      "Approved",
+      "Being written",
+    ]);
     expect(inputs.querySelector("a.plan-chip")?.getAttribute("href")).toBe("/d/brief");
     expect(inputs.querySelector("button")).toBeNull();
     // Opened with the set: the input's page keeps this rail.
@@ -445,7 +481,14 @@ describe("a native set's bar", () => {
       ...SET,
       setId: "set1",
       inputs: [
-        { id: "brief", title: "Feature brief", kind: "document", reviewState: "approved", pagePath: "/d/brief" },
+        {
+          id: "brief",
+          title: "Feature brief",
+          kind: "document",
+          reviewState: "approved",
+          stateWords: w("approved"),
+          pagePath: "/d/brief",
+        },
       ],
     });
     expect(host.querySelector(".parts-inputs a.plan-chip")?.getAttribute("href")).toBe("/d/brief?set=set1");
@@ -459,7 +502,12 @@ describe("a native set's bar", () => {
     setPlanBarChooser(host, async () => undefined);
     const asInput: PlanSetPayload = {
       ...SET,
-      documents: SET.documents.map((d) => ({ ...d, current: false, reviewState: "in_review" })),
+      documents: SET.documents.map((d) => ({
+        ...d,
+        current: false,
+        reviewState: "in_review",
+        stateWords: w("in_review"),
+      })),
       setId: "set1",
       asInput: true,
       inputs: [
@@ -468,6 +516,7 @@ describe("a native set's bar", () => {
           title: "Feature brief",
           kind: "document",
           reviewState: "approved",
+          stateWords: w("approved"),
           pagePath: "/d/brief",
           current: true,
         },
@@ -514,6 +563,7 @@ describe("a native set's bar", () => {
       title,
       kind: "document" as const,
       reviewState,
+      stateWords: w(reviewState),
       path: title,
       removed: false,
       current: false,
@@ -552,6 +602,7 @@ describe("Parts of this feature: a project's stages", () => {
     title,
     kind: "document",
     state: "in_review",
+    stateWords: w(over.state ?? "in_review", over.removed ?? false),
     option: null,
     removed: false,
     chosen: false,
@@ -721,12 +772,20 @@ describe("Parts of this feature: a project's stages", () => {
       number: 0,
       approved: 0,
       counted: 2,
+      summary: "0 of 2 approved",
       documents: [
         { ...doc("a", "in_review"), id: "oa", path: "concept-a", option: "concept-a", current: true, versionNumber: 1 },
         { ...doc("b", "in_review"), id: "ob", path: "concept-b", option: "concept-b", versionNumber: 1 },
       ],
       inputs: [
-        { id: "brief", title: "Feature brief", kind: "document", reviewState: "approved", pagePath: "/d/brief" },
+        {
+          id: "brief",
+          title: "Feature brief",
+          kind: "document",
+          reviewState: "approved",
+          stateWords: w("approved"),
+          pagePath: "/d/brief",
+        },
       ],
     };
     const parts: ProjectParts = {
@@ -764,6 +823,7 @@ describe("Parts of this feature on a phone", () => {
       number: 2,
       approved: 0,
       counted: 1,
+      summary: "0 of 1 approved",
       documents: [{ ...doc("plan.md", "in_review"), current: true }],
     });
     expect(button.hidden).toBe(false);

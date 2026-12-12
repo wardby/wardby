@@ -57,7 +57,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         access: "comment",
       });
       const o = await open(d.ownerCookie, d.documentId);
-      expect(await banner(o)).toContain("Draft · v1");
+      expect(await banner(o)).toContain("Being written · v1");
       await o.getByRole("tab", { name: "Review" }).click();
       await o.getByRole("button", { name: "Start review" }).click();
       await o.getByRole("checkbox", { name: "Ada Member" }).check();
@@ -194,7 +194,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await verdicts.getByRole("button").allTextContents()).toEqual(["Request changes on v1"]);
       expect(await verdicts.textContent()).toContain("You approved v1");
       await verdicts.getByRole("button", { name: "Request changes on v1" }).click();
-      await expect.poll(() => banner(a)).toContain("Changes requested · v1");
+      await expect.poll(() => banner(a)).toContain("Changes asked · v1");
       await expect.poll(() => verdicts.getByRole("button").allTextContents()).toEqual(["Approve v1"]);
       expect(await verdicts.textContent()).toContain("You requested changes on v1");
     }, 90_000);
@@ -339,7 +339,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await expect.poll(() => bar.locator(".parts-summary").textContent()).toBe("1 of 1 approved");
         // Out of the set: struck through, last, marked rejected.
         expect(await bar.locator(".parts-doc.removed .plan-title").textContent()).toBe("concept-a");
-        expect(await bar.locator(".parts-doc.removed .plan-state").textContent()).toBe("Rejected");
+        expect(await bar.locator(".parts-doc.removed .plan-state").textContent()).toBe("Not chosen");
         expect(await bar.locator(".parts-doc").last().getAttribute("class")).toContain("removed");
         const rejected = await server.db.document.findUniqueOrThrow({ where: { id: d.documentId } });
         expect(rejected).toMatchObject({ reviewState: "rejected", removedFromPlan: true });
@@ -405,7 +405,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         const panel = p.locator(".rv-panel");
         await expect
           .poll(() => panel.locator(".rv-set-note").textContent())
-          .toBe("Not approved yet in this set: Cards (Draft) and List (Draft). Approving approves only this document.");
+          .toBe(
+            "Not approved yet in this set: Cards (Being written) and List (Being written). Approving approves only this document.",
+          );
         // The epic is no one's alternative: no Choose.
         expect(await panel.getByRole("button", { name: "Choose this option" }).count()).toBe(0);
         // Opening the input from the rail keeps the set's rail, read-only, with the input marked.
@@ -578,7 +580,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await a.getByRole("tab", { name: "Review" }).click();
       const verdicts = a.locator(".rv-panel .rv-verdict");
       await verdicts.getByRole("button", { name: "Request changes on v1" }).click();
-      await expect.poll(() => banner(a)).toContain("Changes requested · v1");
+      await expect.poll(() => banner(a)).toContain("Changes asked · v1");
       await publishVersion(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         markdown: "# N\n\nsecond\n",
@@ -1443,8 +1445,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           ["Stories", `/d/?issue=jira:${x.key}-1#stage-${x.setId}`],
         ]);
         expect(await p.locator(".topbar .crumbs .title").textContent()).toBe("Story: quote");
-        const bar = p.getByRole("status").filter({ hasText: "working on this set" });
-        expect(await bar.textContent()).toMatch(/^pm-\w+ is working on this set · started [34] min ago$/);
+        // The stage's own words from the state model, then when its run started.
+        const bar = p.getByRole("status").filter({ hasText: "is writing" });
+        expect(await bar.textContent()).toMatch(/^pm-\w+ is writing v1 · started [34] min ago$/);
         await p.locator(".topbar .crumbs a", { hasText: "Work" }).click();
         await p.waitForURL(/\/d\/$/);
         await p.context().close();

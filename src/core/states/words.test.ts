@@ -3,7 +3,16 @@
  */
 import { describe, expect, it } from "vitest";
 import { type DocumentFacts, type StageFacts, stageView } from "./model.js";
-import { shortDate, stageWords } from "./words.js";
+import {
+  approvedCount,
+  childProjectsDone,
+  documentListWords,
+  ownReviewHeadline,
+  projectWords,
+  shortDate,
+  stagePosition,
+  stageWords,
+} from "./words.js";
 
 const doc = (over: Partial<DocumentFacts> = {}): DocumentFacts => ({
   id: "d1",
@@ -145,5 +154,45 @@ describe("stageWords", () => {
     const now = new Date("2026-12-11T12:00:00Z");
     expect(shortDate(new Date("2026-12-14T12:00:00Z"), now)).toBe("Mon");
     expect(shortDate(new Date("2027-01-05T12:00:00Z"), now)).toBe("Jan 5");
+  });
+});
+
+describe("the words every list and count shares", () => {
+  it("words a document in a list from its stored state through the model", () => {
+    expect(documentListWords({ reviewState: "draft", version: 1 })).toBe("Being written");
+    expect(documentListWords({ reviewState: "draft", version: 3 })).toBe("Being revised");
+    expect(documentListWords({ reviewState: "changes_requested", version: 2 })).toBe("Changes asked");
+    expect(documentListWords({ reviewState: "changes_requested", version: 2, writing: true })).toBe("Being revised");
+    expect(documentListWords({ reviewState: "in_review", version: 1 })).toBe("In review");
+    expect(documentListWords({ reviewState: "approved", version: 1 })).toBe("Approved");
+    expect(documentListWords({ reviewState: "rejected", version: 1 })).toBe("Not chosen");
+    expect(documentListWords({ reviewState: "archived", version: 1 })).toBe("Archived");
+    // Taken out of its plan: Removed; rejected or archived keep their own words.
+    expect(documentListWords({ reviewState: "approved", version: 1, removed: true })).toBe("Removed");
+    expect(documentListWords({ reviewState: "rejected", version: 1, removed: true })).toBe("Not chosen");
+  });
+
+  it("words a document's own review headline, with the count once it is in review", () => {
+    const r = { version: 4, approved: 1, total: 2 };
+    expect(ownReviewHeadline({ ...r, reviewState: "in_review" })).toBe("In review · v4 · 1 of 2 approved");
+    expect(ownReviewHeadline({ ...r, reviewState: "changes_requested" })).toBe("Changes asked · v4 · 1 of 2 approved");
+    expect(ownReviewHeadline({ ...r, reviewState: "draft", total: 0 })).toBe("Being revised · v4");
+    expect(ownReviewHeadline({ ...r, reviewState: "approved" })).toBe("Approved · v4 · 1 of 2 approved");
+    expect(
+      ownReviewHeadline({
+        ...r,
+        reviewState: "approved",
+        forced: { byName: "Chris", notes: ["Sam had not reviewed v4"] },
+      }),
+    ).toBe("Approved (forced by Chris) · Sam had not reviewed v4");
+  });
+
+  it("words counts, a project's line and a stage's place", () => {
+    expect(approvedCount(2, 3)).toBe("2 of 3 approved");
+    expect(childProjectsDone(1, 1)).toBe("1 of 1 child project done");
+    expect(childProjectsDone(0, 2)).toBe("0 of 2 child projects done");
+    expect(stagePosition(2, 4)).toBe("stage 2 of 4");
+    expect(projectWords("open", null)).toBe("Open");
+    expect(projectWords("ended", "Dana")).toBe("Ended · by Dana");
   });
 });

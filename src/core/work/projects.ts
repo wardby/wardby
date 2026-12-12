@@ -13,7 +13,7 @@ import { principalNames } from "../documents/comments.js";
 import { loadDocumentStages, loadSetStages, readableFacts } from "../states/load.js";
 import { stageView, type ProjectState, type StageFacts, type StageOutcome, type StageShape } from "../states/model.js";
 import { showOnIssueAccess } from "./block-access.js";
-import { stageWords } from "../states/words.js";
+import { childProjectsDone, documentListWords, stagePosition, stageWords } from "../states/words.js";
 import type { PartsDocument, PartsStage, ProjectParts } from "../plans/page-payload.js";
 import { issueHref, loadWork, pageByTime, workViewer, type LoadedRow, type WorkRow, type WorkWho } from "./loader.js";
 import { buildStrip, projectLine, type Strip, type StripInputStage } from "./strip.js";
@@ -104,7 +104,7 @@ export function childCount(
   return {
     done,
     total,
-    line: `${done} of ${total} child ${total === 1 ? "project" : "projects"} done`,
+    line: childProjectsDone(done, total),
     hint: done === total && open && !hasChildrenStage ? CHILDREN_DONE_HINT : null,
   };
 }
@@ -613,6 +613,7 @@ export async function projectParts(db: PrismaClient, who: WorkWho, documentId: s
       title: d.title,
       kind: d.kind,
       state: d.state,
+      stateWords: documentListWords({ reviewState: d.state, version: d.version, removed: d.removedFromPlan }),
       option: d.option,
       removed: d.removedFromPlan || d.state === "rejected" || d.state === "archived",
       chosen: extra?.chosenDocumentId === d.id,
@@ -641,7 +642,7 @@ export async function projectParts(db: PrismaClient, who: WorkWho, documentId: s
   const total = stages.length;
   return {
     name: detail.name,
-    summary: here >= 0 ? `${detail.line} · stage ${here + 1} of ${total}` : detail.line,
+    summary: here >= 0 ? `${detail.line} · ${stagePosition(here + 1, total)}` : detail.line,
     issue: detail.issue
       ? { provider: detail.issue.provider, key: detail.issue.key, href: issueHref(detail.issue) }
       : null,

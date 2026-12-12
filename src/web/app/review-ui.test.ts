@@ -2,9 +2,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, errorMessage, type Api, type ReviewPayload } from "./api.js";
 import { ReviewPanel, type ReviewHost } from "./review-ui.js";
+import { documentListWords } from "../../core/states/words.js";
 
 const payload = (currentVersion: number): ReviewPayload => ({
   state: "in_review",
+  headline: `In review · v${currentVersion} · 0 of 1 approved`,
+  stateWords: "In review",
   currentVersion,
   progress: { approved: 0, total: 1 },
   reviewers: [
@@ -495,6 +498,7 @@ describe("ReviewPanel: Choose this option", () => {
     title: path,
     kind: "design" as const,
     reviewState,
+    stateWords: documentListWords({ reviewState, version: 1 }),
     path,
     removed: over.removed ?? false,
     current: over.current ?? false,
@@ -655,6 +659,7 @@ describe("ReviewPanel: Choose this option in a native set", () => {
     title: `Title of ${option}`,
     kind: "document" as const,
     reviewState,
+    stateWords: documentListWords({ reviewState, version: 1 }),
     path: option,
     option,
     removed: false,

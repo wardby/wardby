@@ -117,6 +117,7 @@ const docView = (id: string, over: Partial<DocView> = {}): DocView => ({
   title: `Doc ${id}`,
   kind: "document",
   state: "in_review",
+  words: "In review",
   option: null,
   version: 3,
   pagePath: `/d/${id}`,

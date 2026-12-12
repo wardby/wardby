@@ -312,15 +312,6 @@ export function detachDialog(api: WorkApi, row: WorkRowView, done: () => void): 
 
 // ---- rows ---------------------------------------------------------------------
 
-const DOC_STATE: Record<WorkRowView["documents"][number]["state"], string> = {
-  draft: "Draft",
-  in_review: "In review",
-  changes_requested: "Changes requested",
-  approved: "Approved",
-  rejected: "Rejected",
-  archived: "Archived",
-};
-
 /** The views' refreshes, numbered in the order they start (WorkIndex and WorkProject loads). */
 let refreshClock = 0;
 
@@ -529,7 +520,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         "li",
         {},
         h("a", { attrs: { href: d.pagePath }, data: { focusKey: `row:${row.id}:doc-${d.id}` } }, d.title),
-        h("span", { class: `w-doc-state st-${d.state}` }, DOC_STATE[d.state]),
+        h("span", { class: `w-doc-state st-${d.state}` }, d.words),
         h("span", { class: "badge" }, `v${d.version}`),
         docActions(d),
       ),

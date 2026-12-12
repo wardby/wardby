@@ -6,7 +6,7 @@
  * this page only). For a set in no project ("Documents in this set"), its documents the same way, with no stages.
  *
  * Each document row is one link: its kind (Document or Design), title and, on a second line, its review state
- * (STATE_LABEL); removed ones (rejected, archived, taken out of a plan) are struck through and listed last; an
+ * (the server's, from states/words.ts); removed ones (rejected, archived, taken out of a plan) are struck through and listed last; an
  * option chosen or rejected carries a mark. The page's own row is `aria-current="page"`. The links carry the side
  * panel's open tab (`?tab=`), so moving between documents keeps the reviewer on Review (or whichever tab they were
  * on). "Inputs · not counted" lists what the work was based on: the set's inputs (set-inputs.ts, opened with
@@ -18,19 +18,10 @@
  */
 import type { PartsDocument, PartsStage, PlanSetPayload, ProjectParts } from "../../core/plans/page-payload.js";
 import { clear, h } from "./dom.js";
-import {
-  alternativeSets,
-  choiceResult,
-  chooseCandidates,
-  optionSetWords,
-  STATE_LABEL,
-  type SetKind,
-} from "./review-model.js";
-import { errorMessage, type ReviewAction, type ReviewState } from "./api.js";
+import { alternativeSets, choiceResult, chooseCandidates, optionSetWords, type SetKind } from "./review-model.js";
+import { errorMessage, type ReviewAction } from "./api.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon } from "./icons.js";
-
-const stateLabel = (s: string) => STATE_LABEL[s as ReviewState] ?? s;
 
 /** The plan each bar last rendered, for the Review tab's "Choose this option" checklist. */
 const shown = new WeakMap<HTMLElement, PlanSetPayload | undefined>();
@@ -135,7 +126,7 @@ function pickPanel(
         { class: "rv-pick" },
         radio,
         h("span", {}, d.path),
-        h("span", { class: "muted" }, ` · ${stateLabel(d.reviewState)}`),
+        h("span", { class: "muted" }, ` · ${d.stateWords}`),
       ),
     );
   }
@@ -237,7 +228,7 @@ const TRACKER: Record<string, string> = { jira: "Jira", github: "GitHub" };
 interface Row {
   title: string;
   kind: "document" | "design";
-  /** Its state words (STATE_LABEL, or Removed for one taken out of a plan); empty for none. */
+  /** Its state words, as the server wrote them (states/words.ts documentListWords); empty for none. */
   state: string;
   stateClass: string;
   removed: boolean;
@@ -297,8 +288,7 @@ function setRow(d: PlanSetPayload["documents"][number], kind: SetKind): Row {
   return {
     title: kind === "options" ? d.path : d.title,
     kind: d.kind,
-    state:
-      d.removed && d.reviewState !== "rejected" && d.reviewState !== "archived" ? "Removed" : stateLabel(d.reviewState),
+    state: d.stateWords,
     stateClass: `state-${removed ? "removed" : d.reviewState}`,
     removed,
     current: d.current,
@@ -312,7 +302,7 @@ function partRow(d: PartsDocument): Row {
   return {
     title: d.option ?? d.title,
     kind: d.kind,
-    state: d.removed && d.state !== "rejected" && d.state !== "archived" ? "Removed" : stateLabel(d.state),
+    state: d.stateWords,
     stateClass: `state-${d.removed ? "removed" : d.state}`,
     removed: d.removed,
     current: d.current,
@@ -462,7 +452,7 @@ export function renderPlanBar(
   if (!plan && !project) return;
   const kind = kindOf(plan);
   const name = project ? project.name : kind === "options" ? plan!.name || "Set" : `Plan ${plan!.number}`;
-  const summary = project ? project.summary : plan!.partial ? "" : `${plan!.approved} of ${plan!.counted} approved`;
+  const summary = project ? project.summary : (plan!.summary ?? "");
   host.append(
     h(
       "div",
@@ -485,7 +475,7 @@ export function renderPlanBar(
     docRow(host, {
       title: d.title,
       kind: d.kind,
-      state: stateLabel(d.reviewState),
+      state: d.stateWords,
       stateClass: `state-${d.reviewState}`,
       removed: false,
       current: d.current === true,

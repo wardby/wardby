@@ -143,7 +143,7 @@ A project starts when work is handed to a router; see [Projects](projects.md) fo
 
 On the project view, a row shows an **agent working** marker while its state says someone is working (being written, being revised, or approved with the router choosing) and a run is live: the agent's name and minutes (`<agent> working · 5 min`), or `starting` before it begins. On a card the same run shows as its time, `started 5 min ago`. A finished row never shows it, even if a run is still live under it; a failed run shows as `· run failed` on the state line instead. It carries no run content.
 
-On a document or design page, breadcrumbs link back to the project and set. A guest sees only the title. On a phone the crumbs fold into one line. A set's document pages also show a bar, `<agent> is working on this set · started 5 min ago`, while one of its agents runs.
+On a document or design page, breadcrumbs link back to the project and set. A guest sees only the title. On a phone the crumbs fold into one line. A set's document pages also show a bar while that page's own stage is being worked on: the stage's words, such as `<agent> is writing v2 · started 5 min ago`, or the failed-run line after a run fails. Work on a later or child stage does not show on an earlier stage's page.
 
 ## Put work on an issue
 

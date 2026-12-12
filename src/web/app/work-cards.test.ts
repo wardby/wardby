@@ -50,6 +50,7 @@ const row = (id: string, state: Partial<State> = {}, over: Partial<WorkRowView> 
       title: "Doc",
       kind: "document",
       state: "in_review",
+      words: "In review",
       option: null,
       version: 2,
       pagePath: `/d/${id}-d`,

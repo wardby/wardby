@@ -46,6 +46,8 @@ export interface WorkRowView {
     title: string;
     kind: "document" | "design";
     state: DocState;
+    /** Its state words, from the state model (states/words.ts). */
+    words: string;
     option: string | null;
     version: number;
     pagePath: string;

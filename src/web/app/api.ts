@@ -94,8 +94,11 @@ export interface DocumentPayload {
   crumbs?: { label: string; href: string | null }[];
   /** "Parts of this feature": the project the document's stage is in, each stage with its documents (members only). */
   parts?: ProjectParts;
-  /** The agent working on the document's set (members only). */
-  working?: { agentName: string; startedAt: string; status: "starting" | "working" | "failed" } | null;
+  /**
+   * The working bar (members only): the page's own stage while its holder works, in the state model's words ("<writer>
+   * is writing v2"), with when the run started; or the model's failed-run line. Null otherwise.
+   */
+  working?: { text: string; startedAt: string | null; status: "working" | "failed" } | null;
 }
 
 /** A document's review state (the page shows it in the banner and the Review tab). */
@@ -149,6 +152,10 @@ export type ProjectActionCode = "stop" | "mark_done" | "park" | "change_date" | 
 
 export interface ReviewPayload {
   state: ReviewState;
+  /** The review's headline from the state model (states/words.ts): the stage's in a set, the document's own in none. */
+  headline: string;
+  /** The document's own state words (states/words.ts documentListWords), for its chip. */
+  stateWords: string;
   /** People may not edit it on the page (agents and MCP still publish). Older servers leave it out. */
   readOnly?: boolean;
   currentVersion: number;

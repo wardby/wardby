@@ -26,11 +26,15 @@ export interface PlanSetPayload {
   counted: number;
   /** True when the viewer sees only part of the set (a share-link guest): the bar shows no count. */
   partial?: boolean;
+  /** The count as words ("2 of 3 approved", states/words.ts approvedCount); absent when partial. */
+  summary?: string;
   documents: Array<{
     id: string;
     title: string;
     kind: "document" | "design";
     reviewState: string;
+    /** Its state words (states/words.ts documentListWords; "Removed" for one taken out of a plan). */
+    stateWords: string;
     path: string;
     removed: boolean;
     current: boolean;
@@ -49,6 +53,8 @@ export interface PlanSetPayload {
     title: string;
     kind: "document" | "design";
     reviewState: string;
+    /** Its state words (states/words.ts documentListWords). */
+    stateWords: string;
     pagePath: string;
     /** This page (an input opened from the rail). */
     current?: boolean;
@@ -63,6 +69,8 @@ export interface PartsDocument {
   title: string;
   kind: "document" | "design";
   state: "draft" | "in_review" | "changes_requested" | "approved" | "rejected" | "archived";
+  /** Its state words (states/words.ts documentListWords; "Removed" for one taken out of a plan). */
+  stateWords: string;
   option: string | null;
   /** Out of its set: removed from a plan, rejected or archived. Listed last in its stage, struck through. */
   removed: boolean;

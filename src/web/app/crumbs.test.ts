@@ -98,24 +98,22 @@ describe("renderCrumbs", () => {
 describe("the working bar", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("says who is working and for how long, starting, failed, or nothing", () => {
+  it("shows the state model's words, how long ago the run started, the failed line, or nothing", () => {
     const bar = (m: Parameters<typeof renderWorkingBar>[0]) => renderWorkingBar(m, NOW)?.textContent;
-    expect(bar({ agentName: "pm-stories", startedAt: at(4), status: "working" })).toBe(
-      "pm-stories is working on this set · started 4 min ago",
-    );
-    expect(bar({ agentName: "pm-stories", startedAt: at(0), status: "starting" })).toBe("pm-stories starting");
-    expect(bar({ agentName: "pm", startedAt: "not a date", status: "working" })).toBe(
-      "pm is working on this set · started 0 min ago",
-    );
-    expect(bar({ agentName: "pm-stories", startedAt: at(9), status: "failed" })).toBe("the last run failed");
+    const line = "pm-stories is writing v2";
+    expect(bar({ text: line, startedAt: at(4), status: "working" })).toBe(`${line} · started 4 min ago`);
+    // No start time known: the model's words alone.
+    expect(bar({ text: line, startedAt: null, status: "working" })).toBe(line);
+    const failed = "The last run failed. Retry, or end the stage.";
+    expect(bar({ text: failed, startedAt: null, status: "failed" })).toBe(failed);
     expect(renderWorkingBar(null)).toBeNull();
-    expect(workingBarText({ agentName: "a", startedAt: at(0), status: "working" }, NOW)).toContain("started 0 min ago");
+    expect(workingBarText({ text: "a", startedAt: at(0), status: "working" }, NOW)).toBe("a · started just now");
   });
 
   it("sits in a status region, ticks every 30 s, and stops when removed", () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
-    const host = workingBarHost({ agentName: "pm", startedAt: at(1), status: "working" });
+    const host = workingBarHost({ text: "pm is writing v1", startedAt: at(1), status: "working" });
     document.body.append(host.el);
     expect(host.el.getAttribute("role")).toBe("status");
     expect(host.el.textContent).toContain("started 1 min ago");
@@ -124,7 +122,7 @@ describe("the working bar", () => {
     host.set(null);
     expect(host.el.textContent).toBe("");
     expect(vi.getTimerCount()).toBe(0);
-    host.set({ agentName: "pm", startedAt: at(0), status: "working" });
+    host.set({ text: "pm is writing v1", startedAt: at(0), status: "working" });
     expect(vi.getTimerCount()).toBe(1);
     host.el.remove();
     vi.advanceTimersByTime(30_000);
@@ -132,7 +130,7 @@ describe("the working bar", () => {
   });
 
   it("leaves the region alone when a refetch shows the same mark", () => {
-    const m = { agentName: "pm", startedAt: at(0), status: "working" as const };
+    const m = { text: "pm is writing v1", startedAt: at(0), status: "working" as const };
     const host = workingBarHost(m);
     const first = host.el.firstElementChild;
     host.set({ ...m });

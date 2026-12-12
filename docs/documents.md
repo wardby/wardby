@@ -503,8 +503,13 @@ or running, the row shows the agent's name and minutes (`<agent> working ·
 <n> min`) or `starting`, and nothing of the run itself. A finished row never
 shows it; a failed run shows as `· run failed` on the state line. Document and design pages
 show breadcrumbs back to the project and set (a guest sees only the title; on
-a phone they fold), and a document page in a set shows `<agent> is working on
-this set · started <n> min ago`.
+a phone they fold). A document page in a set shows a working bar while its own
+stage is being worked on and a run for it is live: the stage's words, such as
+`<agent> is writing v2 · started <n> min ago`, or the failed-run line after a
+run fails. Work on a later or child stage never shows on an earlier stage's
+page. Every state word, count and working line on these pages comes from the
+one state model, so the Work page, the Projects pages and the document page
+always say the same thing.
 
 **Row actions.** A row offers only what the document page would offer the same
 person, under the same rules. In an expanded row, **Approve v`n`** appears on a

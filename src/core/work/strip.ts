@@ -86,16 +86,5 @@ export function buildStrip(input: { state: ProjectState; stages: StripInputStage
   return { stages, done: finished, here: hereIdx >= 0 ? stages[hereIdx].stageId : null };
 }
 
-/** The project-level line (spec section 12's project rows): Open, Parked, Done, or Ended · by X. */
-export function projectLine(state: ProjectState, endedBy: string | null): string {
-  switch (state) {
-    case "open":
-      return "Open";
-    case "parked":
-      return "Parked";
-    case "done":
-      return "Done";
-    case "ended":
-      return endedBy ? `Ended · by ${endedBy}` : "Ended";
-  }
-}
+/** A project's own state line (states/words.ts projectWords; re-exported for its callers). */
+export { projectWords as projectLine } from "../states/words.js";
