@@ -91,7 +91,7 @@ A list with the columns Work, What you are asked, State, Waiting and Action, in 
 
 ## Cards or List
 
-Every view has a **Cards** / **List** switch beside its heading. Cards show each item as a card (Waiting for me keeps its three groups, Active its five lanes); List shows the same items as rows in a table (Active's lanes become row groups, Projects its table). Waiting for me and Projects start as a list, Active and Done as cards. Each view remembers its own choice in this browser.
+Every view has a **Cards** / **List** switch beside its heading. Cards show each item as a card: Waiting for me as a board with a column for what you are asked to do (**Review**, **Choose**, **Send or decide**) and its three groups as rows across them, Active as its five lanes; List shows the same items as rows in a table (Active's lanes become row groups, Projects its table). Waiting for me and Projects start as a list, Active and Done as cards. Each view remembers its own choice in this browser.
 
 ## Row state
 

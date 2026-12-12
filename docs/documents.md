@@ -365,7 +365,9 @@ count; on a phone it is a bar above the page.
 Each view has a **Cards** / **List** switch beside its heading, remembered per
 view in the browser: Waiting for me and Projects start as a list (the grouped
 table and the projects table), Active and Done as cards (the board and a card
-list). Cards keep Waiting for me's groups and Active's lanes; a list shows the
+list). As cards, Waiting for me is a board: a column for what the viewer is asked to do
+(**Review**, **Choose**, **Send or decide**), with its groups as rows across them, and
+Active keeps its lanes; a list shows the
 same rows in a table, Active's lanes as row groups.
 
 Each row has one place, decided by the review state model: finished work (a set

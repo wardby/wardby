@@ -40,7 +40,7 @@ import {
   renderWaitingList,
   ROW_COLUMNS,
   waitingGroups,
-  waitingRowGroups,
+  renderWaitingBoard,
   writeOrder,
   type CardContext,
   type WaitingOrder,
@@ -699,11 +699,7 @@ export class WorkIndex {
       const groups = waitingGroups(waiting.rows, [...active.rows, ...(active.quiet ?? [])], this.order);
       if (groups.every((g) => g.rows.length === 0))
         append(this.content, h("p", { class: "empty muted" }, EMPTY.waiting));
-      else
-        append(
-          this.content,
-          layout === "cards" ? renderCardGrid(waitingRowGroups(groups), ctx) : renderWaitingList(groups, ctx),
-        );
+      else append(this.content, layout === "cards" ? renderWaitingBoard(groups, ctx) : renderWaitingList(groups, ctx));
       return;
     }
     if (tab === "active") {

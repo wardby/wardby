@@ -8,7 +8,9 @@ import {
   leadAction,
   readOrder,
   renderCard,
+  renderWaitingBoard,
   renderWaitingList,
+  waitColumnOf,
   titleParts,
   waitingGroups,
   writeOrder,
@@ -257,5 +259,36 @@ describe("cards", () => {
     const plain = renderCard(row("c"), ctx(), "others");
     expect(plain.querySelector("time")?.dataset.lead).toBeUndefined();
     expect(plain.querySelector("time")?.getAttribute("datetime")).toBe("2026-12-10T12:00:00Z");
+  });
+});
+
+describe("Waiting for me as a board", () => {
+  const mine = { tab: "waiting" as const, blocking: true };
+  it("puts each row in the column of what it asks: Review, Choose or Send or decide; Coming to you is Review", () => {
+    expect(waitColumnOf(row("a", { ...mine, code: "in_review" }), "blocking")).toBe("review");
+    expect(waitColumnOf(row("b", { ...mine, code: "choosing" }), "only")).toBe("choose");
+    expect(waitColumnOf(row("c", { ...mine, code: "changes_asked" }), "only")).toBe("decide");
+    expect(waitColumnOf(row("d", { code: "being_revised", comingToYou: true }), "coming")).toBe("review");
+  });
+  it("draws the columns with their counts and each group as a row across them", () => {
+    const rows = [
+      row("a", { ...mine, code: "in_review" }),
+      row("b", { ...mine, blocking: false, code: "choosing" }),
+      row("c", { code: "being_revised", comingToYou: true }),
+    ];
+    const board = renderWaitingBoard(waitingGroups(rows.slice(0, 2), rows.slice(2), "oldest"), ctx());
+    const heads = [...board.querySelectorAll(".wb-col-head")].map((x) => x.textContent);
+    // Coming to you is not counted.
+    expect(heads).toEqual(["Review1", "Choose1", "Send or decide0"]);
+    expect([...board.querySelectorAll(".wb-group .card-group-name")].map((x) => x.textContent)).toEqual([
+      "Others wait on you",
+      "Only you",
+      "Coming to you",
+    ]);
+    expect(board.querySelector('.wb-group-blocking .wb-review [data-row-id="a"]')).not.toBeNull();
+    expect(board.querySelector('.wb-group-only .wb-choose [data-row-id="b"]')).not.toBeNull();
+    expect(board.querySelector('.wb-group-coming .wb-review [data-row-id="c"]')).not.toBeNull();
+    // An empty cell holds nothing (so it folds away on a narrow screen).
+    expect(board.querySelector(".wb-group-blocking .wb-decide")!.childElementCount).toBe(0);
   });
 });

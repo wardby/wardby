@@ -518,6 +518,92 @@ export function renderCardGrid(groups: readonly RowGroup[], ctx: CardContext): H
   );
 }
 
+// ---- Waiting for me as a board: what you are asked to do (columns) by group (rows) ----------------------------
+
+/** The board's columns: what the viewer is asked to do. (Spot checks come with gate tiers, not in this view yet.) */
+export type WaitColumn = "review" | "choose" | "decide";
+export const WAIT_COLUMNS: readonly { id: WaitColumn; name: string }[] = [
+  { id: "review", name: "Review" },
+  { id: "choose", name: "Choose" },
+  { id: "decide", name: "Send or decide" },
+];
+
+/**
+ * The column a Waiting for me row goes in, from the state model's code only: choosing an option is Choose; a verdict
+ * owed (in review), or a document coming to the viewer to review, is Review; the rest (changes asked, a failed run, a
+ * draft to send) is the owner's to send or decide.
+ */
+export function waitColumnOf(row: WorkRowView, groupId: WaitingGroup["id"]): WaitColumn {
+  if (row.state.code === "choosing") return "choose";
+  if (row.state.code === "in_review" || groupId === "coming") return "review";
+  return "decide";
+}
+
+/**
+ * Waiting for me as cards: a header row of columns with their counts (Coming to you is not counted), then each group
+ * as a row across the columns. Under 900px of its own width it is one column, each cell named.
+ */
+export function renderWaitingBoard(groups: readonly WaitingGroup[], ctx: CardContext): HTMLElement {
+  const shown = groups.filter((g) => g.rows.length > 0 || g.id === "only");
+  const counted = groups.filter((g) => g.id !== "coming").flatMap((g) => g.rows.map((r) => waitColumnOf(r, g.id)));
+  return h(
+    "div",
+    { class: "wb-wrap" },
+    h(
+      "div",
+      { class: "wb" },
+      h(
+        "div",
+        { class: "wb-cols", aria: { hidden: "true" } },
+        ...WAIT_COLUMNS.map((c) =>
+          h(
+            "div",
+            { class: `wb-col-head wb-${c.id}` },
+            h("span", { class: "lane-dot" }),
+            h("span", { class: "lane-name" }, c.name),
+            h("span", { class: "lane-count" }, String(counted.filter((x) => x === c.id).length)),
+          ),
+        ),
+      ),
+      ...shown.map((g) => {
+        const headId = `wb-${g.id}-h`;
+        const lane = g.id === "coming" ? ("working" as const) : undefined;
+        return h(
+          "section",
+          { class: `wb-group wb-group-${g.id}`, aria: { labelledby: headId } },
+          h(
+            "h2",
+            { class: "card-group-head", attrs: { id: headId } },
+            h("span", { class: "card-group-name" }, g.name),
+            h("span", { class: "card-group-note muted" }, `${g.rows.length} · ${g.note}`),
+          ),
+          g.rows.length === 0
+            ? h("p", { class: "lane-empty muted" }, "None.")
+            : h(
+                "div",
+                { class: "wb-row" },
+                ...WAIT_COLUMNS.map((c) => {
+                  const rows = g.rows.filter((r) => waitColumnOf(r, g.id) === c.id);
+                  return h(
+                    "div",
+                    { class: `wb-cell wb-${c.id}`, data: { column: c.id } },
+                    rows.length ? h("span", { class: "wb-cell-name muted" }, c.name) : null,
+                    rows.length
+                      ? h(
+                          "ul",
+                          { class: "card-list", aria: { label: `${c.name}: ${g.name}` } },
+                          ...rows.map((r) => h("li", {}, renderCard(r, ctx, lane))),
+                        )
+                      : null,
+                  );
+                }),
+              ),
+        );
+      }),
+    ),
+  );
+}
+
 /** Waiting for me's groups as row groups: each with its count and note; Coming to you is timed as work. */
 export function waitingRowGroups(groups: readonly WaitingGroup[]): RowGroup[] {
   return groups.map((g) => ({
