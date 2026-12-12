@@ -132,7 +132,46 @@ async function observeActions(db: PrismaClient, stage: Stage, who: Person): Prom
   }
 }
 
+/** A surface a stage with no set or document does not have (no document page, no Work card, no list_work row). */
+const NONE = "(no such surface for a stage with no set)";
+const NO_FACTS: ObservedFacts = { done: null, holder: null, working: null };
+
+/**
+ * A children stage (no set, no document) is on its project's strip only: its chip, and get_project's stage code and
+ * facts (the strip's, which get_project returns as is), found by its stage id.
+ */
+async function observeSetless(db: PrismaClient, stage: Stage, owner: Person): Promise<Observed> {
+  const none = { headline: NONE, line: null, facts: NO_FACTS };
+  for (const done of [false, true]) {
+    const { rows } = await listProjects(db, owner.id, { done, limit: 100 });
+    for (const project of rows) {
+      const chip = project.strip.stages.find((s) => s.stageId === stage.stageId);
+      if (!chip) continue;
+      const facts = {
+        done: chip.facts.done,
+        holder: namesList(chip.facts.holder) || null,
+        working: chip.facts.working,
+      };
+      return {
+        actions: { owner: [], reviewer: [] },
+        page: none,
+        work: { words: NONE, facts: NO_FACTS },
+        projects: { words: chip.chip ?? "(no chip)", facts },
+        mcp: { code: chip.code, facts },
+      };
+    }
+  }
+  return {
+    actions: { owner: [], reviewer: [] },
+    page: none,
+    work: { words: NONE, facts: NO_FACTS },
+    projects: { words: "(not on Projects)", facts: NO_FACTS },
+    mcp: { code: "(not in get_project)", facts: NO_FACTS },
+  };
+}
+
 export async function observe(db: PrismaClient, stage: Stage, owner: Person, reviewer: Person): Promise<Observed> {
+  if (stage.shape === "children") return observeSetless(db, stage, owner);
   return {
     actions: { owner: await observeActions(db, stage, owner), reviewer: await observeActions(db, stage, reviewer) },
     page: await observePage(db, stage, owner),

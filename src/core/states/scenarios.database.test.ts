@@ -20,6 +20,11 @@ interface Expectation {
   context: (w: World) => Omit<StageContext, "stage" | "owner" | "writer" | "router">;
   /** The reviewer whose actions are checked (default Priya). */
   reviewer?: Reviewer;
+  /**
+   * "strip": a stage with no set or document (a children stage), on the Projects strip and get_project only; its
+   * document page, Work card and list_work checks do not apply.
+   */
+  surfaces?: "strip";
 }
 
 interface Step {
@@ -227,7 +232,63 @@ const START_AT: Scenario = {
   ],
 };
 
-const SCENARIOS: Scenario[] = [SMOOTH, CHANGE_OF_MIND, CHOOSE, STOP, MARK_DONE, PARK, START_AT];
+/**
+ * A loop that waits for its tickets (spec sections 4 and 6): the router's list ends with an optional children stage.
+ * Once the Plan is approved and its tickets get projects of their own (each finds the Plan's project as its parent
+ * from the ticket's created_ticket link), the children stage is added and waits until both child projects are done
+ * or ended; then it reads approved.
+ */
+const children = (done: number, total: number) => () => ({ ...fresh(), children: { done, total } });
+const CHILDREN: Scenario = {
+  name: "wait for child projects",
+  steps: [
+    {
+      name: "the writer starts the Plan",
+      act: async (w, s) => {
+        await w.useStageList();
+        s.set("Plan", await w.startFirstStage("Plan"));
+      },
+      expect: [{ stage: "Plan", code: "being_written", context: fresh }],
+    },
+    {
+      name: "the writer asks Lee and Priya",
+      act: (w, s) => w.submit(stage(s, "Plan"), [w.lee, w.priya]),
+      expect: [{ stage: "Plan", code: "in_review", context: (w) => awaiting(w, ["lee", "priya"], 0) }],
+    },
+    {
+      name: "Lee and Priya approve the Plan",
+      act: async (w, s) => {
+        await w.approve(stage(s, "Plan"), w.lee);
+        await w.approve(stage(s, "Plan"), w.priya);
+      },
+      expect: [{ stage: "Plan", code: "approved", context: (w) => awaiting(w, [], 2) }],
+    },
+    {
+      name: "two tickets the Plan created get projects of their own",
+      act: async (w, s) => {
+        await w.childProject(stage(s, "Plan"));
+        await w.childProject(stage(s, "Plan"));
+        s.set("Wait for tickets", await w.childrenStage("Wait for tickets"));
+      },
+      expect: [
+        { stage: "Plan", code: "moved_on", context: (w) => ({ ...awaiting(w, [], 2), next: "Wait for tickets" }) },
+        { stage: "Wait for tickets", code: "waiting_on_children", context: children(0, 2), surfaces: "strip" },
+      ],
+    },
+    {
+      name: "Dana marks the first ticket's project done",
+      act: (w) => w.endChild(0, "mark_done"),
+      expect: [{ stage: "Wait for tickets", code: "waiting_on_children", context: children(1, 2), surfaces: "strip" }],
+    },
+    {
+      name: "Dana stops the second ticket's project",
+      act: (w) => w.endChild(1, "stop"),
+      expect: [{ stage: "Wait for tickets", code: "approved", context: fresh, surfaces: "strip" }],
+    },
+  ],
+};
+
+const SCENARIOS: Scenario[] = [SMOOTH, CHANGE_OF_MIND, CHOOSE, STOP, MARK_DONE, PARK, START_AT, CHILDREN];
 
 type Want = ReturnType<typeof expected>;
 
@@ -253,6 +314,9 @@ const CHECKS: { name: string; pick: (o: Observed) => unknown; want: (e: Want) =>
   { name: "mcp.holder", pick: (o) => o.mcp.facts.holder, want: (e) => e.facts.holder },
   { name: "mcp.working", pick: (o) => o.mcp.facts.working, want: (e) => e.facts.working },
 ];
+
+/** The checks a stage with no set has: its strip chip and get_project's code, each with the three facts. */
+const STRIP_CHECKS = new Set(CHECKS.filter((c) => /^(projects|mcp)\./.test(c.name)).map((c) => c.name));
 
 describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeout: 120_000 }, () => {
   const db = createPrismaClient();
@@ -302,6 +366,7 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
         });
         step.expect.forEach((e, j) => {
           for (const check of CHECKS) {
+            if (e.surfaces === "strip" && !STRIP_CHECKS.has(check.name)) continue;
             const key = `${scenario.name} › ${step.name} › ${e.stage} › ${check.name}`;
             (KNOWN_GAPS.has(key) ? it.fails : it)(key, () => {
               const { observed, want } = seen[i][j];

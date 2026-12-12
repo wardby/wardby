@@ -29,6 +29,7 @@ import { claimJob, continuedJob, countJobStart, routedIssue } from "./jobs.js";
 import { routerTask } from "./task.js";
 import { drainQueuedReviewJobs, reserveRouterSlot } from "./queue.js";
 import { createProject, owningProjectOfWork } from "../projects/create.js";
+import { addChildrenStageIfNext } from "../projects/parent.js";
 import { projectStageLines } from "../projects/stage-brief.js";
 
 const log = logger.child({ module: "review-routing" });
@@ -320,6 +321,14 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
           ...(set ? { setId: set.id } : { documentId: doc.id }),
         })
       ).projectId;
+    // A router stage list's children entry that is now due becomes the next stage before the router is told the list
+    // (projects/parent.ts). Never fails the routing; ids only.
+    await addChildrenStageIfNext(db, projectId).catch((err: unknown) =>
+      log.warn(
+        { projectId, jobId: job.id, errorName: err instanceof Error ? err.name : typeof err },
+        "children stage not added",
+      ),
+    );
     const task = routerTask({
       action: chose ? "option_chosen" : events[events.length - 1].kind,
       // A plan, and a native set's group of alternatives, act as the set; a native set's other documents act on their

@@ -14,6 +14,7 @@ export type StateCode =
   | "changes_asked"
   | "being_revised"
   | "choosing"
+  | "waiting_on_children"
   | "approved"
   | "moved_on"
   | "last_stage_done"
@@ -47,6 +48,8 @@ export interface StageContext {
   options?: number;
   /** Who ended the stage, how, and why. */
   ended?: { by: string; kind: "stopped" | "marked_done"; reason: string | null };
+  /** A children stage's child projects: how many are done or ended, of how many. */
+  children?: { done: number; total: number };
   /** The project is parked, until a date in the coming week (the Parked marker). */
   parked?: { by: string; until: Date };
 }
@@ -142,6 +145,18 @@ function stateExpected(code: StateCode, c: StageContext): Expected {
         projects: `${c.stage} · choosing`,
         actions: actions(["Choose an option", "Ask for new options", "End stage"], []),
       };
+    case "waiting_on_children": {
+      if (!c.children) throw new Error("waiting_on_children needs the child count");
+      const left = c.children.total - c.children.done;
+      return {
+        code,
+        facts: { done: false, holder: null, working: false },
+        page: { headline: "Waiting on child projects", line: `${c.children.done} of ${c.children.total} done` },
+        work: `${c.stage} · ${c.children.done} of ${c.children.total} done`,
+        projects: `Waiting on ${left} ${left === 1 ? "ticket" : "tickets"}`,
+        actions: actions(["End stage"], []),
+      };
+    }
     case "approved":
       return {
         code,

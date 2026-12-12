@@ -28,8 +28,8 @@ export interface Stage {
   reviewers: Person[];
   /** An options stage's option documents, by letter (the stage's `documentId` is its overview). */
   options: Record<string, string>;
-  /** The stage's shape: an options stage once it has options. */
-  shape: "single" | "options";
+  /** The stage's shape: an options stage once it has options; a children stage has no set or document. */
+  shape: "single" | "options" | "children";
   /** The stored `Stage` row, once the router has taken the work. */
   stageId: string | null;
   /** The chosen option's document, once the owner chose. */
@@ -50,6 +50,8 @@ export class World {
   readonly suffix = randomUUID().slice(0, 8);
   readonly writer = `feature-writer-${this.suffix}`;
   readonly router = `feature-router-${this.suffix}`;
+  /** The router of the child projects (one per ticket), with no stage list. */
+  readonly ticketRouter = `ticket-router-${this.suffix}`;
   owner!: Person;
   lee!: Person;
   priya!: Person;
@@ -57,6 +59,8 @@ export class World {
   /** The project the router's first job created, and its newest stage. */
   projectId: string | null = null;
   private lastStage: { id: string; position: number } | null = null;
+  /** The child projects made for tickets (childProject), in order. */
+  readonly children: string[] = [];
 
   constructor(readonly db: PrismaClient) {}
 
@@ -84,13 +88,18 @@ export class World {
       },
     });
     await this.db.agent.create({ data: { ...base, id: this.router, name: this.router, router: true } });
+    await this.db.agent.create({ data: { ...base, id: this.ticketRouter, name: this.ticketRouter, router: true } });
   }
 
   async tearDown(): Promise<void> {
-    const agents = [this.writer, this.router];
+    const agents = [this.writer, this.router, this.ticketRouter];
     const people = [this.owner, this.lee, this.priya].filter(Boolean).map((p) => p.id);
     await this.db.reviewJob.deleteMany({ where: { routerAgentId: this.router } });
-    if (this.owner) await this.db.project.deleteMany({ where: { ownerId: this.owner.id } });
+    if (this.owner) {
+      await this.db.project.updateMany({ where: { ownerId: this.owner.id }, data: { parentProjectId: null } });
+      await this.db.project.deleteMany({ where: { ownerId: this.owner.id } });
+    }
+    await this.db.workItem.deleteMany({ where: { scopeKey: this.ticketScope } });
     await this.db.document.deleteMany({ where: { ownerId: { in: people } } });
     await this.db.documentSet.deleteMany({ where: { agentId: { in: agents } } });
     for (let i = 0; i < 4; i++) {
@@ -242,6 +251,78 @@ export class World {
   async park(until: Date): Promise<void> {
     if (!this.projectId) throw new Error("no project yet");
     await updateProject(this.db, cipher, { projectId: this.projectId, action: "park", until, who: this.owner.id });
+  }
+
+  /** The tracker project the scenario's tickets are in. */
+  get ticketScope(): string {
+    return `T${this.suffix.toUpperCase().replace(/[^A-Z]/g, "X")}`;
+  }
+
+  /** The router uses its stage list from here on (spec section 2's example, World.STAGES). */
+  async useStageList(): Promise<void> {
+    await this.db.agent.update({ where: { id: this.router }, data: { stages: World.STAGES } });
+  }
+
+  /**
+   * A ticket the stage's set created gets its own project (spec section 6): the ticket is recorded on the set as
+   * `created_ticket`, as recordCreatedTicket does, and work linked to the ticket is handed to another router; the new
+   * project takes the ticket as its issue and finds its parent from the created_ticket link (the real path,
+   * createProject). Returns the child project's id.
+   */
+  async childProject(from: Stage): Promise<string> {
+    const n = this.children.length + 1;
+    const ticket = (
+      await this.db.workItem.create({
+        data: { provider: "jira", key: `${this.ticketScope}-${n}`, scopeKey: this.ticketScope },
+        select: { id: true },
+      })
+    ).id;
+    await this.db.workIssueLink.create({ data: { workItemId: ticket, setId: from.setId, source: "created_ticket" } });
+    const setId = (
+      await this.db.documentSet.create({
+        data: { agentId: this.writer, ownerId: this.owner.id, name: `Ticket ${n}` },
+        select: { id: true },
+      })
+    ).id;
+    await this.db.workIssueLink.create({ data: { workItemId: ticket, setId, source: "run" } });
+    const { projectId } = await createProject(this.db, {
+      ownerId: this.owner.id,
+      routerAgentId: this.ticketRouter,
+      triggerKind: "request",
+      setId,
+    });
+    this.children.push(projectId);
+    return projectId;
+  }
+
+  /** The owner ends a child project: marks it done, or stops it (the project actions). */
+  async endChild(index: number, action: "mark_done" | "stop"): Promise<void> {
+    const projectId = this.children[index];
+    if (!projectId) throw new Error(`no child project ${index}`);
+    await updateProject(this.db, cipher, { projectId, action, who: this.owner.id });
+  }
+
+  /** The project's stored children stage (a stage with no set or document), once it was added. */
+  async childrenStage(label: string): Promise<Stage> {
+    if (!this.projectId) throw new Error("no project yet");
+    const row = await this.db.stage.findFirst({
+      where: { projectId: this.projectId, shape: "children" },
+      select: { id: true, position: true, label: true },
+    });
+    if (!row || row.label !== label) throw new Error(`no children stage ${label}`);
+    this.lastStage = { id: row.id, position: row.position };
+    return {
+      label,
+      setId: "",
+      documentId: "",
+      writerRunId: "",
+      version: 1,
+      reviewers: [],
+      options: {},
+      shape: "children",
+      stageId: row.id,
+      chosenDocumentId: null,
+    };
   }
 
   /** The router's stage list for the scenarios that use one (spec section 2's example). */

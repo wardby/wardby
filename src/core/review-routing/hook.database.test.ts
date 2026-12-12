@@ -175,6 +175,34 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(await db.stage.count({ where: { currentDocumentId: id } })).toBe(0);
   });
 
+  it("an approval that reaches a router stage list's children entry adds the children stage before the router starts", async () => {
+    install();
+    const listed = await agent({
+      router: true,
+      stages: [
+        { label: "Spec", shape: "single" },
+        { label: "Wait for tickets", shape: "children" },
+      ],
+    });
+    const id = await doc({ title: "Spec" });
+    await db.document.update({ where: { id }, data: { routerAgentId: listed } });
+    await submit(id);
+    await settle();
+    const first = await db.stage.findUniqueOrThrow({ where: { currentDocumentId: id } });
+    expect(await db.stage.count({ where: { projectId: first.projectId } })).toBe(1);
+    await approve(id);
+    await settle();
+    const stages = await db.stage.findMany({ where: { projectId: first.projectId }, orderBy: { position: "asc" } });
+    expect(stages.map((st) => [st.label, st.shape, st.setId])).toEqual([
+      ["Spec", "single", null],
+      ["Wait for tickets", "children", null],
+    ]);
+    expect(stages[0]).toMatchObject({ outcome: "moved_on", nextStageId: stages[1].id });
+    // The router is told the children stage is the current one.
+    expect(calls[1].task).toContain("Wait for tickets");
+    await db.project.deleteMany({ where: { id: first.projectId } });
+  });
+
   it("the document's router starts once per action, with the action in its task and read access to it", async () => {
     install();
     const id = await doc({ title: "Checkout spec" });
