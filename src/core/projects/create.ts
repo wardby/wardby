@@ -15,6 +15,7 @@ import { logger } from "../logger.js";
 import type { StageShape } from "../states/model.js";
 import { requestBlockWrite } from "../work/block-writer.js";
 import type { WorkTarget } from "../work/issue-links.js";
+import { assignParentFromIssue } from "./parent.js";
 import { entryForSet, storedStageList } from "./stage-list.js";
 
 const log = logger.child({ module: "projects" });
@@ -203,6 +204,8 @@ async function settleLink(tx: Tx, projectId: string, link: { id: string; workIte
     if (held) return done("held_elsewhere");
     await tx.project.update({ where: { id: projectId }, data: { workItemId: link.workItemId } });
     await detach();
+    // The project got its issue: its parent comes from it (parent.ts).
+    await assignParentFromIssue(tx, projectId);
     return done("moved_up");
   }
   await tx.workIssueLink.update({ where: { id: link.id }, data: { pending: true } });

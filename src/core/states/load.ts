@@ -27,6 +27,19 @@ interface RunRow {
   agent: { name: string };
 }
 
+/** What the loader reads: a client or a transaction (projects/parent.ts reads a stage's state inside one). */
+export type StateDb = Pick<
+  PrismaClient,
+  | "documentSet"
+  | "document"
+  | "documentVersion"
+  | "reviewJob"
+  | "run"
+  | "principal"
+  | "principalProfile"
+  | "hostIdentity"
+>;
+
 const LIVE_STATUSES = ["pending", "running"] as const;
 const LIVE = new Set<string>(LIVE_STATUSES);
 const asStatus = (s: string): RunStatus => (s === "pending" || s === "running" || s === "failed" ? s : "succeeded");
@@ -34,7 +47,7 @@ const newest = (rows: RunRow[]) =>
   rows.reduce<RunRow | undefined>((a, r) => (!a || r.startedAt > a.startedAt ? r : a), undefined);
 
 /** The stage facts for each set, keyed by set id. Sets that do not exist are absent. */
-export async function loadSetStages(db: PrismaClient, setIds: string[]): Promise<Map<string, LoadedStage>> {
+export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<string, LoadedStage>> {
   const out = new Map<string, LoadedStage>();
   if (setIds.length === 0) return out;
   const sets = await db.documentSet.findMany({
@@ -204,7 +217,7 @@ function documentFacts(
  * The stage facts for each document in no set, keyed by document id: a loose single stage counting just that document,
  * done once approved. Documents that do not exist, or that are in a set (loadSetStages reads those), are absent.
  */
-export async function loadDocumentStages(db: PrismaClient, documentIds: string[]): Promise<Map<string, LoadedStage>> {
+export async function loadDocumentStages(db: StateDb, documentIds: string[]): Promise<Map<string, LoadedStage>> {
   const out = new Map<string, LoadedStage>();
   if (documentIds.length === 0) return out;
   const docs = await db.document.findMany({
@@ -258,7 +271,7 @@ export async function loadDocumentStages(db: PrismaClient, documentIds: string[]
  * next version yet). Runs of soft-deleted agents count for nothing.
  */
 async function writerRuns(
-  db: PrismaClient,
+  db: StateDb,
   docIds: string[],
   setIds: string[],
 ): Promise<Map<string, NonNullable<DocumentFacts["run"]>>> {

@@ -15,6 +15,7 @@ import { Prisma, type PrismaClient } from "#prisma";
 import { documentAccess } from "../documents/access.js";
 import { actsForOwner } from "../grants.js";
 import { requestBlockWrite } from "../work/block-writer.js";
+import { assignParentFromIssue } from "./parent.js";
 import { accessViewer, workViewer, type WorkViewer, type WorkWho } from "../work/loader.js";
 
 type Tx = Prisma.TransactionClient;
@@ -114,6 +115,8 @@ async function takeIssue(tx: Tx, projectId: string, workItemId: string): Promise
   const held = await tx.project.findUnique({ where: { workItemId }, select: { id: true } });
   if (held && held.id !== projectId) throw new Error("project_issue_taken");
   await tx.project.update({ where: { id: projectId }, data: { workItemId } });
+  // The project got its issue: its parent comes from it when it has none (parent.ts).
+  await assignParentFromIssue(tx, projectId);
 }
 
 export interface ProjectIssueResult {

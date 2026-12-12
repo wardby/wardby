@@ -51,12 +51,49 @@ export interface ProjectRow {
    */
   ended: { kind: "stopped" | "marked_done"; by: string; at: Date | null; reason: string | null } | null;
   issue: ProjectIssue | null;
+  /**
+   * Its child projects (spec section 6), counted done when done or ended: "2 of 3 child projects done", and a hint
+   * once all are (only when it has no children stage, whose own state already says so). Null with no children. Fixed
+   * words and counts only.
+   */
+  childProjects: ChildCount | null;
   strip: Strip;
   /** Who has the current stage (display names), and whether someone is working on it. */
   holder: string[];
   working: boolean;
   updatedAt: Date;
   href: string;
+}
+
+export interface ChildCount {
+  done: number;
+  total: number;
+  line: string;
+  hint: string | null;
+}
+
+/** The hint once every child project is done or ended, on a project with no children stage. */
+export const CHILDREN_DONE_HINT = "All child projects are done. Mark this one done when its own work is finished.";
+
+/**
+ * The child count of a project: every child project (states only, as its children stage counts them), so the count
+ * is the same for everyone who sees the parent. A parent's state never depends on it.
+ */
+export function childCount(
+  state: ProjectState,
+  children: readonly { state: string }[],
+  hasChildrenStage: boolean,
+): ChildCount | null {
+  const total = children.length;
+  if (total === 0) return null;
+  const done = children.filter((c) => c.state === "done" || c.state === "ended").length;
+  const open = state === "open" || state === "parked";
+  return {
+    done,
+    total,
+    line: `${done} of ${total} child ${total === 1 ? "project" : "projects"} done`,
+    hint: done === total && open && !hasChildrenStage ? CHILDREN_DONE_HINT : null,
+  };
 }
 
 /** A child project (spec section 6) the viewer can see. */
@@ -285,7 +322,9 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
       // A stage is a set, or a document in no set.
       const docId = !s.setId ? s.currentDocumentId : null;
       const row = s.setId ? v.rowBySet.get(s.setId) : docId ? v.rowByDoc.get(docId) : undefined;
-      const readableSet = row !== undefined;
+      // A stage with neither a set nor a document (a children stage) has nothing of its own to hide: whoever sees the
+      // project reads it (its label is the router owner's config, its count the project's children).
+      const readableSet = row !== undefined || (!s.setId && !docId);
       const stored = s.setId ? loaded.get(s.setId)?.facts : docId ? loadedDocs.get(docId)?.facts : undefined;
       // Only the documents the viewer can read feed a readable stage; an unreadable one shows no names (strip.ts).
       const ids = new Set(row?.row.documents.map((d) => d.id) ?? []);
@@ -334,6 +373,11 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
             }
           : null,
       issue,
+      childProjects: childCount(
+        state,
+        p.children,
+        p.stages.some((s) => s.shape === "children"),
+      ),
       strip,
       holder: here?.facts.holder ?? [],
       working: here?.facts.working ?? false,
