@@ -8,11 +8,11 @@ import { issueOfSet, issuesOfDocument } from "../work/issue-links.js";
 const MAX_DEPTH = 32;
 
 /**
- * The issue a router run for this work carries (work index rule 4): the set's live issue, or for a document outside
- * a set its first live issue; null when the work has none.
+ * The issue a router run for this work carries (work index rule 4): the set's issue (its project's when it is a
+ * stage), or for a document outside a set its first issue; null when the work has none.
  */
 export async function routedIssue(
-  db: Pick<PrismaClient, "document" | "workIssueLink">,
+  db: Pick<PrismaClient, "document" | "workIssueLink" | "stage">,
   work: { setId: string | null; documentId: string | null },
 ): Promise<string | null> {
   if (work.setId) return issueOfSet(db, work.setId);

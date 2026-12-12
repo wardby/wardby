@@ -349,7 +349,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
       expect(await both.json()).toEqual({ error: "invalid_request" });
     });
 
-    it("attaches a tracked key and detaches it; a reader cannot", async () => {
+    it("attaches a tracked key and detaches it (on a project's stage: the project's issue); a reader cannot", async () => {
       await db.agentIssueProject.create({
         data: { agentId, provider: "jira", projectKey: project, access: "read", authorizedById: owner },
       });
@@ -364,7 +364,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
         });
         expect(res.status).toBe(200);
         const { workItemId } = (await res.json()) as { workItemId: string };
-        expect(await db.workIssueLink.count({ where: { workItemId, setId, detachedAt: null } })).toBe(1);
+        // The set is a project's stage: the issue is the project's, and the set gets no link of its own.
+        expect((await db.project.findUniqueOrThrow({ where: { id: projectId } })).workItemId).toBe(workItemId);
+        expect(await db.workIssueLink.count({ where: { workItemId, setId, detachedAt: null } })).toBe(0);
         const m = await session(member);
         const denied = await call("/web/api/work/detach", {
           method: "POST",
@@ -375,7 +377,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
         expect(await denied.json()).toEqual({ error: "document_access_denied" });
         const ok = await call("/web/api/work/detach", { method: "POST", jar, csrf, body: { setId, workItemId } });
         expect(await ok.json()).toEqual({ ok: true });
-        expect(await db.workIssueLink.count({ where: { workItemId, setId, detachedAt: null } })).toBe(0);
+        expect((await db.project.findUniqueOrThrow({ where: { id: projectId } })).workItemId).toBeNull();
       } finally {
         await db.agentIssueProject.deleteMany({ where: { agentId } });
       }

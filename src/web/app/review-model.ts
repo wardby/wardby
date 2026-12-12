@@ -67,6 +67,22 @@ export const bannerTitle = (r: ReviewPayload): string => [bannerText(r), ...stag
 /** Whether the stage offers the viewer this action (by its code); false in no set. */
 export const stageOffers = (r: ReviewPayload, action: string): boolean => r.stage?.actions.includes(action) === true;
 
+/** The key part of a `provider:key` issue ref, as the page shows it (`PROJ-12`, `owner/repo#3`). */
+const refKey = (ref: string): string => ref.slice(ref.indexOf(":") + 1);
+
+/**
+ * The "issue to confirm" buttons (spec section 13: Use JIRA-123 · Switch project to JIRA-9), for the project's owner;
+ * empty when the stage offers neither.
+ */
+export function issueChoiceButtons(r: ReviewPayload): { use: "project" | "set"; label: string }[] {
+  const choice = r.stage?.issueChoice;
+  if (!choice || !stageOffers(r, "use_project_issue") || !stageOffers(r, "switch_project_issue")) return [];
+  return [
+    { use: "project", label: choice.project ? `Use ${refKey(choice.project)}` : "Keep the project without an issue" },
+    { use: "set", label: `Switch project to ${refKey(choice.set)}` },
+  ];
+}
+
 /** Force approve's name: in a set it is the final approver's "Approve without waiting" (spec section 7). */
 export const forceLabel = (r: ReviewPayload): string => (r.stage ? "Approve without waiting" : "Force approve");
 

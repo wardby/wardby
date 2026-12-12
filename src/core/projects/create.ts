@@ -10,6 +10,8 @@
  * Output: ids only. Labels are set names and document titles the owner already sees; no document text reaches here.
  */
 import { Prisma, type PrismaClient } from "#prisma";
+import { requestBlockWrite } from "../work/block-writer.js";
+import type { WorkTarget } from "../work/issue-links.js";
 
 type Tx = Prisma.TransactionClient;
 type Db = PrismaClient | Tx;
@@ -43,7 +45,14 @@ export async function createProject(
     const existing = await existingProject(db, input);
     if (existing) return { projectId: existing, created: false };
     try {
-      return await db.$transaction(async (tx) => ({ projectId: await insertProject(tx, input), created: true }));
+      const made = await db.$transaction(async (tx) => {
+        const projectId = await insertProject(tx, input);
+        const issue = await tx.project.findUniqueOrThrow({ where: { id: projectId }, select: { workItemId: true } });
+        return { projectId, workItemId: issue.workItemId };
+      });
+      // The issue's documents block now lists the project.
+      if (made.workItemId) await requestBlockWrite(db, made.workItemId);
+      return { projectId: made.projectId, created: true };
     } catch (err) {
       if (attempt < 3 && err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") continue;
       throw err;
@@ -78,14 +87,12 @@ async function existingProject(db: Db, input: CreateProjectInput): Promise<strin
 }
 
 async function insertProject(tx: Tx, input: CreateProjectInput): Promise<string> {
-  const workItemId = await freeIssue(tx, input);
   const project = await tx.project.create({
     data: {
       ownerId: input.ownerId,
       routerAgentId: input.routerAgentId,
       triggerKind: input.triggerKind,
       triggerRef: input.triggerRef ?? null,
-      workItemId,
     },
     select: { id: true },
   });
@@ -105,24 +112,57 @@ async function insertProject(tx: Tx, input: CreateProjectInput): Promise<string>
       },
     });
   }
+  const work: WorkTarget | null = input.setId
+    ? { setId: input.setId }
+    : input.documentId
+      ? { documentId: input.documentId }
+      : null;
+  if (work) await settleJoinedIssue(tx, project.id, work);
   return project.id;
 }
 
+export type JoinedIssue = "none" | "same" | "moved_up" | "held_elsewhere" | "pending";
+
+export interface SettledIssue {
+  outcome: JoinedIssue;
+  /** The work's issue (null for "none"). */
+  workItemId: string | null;
+}
+
 /**
- * The work's issue, as the project's, when no other project holds it yet (one project per issue). Section 9's ask
- * (add to that project, or start without the issue) comes with the issue rules.
+ * Spec section 9: the issue of work that just joined a project (its set, or a document in no set). The project's
+ * issue applies and the work's own link goes (detached, so no automatic rule adds it back while it is a stage):
+ * - no link, or the same issue as the project: the link is detached ("none", "same");
+ * - the project has no issue: the work's issue moves up when no other project holds it ("moved_up"); when another
+ *   project holds it, the link stays as it is and the project keeps no issue ("held_elsewhere");
+ * - the issues differ: the router joined it, so the join stands and the link is marked `pending`, which is the
+ *   stage's "issue to confirm" marker; the owner settles it (resolveProjectIssue).
+ * A person joining asks before the join, so it never reaches here with a difference.
  */
-async function freeIssue(tx: Tx, input: CreateProjectInput): Promise<string | null> {
-  const where: Prisma.WorkIssueLinkWhereInput | null = input.setId
-    ? { setId: input.setId, detachedAt: null }
-    : input.documentId
-      ? { documentId: input.documentId, detachedAt: null }
-      : null;
-  if (!where) return null;
-  const link = await tx.workIssueLink.findFirst({ where, orderBy: { createdAt: "asc" }, select: { workItemId: true } });
-  if (!link) return null;
-  const held = await tx.project.findUnique({ where: { workItemId: link.workItemId }, select: { id: true } });
-  return held ? null : link.workItemId;
+export async function settleJoinedIssue(tx: Tx, projectId: string, work: WorkTarget): Promise<SettledIssue> {
+  const link = await tx.workIssueLink.findFirst({
+    where: { ...("setId" in work ? { setId: work.setId } : { documentId: work.documentId }), detachedAt: null },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, workItemId: true },
+  });
+  if (!link) return { outcome: "none", workItemId: null };
+  const done = (outcome: JoinedIssue): SettledIssue => ({ outcome, workItemId: link.workItemId });
+  const project = await tx.project.findUniqueOrThrow({ where: { id: projectId }, select: { workItemId: true } });
+  const detach = () =>
+    tx.workIssueLink.update({ where: { id: link.id }, data: { detachedAt: new Date(), pending: false } });
+  if (project.workItemId === link.workItemId) {
+    await detach();
+    return done("same");
+  }
+  if (project.workItemId === null) {
+    const held = await tx.project.findUnique({ where: { workItemId: link.workItemId }, select: { id: true } });
+    if (held) return done("held_elsewhere");
+    await tx.project.update({ where: { id: projectId }, data: { workItemId: link.workItemId } });
+    await detach();
+    return done("moved_up");
+  }
+  await tx.workIssueLink.update({ where: { id: link.id }, data: { pending: true } });
+  return done("pending");
 }
 
 /**
@@ -161,15 +201,32 @@ export async function projectForRun(db: Pick<Db, "run">, runId: string | null): 
 }
 
 /**
- * A set a run inside a project made becomes the project's next stage: the router picked the next step. The stage the
+ * A set a run inside a project made becomes the project's next stage: the router picked the next step, and the set's
+ * issue is settled against the project's (settleJoinedIssue), in the same transaction. The stage the
  * router was acting on (its job's set or document) records `nextStageId` and `moved_on` (the model shows Moved on only
  * while that stage is still approved); with no such stage, the project's last one. Nothing happens when the run works
  * for no project or the set is already a stage.
  */
-export async function addStageForRunSet(db: Db, input: { runId: string; setId: string }): Promise<string | null> {
-  const projectId = await projectForRun(db, input.runId);
+export async function addStageForRunSet(
+  client: PrismaClient,
+  input: { runId: string; setId: string },
+): Promise<string | null> {
+  const projectId = await projectForRun(client, input.runId);
   if (!projectId) return null;
-  if (await db.stage.findUnique({ where: { setId: input.setId }, select: { id: true } })) return null;
+  if (await client.stage.findUnique({ where: { setId: input.setId }, select: { id: true } })) return null;
+  const added = await client.$transaction((tx) => addStageIn(tx, projectId, input));
+  // The set left the issue's loose sets, or the project took the issue: its documents block changes.
+  if (added.issue.workItemId && added.issue.outcome !== "pending" && added.issue.outcome !== "held_elsewhere") {
+    await requestBlockWrite(client, added.issue.workItemId);
+  }
+  return added.stageId;
+}
+
+async function addStageIn(
+  db: Tx,
+  projectId: string,
+  input: { runId: string; setId: string },
+): Promise<{ stageId: string; issue: SettledIssue }> {
   const { label, shape } = await stageFor(db, input.setId);
   const last = await db.stage.findFirst({
     where: { projectId },
@@ -187,7 +244,7 @@ export async function addStageForRunSet(db: Db, input: { runId: string; setId: s
       data: { nextStageId: stage.id, outcome: from.outcome ?? "moved_on" },
     });
   }
-  return stage.id;
+  return { stageId: stage.id, issue: await settleJoinedIssue(db, projectId, { setId: input.setId }) };
 }
 
 type StageLink = { id: string; nextStageId: string | null; outcome: string | null };
@@ -228,7 +285,7 @@ async function previousStage(db: Db, projectId: string, stageId: string): Promis
 
 /**
  * `addStageForRunSet` after the set is committed, never failing the caller's write: two sets made at once in one
- * project race for a position and the loser takes the next one; anything else is logged (ids only) and the next write
+ * project race for a position (or two projects for one issue) and the loser tries again; anything else is logged (ids only) and the next write
  * to the set tries again.
  */
 export async function ensureStageForRunSet(

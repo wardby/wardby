@@ -1,7 +1,7 @@
 ---
 id: work-index
 title: The work index (find work, projects and what is waiting for you)
-summary: The /d/ page lists the documents, designs and sets you can read as work to do, with tabs Waiting for me, Active, Approved and Projects, filters and search by issue key, row actions (Approve, Open to review, Choose…, Archive), a project view with stage chips, a state line per row, an agent-working marker, and Attach to issue or Detach. list_work, list_projects, get_project, attach_issue and detach_issue do the same over MCP.
+summary: The /d/ page lists the documents, designs and sets you can read as work to do, with tabs Waiting for me, Active, Approved and Projects, filters and search by issue key, row actions (Approve, Open to review, Choose…, Archive), a project view with stage chips, a state line per row, an agent-working marker, and Attach to issue or Detach. list_work, list_projects, get_project, attach_issue, detach_issue and resolve_project_issue do the same over MCP.
 audience: operator
 tags:
   [
@@ -23,6 +23,7 @@ tags:
     get_project,
     attach_issue,
     detach_issue,
+    resolve_project_issue,
     breadcrumbs,
     approve,
     open to review,
@@ -103,27 +104,28 @@ On a document or design page, breadcrumbs link back to the project and set. A gu
 
 Work attaches to one issue, by these rules:
 
-1. From a run's attribution: documents an agent makes while working an issue (started by that issue's event, a mention or `trigger_agent` with an `issue`) go on that issue.
+1. From a run's attribution: documents an agent makes while working an issue (started by that issue's event, a mention or `trigger_agent` with an `issue`) go on that issue. Runs a router starts carry the issue of the work that led to them.
 2. A ticket an agent creates with `jira_create_issue` (Jira only): the work the run made goes on it, and a `/d/<id>` link in the ticket text attaches that document. Wardby has no tool that creates GitHub issues, so this rule does not apply there.
-3. A set that lists another set's documents as Inputs, made by the same router or in the same review-job chain, joins that set's issue.
-4. Runs a router starts carry the issue of the work that led to them.
-5. By hand: **Attach to issue** on the issue or work page, or `attach_issue`. You need write access to the documents, and the issue's Jira project or GitHub repository must be linked to an agent you can read: your own, a Team's you belong to, or one shared with you (otherwise [issue_not_tracked](errors/issue-not-tracked.md)). A project only someone else's agent links does not count. A GitHub repository counts only when that link is authorized (its `authorizedVia` is set: the owner's GitHub write access, an administrator's approval, or a grandfathered link); an unauthorized link does not. When the dialog says the issue is not tracked, it can link the project or repository to one of your agents and then attach, if you have write or execute access to a native agent (Jira), own one (GitHub), or have an admin role: see [Link a project from the Attach dialog](attach-link-project.md).
+3. By hand: **Attach to issue** on the issue or work page, or `attach_issue`. You need write access to the documents, and the issue's Jira project or GitHub repository must be linked to an agent you can read: your own, a Team's you belong to, or one shared with you (otherwise [issue_not_tracked](errors/issue-not-tracked.md)). A project only someone else's agent links does not count. A GitHub repository counts only when that link is authorized (its `authorizedVia` is set: the owner's GitHub write access, an administrator's approval, or a grandfathered link); an unauthorized link does not. When the dialog says the issue is not tracked, it can link the project or repository to one of your agents and then attach, if you have write or execute access to a native agent (Jira), own one (GitHub), or have an admin role: see [Link a project from the Attach dialog](attach-link-project.md).
 
 Documents that join a set with `add_to_set` or `create_document` `set` bring their issues to the set; a document taken out with `remove_from_set` keeps a copy of the set's issues (help article `document-sets`).
 
-A link a person makes wins over the automatic ones. **Detach** (or `detach_issue`) removes it and nothing puts it back automatically. Attach again to restore it.
+A link a person makes wins over the automatic ones. **Detach** (or `detach_issue`) removes it and nothing puts it back automatically. Attach again to restore it. A set's issue stays on that set: the sets its documents link to (its Inputs) do not join it.
 
-Work made before an upgrade to a version with the work index is linked by the upgrade's migration: plan sets to the issue their plan answers, and sets and documents outside a set made by an attributed run to that run's issue. Their Inputs chains join the next time one of their documents is written. No issue blocks are written by the upgrade.
+Work in a project is on the project's issue: Attach and Detach on a project's stage change the project's issue (see [Projects](projects.md#project-issue)).
+
+Work made before an upgrade to a version with the work index is linked by the upgrade's migration: plan sets to the issue their plan answers, and sets and documents outside a set made by an attributed run to that run's issue. No issue blocks are written by the upgrade. Links that earlier versions made along a set's Inputs or from routing stay as they are; no new ones are made.
 
 ## MCP
 
-| Tool            | Scope             | Does                                                                                                                     |
-| --------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `list_work`     | `documents:read`  | The tabs as rows; `tab`, `issue`, `agentId`, `repository`, `q`, `cursor`. `counts` per tab, with `counts.projects` null. |
-| `list_projects` | `documents:read`  | Open and parked projects (`done: true` for done and ended ones), each with its state and stage codes, and `openCount`.   |
-| `get_project`   | `documents:read`  | One project by `issue`, `work` or `project`: stages, sets, child projects, and an issue's loose sets.                    |
-| `attach_issue`  | `documents:write` | Put a set (`setId`) or a document (`documentId`) on an `issue`.                                                          |
-| `detach_issue`  | `documents:write` | Take it off.                                                                                                             |
+| Tool                    | Scope             | Does                                                                                                                     |
+| ----------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `list_work`             | `documents:read`  | The tabs as rows; `tab`, `issue`, `agentId`, `repository`, `q`, `cursor`. `counts` per tab, with `counts.projects` null. |
+| `list_projects`         | `documents:read`  | Open and parked projects (`done: true` for done and ended ones), each with its state and stage codes, and `openCount`.   |
+| `get_project`           | `documents:read`  | One project by `issue`, `work` or `project`: stages, sets, child projects, and an issue's loose sets.                    |
+| `attach_issue`          | `documents:write` | Put a set (`setId`) or a document (`documentId`) on an `issue`.                                                          |
+| `detach_issue`          | `documents:write` | Take it off.                                                                                                             |
+| `resolve_project_issue` | `documents:write` | Settle a stage's issue to confirm: `use: "project"` or `"set"` (see [Projects](projects.md#project-issue)).              |
 
 Each `list_work` row has a `state`: `code` (`not_run`, `being_written`, `being_revised`, `in_review`, `changes_asked`, `choosing`, `waiting_on_children`, `approved`, `moved_on`, `last_stage_done`, `ended`), `markers` (`run_failed`, `update`, `parked`, `issue_conflict`), `done`, `holder` (who has it), `working` and `tab`. The state line and the holder's names are display text and arrive in `titlesText` (`<id>.state.line`, `<id>.state.holder[n]`); the codes are for programs, not for showing beside the words.
 
@@ -131,7 +133,7 @@ Each `list_work` row has a `state`: `code` (`not_run`, `being_written`, `being_r
 
 ## Errors
 
-[`work_not_found`](errors/work-not-found.md) (404) and [`issue_not_tracked`](errors/issue-not-tracked.md) (400).
+[`work_not_found`](errors/work-not-found.md) (404), [`issue_not_tracked`](errors/issue-not-tracked.md) (400), and on a project's stage [`project_owner_only`](errors/project-owner-only.md) (403) and [`project_issue_taken`](errors/project-issue-taken.md) (409).
 
 ## Related
 

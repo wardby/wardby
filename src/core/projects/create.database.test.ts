@@ -10,6 +10,9 @@ import { ensureNamedSet } from "../documents/sets.js";
 import { createDocument } from "../documents/service.js";
 import { submitForReview } from "../documents/review.js";
 import { getProject } from "../work/projects.js";
+import { loadSetStages } from "../states/load.js";
+import { issueOfSet } from "../work/issue-links.js";
+import { routedIssue } from "../review-routing/jobs.js";
 import type { Executor } from "../../providers/executor/types.js";
 import { addStageForRunSet, createProject, projectForRun } from "./create.js";
 
@@ -168,6 +171,9 @@ describe.skipIf(!process.env.DATABASE_URL)("createProject (database)", { timeout
     expect(await db.project.findUniqueOrThrow({ where: { id: first.projectId } })).toMatchObject({
       workItemId: issue,
     });
+    // The issue moved up: the set's own link is gone.
+    expect(await db.workIssueLink.findFirstOrThrow({ where: { setId: a } })).toMatchObject({ pending: false });
+    expect((await db.workIssueLink.findFirstOrThrow({ where: { setId: a } })).detachedAt).not.toBeNull();
     const again = await createProject(db, { ownerId, routerAgentId: router, triggerKind: "document", setId: a });
     expect(again).toEqual({ projectId: first.projectId, created: false });
 
@@ -175,6 +181,84 @@ describe.skipIf(!process.env.DATABASE_URL)("createProject (database)", { timeout
     const other = await createProject(db, { ownerId, routerAgentId: router, triggerKind: "document", setId: b });
     expect(other.projectId).not.toBe(first.projectId);
     expect((await db.project.findUniqueOrThrow({ where: { id: other.projectId } })).workItemId).toBeNull();
+    // The set keeps its link as it was: the issue is another project's.
+    expect(await db.workIssueLink.findFirstOrThrow({ where: { setId: b } })).toMatchObject({
+      detachedAt: null,
+      pending: false,
+    });
+  });
+
+  describe("a set joining a project settles its issue (spec section 9)", () => {
+    const item = async (key: string) =>
+      (await db.workItem.create({ data: { provider: "jira", key, scopeKey: "jira", title: key } })).id;
+    let n = 0;
+    /** A project (with the given issue) whose router run is `runId`, and a set with the given link. */
+    const joining = async (projectIssue: string | null, setIssue: string | null) => {
+      n++;
+      const projectId = (
+        await db.project.create({
+          data: { ownerId, routerAgentId: router, triggerKind: "request", workItemId: projectIssue },
+        })
+      ).id;
+      const runId = await run(router);
+      await db.run.update({ where: { id: runId }, data: { projectId } });
+      const setId = (await db.documentSet.create({ data: { ownerId, name: `Join ${n} ${s}` } })).id;
+      if (setIssue) await db.workIssueLink.create({ data: { workItemId: setIssue, setId, source: "run" } });
+      return { projectId, runId, setId };
+    };
+    const linkOf = (setId: string) => db.workIssueLink.findFirst({ where: { setId } });
+    const issueOf = async (projectId: string) =>
+      (await db.project.findUniqueOrThrow({ where: { id: projectId } })).workItemId;
+
+    it("the same issue: the set's link is detached and the project keeps it", async () => {
+      const x = await item(`CP-${s}-same`);
+      const j = await joining(x, x);
+      expect(await addStageForRunSet(db, j)).not.toBeNull();
+      expect((await linkOf(j.setId))?.detachedAt).not.toBeNull();
+      expect(await issueOf(j.projectId)).toBe(x);
+    });
+
+    it("a set with no issue joins as it is", async () => {
+      const x = await item(`CP-${s}-none`);
+      const j = await joining(x, null);
+      await addStageForRunSet(db, j);
+      expect(await linkOf(j.setId)).toBeNull();
+      expect(await issueOf(j.projectId)).toBe(x);
+    });
+
+    it("the project has no issue: the set's moves up and its link is detached", async () => {
+      const y = await item(`CP-${s}-up`);
+      const j = await joining(null, y);
+      await addStageForRunSet(db, j);
+      expect(await issueOf(j.projectId)).toBe(y);
+      expect((await linkOf(j.setId))?.detachedAt).not.toBeNull();
+      // The set reads the project's issue now that its own link is gone.
+      expect(await issueOfSet(db, j.setId)).toBe(y);
+    });
+
+    it("the project has no issue and another project holds the set's: the link stays as it is", async () => {
+      const y = await item(`CP-${s}-held`);
+      await joining(y, null);
+      const j = await joining(null, y);
+      await addStageForRunSet(db, j);
+      expect(await issueOf(j.projectId)).toBeNull();
+      expect(await linkOf(j.setId)).toMatchObject({ detachedAt: null, pending: false });
+    });
+
+    it("the issues differ: the join happens, the link is pending and the stage shows issue to confirm", async () => {
+      const x = await item(`CP-${s}-px`);
+      const y = await item(`CP-${s}-py`);
+      const j = await joining(x, y);
+      const stageId = await addStageForRunSet(db, j);
+      expect(stageId).not.toBeNull();
+      expect(await linkOf(j.setId)).toMatchObject({ workItemId: y, detachedAt: null, pending: true });
+      expect(await issueOf(j.projectId)).toBe(x);
+      const loaded = (await loadSetStages(db, [j.setId])).get(j.setId);
+      expect(loaded?.facts.markers.issueToConfirm).toBe(true);
+      // Until the owner confirms, the project's issue is the set's everywhere it is read.
+      expect(await issueOfSet(db, j.setId)).toBe(x);
+      expect(await routedIssue(db, { setId: j.setId, documentId: null })).toBe(x);
+    });
   });
 
   it("concurrent hand-offs of one set agree on one project", async () => {

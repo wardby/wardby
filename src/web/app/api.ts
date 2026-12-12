@@ -136,6 +136,8 @@ export interface ReviewStagePayload {
   facts: { done: boolean; holder: string[]; working: boolean };
   /** Every action offered, by code, including ones the page has no button for yet. */
   actions: string[];
+  /** An issue to confirm, for the project's owner: the project's issue and the set's, as `provider:key` refs. */
+  issueChoice?: { project: string | null; set: string };
 }
 
 export interface ReviewPayload {
@@ -195,7 +197,8 @@ export type ReviewAction =
   | { action: "choose"; versionNumber: number; reject: string[]; note?: string }
   | { action: "reopen" }
   | { action: "archive"; archived: boolean }
-  | { action: "read_only"; readOnly: boolean };
+  | { action: "read_only"; readOnly: boolean }
+  | { action: "project_issue"; use: "project" | "set" };
 
 /** The current version: a document's Markdown, or a design's board files, by `format`. */
 export type PayloadVersion = { number: number; createdAt: string; warnings?: VersionWarning[] } & (
@@ -504,6 +507,10 @@ const MESSAGES: Record<string, string> = {
   document_archive_blocked:
     "Its project still needs it: the stage's current document, the chosen option, or an option while choosing can't be archived.",
   network_error: "Can't reach the server. Check your connection.",
+  project_owner_only: "Only the project's owner can change its issue.",
+  project_issue_taken:
+    "That issue already belongs to another project. A project has one issue, and an issue one project.",
+  project_issue_not_pending: "There is no issue to confirm here any more. Reload to see the project's issue.",
 };
 
 export function errorMessage(err: unknown): string {

@@ -1,6 +1,6 @@
 /**
  * Rule 2 against real PostgreSQL (work index spec §1): a ticket a run created attaches the run's work. A run with no
- * issue takes the new ticket (attribution, sets, the Inputs chain); a run with an issue keeps it, and the documents
+ * issue takes the new ticket (attribution and its sets); a run with an issue keeps it, and the documents
  * the ticket links get their own link. Skipped without DATABASE_URL.
  */
 import { randomUUID } from "node:crypto";
@@ -93,7 +93,7 @@ describe.skipIf(!process.env.DATABASE_URL)("created tickets (database)", { timeo
   const record = (runId: string, n: number, text = "") =>
     recordCreatedTicket(db, undefined, { runId, agentId: writer, provider: "jira", key: key(n), text });
 
-  it("a run with no issue takes the ticket it created: attribution, its sets, and the Inputs chain", async () => {
+  it("a run with no issue takes the ticket it created: attribution and its sets, not the sets its Inputs name", async () => {
     // The concepts set was made earlier in the same router's work; the stories set takes it as Inputs.
     const conceptsRun = await run();
     const concepts = await db.documentSet.create({
@@ -120,9 +120,7 @@ describe.skipIf(!process.env.DATABASE_URL)("created tickets (database)", { timeo
         [workItemId, "created_ticket", runId],
       ]);
     }
-    expect((await links({ setId: concepts.id })).map((r) => [r.workItemId, r.source])).toEqual([
-      [workItemId, "inputs_chain"],
-    ]);
+    expect(await links({ setId: concepts.id })).toEqual([]);
 
     // A child run dispatched afterwards inherits the ticket.
     const child = await run({ parentRunId: runId });

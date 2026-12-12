@@ -17,7 +17,10 @@ import { loadDocumentStages, loadSetStages, readableFacts, type LoadedStage } fr
 import { actionsFor, stageView } from "../states/model.js";
 import { stageWords } from "../states/words.js";
 import type { DocState, RowState } from "./state.js";
+import { COUNTED_LINK } from "./project-issue.js";
 import { workingOnSets, type WorkingMark } from "./working.js";
+
+const ISSUE_FIELDS = { id: true, provider: true, key: true, title: true, parentKey: true, url: true } as const;
 
 /**
  * Who reads the index, as the document page has them (web/context.ts resolveContext's viewer; MCP `ctx.actsFor`):
@@ -281,7 +284,8 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   const setIds = [...new Set(docs.map((d) => d.setId).filter((s): s is string => s !== null))];
   const docIds = docs.map((d) => d.id);
 
-  const [sets, links, working, setStages, docStages, reviewers, events] = await Promise.all([
+  const loneIds = docs.filter((d) => d.setId === null).map((d) => d.id);
+  const [sets, links, projectIssues, working, setStages, docStages, reviewers, events] = await Promise.all([
     setIds.length
       ? db.documentSet.findMany({
           where: { id: { in: setIds } },
@@ -298,15 +302,26 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       : [],
     db.workIssueLink.findMany({
       where: {
-        detachedAt: null,
+        ...COUNTED_LINK,
         OR: [...(setIds.length ? [{ setId: { in: setIds } }] : []), { documentId: { in: docIds } }],
       },
       orderBy: { createdAt: "asc" },
       select: {
         setId: true,
         documentId: true,
-        workItem: { select: { id: true, provider: true, key: true, title: true, parentKey: true, url: true } },
+        workItem: { select: ISSUE_FIELDS },
       },
+    }),
+    // A project's stage is on the project's issue (spec section 9).
+    db.stage.findMany({
+      where: {
+        project: { workItemId: { not: null } },
+        OR: [
+          ...(setIds.length ? [{ setId: { in: setIds } }] : []),
+          ...(loneIds.length ? [{ currentDocumentId: { in: loneIds } }] : []),
+        ],
+      },
+      select: { setId: true, currentDocumentId: true, project: { select: { workItem: { select: ISSUE_FIELDS } } } },
     }),
     workingOnSets(db, setIds),
     loadSetStages(db, setIds),
@@ -354,11 +369,18 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   });
   const setIssue = new Map<string, LoadedIssue>();
   const docIssues = new Map<string, LoadedIssue[]>();
+  for (const st of projectIssues) {
+    const w = st.project.workItem;
+    if (!w) continue;
+    if (st.setId) setIssue.set(st.setId, toIssue(w));
+    else if (st.currentDocumentId) docIssues.set(st.currentDocumentId, [toIssue(w)]);
+  }
   for (const l of links) {
     if (l.setId) {
       if (!setIssue.has(l.setId)) setIssue.set(l.setId, toIssue(l.workItem));
     } else if (l.documentId) {
-      docIssues.set(l.documentId, [...(docIssues.get(l.documentId) ?? []), toIssue(l.workItem)]);
+      const had = docIssues.get(l.documentId) ?? [];
+      if (!had.some((i) => i.workItemId === l.workItem.id)) docIssues.set(l.documentId, [...had, toIssue(l.workItem)]);
     }
   }
   const lastEvent = new Map<string, Date>();

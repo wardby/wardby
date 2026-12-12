@@ -1,6 +1,6 @@
 /**
- * The work index for MCP (spec §5): list_work, list_projects, get_project (read), attach_issue and detach_issue
- * (write). Rows come from src/core/work, which reads only what this principal may read.
+ * The work index for MCP (spec §5): list_work, list_projects, get_project (read), attach_issue, detach_issue and
+ * resolve_project_issue (write). Rows come from src/core/work, which reads only what this principal may read.
  *
  * Output path (CLAUDE.md "Secrets never leave their boundary"): the structured part carries ids, enums, issue refs,
  * counts and times only. Every other string (titles, set and agent names, issue titles and urls, a row's Work card
@@ -17,6 +17,7 @@ import { attachIssue, detachIssue, requireWorkWrite, type WorkTarget } from "../
 import { issueRef, parseIssueRef } from "../../core/work/issue-refs.js";
 import { workViewerOf, type WorkViewer } from "../../core/work/loader.js";
 import { getProject, listProjects } from "../../core/work/projects.js";
+import { resolveProjectIssue } from "../../core/projects/issue.js";
 import { listWork, type WorkRow } from "../../core/work/rows.js";
 import { mapped } from "./documents.js";
 import { textResult } from "./text-result.js";
@@ -141,6 +142,13 @@ const getProjectArgs = z.object({
   project: id.optional(),
 });
 const attachArgs = z.object({ setId: id.optional(), documentId: id.optional(), issue: z.string().min(1).max(200) });
+
+const resolveArgs = z.object({
+  stageId: id.optional(),
+  setId: id.optional(),
+  documentId: id.optional(),
+  use: z.enum(["project", "set"]),
+});
 
 const targetOf = (a: { setId?: string; documentId?: string }): WorkTarget => {
   if (a.setId && !a.documentId) return { setId: a.setId };
@@ -289,7 +297,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     permission: "documents:write",
     description:
       "Puts a set (setId) or a document outside a set (documentId) on a tracked issue, as the Attach button does. Needs write access to the documents. issue_not_tracked (400) unless an agent you can read (yours, a Team's you are in, or shared with you) links the issue's project or repository. " +
-      "A set's issue moves to the new one and passes back along the sets its Inputs name.",
+      "A set's issue moves to the new one. On a set (or a document outside a set) that is a project's stage, the issue becomes the project's: only the project's owner may (project_owner_only), and not one another project holds (project_issue_taken).",
     inputSchema: {
       type: "object",
       properties: { ...TARGET_PROPS, issue: ISSUE_PROP },
@@ -307,10 +315,52 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   });
 
   mcp.registerTool({
+    name: "resolve_project_issue",
+    permission: "documents:write",
+    description:
+      "Settles a stage's issue to confirm (marker issue_conflict): a set a router added to a project came with a different issue. " +
+      'Give exactly one of stageId, setId or documentId (a document in the stage), and use: "project" keeps the project\'s issue, "set" switches the project to the set\'s. ' +
+      "Only the project's owner: project_owner_only (403). project_issue_taken (409) when another project holds the set's issue; project_issue_not_pending (409) when there is nothing to confirm. " +
+      "Returns the project id, the stage id and the project's issue ref afterwards (null when it has none).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        stageId: { type: "string", description: "The stage (from list_projects or get_project)." },
+        setId: { type: "string", description: "The stage's set." },
+        documentId: { type: "string", description: "A document in the stage." },
+        use: { type: "string", enum: ["project", "set"] },
+      },
+      required: ["use"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = resolveArgs.parse(args);
+      const given = [input.stageId, input.setId, input.documentId].filter(Boolean).length;
+      if (given !== 1) throw new McpError(400, "invalid_request: give exactly one of stageId, setId and documentId");
+      const stage = input.stageId
+        ? { stageId: input.stageId }
+        : input.setId
+          ? { setId: input.setId }
+          : { documentId: input.documentId! };
+      const result = await mapped(() => resolveProjectIssue(ctx.db, { stage, use: input.use, who: viewerOf(ctx) }));
+      const item = result.workItemId
+        ? await ctx.db.workItem.findUnique({ where: { id: result.workItemId }, select: { provider: true, key: true } })
+        : null;
+      // Ids, an enum and an issue ref only: no titles or document text.
+      return textResult({
+        resolved: true,
+        use: input.use,
+        projectId: result.projectId,
+        stageId: result.stageId,
+        issue: item ? issueRef(item) : null,
+      });
+    },
+  });
+
+  mcp.registerTool({
     name: "detach_issue",
     permission: "documents:write",
     description:
-      "Takes a set (setId) or document (documentId) off an issue, as the Detach button does; the automatic rules do not add it back. Needs write access to the documents. work_not_found when the issue is not one Wardby has recorded.",
+      "Takes a set (setId) or document (documentId) off an issue, as the Detach button does; the automatic rules do not add it back. Needs write access to the documents. On a project's stage it clears the project's issue (the project's owner only: project_owner_only). work_not_found when the issue is not one Wardby has recorded.",
     inputSchema: {
       type: "object",
       properties: { ...TARGET_PROPS, issue: ISSUE_PROP },

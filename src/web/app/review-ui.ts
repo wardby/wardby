@@ -20,6 +20,7 @@ import {
   forceLabel,
   forcedText,
   stageLines,
+  issueChoiceButtons,
   EVENT_LABEL,
   ASK_TO_REOPEN,
   REJECT_EXPLAIN,
@@ -613,6 +614,13 @@ export class ReviewPanel {
       plan.push(this.button("Choose this option", () => this.open("choose"), "neutral", "choose"));
     if (can.reject) plan.push(this.button("Reject", () => this.open("reject"), "neutral", "reject"));
     section(this.options() ? "Options" : "Plan", plan);
+    // The issue to confirm (a set that joined a project with another issue): the project owner keeps one.
+    section(
+      "Issue to confirm",
+      issueChoiceButtons(r).map((b) =>
+        this.button(b.label, () => void this.act({ action: "project_issue", use: b.use }), "neutral"),
+      ),
+    );
     const manage: HTMLElement[] = [];
     if (can.submit && r.state !== "draft")
       manage.push(this.button(PICKER.edit, () => void this.openSubmit(), "neutral", "reviewers"));

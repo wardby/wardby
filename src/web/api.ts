@@ -56,6 +56,8 @@ import type { VersionWarning } from "../core/documents/warnings.js";
 import { getVersion, listVersions, MAX_VERSIONS_PAGE, restoreVersion } from "../core/documents/versions.js";
 import { resolvePlanLinks } from "../core/plans/links.js";
 import { crumbsFor } from "../core/work/crumbs.js";
+import { workViewerOf } from "../core/work/loader.js";
+import { resolveProjectIssue } from "../core/projects/issue.js";
 import { workingOnSets } from "../core/work/working.js";
 import type { PlanLinksPayload, PlanSetPayload } from "../core/plans/page-payload.js";
 import {
@@ -408,6 +410,8 @@ export function reviewJson(view: ReviewView) {
           // Holder ids stay on the server (shownFacts).
           facts: shownFacts(view.stage.facts),
           actions: view.stage.actions,
+          // Issue refs only (provider:key), and only for the project's owner.
+          ...(view.stage.issueChoice ? { issueChoice: view.stage.issueChoice } : {}),
         }
       : null,
     can: view.can,
@@ -497,6 +501,20 @@ export async function postReview(
       if (typeof body.readOnly !== "boolean") return invalid();
       view = await setReadOnly(deps.db, { documentId, viewer, readOnly: body.readOnly, cipher: deps.cipher });
       break;
+    case "project_issue": {
+      // The "issue to confirm" banner (spec section 9): keep the project's issue, or switch it to the set's. Only the
+      // project's owner (resolveProjectIssue); a guest or agent is never one.
+      if (body.use !== "project" && body.use !== "set") return invalid();
+      if (viewer.kind !== "principal") throw new Error("document_review_forbidden");
+      await requireDocumentAccess(deps.db, documentId, viewer, "read");
+      await resolveProjectIssue(deps.db, {
+        stage: { documentId },
+        use: body.use,
+        who: workViewerOf(viewer.principalId, viewer.actsFor),
+      });
+      view = await getReviewView(deps.db, documentId, viewer, deps.cipher);
+      break;
+    }
     default:
       return invalid();
   }

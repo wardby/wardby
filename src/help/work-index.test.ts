@@ -36,6 +36,11 @@ describe("work index help articles", () => {
     ["loose sets", "projects"],
     ["project state parked", "projects"],
     ["stage chips", "projects"],
+    ["resolve_project_issue", "projects"],
+    ["issue to confirm", "projects"],
+    ["project_issue_taken", "errors/project-issue-taken"],
+    ["project_owner_only", "errors/project-owner-only"],
+    ["project_issue_not_pending", "errors/project-issue-not-pending"],
   ])("finds %s", (query, id) => {
     expect(top3(query)).toContain(id);
   });
