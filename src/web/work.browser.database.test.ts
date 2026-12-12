@@ -402,7 +402,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
-  it("Open to review on a Work card opens the document with ?tab=review", async () => {
+  it("Open to review on a Work card opens the document on its Review tab, the verdict card in view", async () => {
     const asker = await person("Ora Asker");
     const reviewer = await person("Ivo Reviewclick");
     const a = await agent(asker.principalId);
@@ -415,10 +415,16 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       reviewers: [reviewer.principalId],
     });
     const p = await open(reviewer.cookie, "/d/?tab=active");
-    await card(p, s).getByRole("link", { name: "Open to review" }).click();
+    const lead = card(p, s).getByRole("link", { name: "Open to review" });
+    expect(new URL((await lead.getAttribute("href")) ?? "", "http://x").searchParams.get("tab")).toBe("review");
+    await lead.click();
     await expect.poll(() => new URL(p.url()).pathname).toBe(`/d/${d}`);
-    expect(new URL(p.url()).searchParams.get("tab")).toBe("review");
-    await p.locator(".editor").waitFor({ timeout: 20_000 });
+    await expect
+      .poll(() => p.locator('[role="tab"][aria-selected="true"]').first().textContent(), { timeout: 20_000 })
+      .toMatch(/^Review/);
+    const approve = p.locator(".rv-card").getByRole("button", { name: "Approve v1", exact: true });
+    await approve.waitFor({ timeout: 20_000 });
+    expect(await approve.isVisible()).toBe(true);
     await p.context().close();
   }, 90_000);
 
