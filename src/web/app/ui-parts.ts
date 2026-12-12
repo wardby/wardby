@@ -235,7 +235,14 @@ export function openDialog(o: DialogOptions): Promise<boolean> {
     };
     dlg.addEventListener("close", () => {
       dlg.remove();
-      opener?.focus();
+      // The page may have redrawn while the dialog was open (a live refresh): then the opener is gone, and focus goes
+      // to the button that took its place, found by the same focus key.
+      const key = opener?.dataset.focusKey;
+      const back =
+        opener?.isConnected || !key
+          ? opener
+          : document.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(key)}"]`);
+      back?.focus();
       o.onClosed?.(done);
       resolve(done);
     });

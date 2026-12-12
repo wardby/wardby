@@ -76,6 +76,25 @@ describe("openDialog", () => {
     };
   };
 
+  it("returns focus to the button that replaced its opener when the page redrew while it was open", async () => {
+    polyfill();
+    const opener = h("button", { data: { focusKey: "project-act:stop" } }, "Stop…");
+    document.body.append(opener);
+    opener.focus();
+    const done = openDialog({
+      title: "Stop it?",
+      what: [],
+      fields: [],
+      primary: { label: "Stop", run: async () => {} },
+    });
+    const fresh = h("button", { data: { focusKey: "project-act:stop" } }, "Stop…");
+    opener.replaceWith(fresh);
+    document.querySelector("dialog")!.close();
+    await done;
+    expect(document.activeElement).toBe(fresh);
+    fresh.remove();
+  });
+
   it("opens on its first field, has one filled button, and shows a refusal inside it", async () => {
     polyfill();
     const opener = h("button", {}, "Park…");
