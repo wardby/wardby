@@ -238,6 +238,7 @@ const STATUS = {
   document_locked: 409,
   document_read_only: 409,
   document_review_state_invalid: 409,
+  document_archive_blocked: 409,
   document_too_large: 413,
   board_too_large: 413,
   document_too_large_for_agent: 413,

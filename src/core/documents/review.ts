@@ -61,6 +61,12 @@ import {
   type ReviewStage,
   type ReviewStageView,
 } from "./review-stage.js";
+import {
+  ARCHIVE_BLOCK_REASONS,
+  archiveBlock,
+  DocumentArchiveBlockedError,
+  type ArchiveBlock,
+} from "./archive-guard.js";
 
 export type Cipher = Parameters<typeof loadAgentSecretValues>[1];
 type Tx = Prisma.TransactionClient;
@@ -110,10 +116,19 @@ export interface ReviewCan {
   /** Choose this document over others in a set (chooseOption): approve it (or it is approved) and reject them. */
   choose: boolean;
   archive: boolean;
+  /**
+   * Why Archive is not offered to the owner of a document that is not archived (a project's stage keeps it,
+   * archive-guard.ts): the rule and its fixed words, which the page shows on the disabled button. Null otherwise.
+   */
+  archiveBlocked: { rule: ArchiveBlock; reason: string } | null;
   unarchive: boolean;
   /** Switch read only on or off (setReadOnly): a member with write. */
   setReadOnly: boolean;
 }
+
+/** Whether the flags are the owner's (any owner-only flag): the payloads show principal refs to the owner only. */
+export const ownerCan = (can: ReviewCan): boolean =>
+  can.submit || can.archive || can.unarchive || can.archiveBlocked !== null;
 
 export interface ReviewView {
   documentId: string;
@@ -913,6 +928,11 @@ export async function setArchived(
       await requireDocumentAccess(tx, input.documentId, input.viewer, "owner");
       const { doc, rule, lastEventAt } = await readReview(tx, input.documentId);
       if (input.archived === (doc.reviewState === "archived")) invalid();
+      // In a project, the stage's current document, its chosen option and an option while choosing stay (section 8).
+      if (input.archived) {
+        const block = await archiveBlock(tx, doc.id);
+        if (block) throw new DocumentArchiveBlockedError(block);
+      }
       const back = doc.reviewStateBeforeArchive;
       const to: ReviewState = input.archived
         ? "archived"
@@ -1280,6 +1300,7 @@ export async function getReviewView(
   // In a set, each flag is also narrowed to what the stage offers (review-stage.ts); in no set, nothing changes.
   const stage = await reviewStage(db, documentId, viewer);
   const offers = (ok: (s: ReviewStage) => boolean) => stage === null || ok(stage);
+  const archiveRule = owner && state !== "archived" ? await archiveBlock(db, documentId) : null;
   return {
     documentId,
     state,
@@ -1324,7 +1345,8 @@ export async function getReviewView(
         offers((s) => reopenOffered(s, state)),
       reject: canReject && offers(rejectOffered),
       choose: canReject && offers(rejectOffered) && (state === "approved" || canReview),
-      archive: owner && state !== "archived",
+      archive: owner && state !== "archived" && archiveRule === null,
+      archiveBlocked: archiveRule ? { rule: archiveRule, reason: ARCHIVE_BLOCK_REASONS[archiveRule] } : null,
       unarchive: owner && state === "archived",
       setReadOnly: principalId !== null && atLeast("document", access, "write"),
     },

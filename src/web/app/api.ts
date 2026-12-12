@@ -175,6 +175,11 @@ export interface ReviewPayload {
     /** Older servers leave it out: no "Choose this option". */
     choose?: boolean;
     archive: boolean;
+    /**
+     * Why Archive is not offered to the owner (a project's stage keeps this document): the page shows a disabled
+     * Archive button with `reason`. Older servers leave it out.
+     */
+    archiveBlocked?: { rule: "current" | "chosen" | "choosing"; reason: string } | null;
     unarchive: boolean;
     /** Switch read only on or off. Older servers leave it out: no switch. */
     setReadOnly?: boolean;
@@ -496,6 +501,8 @@ const MESSAGES: Record<string, string> = {
   document_choice_not_alternative:
     "A choice is between alternatives of one group: only those documents can be rejected by it.",
   document_review_state_invalid: "That can't be done in the document's current review state. Reload to see it.",
+  document_archive_blocked:
+    "Its project still needs it: the stage's current document, the chosen option, or an option while choosing can't be archived.",
   network_error: "Can't reach the server. Check your connection.",
 };
 

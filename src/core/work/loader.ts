@@ -7,6 +7,7 @@
 import type { PrismaClient } from "#prisma";
 import { actsForOwner, atLeast, type Acting } from "../grants.js";
 import { documentAccess, type DocumentAccess } from "../documents/access.js";
+import { archiveBlocks } from "../documents/archive-guard.js";
 import { listDocumentsFor } from "../documents/list.js";
 import { optionGroup } from "../documents/option-family.js";
 import { rejectablePlacement } from "../documents/review.js";
@@ -101,7 +102,9 @@ export interface WorkRow {
   rejectedCount: number;
   /**
    * Archive on the row: the viewer owns every member not archived yet (a rejected one included; there is at least
-   * one). `archiveIds` are those members, the documents Archive archives: ids only.
+   * one), and none of them is one a project's stage keeps (archive-guard.ts: the stage's current document, its chosen
+   * option, an option while choosing), so Archive takes the whole row out of the index. `archiveIds` are those
+   * members, the documents Archive archives, never a kept one: ids only.
    */
   canArchive: boolean;
   archiveIds: string[];
@@ -329,6 +332,13 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     }),
   ]);
 
+  // In a project, the stage's current document, its chosen option and an option while choosing are not archived
+  // (archive-guard.ts, as the page's can.archive and setArchived).
+  const blocked = await archiveBlocks(
+    db,
+    docs.filter((d) => d.reviewState !== "archived").map((d) => d.id),
+    setStages,
+  );
   const setById = new Map(sets.map((s) => [s.id, s]));
   // Agent names only for live agents (as the document page's agentName): a soft-deleted one is no row's agent.
   const agentNames = await liveAgentNames(db, [...sets.map((s) => s.agentId), ...docs.map((d) => d.agentId)]);
@@ -529,8 +539,8 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
           ...actionsOf(d, canChooseOption, looseChoice),
         })),
       rejectedCount: members.length - visible.length,
-      canArchive: canArchiveAll(members, viewer.actsFor),
-      archiveIds: members.filter((d) => d.state !== "archived").map((d) => d.id),
+      canArchive: canArchiveAll(members, viewer.actsFor) && !members.some((d) => blocked.has(d.id)),
+      archiveIds: members.filter((d) => d.state !== "archived" && !blocked.has(d.id)).map((d) => d.id),
       working: state.working && setId ? live(working.get(setId)) : null,
       askedAt,
     };

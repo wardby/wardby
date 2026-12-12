@@ -94,6 +94,7 @@ import {
   documentReviewState,
   forceApprove,
   MAX_CHOOSE_REJECTS,
+  ownerCan,
   rejectDocument,
   getReviewView,
   reopenDocument,
@@ -105,6 +106,7 @@ import {
   submitForReview,
   type ReviewView,
 } from "../../core/documents/review.js";
+import { ARCHIVE_BLOCK_REASONS, DocumentArchiveBlockedError } from "../../core/documents/archive-guard.js";
 import { REVIEW_STATES, type ReviewState } from "../../core/documents/review-state.js";
 import {
   MAX_FILE_PATH_CHARS,
@@ -163,6 +165,7 @@ const EXACT_STATUS: Record<string, number> = {
   document_review_forbidden: 403,
   document_reject_not_plan_document: 409,
   document_choice_not_alternative: 409,
+  document_archive_blocked: 409,
   document_set_owner_mismatch: 409,
   document_set_router_conflict: 409,
   document_set_plan: 409,
@@ -224,6 +227,13 @@ export async function mapped<T>(run: () => Promise<T>): Promise<T> {
         `document_version_conflict: the current version is v${error.currentVersion}; read it with get_document and review that version`,
       );
     }
+    // A blocked archive: the rule's fixed words only (archive-guard.ts), never a title or document text.
+    if (error instanceof DocumentArchiveBlockedError) {
+      throw new McpError(
+        409,
+        `document_archive_blocked: ${ARCHIVE_BLOCK_REASONS[error.rule]} The project's other documents can still be archived.`,
+      );
+    }
     const status = documentErrorStatus(error.message);
     if (status === undefined) throw error;
     throw new McpError(status, error.message);
@@ -236,7 +246,7 @@ export async function mapped<T>(run: () => Promise<T>): Promise<T> {
  * as on the web page.
  */
 export function reviewPayload(view: ReviewView, extraLines: string[] = []) {
-  const owner = view.can.submit || view.can.archive || view.can.unarchive;
+  const owner = ownerCan(view.can);
   const lines: string[] = [];
   for (const r of view.reviewers) {
     const verdict =
@@ -258,6 +268,8 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = []) {
   return {
     reviewState: view.state,
     readOnly: view.readOnly,
+    // The owner only: why archive_document would be refused (current, chosen or choosing), a fixed rule name.
+    ...(view.can.archiveBlocked ? { archiveBlocked: view.can.archiveBlocked.rule } : {}),
     currentVersion: view.currentVersion,
     progress: view.progress,
     reviewers: view.reviewers.map((r) => ({
@@ -1275,10 +1287,9 @@ function registerContentTools(mcp: WardbyMcpServer): void {
       const planSet = out.doc.planSetId ? await planSetPayload(ctx.db, out.doc.planSetId, viewerOf(ctx)) : null;
       const review = await mapped(() => getReviewView(ctx.db, out.doc.id, viewerOf(ctx)));
       // Owner only: reviewCandidates refuses everyone else, and the can flags say who the owner is.
-      const candidates =
-        review.can.submit || review.can.archive || review.can.unarchive
-          ? await mapped(() => reviewCandidates(ctx.db, out.doc.id, viewerOf(ctx)))
-          : null;
+      const candidates = ownerCan(review.can)
+        ? await mapped(() => reviewCandidates(ctx.db, out.doc.id, viewerOf(ctx)))
+        : null;
       const candidateLines = candidates
         ? [
             ...candidates.members.map((m) => `Candidate ${m.principalId} ${JSON.stringify(m.name)}`),
@@ -1846,7 +1857,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "archive_document",
     permission: "documents:write",
     description:
-      "Archives (archived: true) or unarchives (false) a document you own. An archived document takes no new version; comments stay open. Unarchive returns it to the state it had before.",
+      "Archives (archived: true) or unarchives (false) a document you own. An archived document takes no new version; comments stay open, and its reviewers no longer owe a verdict (their verdicts stay in the history). Unarchive is always allowed and returns it to the state it had before. In a project, archiving is refused with document_archive_blocked for the stage's current document, its chosen option, and any option while the stage is choosing; get_document's archiveBlocked names the rule (current, chosen, choosing) before you try. An archived document cannot be chosen: unarchive it first.",
     inputSchema: {
       type: "object",
       properties: { documentId: { type: "string" }, archived: { type: "boolean" } },

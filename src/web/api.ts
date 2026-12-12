@@ -39,6 +39,7 @@ import {
   chooseOption,
   forceApprove,
   MAX_CHOOSE_REJECTS,
+  ownerCan,
   rejectDocument,
   getReviewView,
   reopenDocument,
@@ -348,7 +349,7 @@ export type WebReview = ReturnType<typeof reviewJson>;
 
 /** The review as the page shows it: names and notes as text; refs (principal ids, guest:<id>) for the owner only. */
 export function reviewJson(view: ReviewView) {
-  const owner = view.can.submit || view.can.archive || view.can.unarchive;
+  const owner = ownerCan(view.can);
   return {
     state: view.state,
     readOnly: view.readOnly,

@@ -247,6 +247,30 @@ describe("ReviewPanel: reopening", () => {
     [...panel.querySelectorAll("button")].find((b) => b.textContent === "Reopen")!.click();
     await vi.waitFor(() => expect(host.api.review).toHaveBeenCalledWith({ action: "reopen" }));
   });
+
+  it("a document its project's stage keeps shows Archive disabled with the reason; a click archives nothing", () => {
+    const { host, panel } = setup(null);
+    const reason = "Archive is blocked for the stage's current document.";
+    new ReviewPanel(
+      host,
+      { ...payload(2), can: { ...can, archive: false, archiveBlocked: { rule: "current", reason } } },
+      2,
+    );
+    const archive = [...panel.querySelectorAll("button")].find((b) => b.textContent === "Archive")!;
+    expect(archive.disabled).toBe(true);
+    const note = panel.querySelector(`#${archive.getAttribute("aria-describedby")}`);
+    expect(note?.textContent).toBe(reason);
+    archive.click();
+    expect(host.api.review).not.toHaveBeenCalled();
+  });
+
+  it("an archivable document shows Archive enabled and no reason", () => {
+    const { host, panel } = setup(null);
+    new ReviewPanel(host, { ...payload(2), can: { ...can, archive: true, archiveBlocked: null } }, 2);
+    const archive = [...panel.querySelectorAll("button")].find((b) => b.textContent === "Archive")!;
+    expect(archive.disabled).toBe(false);
+    expect(panel.querySelector("#rv-archive-blocked")).toBeNull();
+  });
 });
 
 describe("ReviewPanel: the reviewer picker", () => {

@@ -619,6 +619,13 @@ export class ReviewPanel {
     if (can.force) manage.push(this.button(forceLabel(r), () => this.open("force"), "neutral", "force"));
     if (can.reopen) manage.push(this.button("Reopen for review", () => this.open("reopen"), "neutral", "reopen"));
     if (can.archive) manage.push(this.button("Archive", () => this.open("archive"), "neutral", "archive"));
+    else if (can.archiveBlocked) {
+      // A project's stage keeps this document (archive-guard.ts): Archive shows, disabled, with the rule's words.
+      const b = this.button("Archive", () => undefined, "neutral", "archive");
+      b.disabled = true;
+      b.setAttribute("aria-describedby", "rv-archive-blocked");
+      manage.push(b, h("div", { class: "rv-note", attrs: { id: "rv-archive-blocked" } }, can.archiveBlocked.reason));
+    }
     section("Manage", manage);
     return out;
   }
