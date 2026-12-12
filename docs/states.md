@@ -155,8 +155,8 @@ stateDiagram-v2
     Approved --> MovedOn
     Approved --> LastStageDone
     [*] --> WaitingOnChildren: children stage
-    WaitingOnChildren --> MovedOn: every child project done or ended
-    WaitingOnChildren --> LastStageDone: every child project done or ended
+    WaitingOnChildren --> MovedOn: the router starts the next stage
+    WaitingOnChildren --> LastStageDone: the router starts nothing more
     note right of Ended
         A stage's state is its current document's state;
         Not run, Choosing and Waiting on children are stage-only.
@@ -164,6 +164,7 @@ stateDiagram-v2
         Any open stage can be ended by a person.
         Not run → Being written when someone presses
         Run now, or the loop reaches it.
+        The router is asked each time a child project finishes.
     end note
     state "Markers on open stages" as Markers {
         RunFailed: Run failed · writing
@@ -189,12 +190,12 @@ stateDiagram-v2
 
 ### Shapes and what counts
 
-| Shape    | Example          | Counted                      | Not counted                                                                                | Approved when                          |
-| -------- | ---------------- | ---------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------- |
-| single   | Critique         | the current document         | older documents, notes and side drafts, archived documents                                 | it is approved                         |
-| options  | Directions       | the overview only            | the options (read and compared, never reviewed), notes and side drafts, archived documents | it is approved and an option is chosen |
-| bundle   | Plan             | every document in the plan   | documents removed from the plan, notes and side drafts, archived documents                 | all are approved                       |
-| children | Wait for tickets | the project's child projects | (no documents)                                                                             | all are done or ended                  |
+| Shape    | Example          | Counted                      | Not counted                                                                                | Approved when                                               |
+| -------- | ---------------- | ---------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| single   | Critique         | the current document         | older documents, notes and side drafts, archived documents                                 | it is approved                                              |
+| options  | Directions       | the overview only            | the options (read and compared, never reviewed), notes and side drafts, archived documents | it is approved and an option is chosen                      |
+| bundle   | Plan             | every document in the plan   | documents removed from the plan, notes and side drafts, archived documents                 | all are approved                                            |
+| children | Wait for tickets | the project's child projects | (no documents)                                                                             | never: the router decides after each child project finishes |
 
 ### How a stage gets its state
 
@@ -207,7 +208,7 @@ Checked from the top; the first row that matches gives the state.
 | 3     | its counted document is open again (a change of mind, a Reopen)         | that document's state                                                               |
 | 4     | the router started the next stage                                       | Moved on                                                                            |
 | 5     | the router started nothing more                                         | Last stage done                                                                     |
-| 6     | a children stage whose child projects are not all done or ended         | Waiting on children                                                                 |
+| 6     | a children stage the router has not moved on from                       | Waiting on children                                                                 |
 | 7     | an options stage whose overview is approved and no option is chosen yet | Choosing                                                                            |
 | 8     | otherwise: its counted documents                                        | the worst of them: Being written, Being revised, Changes asked, In review, Approved |
 
@@ -217,7 +218,7 @@ Checked from the top; the first row that matches gives the state.
 | ------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | Not run             | the stage is in the router's list and has not started, or was skipped | Run now, or the loop reaches it: Being written                                                                                                | —                                                                            |
 | Choosing            | an options stage's overview is approved                               | the owner chooses an option: Approved, and the other options read Not chosen; or Ask for new options: the overview goes back to Changes asked | changing the pick reopens the choice                                         |
-| Waiting on children | a children stage is added: one child project per ticket               | every child project is done or ended                                                                                                          | the stuck child project is ended, or the owner marks the parent project done |
+| Waiting on children | a children stage is added: one child project per ticket               | the router, asked each time a child project finishes, starts the next stage or starts nothing more                                            | the stuck child project is ended, or the owner marks the parent project done |
 
 ## Markers
 
