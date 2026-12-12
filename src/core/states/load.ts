@@ -94,6 +94,8 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
           updatedAt: true,
           partOfId: true,
           removedFromPlan: true,
+          option: true,
+          planSetId: true,
           currentVersion: { select: { number: true } },
           reviewers: { select: { principalId: true, guestId: true, verdict: true, versionNumber: true } },
         },
@@ -138,7 +140,10 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
       counted = overview ? [overview] : [];
       options = overview ? live.filter((d) => d.partOfId === overview.id) : [];
     } else if (shape === "bundle") {
-      counted = live.filter((d) => !d.removedFromPlan);
+      // A rejected document that is not an option or a plan document goes back for a redo and still counts
+      // (docs/states.md "a document is rejected"); an option that lost a choice, or a plan document out of the
+      // plan, does not.
+      counted = live.filter((d) => !d.removedFromPlan || (d.reviewState === "rejected" && !d.option));
     } else {
       counted = [];
     }
@@ -189,6 +194,8 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
 interface DocumentRow {
   id: string;
   reviewState: string;
+  option?: string | null;
+  planSetId?: string | null;
   currentVersion: { number: number } | null;
   reviewers: { principalId: string | null; guestId: string | null; verdict: string; versionNumber: number | null }[];
 }
@@ -205,6 +212,7 @@ function documentFacts(
     reviewState: d.reviewState,
     version,
     run: runsOfDoc.get(d.id) ?? null,
+    ...(d.option || d.planSetId ? { option: true } : {}),
     reviewers: d.reviewers.map((r) => ({
       id: r.principalId ?? r.guestId ?? "",
       name: r.principalId ? nameOf(r.principalId) : "a guest",

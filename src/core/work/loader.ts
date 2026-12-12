@@ -530,7 +530,10 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       approvedAt ??= updatedAt;
     }
 
-    const visible = members.filter((d) => d.state !== "rejected");
+    // An option that lost a choice, or a plan document turned down, leaves the row; any other rejected document goes
+    // back for a redo and stays
+    // (docs/states.md "a document is rejected").
+    const visible = members.filter((d) => d.state !== "rejected" || (d.option === null && d.planSetId === null));
     const rowAgent = set ? liveAgent(set.agentId) : liveAgent(first.agentId);
     const row: WorkRow = {
       id: setId ?? first.id,

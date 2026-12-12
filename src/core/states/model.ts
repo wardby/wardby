@@ -39,6 +39,11 @@ export interface DocumentFacts {
   run: { agent: string; status: "pending" | "running" | "succeeded" | "failed" } | null;
   /** The reviewers asked on the current version and their verdict on it, in the order they were asked. */
   reviewers: { id: string; name: string; verdict: Verdict | null }[];
+  /**
+   * An option of a set, or a plan document: rejecting one takes it out of its set (it lost a choice, or left the
+   * plan). Any other rejected document goes back for a redo.
+   */
+  option?: boolean;
 }
 
 export interface StageMarkerFacts {
@@ -127,8 +132,9 @@ export const parkDue = (parked: { until: Date | null }, now: Date): boolean =>
 /** A document's state. `stage.chosenDocumentId` is passed for an options stage's options only. */
 export function documentState(d: DocumentFacts, stage?: { chosenDocumentId: string | null }): DocumentState {
   if (d.reviewState === "archived") return "archived";
-  // `main` stored an option that lost a choice as rejected; it reads as not chosen.
-  if (d.reviewState === "rejected") return "not_chosen";
+  // An option that lost a choice is stored rejected: it reads as not chosen. Any other rejected document goes back
+  // for a redo (docs/states.md "a document is rejected"): there is no rejected state.
+  if (d.reviewState === "rejected") return stage || d.option ? "not_chosen" : "changes_asked";
   if (stage?.chosenDocumentId && stage.chosenDocumentId !== d.id) return "not_chosen";
   switch (d.reviewState) {
     case "approved":

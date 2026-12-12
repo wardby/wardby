@@ -91,6 +91,8 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
       setId: true,
       reviewState: true,
       finalApproverId: true,
+      option: true,
+      planSetId: true,
       currentVersion: { select: { number: true } },
     },
   });
@@ -114,14 +116,17 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
   const project = loaded.projectId ? await projectFor(db, loaded.projectId, viewer) : null;
   const counted = facts.counted.find((d) => d.id === documentId);
   if (!counted) {
-    const own = facts.options.find((d) => d.id === documentId) ?? {
+    const option = facts.options.find((d) => d.id === documentId);
+    const own = option ?? {
       id: documentId,
       reviewState: doc.reviewState,
       version: doc.currentVersion?.number ?? 1,
       run: null,
       reviewers: [],
+      ...(doc.option || doc.planSetId ? { option: true } : {}),
     };
-    const state = documentState(own, { chosenDocumentId: facts.chosenDocumentId });
+    // Only an option has a choice to lose (documentState: a rejected option is not chosen).
+    const state = documentState(own, option ? { chosenDocumentId: facts.chosenDocumentId } : undefined);
     const chosen = state === "not_chosen" ? await chosenName(db, facts.chosenDocumentId) : null;
     // `main` stored an option that lost a choice as rejected; Reopen is how it comes back until Choose this instead
     // has its own endpoint.

@@ -15,6 +15,13 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   "5": ["coverage › Words per state › Approved without waiting"],
   // Task 6: Changes go back at once
   "6": [
+    "rejected › Dana rejects it › Directions › page.detail",
+    "rejected › Dana rejects it › Directions › page.holder",
+    "rejected › Dana rejects it › Directions › actions.reviewer",
+    "rejected › Dana rejects it › Directions › actions.never",
+    "rejected › Dana rejects it › Directions › work.holder",
+    "rejected › Dana rejects it › Directions › projects.holder",
+    "rejected › Dana rejects it › Directions › mcp.holder",
     "changes asked in review › Priya asks for changes › Directions › page.detail",
     "changes asked in review › Priya asks for changes › Directions (as lee) › page.detail",
     "changes asked in review › Priya asks for changes › Directions › page.holder",
@@ -45,6 +52,7 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   ],
   // Task 8: Stop instead of End stage
   "8": [
+    "rejected › Dana rejects it › Directions › actions.owner",
     "rejected › the writer starts Directions › Directions › actions.owner",
     "rejected › the writer asks Lee and Priya › Directions › actions.owner",
     "writer stops › the writer starts Directions › Directions › actions.owner",

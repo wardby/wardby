@@ -214,9 +214,9 @@ describe("stageView: loose sets and legacy documents", () => {
   });
 
   it("a legacy rejected option reads as not chosen and is not counted", () => {
-    expect(documentState(doc({ reviewState: "rejected", run: null }))).toBe("not_chosen");
-    const kept = doc({ id: "a", reviewState: "approved", run: null });
-    const lost = doc({ id: "b", reviewState: "rejected", run: null });
+    expect(documentState(doc({ reviewState: "rejected", run: null, option: true }))).toBe("not_chosen");
+    const kept = doc({ id: "a", reviewState: "approved", run: null, option: true });
+    const lost = doc({ id: "b", reviewState: "rejected", run: null, option: true });
     expect(stageView(stage({ shape: "bundle", counted: [kept, lost] })).state).toBe("approved");
   });
 });
