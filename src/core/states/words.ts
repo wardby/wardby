@@ -137,11 +137,9 @@ function baseWords(label: string, v: StageView): { label: string; detail: string
         code: "in_review",
       };
     case "changes_asked": {
-      const left = v.waitingFor;
-      const once = left.length > 0 ? ` once ${namesList(left)} ${left.length > 1 ? "answer" : "answers"}` : "";
       return {
         label: `Changes asked · going back for v${v.version + 1}`,
-        detail: `${namesList(v.askedBy) || "A reviewer"} asked for changes. Goes back for v${v.version + 1}${once}.`,
+        detail: `${namesList(v.askedBy) || "A reviewer"} asked for changes. Goes back for v${v.version + 1}.`,
         code: "changes_asked",
       };
     }

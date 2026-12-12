@@ -136,9 +136,10 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     await grant(done, viewerId, "comment");
     await reviewer(done, viewerId, { verdict: "approved", versionNumber: 1 });
 
-    // An older verdict (on v0) counts as pending again.
+    // An older verdict (on v0) counts as pending again. (A document with changes asked is the router's, so the stale
+    // verdict is shown on one in review.)
     const stale = await doc("Stale verdict");
-    await setReview(stale, "changes_requested");
+    await setReview(stale, "in_review");
     await grant(stale, viewerId, "comment");
     await reviewer(stale, viewerId, { verdict: "changes_requested", versionNumber: 0 });
 
@@ -170,7 +171,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       done: false,
       working: false,
     });
-    expect(waiting.rows.find((r) => r.id === stale)?.state).toMatchObject({ code: "changes_asked", tab: "waiting" });
+    expect(waiting.rows.find((r) => r.id === stale)?.state).toMatchObject({ code: "in_review", tab: "waiting" });
     expect(ids.indexOf(stale)).toBeLessThan(ids.indexOf(pending));
     expect(waiting.counts.waiting).toBe(waiting.rows.length);
 

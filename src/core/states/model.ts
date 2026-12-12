@@ -46,6 +46,8 @@ export interface DocumentFacts {
   option?: boolean;
   /** The current version was approved without waiting: by whom, and the reviewers it skipped. */
   forced?: { by: string; skipped: string[] };
+  /** The current version was rejected (it goes back for a redo): by whom. */
+  rejectedBy?: string;
 }
 
 export interface StageMarkerFacts {
@@ -188,7 +190,10 @@ export function stageView(s: StageFacts, now: Date = new Date()): StageView {
         ? focus.version + 1
         : (focus?.version ?? 1),
     review: { approved: reviewers.filter((r) => r.verdict === "approved").length, total: reviewers.length },
-    askedBy: reviewers.filter((r) => r.verdict === "changes_requested").map((r) => r.name),
+    askedBy: [
+      ...reviewers.filter((r) => r.verdict === "changes_requested").map((r) => r.name),
+      ...(state === "changes_asked" && focus?.rejectedBy ? [focus.rejectedBy] : []),
+    ],
     waitingFor: reviewers.filter((r) => r.verdict === null).map((r) => r.name),
     // A writer only while its run is live: a run that ended (or a person drafting) leaves nobody writing.
     writer: writing?.d.run && LIVE.has(writing.d.run.status) ? writing.d.run.agent : null,
@@ -281,10 +286,10 @@ function facts(
     }
     case "in_review":
       return { done: false, ...owing(counted, "in_review"), working: false };
-    case "changes_asked": {
-      const left = owing(counted, "changes_asked");
-      return { done: false, ...(left.holder.length > 0 ? left : router), working: false };
-    }
+    case "changes_asked":
+      // It goes back for the next version at once, without waiting for the reviewers left (docs/states.md "When a
+      // reviewer asks for changes"): the router has it.
+      return { done: false, ...router, working: false };
     case "choosing":
       return { done: false, ...owner, working: false };
     case "approved":
@@ -336,12 +341,14 @@ const OWNER_ACTIONS: Record<StageState, Action[]> = {
 
 function reviewerActions(state: StageState, r: NonNullable<Viewer["reviewer"]>): Action[] {
   switch (state) {
-    case "in_review":
-    case "changes_asked": {
+    case "in_review": {
       // The final approver may approve without waiting while others still owe, whatever their own verdict.
       const own: Action[] = r.verdict !== null ? ["change_my_verdict"] : ["approve", "request_changes"];
       return r.finalApprover ? [...own, "approve_without_waiting"] : own;
     }
+    case "changes_asked":
+      // Only the asker, until the next version starts; a reviewer who had not answered reviews the next version.
+      return r.verdict === "changes_requested" ? ["change_my_verdict"] : [];
     case "approved":
     case "moved_on":
       return r.verdict !== null ? ["change_my_verdict"] : [];

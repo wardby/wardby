@@ -111,11 +111,13 @@ describe("review fixes", () => {
     expect(stageView(stage({ counted: [], outcome: "moved_on", nextStageLabel: "C" })).state).toBe("moved_on");
   });
 
-  it("the final approver may approve without waiting after their own verdict, and with changes asked", () => {
-    const d = doc({ reviewState: "changes_requested", run: null });
-    const v = stageView(stage({ counted: [d] }));
+  it("the final approver may approve without waiting after their own verdict; with changes asked, not at all", () => {
     const fa = { isOwner: false, reviewer: { verdict: "approved" as const, finalApprover: true } };
-    expect(actionsFor(v, fa)).toEqual(["change_my_verdict", "approve_without_waiting"]);
+    const inReview = stageView(stage({ counted: [doc({ reviewState: "in_review", run: null })] }));
+    expect(actionsFor(inReview, fa)).toEqual(["change_my_verdict", "approve_without_waiting"]);
+    // Changes asked goes back at once: only the asker may change their verdict.
+    const asked = stageView(stage({ counted: [doc({ reviewState: "changes_requested", run: null })] }));
+    expect(actionsFor(asked, fa)).toEqual([]);
   });
 
   it("two reviewers with one name both hold the work", () => {
@@ -146,10 +148,10 @@ describe("stageView: the three facts", () => {
     });
   });
 
-  it("changes asked: reviewers left, then the router", () => {
+  it("changes asked: the router has it at once, with reviewers left or not", () => {
     const left = reviewers(["Lee", null], ["Priya", "changes_requested"]);
     const d = doc({ reviewState: "changes_requested", run: null, reviewers: left });
-    expect(stageView(stage({ counted: [d] })).facts.holder).toEqual(["Lee"]);
+    expect(stageView(stage({ counted: [d] })).facts.holder).toEqual(["router"]);
     const answered = { ...d, reviewers: reviewers(["Lee", "approved"], ["Priya", "changes_requested"]) };
     expect(stageView(stage({ counted: [answered] })).facts.holder).toEqual(["router"]);
   });
@@ -297,9 +299,9 @@ describe("actionsFor (spec section 13)", () => {
     expect(actionsFor(inReview, owner)).toEqual(["change_reviewers", "end_stage"]);
   });
 
-  it("changes asked: reviewers left still answer; the asker may change their verdict", () => {
+  it("changes asked: a reviewer left is offered nothing on this version; the asker may change their verdict", () => {
     const asked = view({ counted: [doc({ reviewState: "changes_requested", run: null })] });
-    expect(actionsFor(asked, lee(null))).toEqual(["approve", "request_changes"]);
+    expect(actionsFor(asked, lee(null))).toEqual([]);
     expect(actionsFor(asked, lee("changes_requested"))).toEqual(["change_my_verdict"]);
     expect(actionsFor(asked, owner)).toEqual(["end_stage"]);
   });

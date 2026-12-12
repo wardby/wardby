@@ -1157,6 +1157,10 @@ nothing and records no event.
     (one button that gives the other verdict), never a fresh Request changes.
     Once the stage has moved on, changing an approval puts the document back to
     changes requested. Nobody is told to ask someone to reopen it.
+  - When a reviewer asks for changes, the document goes back for the next
+    version at once: the router has it, a reviewer who had not answered is
+    offered nothing on this version (they review the next one), and only the
+    asker may change their verdict until the next version starts.
   - **Approve without waiting** (force approve in a set) is the final
     approver's, while the document is in review; the owner does not force
     approve a document in a set. Name the owner as final approver if they

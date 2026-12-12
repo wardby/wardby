@@ -209,25 +209,30 @@ interface DocumentRow {
 }
 
 interface ForcedApproval {
+  kind: "force_approved" | "rejected";
   version: number;
   byId: string | null;
-  /** The DocumentReviewer ids that had not approved when it was approved without waiting. */
+  /** force_approved: the DocumentReviewer ids that had not approved when it was approved without waiting. */
   skipped: string[];
 }
 
-/** Each document's newest approval without waiting (its `force_approved` review event). */
+/**
+ * Each document's newest approval without waiting or rejection (its `force_approved` or `rejected` review event):
+ * who did it, on which version. The event's note is never read.
+ */
 async function forcedApprovals(db: StateDb, docIds: string[]): Promise<Map<string, ForcedApproval>> {
   const out = new Map<string, ForcedApproval>();
   if (docIds.length === 0) return out;
   const events = await db.documentReviewEvent.findMany({
-    where: { documentId: { in: docIds }, kind: "force_approved" },
+    where: { documentId: { in: docIds }, kind: { in: ["force_approved", "rejected"] } },
     orderBy: { createdAt: "desc" },
-    select: { documentId: true, versionNumber: true, actorPrincipalId: true, overridden: true },
+    select: { documentId: true, kind: true, versionNumber: true, actorPrincipalId: true, overridden: true },
   });
   for (const e of events) {
     if (out.has(e.documentId)) continue;
     const skipped = Array.isArray(e.overridden) ? e.overridden.filter((x): x is string => typeof x === "string") : [];
-    out.set(e.documentId, { version: e.versionNumber, byId: e.actorPrincipalId, skipped });
+    const kind = e.kind === "rejected" ? "rejected" : "force_approved";
+    out.set(e.documentId, { kind, version: e.versionNumber, byId: e.actorPrincipalId, skipped });
   }
   return out;
 }
@@ -246,7 +251,10 @@ function documentFacts(
   const forced = forcedOf.get(d.id);
   const reviewerName = (r: DocumentRow["reviewers"][number]) => (r.principalId ? nameOf(r.principalId) : "a guest");
   return {
-    ...(forced && forced.version === version && d.reviewState === "approved"
+    ...(forced && forced.kind === "rejected" && forced.version === version && d.reviewState === "rejected"
+      ? { rejectedBy: nameOf(forced.byId) }
+      : {}),
+    ...(forced && forced.kind === "force_approved" && forced.version === version && d.reviewState === "approved"
       ? {
           forced: {
             by: nameOf(forced.byId),
