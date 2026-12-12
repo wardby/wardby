@@ -250,39 +250,43 @@ page shows how many child projects are done.
 
 ## Words per state
 
-What each surface shows. Names are examples: feature-writer is the writing agent, feature-router the router, Dana the
-owner, and Lee and Priya reviewers. "Has it" names whoever the work is waiting on.
+One label per state. The document page and the Work card show the same label, and MCP returns it with the state's
+code. The page may add a detail line under the label; it adds information and never renames the state. The Projects
+strip shows the stage's name and the state's name only. Names are examples: feature-writer is the writing agent,
+feature-router the router, Dana the owner, and Lee and Priya reviewers. "Has it" names whoever the work is waiting on.
 
-| State                          | Code                  | Done | Has it         | Working | Document page                                                                                      | Work card                                       | Projects strip          |
-| ------------------------------ | --------------------- | ---- | -------------- | ------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ----------------------- |
-| Not run                        | `not_run`             | no   | nobody         | no      | (no document yet)                                                                                  | Critique · not run                              | ○ Critique              |
-| Being written                  | `being_written`       | no   | agent          | yes     | Being written / feature-writer is writing v1                                                       | Directions · being written · feature-writer     | Directions · writing    |
-| Being written, no live run     | `being_written`       | no   | owner          | no      | Being written / Nobody is writing it now. Send it for review, or start a run.                      | Directions · being written · nobody writing     | Directions · not sent   |
-| In review                      | `in_review`           | no   | reviewers      | no      | In review · 1 of 3 approved / Waiting for Lee and Priya                                            | Directions · in review · waiting for Lee, Priya | Directions · in review  |
-| Changes asked, others owe      | `changes_asked`       | no   | reviewers left | no      | Changes asked / Priya asked for changes. Goes back for v2 once Lee answers.                        | Directions · changes asked · waiting for Lee    | Directions · changes    |
-| Changes asked, nobody left     | `changes_asked`       | no   | router         | no      | Changes asked / Priya asked for changes. Goes back for v2.                                         | Directions · changes asked · going back for v2  | Directions · changes    |
-| Being revised                  | `being_revised`       | no   | agent          | yes     | Being revised · v2 / feature-writer is writing v2 from 3 comments                                  | Directions · being revised · feature-writer     | Directions · revising   |
-| Being revised, no live run     | `being_revised`       | no   | owner          | no      | Being revised · v2 / Nobody is writing it now. Send it for review, or start a run.                 | Directions · being revised · nobody writing     | Directions · not sent   |
-| Choosing                       | `choosing`            | no   | owner          | no      | Choosing / Pick one of 3 directions                                                                | Directions · choosing · waiting for Dana        | Directions · choosing   |
-| Waiting on children            | `waiting_on_children` | no   | nobody         | no      | Waiting on children · 2 of 3 done                                                                  | Wait for tickets · 2 of 3 done                  | Waiting on 1 ticket     |
-| Approved                       | `approved`            | no   | router         | yes     | Approved · picking next step / feature-router is choosing what comes next                          | Directions · approved · feature-router choosing | Directions ✓ · next…    |
-| Approved without waiting       | `approved`            | no   | router         | yes     | Approved without waiting by Dana (Lee, Priya skipped) / feature-router is choosing what comes next | Directions · approved · feature-router choosing | Directions ✓ · next…    |
-| Moved on                       | `moved_on`            | yes  | nobody         | no      | Approved · moved on to Critique →                                                                  | Done: Directions · moved on to Critique         | Directions ✓ → Critique |
-| Last stage done                | `last_stage_done`     | yes  | nobody         | no      | Approved · project done                                                                            | Done: Plan · project done                       | Done                    |
-| Ended by a person, stopped     | `ended`               | yes  | nobody         | no      | Ended · stopped by Dana / the reason, if one was given                                             | Done: Critique · stopped by Dana                | Ended                   |
-| Ended by a person, marked done | `ended`               | yes  | nobody         | no      | Ended · project marked done by Dana                                                                | Done: Critique · project marked done by Dana    | Ended                   |
-| Not chosen                     | `not_chosen`          | yes  | nobody         | no      | Not chosen · B was picked                                                                          | (under its overview)                            | —                       |
-| Archived                       | `archived`            | —    | nobody         | no      | Archived / Unarchive to bring it back                                                              | (hidden)                                        | —                       |
+| State                          | Code                  | Done | Has it         | Working | Label (document page and Work card)                                                                | Detail line (document page only)                            | Projects strip                         |
+| ------------------------------ | --------------------- | ---- | -------------- | ------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------- |
+| Not run                        | `not_run`             | no   | nobody         | no      | Not run                                                                                            | —                                                           | Critique · Not run                     |
+| Being written                  | `being_written`       | no   | agent          | yes     | Being written · feature-writer is writing v1                                                       | —                                                           | Directions · Being written             |
+| Being written, no live run     | `being_written`       | no   | owner          | no      | Being written · nobody is writing                                                                  | Send it for review, or start a run.                         | Directions · Being written             |
+| In review                      | `in_review`           | no   | reviewers      | no      | In review · 1 of 3 approved · waiting for Lee and Priya                                            | —                                                           | Directions · In review                 |
+| Changes asked, others owe      | `changes_asked`       | no   | reviewers left | no      | Changes asked · waiting for Lee                                                                    | Priya asked for changes. Goes back for v2 once Lee answers. | Directions · Changes asked             |
+| Changes asked, nobody left     | `changes_asked`       | no   | router         | no      | Changes asked · going back for v2                                                                  | Priya asked for changes. Goes back for v2.                  | Directions · Changes asked             |
+| Being revised                  | `being_revised`       | no   | agent          | yes     | Being revised · feature-writer is writing v2 from 3 comments                                       | —                                                           | Directions · Being revised             |
+| Being revised, no live run     | `being_revised`       | no   | owner          | no      | Being revised · v2 · nobody is writing                                                             | Send it for review, or start a run.                         | Directions · Being revised             |
+| Choosing                       | `choosing`            | no   | owner          | no      | Choosing · pick one of 3 directions · waiting for Dana                                             | —                                                           | Directions · Choosing                  |
+| Waiting on children            | `waiting_on_children` | no   | nobody         | no      | Waiting on children · 2 of 3 done                                                                  | —                                                           | Wait for tickets · Waiting on children |
+| Approved                       | `approved`            | no   | router         | yes     | Approved · feature-router is choosing what comes next                                              | —                                                           | Directions · Approved                  |
+| Approved without waiting       | `approved`            | no   | router         | yes     | Approved without waiting by Dana (Lee, Priya skipped) · feature-router is choosing what comes next | —                                                           | Directions · Approved                  |
+| Moved on                       | `moved_on`            | yes  | nobody         | no      | Moved on · to Critique                                                                             | —                                                           | Directions · Moved on                  |
+| Last stage done                | `last_stage_done`     | yes  | nobody         | no      | Last stage done · project done                                                                     | —                                                           | Plan · Last stage done                 |
+| Ended by a person, stopped     | `ended`               | yes  | nobody         | no      | Ended · stopped by Dana                                                                            | the reason, if one was given                                | Critique · Ended                       |
+| Ended by a person, marked done | `ended`               | yes  | nobody         | no      | Ended · project marked done by Dana                                                                | —                                                           | Critique · Ended                       |
+| Not chosen                     | `not_chosen`          | yes  | nobody         | no      | Not chosen · B was picked                                                                          | —                                                           | —                                      |
+| Archived                       | `archived`            | —    | nobody         | no      | Archived                                                                                           | Unarchive to bring it back                                  | —                                      |
 
-Markers add to the words of the state they sit on:
+Not chosen shows under its overview; Archived is not on the Work board.
 
-| Marker           | Code             | Has it | Working | Document page                                       | Work card                                    | Projects strip    |
-| ---------------- | ---------------- | ------ | ------- | --------------------------------------------------- | -------------------------------------------- | ----------------- |
-| Run failed       | `run_failed`     | owner  | no      | + run failed / The last run failed. Retry, or stop. | … · run failed                               | … · failed        |
-| Update incoming  | `update`         | agent  | no      | + Update incoming from Directions v2                | … · update incoming                          | … · update        |
-| Being updated    | `update`         | agent  | yes     | + Being updated from Directions v2                  | … · being updated                            | … · update        |
-| Parked           | `parked`         | nobody | no      | + Parked by Dana · until Mon                        | … · parked until Mon (out of Waiting for me) | Parked            |
-| Issue to confirm | `issue_conflict` | owner  | —       | + Issue to confirm: JIRA-9 or JIRA-123              | … · issue to confirm                         | … · confirm issue |
+Markers add to the label, and to the strip, of the state they sit on:
+
+| Marker           | Code             | Has it | Working | Adds to the label                      | Detail line (document page only)     | Projects strip adds |
+| ---------------- | ---------------- | ------ | ------- | -------------------------------------- | ------------------------------------ | ------------------- |
+| Run failed       | `run_failed`     | owner  | no      | · run failed                           | The last run failed. Retry, or stop. | · Run failed        |
+| Update incoming  | `update`         | agent  | no      | · Update incoming from Directions v2   | —                                    | · Update            |
+| Being updated    | `update`         | agent  | yes     | · Being updated from Directions v2     | —                                    | · Update            |
+| Parked           | `parked`         | nobody | no      | · Parked by Dana until Mon             | —                                    | · Parked            |
+| Issue to confirm | `issue_conflict` | owner  | —       | · Issue to confirm: JIRA-9 or JIRA-123 | —                                    | · Issue to confirm  |
 
 Project states:
 
