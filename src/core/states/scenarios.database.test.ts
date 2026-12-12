@@ -471,7 +471,11 @@ const CHANGES_IN_REVIEW: Scenario = {
           context: (w) => ({ ...awaiting(w, [], 0), askers: [w.priya.name] }),
         },
       ],
-      covers: ["Document states › Changes asked"],
+      covers: [
+        "Document states › Changes asked",
+        "When a reviewer asks for changes › The document",
+        "When a reviewer asks for changes › A reviewer who had not answered",
+      ],
     },
   ],
 };
