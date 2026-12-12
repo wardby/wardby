@@ -69,16 +69,10 @@ async function observeWork(db: PrismaClient, stage: Stage, owner: Person): Promi
     if ("redirect" in list) continue;
     const row = list.rows.find((r: WorkRow) => r.id === stage.setId);
     if (!row) continue;
-    const words = [row.title, row.state.summary, row.waitingOn, row.working?.agentName]
-      .filter((w): w is string => typeof w === "string" && w.length > 0)
-      .join(" · ");
+    // The row's line and facts come from the state model (loader.ts rowState); the tab it sits on is the done fact.
     return {
-      words: tab === "approved" ? `Done: ${words}` : words,
-      facts: {
-        done: tab === "approved",
-        holder: row.working?.agentName ?? (row.waitingOn || null),
-        working: row.working ? row.working.status !== "failed" : false,
-      },
+      words: row.state.line,
+      facts: { done: tab === "approved", holder: namesList(row.state.holder) || null, working: row.state.working },
     };
   }
   return { words: "(not on the Work page)", facts: { done: null, holder: null, working: null } };
@@ -110,7 +104,7 @@ async function observeProjects(db: PrismaClient, stage: Stage, owner: Person): P
 /**
  * list_work's row for the stage's set. MCP returns the Work row through mcpRow (src/mcp/tools/work.ts), which only
  * drops the row actions, so the row is read here directly (importing the MCP tools would pull in the whole server).
- * Its state tone stands for the state code.
+ * Its state carries the model's MCP code and the three facts.
  */
 async function observeMcp(db: PrismaClient, stage: Stage, owner: Person): Promise<Observed["mcp"]> {
   for (const tab of ["waiting", "active", "approved"] as const) {
@@ -120,12 +114,8 @@ async function observeMcp(db: PrismaClient, stage: Stage, owner: Person): Promis
     if (!found) continue;
     const row = found;
     return {
-      code: row.state.tone,
-      facts: {
-        done: row.state.done,
-        holder: row.working?.agentName ?? (row.waitingOn || null),
-        working: row.working ? row.working.status !== "failed" : false,
-      },
+      code: row.state.code,
+      facts: { done: row.state.done, holder: namesList(row.state.holder) || null, working: row.state.working },
     };
   }
   return { code: "(not in list_work)", facts: { done: null, holder: null, working: null } };

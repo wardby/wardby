@@ -77,6 +77,11 @@ export interface Facts {
   done: boolean;
   /** Who has the work, by name; empty for nobody. */
   holder: string[];
+  /**
+   * The same holders in the same order, by id: a reviewer's or the owner's principal (or guest) id; an agent or router,
+   * which has no id here, by its name. For matching a viewer exactly ("waiting on me"); never shown.
+   */
+  holderIds: string[];
   working: boolean;
 }
 
@@ -175,10 +180,29 @@ function combine(s: StageFacts, counted: { d: DocumentFacts; state: DocumentStat
   return worst as StageState;
 }
 
-function owing(counted: { d: DocumentFacts; state: DocumentState }[], state: DocumentState): string[] {
-  const names = counted.filter((c) => c.state === state).flatMap((c) => c.d.reviewers);
-  return [...new Set(names.filter((r) => r.verdict === null).map((r) => r.name))];
+function owing(counted: { d: DocumentFacts; state: DocumentState }[], state: DocumentState): Holders {
+  const seen = new Map<string, string>();
+  for (const c of counted) {
+    if (c.state !== state) continue;
+    for (const r of c.d.reviewers) if (r.verdict === null && !seen.has(r.id)) seen.set(r.id, r.name);
+  }
+  // Names stay unique as before; ids follow the names' order.
+  const holder: string[] = [];
+  const holderIds: string[] = [];
+  for (const [id, name] of seen) {
+    if (holder.includes(name)) continue;
+    holder.push(name);
+    holderIds.push(id);
+  }
+  return { holder, holderIds };
 }
+
+interface Holders {
+  holder: string[];
+  holderIds: string[];
+}
+
+const NOBODY: Holders = { holder: [], holderIds: [] };
 
 function facts(
   s: StageFacts,
@@ -187,26 +211,29 @@ function facts(
   writing: DocumentFacts | null,
   markers: StageView["markers"],
 ): Facts {
-  if (CLOSED.has(state) || (s.loose && state === "approved")) return { done: true, holder: [], working: false };
-  if (markers.parked) return { done: false, holder: [], working: false };
-  if (markers.runFailed) return { done: false, holder: [s.owner.name], working: false };
-  const router = s.router ? [s.router] : [];
+  if (CLOSED.has(state) || (s.loose && state === "approved")) return { done: true, ...NOBODY, working: false };
+  if (markers.parked) return { done: false, ...NOBODY, working: false };
+  const owner: Holders = { holder: [s.owner.name], holderIds: [s.owner.id] };
+  if (markers.runFailed) return { done: false, ...owner, working: false };
+  const router: Holders = s.router ? { holder: [s.router], holderIds: [s.router] } : NOBODY;
   switch (state) {
     case "being_written":
-    case "being_revised":
-      return { done: false, holder: writing?.run ? [writing.run.agent] : [], working: true };
+    case "being_revised": {
+      const agent = writing?.run?.agent;
+      return { done: false, ...(agent ? { holder: [agent], holderIds: [agent] } : NOBODY), working: true };
+    }
     case "in_review":
-      return { done: false, holder: owing(counted, "in_review"), working: false };
+      return { done: false, ...owing(counted, "in_review"), working: false };
     case "changes_asked": {
       const left = owing(counted, "changes_asked");
-      return { done: false, holder: left.length > 0 ? left : router, working: false };
+      return { done: false, ...(left.holder.length > 0 ? left : router), working: false };
     }
     case "choosing":
-      return { done: false, holder: [s.owner.name], working: false };
+      return { done: false, ...owner, working: false };
     case "approved":
-      return { done: false, holder: router, working: router.length > 0 };
+      return { done: false, ...router, working: router.holder.length > 0 };
     default:
-      return { done: false, holder: [], working: false };
+      return { done: false, ...NOBODY, working: false };
   }
 }
 

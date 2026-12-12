@@ -278,7 +278,7 @@ async function buildModel(db: PrismaClient, ownerId: string, item: WorkItemRef, 
           .filter((r) => !r.state.archived && (r.issue === null || r.issue.workItemId === item.id))
           .map((r) => ({
             title: r.title,
-            summary: r.state.summary,
+            summary: r.state.line,
             url: r.kind === "set" ? `${origin}${project.href}#stage-${r.id}` : `${origin}/d/${r.id}`,
           }))
       : [],

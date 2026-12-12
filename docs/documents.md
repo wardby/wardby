@@ -355,10 +355,22 @@ The tabs are grouped as **Documents** (Waiting for me, Active, Approved) and
 
 | Tab            | Shows                                                                                            |
 | -------------- | ------------------------------------------------------------------------------------------------ |
-| Waiting for me | Work where a review, a choice or a reply waits on the viewer.                                    |
-| Active         | Work in progress. Work untouched for 14 days is listed under **Gone quiet**.                     |
-| Approved       | Approved work, 25 rows a page.                                                                   |
+| Waiting for me | Work that is with the viewer: a review they owe, or their own work waiting on its owner.         |
+| Active         | The rest of the open work. Work untouched for 14 days is listed under **Gone quiet**.            |
+| Approved       | Finished work, 25 rows a page.                                                                   |
 | Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Done**. |
+
+Each row is on one Documents tab, decided by the review state model: finished
+work (a set in no project once approved, or a project stage that moved on,
+finished the project or was ended) is on Approved; work whose holders include
+the viewer (a reviewer who still owes a verdict on the current version, or the
+owner while the owner has it: choosing an option, or after a failed run) is on
+Waiting for me; the rest is on Active. An approved project stage stays on
+Active, held by its router, until the router stores the next step. Parked work
+is out of Waiting for me. Each row shows one state line, the same words the
+document page and `list_work` use (for example `Directions · in review ·
+waiting for Lee, Priya` or `Done: Directions · moved on to Critique`), with
+markers such as `· run failed` or `· parked until <date>` after it.
 
 **Recently opened by you** shows the last 5 documents a person opened. It is
 private to that person; Wardby keeps their latest 200 and records an open at
@@ -371,9 +383,11 @@ an issue's work, and `/d/?work=<setId>` a set that has no issue. A strip shows
 one stage per set (`✓` done, `●` in progress, `◐` partly done, `○` not
 started) with **You are here** on the stage the viewer is in. A parent issue
 is a project even when the work is only on its child tickets, which roll up
-under it. While a run on a set is pending or running, its rows show the
-agent's name and minutes (`<agent> working · <n> min`), `starting`, or `the
-last run failed`, and nothing of the run itself. Document and design pages
+under it. While a row's state says someone is working (being written, being
+revised, or approved with the router choosing) and a run on its set is pending
+or running, the row shows the agent's name and minutes (`<agent> working ·
+<n> min`) or `starting`, and nothing of the run itself. A finished row never
+shows it; a failed run shows as `· run failed` on the state line. Document and design pages
 show breadcrumbs back to the project and set (a guest sees only the title; on
 a phone they fold), and a document page in a set shows `<agent> is working on
 this set · started <n> min ago`.
@@ -383,11 +397,10 @@ person, under the same rules. In an expanded row, **Approve v`n`** appears on a
 document for a reviewer asked on it who has not approved its current version
 (a version published meanwhile makes the approval fail, and the row says so),
 and **Open to review** opens its Review tab for someone who could request
-changes or reject there. **Choose…** on a row that is choosing between options
-opens the first undecided option with its choice step open, for someone who may
-choose. **Archive** on Active and Gone quiet rows, for the owner of all of the
-row's documents, asks in the row before archiving them; they are unarchived from
-each document's page.
+changes or reject there. **Choose…** on a row whose state is choosing opens the
+first option with its choice step open, for the work's owner. **Archive** on
+Active and Gone quiet rows, for the owner of all of the row's documents, asks in
+the row before archiving them; they are unarchived from each document's page.
 
 The index remembers its tab, search and filters for the browser tab (session
 storage), so the **Work** crumb and **Back** return to them; an address that
@@ -450,8 +463,10 @@ documents is written. The migration writes no issue blocks.
 Over MCP: `list_work`, `list_projects`, `get_project` (`documents:read`),
 `attach_issue` and `detach_issue` (`documents:write`). `list_documents` takes
 an `issue` filter and its rows carry `set` and `issues`; a native agent's
-`doc_list` rows carry `issues`. Free text arrives wrapped in `titlesText`, as
-with `list_documents`. Errors: `work_not_found` (404) and `issue_not_tracked`
+`doc_list` rows carry `issues`. A `list_work` row's `state` carries the
+model's `code`, `markers`, `done`, `holder`, `working` and `tab`; the state
+line and holder names are display text. Free text arrives wrapped in
+`titlesText`, as with `list_documents`. Errors: `work_not_found` (404) and `issue_not_tracked`
 (400).
 
 Spend: a ticket an agent creates does not move that run's own spend to the

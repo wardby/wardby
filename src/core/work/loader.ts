@@ -7,13 +7,14 @@
 import type { PrismaClient } from "#prisma";
 import { actsForOwner, atLeast, type Acting } from "../grants.js";
 import { documentAccess, type DocumentAccess } from "../documents/access.js";
-import { principalNames } from "../documents/comments.js";
 import { listDocumentsFor } from "../documents/list.js";
-import { optionGroup } from "../documents/option-family.js";
 import { rejectablePlacement } from "../documents/review.js";
 import { isReviewState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
-import { optionDecision, setState, type DocState, type SetState, type WorkDoc } from "./state.js";
+import { loadDocumentStages, loadSetStages, type LoadedStage } from "../states/load.js";
+import { actionsFor, stageView } from "../states/model.js";
+import { stageWords } from "../states/words.js";
+import type { DocState, RowState } from "./state.js";
 import { workingOnSets, type WorkingMark } from "./working.js";
 
 /**
@@ -29,6 +30,8 @@ export interface WorkViewer {
 
 /** A viewer, or a bare principal id: a person in no Team (and the block writer's agent owner). */
 export type WorkWho = WorkViewer | string;
+
+export type { RowState } from "./state.js";
 
 export function workViewer(who: WorkWho): WorkViewer {
   return typeof who === "string" ? { principalId: who, actsFor: [who] } : who;
@@ -73,8 +76,7 @@ export interface WorkRow {
   agentName: string | null;
   /** The repository the work is for, where known (a plan set's, else the first readable document's). */
   repository: string | null;
-  state: SetState;
-  waitingOn: string;
+  state: RowState;
   updatedAt: Date;
   approvedAt: Date | null;
   documents: {
@@ -88,7 +90,8 @@ export interface WorkRow {
     /**
      * The row actions (computed as the document page's Review tab offers them, review.ts reviewView): Approve
      * v<version> (an asked reviewer who has not approved the current version); Open to review (they could request
-     * changes or reject there); Choose… (an open choice the viewer may make: the Waiting for me rule).
+     * changes or reject there); Choose… (an option of a stage that offers the viewer Choose an option: the state
+     * model's action list, model.ts actionsFor).
      */
     canApprove: boolean;
     canOpenReview: boolean;
@@ -101,9 +104,33 @@ export interface WorkRow {
    */
   canArchive: boolean;
   archiveIds: string[];
+  /** The live run behind the working mark: only while the state model says someone is working (`state.working`). */
   working: WorkingMark | null;
-  ask: "review" | "choose" | null;
+  /** When the work came to the viewer: set on the Waiting for me tab only, which sorts by it. */
   askedAt: Date | null;
+}
+
+/**
+ * The row's state for a viewer from its loaded stage. Waiting for me is matched by id (Facts.holderIds): the person
+ * themself among the holders, or one of the principals they act for being the owner while the owner holds it.
+ */
+export function rowState(
+  loaded: LoadedStage,
+  viewer: WorkViewer,
+  archived: boolean,
+  now: Date = new Date(),
+): { state: RowState; canChooseOption: boolean } {
+  const view = stageView(loaded.facts);
+  const words = stageWords(loaded.label, view, now);
+  const { done, holder, holderIds, working } = view.facts;
+  const ownerId = loaded.facts.owner.id;
+  const isOwner = ownerId !== "" && actsForOwner(viewer.actsFor, ownerId);
+  const mine = holderIds.includes(viewer.principalId) || (isOwner && holderIds.includes(ownerId));
+  const tab = archived ? null : done ? "approved" : mine ? "waiting" : "active";
+  return {
+    state: { code: words.mcp.code, markers: words.mcp.markers, line: words.work, done, holder, working, archived, tab },
+    canChooseOption: actionsFor(view, { isOwner }).includes("choose_option"),
+  };
 }
 
 /** How many readable documents the index reads at most (listDocumentsFor's limit); the result says when it was hit. */
@@ -158,6 +185,8 @@ export interface LoadedRow {
 }
 
 const toState = (s: string): DocState => (isReviewState(s) ? s : "draft");
+/** A live run's mark; a failed run is the state model's Run failed marker (in the line), never a working mark. */
+const live = (w: WorkingMark | undefined) => (w && w.status !== "failed" ? w : null);
 
 /** A set's label: its name, a plan's number, else its first document's title. */
 export function setLabel(set: { name: string | null; planNumber: number | null }, firstTitle: string): string {
@@ -248,7 +277,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   const setIds = [...new Set(docs.map((d) => d.setId).filter((s): s is string => s !== null))];
   const docIds = docs.map((d) => d.id);
 
-  const [sets, links, working, reviewers, events] = await Promise.all([
+  const [sets, links, working, setStages, docStages, reviewers, events] = await Promise.all([
     setIds.length
       ? db.documentSet.findMany({
           where: { id: { in: setIds } },
@@ -276,6 +305,11 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       },
     }),
     workingOnSets(db, setIds),
+    loadSetStages(db, setIds),
+    loadDocumentStages(
+      db,
+      docs.filter((d) => d.setId === null).map((d) => d.id),
+    ),
     db.documentReviewer.findMany({
       where: { documentId: { in: docIds }, principalId: { not: null } },
       select: {
@@ -354,25 +388,6 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     groups.set(k, [...(groups.get(k) ?? []), d]);
   }
 
-  // The open choices: as setState's "Choosing" (optionDecision): undecided, two or more candidates, one in review.
-  const openGroups = new Map<string, (typeof loadedDocs)[]>();
-  for (const [k, members] of groups) {
-    const byGroup = new Map<string, typeof loadedDocs>();
-    for (const d of members) {
-      if (d.option === null || d.state === "archived") continue;
-      const g = optionGroup(d.option);
-      byGroup.set(g, [...(byGroup.get(g) ?? []), d]);
-    }
-    const open: (typeof loadedDocs)[] = [];
-    for (const group of byGroup.values()) {
-      const { winner, candidates } = optionDecision(group);
-      if (winner || candidates.length < 2 || !candidates.some((d) => d.state === "in_review")) continue;
-      open.push(candidates);
-    }
-    if (open.length) openGroups.set(k, open);
-  }
-  const inOpenChoice = new Set([...openGroups.values()].flat(2).map((d) => d.id));
-
   // What the viewer may do on each document (documentCan). Only the documents they are a reviewer or final approver
   // of, in a state review or reject takes, need their access asked (once each); an owner's (one they act for) is
   // "owner"; the rest can do nothing review-wise, so they are never asked. Reviewer and final approver are the person.
@@ -420,7 +435,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       ? mine.verdict
       : "none";
   };
-  const actionsOf = (d: LoadedDoc) => {
+  const actionsOf = (d: LoadedDoc, canChooseOption: boolean) => {
     const can = canFor(d);
     const mine = myVerdict(d);
     return {
@@ -428,22 +443,10 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       canApprove: can.review && d.state !== "approved" && mine !== "approved",
       // Request changes (unless that is the viewer's current verdict), or Reject.
       canOpenReview: (can.review && mine !== "changes_requested") || can.reject,
-      canChoose: inOpenChoice.has(d.id) && can.choose,
+      canChoose: canChooseOption && d.option !== null && d.state !== "archived",
     };
   };
 
-  // Names for "waiting on": pending reviewers, and the owners of drafts and changes-requested documents.
-  const nameIds = new Set<string>();
-  for (const d of loadedDocs) {
-    nameIds.add(d.ownerId);
-    for (const r of reviewersOf.get(d.id) ?? []) if (r.principalId) nameIds.add(r.principalId);
-  }
-  const names = await principalNames(db, [...nameIds]);
-  const nameOf = (id: string) => (id === principalId ? "you" : (names.get(id) ?? "Former member"));
-  const pendingOn = (d: LoadedDoc) =>
-    (reviewersOf.get(d.id) ?? [])
-      .filter((r) => r.verdict === "none" || r.versionNumber !== d.version)
-      .map((r) => r.principalId as string);
   const askedAtOf = (d: LoadedDoc): Date => {
     const mine = (reviewersOf.get(d.id) ?? []).find((r) => r.principalId === principalId);
     const ev = lastEvent.get(d.id);
@@ -456,51 +459,26 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     const setId = k.startsWith("set:") ? k.slice(4) : null;
     const set = setId ? setById.get(setId) : undefined;
     const first = members[0];
-    const workDocs: WorkDoc[] = members.map((d) => ({ ...d, readable: true }));
-    const state = setState(workDocs, optionGroup);
+    const loaded = setId ? setStages.get(setId) : docStages.get(first.id);
+    if (!loaded) continue;
+    const archived = members.every((d) => d.state === "archived");
+    const { state, canChooseOption } = rowState(loaded, viewer, archived);
     const issue = setId ? (setIssue.get(setId) ?? null) : (docIssues.get(first.id)?.[0] ?? null);
-
-    // What the viewer is asked.
-    let ask: WorkRow["ask"] = null;
-    let askedAt: Date | null = null;
-    const earliest = (at: Date) => {
-      if (!askedAt || at < askedAt) askedAt = at;
-    };
-    for (const group of openGroups.get(k) ?? []) {
-      const choosable = group.filter((d) => canFor(d).choose);
-      if (choosable.length === 0) continue;
-      ask = "choose";
-      for (const d of choosable) earliest(askedAtOf(d));
-    }
-    for (const d of members) {
-      if (!IN_REVIEW.has(d.state)) continue;
-      const mine = (reviewersOf.get(d.id) ?? []).find((r) => r.principalId === principalId);
-      if (!mine || (mine.verdict !== "none" && mine.versionNumber === d.version)) continue;
-      ask ??= "review";
-      earliest(askedAtOf(d));
-    }
-
-    // Who it waits on.
-    let waitingOn = "";
-    if (!state.done && !state.archived) {
-      const who = new Set<string>();
-      if (state.tone === "choose") {
-        for (const group of openGroups.get(k) ?? []) {
-          for (const d of group) for (const p of pendingOn(d)) who.add(p);
-        }
-        waitingOn = `choice · ${[...who].map(nameOf).join(", ") || "reviewers"}`;
-      } else if (state.tone === "review") {
-        for (const d of members) if (d.state === "in_review") for (const p of pendingOn(d)) who.add(p);
-        waitingOn = `review · ${[...who].map(nameOf).join(", ") || "reviewers"}`;
-      } else {
-        const writer =
-          (set ? liveAgent(set.agentId)?.name : undefined) ?? liveAgent(first.agentId)?.name ?? nameOf(first.ownerId);
-        waitingOn = `${state.tone === "changes" ? "changes" : "draft"} · ${writer}`;
-      }
-    }
 
     let updatedAt = members.reduce((a, d) => (d.updatedAt > a ? d.updatedAt : a), first.updatedAt);
     if (set && set.updatedAt > updatedAt) updatedAt = set.updatedAt;
+    // When it came to the viewer: the earliest ask among the documents they still owe a verdict on, else its last
+    // change (the owner's turn).
+    let askedAt: Date | null = null;
+    if (state.tab === "waiting") {
+      for (const d of members) {
+        const owed = (reviewersOf.get(d.id) ?? []).find((r) => r.principalId === principalId);
+        if (!owed || !IN_REVIEW.has(d.state) || (owed.verdict !== "none" && owed.versionNumber === d.version)) continue;
+        const at = askedAtOf(d);
+        if (!askedAt || at < askedAt) askedAt = at;
+      }
+      askedAt ??= updatedAt;
+    }
     let approvedAt: Date | null = null;
     if (state.done) {
       for (const d of members) {
@@ -529,7 +507,6 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       agentName: rowAgent?.name ?? null,
       repository: set?.planSet?.repository ?? members.find((d) => d.repository)?.repository ?? null,
       state,
-      waitingOn,
       updatedAt,
       approvedAt,
       documents: [...visible]
@@ -542,13 +519,12 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
           option: d.option,
           version: d.version,
           pagePath: `/d/${d.id}`,
-          ...actionsOf(d),
+          ...actionsOf(d, canChooseOption),
         })),
       rejectedCount: members.length - visible.length,
       canArchive: canArchiveAll(members, viewer.actsFor),
       archiveIds: members.filter((d) => d.state !== "archived").map((d) => d.id),
-      working: setId ? (working.get(setId) ?? null) : null,
-      ask,
+      working: state.working && setId ? live(working.get(setId)) : null,
       askedAt,
     };
     out.push({
