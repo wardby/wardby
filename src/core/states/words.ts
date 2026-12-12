@@ -105,6 +105,15 @@ export function documentWords(state: DocumentState, chosen: string | null): { la
   }
 }
 
+/** " for Priya's changes and 3 comments" (docs/states.md's Being revised label table); empty when nobody asked. */
+function revisedFor(v: StageView): string {
+  if (v.askedBy.length === 0) return "";
+  const own = v.askedBy.map((n) => `${n}'s`);
+  const who = own.length === 1 ? own[0] : `${own.slice(0, -1).join(", ")} and ${own[own.length - 1]}`;
+  const comments = v.openThreads === 0 ? "" : ` and ${v.openThreads} ${v.openThreads === 1 ? "comment" : "comments"}`;
+  return ` for ${who} changes${comments}`;
+}
+
 function baseWords(label: string, v: StageView): { label: string; detail: string | null; code: McpCode } {
   switch (v.state) {
     case "not_run":
@@ -122,7 +131,7 @@ function baseWords(label: string, v: StageView): { label: string; detail: string
     case "being_revised": {
       return {
         label: v.writer
-          ? `Being revised · ${v.writer} is writing v${v.version}`
+          ? `Being revised · ${v.writer} is writing v${v.version}${revisedFor(v)}`
           : `Being revised · v${v.version} · nobody is writing`,
         detail: v.writer ? null : "Send it for review, or start a run.",
         code: "being_revised",

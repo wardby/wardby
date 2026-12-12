@@ -48,6 +48,8 @@ export interface DocumentFacts {
   forced?: { by: string; skipped: string[] };
   /** The current version was rejected (it goes back for a redo): by whom. */
   rejectedBy?: string;
+  /** Open comment threads on the current version (absent: none). */
+  openThreads?: number;
 }
 
 export interface StageMarkerFacts {
@@ -119,6 +121,8 @@ export interface StageView {
   waitingFor: string[];
   /** The agent writing it, when one is. */
   writer: string | null;
+  /** Open comment threads on the version being revised: they go to the writer with the changes asked. */
+  openThreads: number;
   /** An approved stage's document was approved without waiting: by whom, and who was skipped. */
   forced: { by: string; skipped: string[] } | null;
   owner: string;
@@ -198,6 +202,7 @@ export function stageView(s: StageFacts, now: Date = new Date()): StageView {
     // A writer only while its run is live: a run that ended (or a person drafting) leaves nobody writing.
     writer: writing?.d.run && LIVE.has(writing.d.run.status) ? writing.d.run.agent : null,
     forced: state === "approved" ? (focus?.forced ?? null) : null,
+    openThreads: focus?.openThreads ?? 0,
     owner: s.owner.name,
     router: s.router,
     ended: s.ended ?? null,

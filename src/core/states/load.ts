@@ -35,6 +35,7 @@ export type StateDb = Pick<
   | "documentVersion"
   | "reviewJob"
   | "documentReviewEvent"
+  | "commentThread"
   | "run"
   | "principal"
   | "principalProfile"
@@ -97,8 +98,12 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
           removedFromPlan: true,
           option: true,
           planSetId: true,
-          currentVersion: { select: { number: true } },
-          reviewers: { select: { id: true, principalId: true, guestId: true, verdict: true, versionNumber: true } },
+          currentVersion: { select: { id: true, number: true } },
+          reviewers: {
+            select: { id: true, principalId: true, guestId: true, verdict: true, versionNumber: true },
+            // In the order they were asked (docs/states.md's names lists).
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          },
         },
         orderBy: { createdAt: "asc" },
       },
@@ -106,7 +111,12 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
   });
 
   const docIds = sets.flatMap((s) => s.documents.map((d) => d.id));
-  const [runsOfDoc, forcedOf] = await Promise.all([writerRuns(db, docIds, setIds), forcedApprovals(db, docIds)]);
+  const versionIds = sets.flatMap((s) => s.documents.flatMap((d) => (d.currentVersion ? [d.currentVersion.id] : [])));
+  const [runsOfDoc, forcedOf, threadsOf] = await Promise.all([
+    writerRuns(db, docIds, setIds),
+    forcedApprovals(db, docIds),
+    openThreads(db, versionIds),
+  ]);
   const people = new Set<string>();
   for (const f of forcedOf.values()) if (f.byId) people.add(f.byId);
   for (const s of sets) {
@@ -121,7 +131,7 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
 
   for (const s of sets) {
     const docs = s.documents.map((d) => ({
-      ...documentFacts(d, runsOfDoc, nameOf, forcedOf),
+      ...documentFacts(d, runsOfDoc, nameOf, forcedOf, threadsOf),
       partOfId: d.partOfId,
       removedFromPlan: d.removedFromPlan,
     }));
@@ -198,7 +208,7 @@ interface DocumentRow {
   reviewState: string;
   option?: string | null;
   planSetId?: string | null;
-  currentVersion: { number: number } | null;
+  currentVersion: { id?: string; number: number } | null;
   reviewers: {
     id?: string;
     principalId: string | null;
@@ -214,6 +224,18 @@ interface ForcedApproval {
   byId: string | null;
   /** force_approved: the DocumentReviewer ids that had not approved when it was approved without waiting. */
   skipped: string[];
+}
+
+/** The open comment threads on each version, by version id (counts only; no comment text is read). */
+async function openThreads(db: StateDb, versionIds: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (versionIds.length === 0) return out;
+  const threads = await db.commentThread.findMany({
+    where: { versionId: { in: versionIds }, status: "open" },
+    select: { versionId: true },
+  });
+  for (const t of threads) out.set(t.versionId, (out.get(t.versionId) ?? 0) + 1);
+  return out;
 }
 
 /**
@@ -246,8 +268,10 @@ function documentFacts(
   runsOfDoc: Map<string, NonNullable<DocumentFacts["run"]>>,
   nameOf: (id: string | null | undefined) => string,
   forcedOf: Map<string, ForcedApproval> = new Map(),
+  threadsOf: Map<string, number> = new Map(),
 ): DocumentFacts {
   const version = d.currentVersion?.number ?? 1;
+  const threads = d.currentVersion?.id ? (threadsOf.get(d.currentVersion.id) ?? 0) : 0;
   const forced = forcedOf.get(d.id);
   const reviewerName = (r: DocumentRow["reviewers"][number]) => (r.principalId ? nameOf(r.principalId) : "a guest");
   return {
@@ -266,6 +290,7 @@ function documentFacts(
     reviewState: d.reviewState,
     version,
     run: runsOfDoc.get(d.id) ?? null,
+    ...(threads > 0 ? { openThreads: threads } : {}),
     ...(d.option || d.planSetId ? { option: true } : {}),
     reviewers: d.reviewers.map((r) => ({
       id: r.principalId ?? r.guestId ?? "",
@@ -292,13 +317,22 @@ export async function loadDocumentStages(db: StateDb, documentIds: string[]): Pr
       title: true,
       ownerId: true,
       reviewState: true,
-      currentVersion: { select: { number: true } },
-      reviewers: { select: { id: true, principalId: true, guestId: true, verdict: true, versionNumber: true } },
+      currentVersion: { select: { id: true, number: true } },
+      reviewers: {
+        select: { id: true, principalId: true, guestId: true, verdict: true, versionNumber: true },
+        // In the order they were asked (docs/states.md's names lists).
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      },
       workIssueLinks: { where: { detachedAt: null, pending: true }, select: { id: true } },
     },
   });
   const ids = docs.map((d) => d.id);
-  const [runsOfDoc, forcedOf] = await Promise.all([writerRuns(db, ids, []), forcedApprovals(db, ids)]);
+  const versionIds = docs.flatMap((d) => (d.currentVersion ? [d.currentVersion.id] : []));
+  const [runsOfDoc, forcedOf, threadsOf] = await Promise.all([
+    writerRuns(db, ids, []),
+    forcedApprovals(db, ids),
+    openThreads(db, versionIds),
+  ]);
   const people = new Set<string>();
   for (const f of forcedOf.values()) if (f.byId) people.add(f.byId);
   for (const d of docs) {
@@ -314,7 +348,7 @@ export async function loadDocumentStages(db: StateDb, documentIds: string[]): Pr
       outcome: null,
       nextStageLabel: null,
       chosenDocumentId: null,
-      counted: [documentFacts(d, runsOfDoc, nameOf, forcedOf)],
+      counted: [documentFacts(d, runsOfDoc, nameOf, forcedOf, threadsOf)],
       options: [],
       children: [],
       owner: { id: d.ownerId, name: nameOf(d.ownerId) },
