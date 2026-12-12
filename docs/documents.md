@@ -444,8 +444,8 @@ project is never its own parent or a parent of a project above it, and a parent
 once set is not changed by a later issue change. The project's owner sets or
 clears it with `update_project` `parent` (a project with the same owner, or `null`);
 `project_parent_cycle` (409) refuses the project itself or one below it, and
-`project_parent_not_found` (404) a project that does not exist or is not
-theirs. A parent's Projects row and view show `2 of 3 child projects done`
+`project_parent_not_found` (404) a project that does not exist, is not
+theirs, or has another owner. A parent's Projects row and view show `2 of 3 child projects done`
 (done or ended, out of all its child projects), with a hint once all are done.
 A parent's state never depends on its children unless its router's stage list
 has a `children` stage (see **Stage list** under Review routing).

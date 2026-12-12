@@ -164,7 +164,7 @@ A project can have a **parent**: the project whose work created its ticket. Chil
 
 Only a project with the same owner becomes a parent this way: another owner's project is never made one. A project is never its own parent, never the parent of a project above it, and a parent once set is not changed by a later issue change.
 
-**By hand.** The project's owner sets or clears the parent with `update_project` `parent`: a project id with the same owner as this one (you own both, or act for the Team that owns both), or `null` to clear it. A project that is the project itself or one below it is refused with [`project_parent_cycle`](errors/project-parent-cycle.md); a project that does not exist or is not yours with [`project_parent_not_found`](errors/project-parent-not-found.md). There is no web form for it yet.
+**By hand.** The project's owner sets or clears the parent with `update_project` `parent`: a project id with the same owner as this one (you own both, or act for the Team that owns both), or `null` to clear it. A project that is the project itself or one below it is refused with [`project_parent_cycle`](errors/project-parent-cycle.md); a project that does not exist, is not yours, or has another owner with [`project_parent_not_found`](errors/project-parent-not-found.md). There is no web form for it yet.
 
 **A parent's state does not depend on its children**, unless its router's [stage list](router-stage-list.md#children-stages) has a `children` stage: a loop that must wait for its tickets. That stage reads `Waiting on 1 ticket` until every child project is done or ended, then approved. A stuck child is ended, or the parent is marked done.
 

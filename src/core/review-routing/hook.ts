@@ -91,14 +91,11 @@ export async function replayHeldActions(db: PrismaClient, projectId: string): Pr
  * an Unpark and found the project closed both times it looked) are routed now. A no-op when nothing is held.
  */
 export async function replayHeldOnOpenProjects(db: PrismaClient): Promise<number> {
-  const rows = await db.reviewJob.findMany({
-    where: { outcome: "held", heldProjectId: { not: null } },
-    distinct: ["heldProjectId"],
-    select: { heldProjectId: true },
-  });
-  const heldIds = rows.flatMap((r) => (r.heldProjectId ? [r.heldProjectId] : []));
-  if (heldIds.length === 0) return 0;
-  const open = await db.project.findMany({ where: { id: { in: heldIds }, state: "open" }, select: { id: true } });
+  // One query, joined in the database: held rows on projects that stay parked, done or ended are never fetched.
+  const open = await db.$queryRaw<{ id: string }[]>`
+    SELECT DISTINCT p."id" FROM "Project" p
+    JOIN "ReviewJob" j ON j."heldProjectId" = p."id"
+    WHERE j."outcome" = 'held' AND p."state" = 'open'`;
   const ids = open.map((p) => p.id);
   for (const id of ids) await replayHeldActions(db, id);
   return ids.length;
