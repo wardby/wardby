@@ -3718,7 +3718,7 @@ model WorkIssueLink {
   set            DocumentSet? @relation(fields: [setId], references: [id], onDelete: Cascade)
   documentId     String?
   document       Document?    @relation(fields: [documentId], references: [id], onDelete: Cascade)
-  /// run | created_ticket | inputs_chain | routed | person
+  /// run | created_ticket | person (rows from older versions may hold inputs_chain or routed)
   source         String
   createdByRunId String?
   /// The principal who attached or detached it (plain text, like DocumentReviewer.principalId).

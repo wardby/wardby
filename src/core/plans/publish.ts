@@ -22,7 +22,7 @@ import type { loadAgentSecretValues } from "../secret-guard.js";
 import { createPlanDocumentSet } from "../documents/sets.js";
 import { ensureStageForRunSet } from "../projects/create.js";
 import { logger } from "../logger.js";
-import { joinInputsOfDocument, linkPlanSet } from "../work/issue-links.js";
+import { linkPlanSet } from "../work/issue-links.js";
 import { planSetChanged } from "./approval.js";
 import { parsePlanLayout, type PlanLayoutDocument } from "./layout.js";
 import { liveAgentWhere } from "../live-agent.js";
@@ -568,8 +568,6 @@ async function publishSet(
         // Version 1 records the run that wrote it, like every later version (R11, planSummaryForRun).
         db.documentVersion.update({ where: { id: created.versionId }, data: { runId } }),
       ]);
-      // Now in the plan's shared set: what it links to may join the set's issue (work/issue-links.ts rule 3).
-      await joinInputsOfDocument(db, created.id);
       await submit(created.id);
       await report(created.id, doc, "created");
       return;

@@ -22,13 +22,10 @@
  */
 import { Prisma, type PrismaClient } from "#prisma";
 import { requestBlockWrite } from "../work/block-writer.js";
-import { joinInputsChain, joinInputsOfDocument, requireWorkWrite, workLinkErrorCode } from "../work/issue-links.js";
-import { logger } from "../logger.js";
+import { requireWorkWrite } from "../work/issue-links.js";
 import { requireDocumentAccess, type Viewer } from "./access.js";
 import { notifyDocumentChange } from "./events.js";
 import { ensureOwnedSetIn, SET_TX } from "./sets.js";
-
-const log = logger.child({ module: "document-set-membership" });
 
 /** At most this many documents join a set in one call. */
 export const MAX_SET_JOIN = 50;
@@ -246,20 +243,11 @@ export async function addToSet(
     };
   }, SET_TX);
 
-  // After the commit: open pages, each issue's documents block, and what the set's documents link to (rule 3).
+  // After the commit: open pages and each issue's documents block.
   const { result } = outcome;
   for (const id of result.joined) await notifyDocumentChange(db, id, "review");
   if (result.joined.length > 0) {
     for (const workItemId of outcome.issues) await requestBlockWrite(db, workItemId);
-    for (const workItemId of outcome.moved) {
-      try {
-        await joinInputsChain(db, result.setId, workItemId);
-      } catch (err) {
-        // The join has committed; a chain walk that fails is logged by ids and a code only (as joinInputsOfDocument).
-        log.warn({ setId: result.setId, workItemId, code: workLinkErrorCode(err) }, "work inputs chain not walked");
-      }
-    }
-    for (const id of result.joined) await joinInputsOfDocument(db, id);
   }
   return result;
 }

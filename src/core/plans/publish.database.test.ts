@@ -373,7 +373,7 @@ describe.skipIf(!process.env.DATABASE_URL)("publishing a plan set (database)", (
     expect(await db.workIssueLink.count({ where: { setId } })).toBe(1);
   });
 
-  it("work index rule 3: a plan document linking another set of the router's work brings that set to the plan's issue", async () => {
+  it("a plan document linking another set of the router's work leaves that set off the plan's issue", async () => {
     const router = await makeAgent("native");
     await db.agent.update({ where: { id: router }, data: { router: true, description: "routes" } });
     const routerRun = await db.run.create({ data: { agentId: router, status: "running", trigger: "manual" } });
@@ -396,7 +396,7 @@ describe.skipIf(!process.env.DATABASE_URL)("publishing a plan set (database)", (
     );
     published(await publishPlanFromRun(db, deps, runId));
     const links = await db.workIssueLink.findMany({ where: { setId: conceptSet.id }, include: { workItem: true } });
-    expect(links.map((l) => [l.workItem.key, l.source])).toEqual([["o/r#12", "inputs_chain"]]);
+    expect(links).toEqual([]);
   });
 
   it("no document version holds a secret value: the stored marker stays, and the publish redacts again", async () => {
