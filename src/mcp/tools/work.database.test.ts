@@ -267,6 +267,112 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     }
   });
 
+  it("update_project: the owner stops, parks and reopens; get_project shows who, when, until and the redacted reason", async () => {
+    const stageSet = (await db.documentSet.create({ data: { agentId: writer, ownerId: owner.id, name: "Wm up" } })).id;
+    const inStage = (
+      await createDocument(db, cipher, {
+        ownerId: owner.id,
+        title: "Wm up doc",
+        markdown: "# Up\n",
+        setId: stageSet,
+        agentId: writer,
+      })
+    ).id;
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: inStage,
+        granteeKind: "principal",
+        granteePrincipalId: reader.id,
+        granteeKey: `principal:${reader.id}`,
+        level: "write",
+      },
+    });
+    const proj = await db.project.create({ data: { ownerId: owner.id, triggerKind: "request" } });
+    const stageId = (
+      await db.stage.create({
+        data: {
+          projectId: proj.id,
+          position: 0,
+          label: "Up",
+          shape: "single",
+          setId: stageSet,
+          currentDocumentId: inStage,
+        },
+      })
+    ).id;
+    try {
+      const asOwner = await connect(owner);
+      // Arguments that do not fit: fixed words, never a value.
+      const bad = await asOwner("update_project", { projectId: proj.id, action: "mark_done", reason: SECRET });
+      expect(bad.text).toContain("invalid_request: reason is only for stop");
+      expect(bad.text).not.toContain(SECRET);
+      expect((await asOwner("update_project", { projectId: proj.id, action: "change_date" })).text).toContain(
+        "invalid_request: change_date needs until",
+      );
+      expect(
+        (await asOwner("update_project", { projectId: proj.id, action: "park", until: "2000-01-01T00:00:00Z" })).text,
+      ).toContain("invalid_request: until must be in the future");
+      expect((await asOwner("update_project", { projectId: proj.id, action: "park", until: "soon" })).text).toContain(
+        "invalid_request",
+      );
+      expect((await asOwner("update_project", { projectId: proj.id, action: "unpark" })).text).toContain(
+        "project_action_invalid",
+      );
+      const notOwner = await (await connect(reader))("update_project", { projectId: proj.id, action: "stop" });
+      expect(notOwner.text).toContain("project_owner_only");
+      const hidden = await (await connect(stranger))("update_project", { projectId: proj.id, action: "stop" });
+      expect(hidden.text).toContain("work_not_found");
+
+      const until = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+      const parked = await asOwner("update_project", { projectId: proj.id, action: "park", until });
+      expect(parked.json).toEqual({
+        updated: true,
+        action: "park",
+        projectId: proj.id,
+        state: "parked",
+        parkedUntil: until,
+        endKind: null,
+        endedAt: null,
+      });
+      const seenParked = await asOwner("get_project", { project: proj.id });
+      expect(seenParked.json.project.state).toBe("parked");
+      expect(seenParked.json.project.parked.until).toBe(until);
+
+      const stopped = await asOwner("update_project", {
+        projectId: proj.id,
+        action: "stop",
+        reason: `Out of scope ${SECRET}`,
+      });
+      expect(stopped.json).toMatchObject({ updated: true, state: "ended", endKind: "stopped", parkedUntil: null });
+      expect(stopped.text).not.toContain(SECRET);
+      // The reason is text a person wrote: in titlesText (wrapped untrusted), redacted, never in the structure.
+      const seen = await asOwner("get_project", { project: proj.id });
+      expect(seen.json.project.state).toBe("ended");
+      expect(seen.json.project.ended.kind).toBe("stopped");
+      expect(typeof seen.json.project.ended.at).toBe("string");
+      expect(seen.json.project.ended.reason).toBeUndefined();
+      expect(seen.json.titlesText).toContain("Out of scope");
+      expect(seen.text).not.toContain(SECRET);
+      const listed = await asOwner("list_projects", { done: true });
+      expect(listed.json.rows.map((r: { id: string }) => r.id)).toContain(proj.id);
+      expect(listed.text).not.toContain(SECRET);
+      // A reader of the project sees the same, redacted.
+      const asReader = await (await connect(reader))("get_project", { project: proj.id });
+      expect(asReader.json.project.ended.kind).toBe("stopped");
+      expect(asReader.text).not.toContain(SECRET);
+
+      const reopened = await asOwner("update_project", { projectId: proj.id, action: "reopen" });
+      expect(reopened.json).toMatchObject({ state: "open", endKind: null });
+      expect((await db.stage.findUniqueOrThrow({ where: { id: stageId } })).outcome).toBeNull();
+    } finally {
+      await db.project.deleteMany({ where: { id: proj.id } });
+      await db.resourceGrant.deleteMany({ where: { resourceId: inStage } });
+      await db.document.deleteMany({ where: { id: inStage } });
+      await db.documentSet.deleteMany({ where: { id: stageSet } });
+    }
+  });
+
   it("list_documents filters by issue and rows carry set and issues", async () => {
     const asOwner = await connect(owner);
     const listed = await asOwner("list_documents", { issue: ref(1) });

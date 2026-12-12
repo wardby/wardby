@@ -1,10 +1,11 @@
 /**
- * The work index for MCP (spec §5): list_work, list_projects, get_project (read), attach_issue, detach_issue and
- * resolve_project_issue (write). Rows come from src/core/work, which reads only what this principal may read.
+ * The work index for MCP (spec §5): list_work, list_projects, get_project (read), attach_issue, detach_issue,
+ * resolve_project_issue and update_project (write). Rows come from src/core/work, which reads only what this principal
+ * may read.
  *
  * Output path (CLAUDE.md "Secrets never leave their boundary"): the structured part carries ids, enums, issue refs,
  * counts and times only. Every other string (titles, set and agent names, issue titles and urls, a row's Work card
- * line and who has it, strip labels) is written by people or trackers, so it is lifted out of the structure into `titlesText` (as
+ * line and who has it, strip labels, an ended project's reason) is written by people or trackers, so it is lifted out of the structure into `titlesText` (as
  * list_documents does), wrapped as untrusted tool output, one line per `<id>.<field>`. A string field this module does not know is
  * lifted too, so a new field fails closed. Nothing here logs.
  */
@@ -18,6 +19,7 @@ import { issueRef, parseIssueRef } from "../../core/work/issue-refs.js";
 import { workViewerOf, type WorkViewer } from "../../core/work/loader.js";
 import { getProject, listProjects } from "../../core/work/projects.js";
 import { resolveProjectIssue } from "../../core/projects/issue.js";
+import { PROJECT_ACTION_KINDS, projectActionArgsProblem, updateProject } from "../../core/projects/actions.js";
 import { listWork, type WorkRow } from "../../core/work/rows.js";
 import { mapped } from "./documents.js";
 import { textResult } from "./text-result.js";
@@ -148,6 +150,14 @@ const resolveArgs = z.object({
   setId: id.optional(),
   documentId: id.optional(),
   use: z.enum(["project", "set"]),
+});
+
+const updateProjectArgs = z.object({
+  projectId: id,
+  action: z.enum(PROJECT_ACTION_KINDS),
+  // Length is checked by projectActionArgsProblem, with fixed words; this bound only keeps the input small.
+  reason: z.string().max(2000).optional(),
+  until: z.string().min(1).max(64).optional(),
 });
 
 const targetOf = (a: { setId?: string; documentId?: string }): WorkTarget => {
@@ -352,6 +362,53 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
         projectId: result.projectId,
         stageId: result.stageId,
         issue: item ? issueRef(item) : null,
+      });
+    },
+  });
+
+  mcp.registerTool({
+    name: "update_project",
+    permission: "documents:write",
+    description:
+      "The owner's actions on a project, as on its page: stop (open or parked; optional reason, at most 500 characters), mark_done (open or parked), park (open; optional until), change_date (parked; until), unpark (parked) and reopen (done or ended). " +
+      "until is an ISO date-time in the future, at most a year away: on or after it the project comes back to your Waiting for me (pick it up or extend); it never restarts by itself. " +
+      "Stop and mark_done end the current stage with the project; reopen clears the ending and keeps the history. No router or agent run starts while a project is parked, done or ended (project_not_open). " +
+      "Only the project's owner: project_owner_only (403); work_not_found when you cannot see the project. project_action_invalid (409) when the action is not offered in the project's state (e.g. park on a parked project). " +
+      "Returns the project id, its state, parkedUntil, endKind and endedAt. get_project and list_projects show who parked or ended it, when, until and the reason.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string", description: "The project (from list_projects or get_project)." },
+        action: { type: "string", enum: [...PROJECT_ACTION_KINDS] },
+        reason: { type: "string", description: "stop only: why, at most 500 characters." },
+        until: { type: "string", description: "park (optional) and change_date (required): an ISO date-time." },
+      },
+      required: ["projectId", "action"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = updateProjectArgs.parse(args);
+      const until = input.until !== undefined ? new Date(input.until) : undefined;
+      const problem = projectActionArgsProblem({ action: input.action, reason: input.reason, until });
+      // Fixed words only: no argument value is echoed.
+      if (problem) throw new McpError(400, `invalid_request: ${problem}`);
+      const result = await mapped(() =>
+        updateProject(ctx.db, ctx.providers.secrets, {
+          projectId: input.projectId,
+          action: input.action,
+          ...(input.reason !== undefined ? { reason: input.reason } : {}),
+          ...(until ? { until } : {}),
+          who: viewerOf(ctx),
+        }),
+      );
+      // Ids, enums and times only: the reason is never echoed (get_project shows it, wrapped).
+      return textResult({
+        updated: true,
+        action: input.action,
+        projectId: result.projectId,
+        state: result.state,
+        parkedUntil: result.parkedUntil?.toISOString() ?? null,
+        endKind: result.endKind,
+        endedAt: result.endedAt?.toISOString() ?? null,
       });
     },
   });

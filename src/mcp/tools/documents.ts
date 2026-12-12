@@ -181,6 +181,8 @@ const EXACT_STATUS: Record<string, number> = {
   project_owner_only: 403,
   project_issue_taken: 409,
   project_issue_not_pending: 409,
+  project_action_invalid: 409,
+  project_not_open: 409,
 };
 
 /** The HTTP status for a documents error code; undefined when it is not one. */

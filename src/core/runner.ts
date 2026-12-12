@@ -167,6 +167,8 @@ import { planSummaryForRun, type PlanSummary } from "./plans/publish.js";
 import { createRepoAccessGate, requiredLevel, type RepoAccessGate } from "./repo-access.js";
 import { loadBudgetEvent, ownerBudgetSentence, type BudgetEventView } from "./budget-events.js";
 import { liveAgentWhere } from "./live-agent.js";
+import { projectIsOpen } from "./projects/actions.js";
+import { projectForRun } from "./projects/create.js";
 
 /** The most output tokens a native reply may have: the agent's own value, else its model's; none = the provider's default. */
 function maxOutputTokensOf(agentValue: number | null, modelValue: number | undefined): { maxOutputTokens?: number } {
@@ -175,6 +177,13 @@ function maxOutputTokensOf(agentValue: number | null, modelValue: number | undef
 }
 
 export const runnerLog = logger.child({ module: "runner" });
+
+/** A delegation refused because the run's project is parked, done or ended (spec section 5): fixed words. */
+const PROJECT_NOT_OPEN_REFUSAL = JSON.stringify({
+  error: "project_not_open",
+  message:
+    "The project this run works for is parked, done or ended, so no sub-agent run was started. Stop here; its owner can unpark or reopen it.",
+});
 
 /**
  * Sub-agent dispatch uses one synthetic tool per declared child, named by the
@@ -586,6 +595,7 @@ export function nativeChildResult(
 export type RunnerDb = Pick<
   PrismaClient,
   | "agent"
+  | "project"
   | "agentSkill"
   | "codingRunRepository"
   | "runHook"
@@ -1781,6 +1791,8 @@ export function createNativeRunTools(options: NativeRunToolsOptions) {
          * (an id colliding with another sub-agent's call) is the model's to see, never a run failure.
          */
         const afterDelegationKeyConflict = async (err: unknown): Promise<string> => {
+          // The run's project was parked or ended while this call waited (dispatch refused it): the model's to see.
+          if (err instanceof Error && err.message === "project_not_open") return PROJECT_NOT_OPEN_REFUSAL;
           if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
           release();
           const raced = await findDelegationChild(db, runId, edge.childAgentId, callId);
@@ -1804,6 +1816,10 @@ export function createNativeRunTools(options: NativeRunToolsOptions) {
           const parsedArgs = parseDelegateArgs(argsJson);
           if ("refusal" in parsedArgs) return parsedArgs.refusal;
           const { args } = parsedArgs;
+
+          // No agent run starts for a parked, done or ended project (spec section 5); dispatch checks again.
+          const workingFor = await projectForRun(db, runId);
+          if (workingFor && !(await projectIsOpen(db, workingFor))) return PROJECT_NOT_OPEN_REFUSAL;
 
           const authorized = await authorizeDelegation(db, loaded.agentId, edge, boundName, args);
           if ("refusal" in authorized) return authorized.refusal;
@@ -2597,6 +2613,9 @@ export async function durableDelegate(
   }
 
   if (!childRunId) {
+    // No agent run starts for a parked, done or ended project (spec section 5); dispatch checks again.
+    const workingFor = await projectForRun(db, runId);
+    if (workingFor && !(await projectIsOpen(db, workingFor))) return finish(PROJECT_NOT_OPEN_REFUSAL);
     // About to create a child: its task is model-written and stored, so mask the parent's secret
     // values first. Only here, never on a poll of an existing child (a transient secret-read
     // failure must not orphan a running child). Recorded as the call's result, which also completes a waiting row; the model's retry comes with a new callId.
@@ -2714,6 +2733,7 @@ export async function durableDelegate(
       }
       const planRefusal = refusalOf(err);
       if (planRefusal) return finish(JSON.stringify(planRefusal));
+      if (err instanceof Error && err.message === "project_not_open") return finish(PROJECT_NOT_OPEN_REFUSAL);
       if (err instanceof ContinuationRefusedError) {
         return finish(
           JSON.stringify({
