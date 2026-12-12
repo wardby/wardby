@@ -286,7 +286,12 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expectWrapped(mine.json.titlesText);
     expect(JSON.stringify({ ...mine.json, titlesText: "" })).not.toContain("Wm set");
     // Enum and id strings stay structured.
-    expect(row.state.tone).toBeDefined();
+    expect(row.state).toMatchObject({ done: expect.any(Boolean), working: expect.any(Boolean), tab: "active" });
+    expect(typeof row.state.code).toBe("string");
+    expect(Array.isArray(row.state.markers)).toBe(true);
+    // The Work card line is display words: in the wrapped block, never beside the code in the structure.
+    expect(row.state).not.toHaveProperty("line");
+    expect(mine.json.titlesText).toContain(`${setId}.state.line: "Wm set · `);
     expect(mine.json.counts).toBeDefined();
     // The Projects count is not computed for list_work: list_projects carries it (openCount).
     expect(mine.json.counts.projects).toBeNull();

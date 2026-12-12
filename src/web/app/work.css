@@ -244,16 +244,18 @@ a.w-issue:hover {
   border: 1px solid var(--border);
   color: var(--muted);
 }
-.w-state.tone-review,
-.w-state.tone-choose {
+.w-state.st-in_review,
+.w-state.st-choosing {
   color: var(--accent);
   border-color: var(--accent);
 }
-.w-state.tone-changes {
+.w-state.st-changes_asked {
   color: var(--warn);
   border-color: var(--warn);
 }
-.w-state.tone-approved {
+.w-state.st-approved,
+.w-state.st-moved_on,
+.w-state.st-last_stage_done {
   color: var(--ok);
   border-color: var(--ok);
 }

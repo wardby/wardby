@@ -3,8 +3,8 @@
  * (write). Rows come from src/core/work, which reads only what this principal may read.
  *
  * Output path (CLAUDE.md "Secrets never leave their boundary"): the structured part carries ids, enums, issue refs,
- * counts and times only. Every other string (titles, set and agent names, issue titles and urls, the "waiting on"
- * line, strip labels) is written by people or trackers, so it is lifted out of the structure into `titlesText` (as
+ * counts and times only. Every other string (titles, set and agent names, issue titles and urls, a row's Work card
+ * line and who has it, strip labels) is written by people or trackers, so it is lifted out of the structure into `titlesText` (as
  * list_documents does), wrapped as untrusted tool output, one line per `<id>.<field>`. A string field this module does not know is
  * lifted too, so a new field fails closed. Nothing here logs.
  */
@@ -53,6 +53,11 @@ const SAFE_KEYS = new Set([
   "reviewState",
   "access",
   "here",
+  // The state model's codes (states/words.ts McpCode, McpMarker) and the row's tab; a document's stored review state.
+  "state",
+  "code",
+  "markers",
+  "tab",
 ]);
 
 /** The id a row is known by in titlesText: its id, setId, workItemId or provider:key; else its place under the parent. */
@@ -148,7 +153,9 @@ const UNTRUSTED_NOTE =
 
 /**
  * A row as list_work and get_project give it: the web index's row-action fields (canApprove, canOpenReview,
- * canChoose, canArchive, archiveIds) are the page's buttons, not part of the tools' rows, so they are left out.
+ * canChoose, canArchive, archiveIds) are the page's buttons, not part of the tools' rows, so they are left out. Its
+ * `state` is the state model's: `code` and `markers` (codes), `done`, `holder` and `working` (the three facts) and
+ * `tab`; `line`, the Work card words, is display text and goes to titlesText with the names in `holder`.
  */
 export function mcpRow(row: WorkRow): Omit<WorkRow, "canArchive" | "archiveIds"> {
   const { canArchive: _a, archiveIds: _ids, documents, ...rest } = row;
@@ -170,7 +177,8 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     permission: "documents:read",
     _meta: { ui: { resourceUri: DOCUMENT_CARD_URI } },
     description:
-      "The work index: sets and documents you can read, as rows with their state, who they wait on, the issue they are on and any agent working on them. " +
+      "The work index: sets and documents you can read, as rows with their state, the issue they are on and any agent working on them. " +
+      "A row's state has code (not_run, being_written, being_revised, in_review, changes_asked, choosing, waiting_on_children, approved, moved_on, last_stage_done, ended), markers (run_failed, update, parked, issue_conflict), done, holder (who has it; names in titlesText), working and tab. " +
       "tab is waiting (needs you), active (with a quiet list of work untouched for 14 days) or approved (paged). " +
       "Filters: issue (a ref), agentId, repository, q (searches titles and issues). A q that is an issue key returns { issue } with that ref instead of rows: call again with issue. " +
       `Returns rows, quiet, next (pass as cursor), counts per tab (counts.projects is null: list_projects gives openCount) and the agent and repository filters on offer. ${UNTRUSTED_NOTE}`,

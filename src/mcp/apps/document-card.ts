@@ -248,7 +248,7 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
       const d = document.createElement("div"); d.className = "wrow";
       const t = document.createElement("div"); t.className = "t"; t.textContent = r.title;
       const m = document.createElement("div"); m.className = "m";
-      m.textContent = [r.state, r.waitingOn, r.issue, r.agent].filter(Boolean).join(" · ");
+      m.textContent = [r.state, r.issue, r.agent].filter(Boolean).join(" · ");
       const docs = document.createElement("div"); docs.className = "docs";
       const many = r.documents.length > 1;
       const tog = document.createElement("button"); tog.className = "toggle"; tog.type = "button";

@@ -12,7 +12,6 @@ import {
   type WorkRow,
   type WorkWho,
 } from "./loader.js";
-import type { WorkingMark } from "./working.js";
 
 export type { WorkRow } from "./loader.js";
 
@@ -71,8 +70,6 @@ export function issueRedirectFor(q: string): string | null {
   return null;
 }
 
-const isLive = (w: WorkingMark | null) => w !== null && w.status !== "failed";
-
 /**
  * The work index's rows for one tab (spec §2). A `q` that is a bare issue key returns `{ redirect }` to that issue's
  * view. Filters and search narrow the Waiting, Active and Approved rows and counts; `counts.projects` is null (the
@@ -119,18 +116,17 @@ export async function listWork(
   };
   const rows = loaded.rows.filter(matches).map((l) => l.row);
 
-  const open = rows.filter((r) => !r.state.done && !r.state.archived);
+  // The tab is the state model's (loader.ts rowState): approved once done, waiting while the viewer has it.
+  const open = rows.filter((r) => r.state.tab === "active");
   const fresh = (r: WorkRow) => now.getTime() - r.updatedAt.getTime() < QUIET_MS;
   const byNewest = (a: WorkRow, b: WorkRow) =>
     b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id);
-  const active = open
-    .filter(fresh)
-    .sort((a, b) => Number(isLive(b.working)) - Number(isLive(a.working)) || byNewest(a, b));
+  const active = open.filter(fresh).sort((a, b) => Number(b.state.working) - Number(a.state.working) || byNewest(a, b));
   const quiet = open.filter((r) => !fresh(r)).sort(byNewest);
   const waiting = rows
-    .filter((r) => r.ask !== null && !r.state.archived)
+    .filter((r) => r.state.tab === "waiting")
     .sort((a, b) => (a.askedAt as Date).getTime() - (b.askedAt as Date).getTime() || a.id.localeCompare(b.id));
-  const approved = rows.filter((r) => r.state.done);
+  const approved = rows.filter((r) => r.state.tab === "approved");
 
   // The Projects count needs every project's chains walked: it comes with the Projects list only (listProjects).
   const counts: WorkCounts = {

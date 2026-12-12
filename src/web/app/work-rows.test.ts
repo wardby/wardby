@@ -25,8 +25,16 @@ const row = (over: Partial<WorkRowView> = {}): WorkRowView => ({
   agentId: "a1",
   agentName: "pm-stories",
   repository: null,
-  state: { summary: "Draft", tone: "draft", done: false, archived: false, progress: { approved: 0, total: 1 } },
-  waitingOn: "",
+  state: {
+    code: "being_written",
+    markers: [],
+    line: "Stories · being written · pm-stories",
+    done: false,
+    holder: ["pm-stories"],
+    working: true,
+    archived: false,
+    tab: "active",
+  },
   updatedAt: "2026-11-29T11:00:00Z",
   approvedAt: null,
   documents: [],
@@ -34,7 +42,6 @@ const row = (over: Partial<WorkRowView> = {}): WorkRowView => ({
   canArchive: false,
   archiveIds: [],
   working: null,
-  ask: null,
   askedAt: null,
   ...over,
 });
@@ -193,11 +200,14 @@ describe("row actions: per document", () => {
 
 describe("row actions: Choose…", () => {
   const choosing = {
-    summary: "Choosing A · B",
-    tone: "choose",
+    code: "choosing",
+    markers: [],
+    line: "Stories · choosing · waiting for Dana",
     done: false,
+    holder: ["Dana"],
+    working: false,
     archived: false,
-    progress: { approved: 0, total: 2 },
+    tab: "waiting",
   };
   it("links the first option the viewer may choose, with the choice step asked for", () => {
     const { host } = mount(
@@ -327,11 +337,14 @@ describe("row actions: Archive with an in-page confirm", () => {
 describe("row looks", () => {
   it("row actions are filled pills; state and version badges are not", () => {
     const choosing = {
-      summary: "Choosing A · B",
-      tone: "choose",
+      code: "choosing",
+      markers: [],
+      line: "Stories · choosing · waiting for Dana",
       done: false,
+      holder: ["Dana"],
+      working: false,
       archived: false,
-      progress: { approved: 0, total: 2 },
+      tab: "waiting",
     };
     const { host } = mount(
       row({
@@ -353,6 +366,32 @@ describe("row looks", () => {
     for (const b of host.querySelectorAll(".w-confirm button")) expect(b.classList.contains("pill")).toBe(true);
     for (const badge of host.querySelectorAll(".badge, .w-doc-state, .w-state"))
       expect(badge.classList.contains("pill")).toBe(false);
+  });
+});
+
+describe("row state line", () => {
+  it("shows the server's Work card line as written, coloured by its code, with no line of its own", () => {
+    const { host } = mount(
+      row({
+        state: {
+          code: "in_review",
+          markers: ["run_failed"],
+          line: "Stories · in review · waiting for Lee, Priya · run failed",
+          done: false,
+          holder: ["Lee", "Priya"],
+          working: false,
+          archived: false,
+          tab: "active",
+        },
+      }),
+    );
+    const state = host.querySelector(".w-state");
+    expect(state?.textContent).toBe("Stories · in review · waiting for Lee, Priya · run failed");
+    expect(state?.classList.contains("st-in_review")).toBe(true);
+    // Codes are never shown as words, and the old "waiting on" meta is gone.
+    expect(host.textContent).not.toContain("in_review");
+    expect(host.textContent).not.toContain("run_failed");
+    expect(host.textContent).not.toContain("waiting on");
   });
 });
 

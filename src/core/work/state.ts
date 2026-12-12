@@ -1,8 +1,34 @@
 /**
- * Pure state summaries for the work index: one line for a set of documents, one coarse state for a child ticket.
- * No I/O. The option-grouping function is passed in (the caller supplies `optionGroup` from
+ * Pure state types for the work index: a row's state (RowState, filled from the state model by loader.ts rowState), one
+ * coarse state for a child ticket, and the older set summary (setState) Projects still reads until it moves to the
+ * state model. No I/O. The option-grouping function is passed in (the caller supplies `optionGroup` from
  * `src/core/documents/option-family.ts`) so this module stays import-light.
  */
+import type { StageState } from "../states/model.js";
+import type { McpMarker } from "../states/words.js";
+
+/**
+ * The row's state, all from the state model (states/model.ts stageView, states/words.ts stageWords): its MCP code and
+ * marker codes, the Work card line, and the three facts. `line` is display words; `code` and `markers` are codes and
+ * are never shown beside them.
+ */
+export interface RowState {
+  code: StageState;
+  markers: McpMarker[];
+  /** The Work card line (stageWords().work): names are display names. */
+  line: string;
+  done: boolean;
+  /** Who has the work, by display name; empty for nobody. */
+  holder: string[];
+  working: boolean;
+  /** Every readable document is archived: the row is on no tab. */
+  archived: boolean;
+  /**
+   * Its tab: approved once done; waiting when the viewer is one of the holders (or acts for the owner while the owner
+   * holds it); active otherwise; null when archived.
+   */
+  tab: "waiting" | "active" | "approved" | null;
+}
 
 export type DocState = "draft" | "in_review" | "changes_requested" | "approved" | "rejected" | "archived";
 

@@ -532,11 +532,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
     },
     h("span", { class: "w-title" }, row.title),
   );
-  const meta = [
-    row.agentName,
-    row.waitingOn ? `waiting on ${row.waitingOn}` : null,
-    relativeTime(row.updatedAt, ctx.nav.now()),
-  ].filter((x): x is string => !!x);
+  const meta = [row.agentName, relativeTime(row.updatedAt, ctx.nav.now())].filter((x): x is string => !!x);
   const actions = h("div", { class: "w-actions" });
   // The documents Archive takes: every member not archived yet, a rejected option included (the server lists them).
   const toArchive = row.archiveIds;
@@ -558,7 +554,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         );
     }
     // Choose…: the first option the viewer may choose, its page opened on the choice step.
-    const choice = row.state.tone === "choose" ? row.documents.find((d) => d.canChoose) : undefined;
+    const choice = row.state.code === "choosing" ? row.documents.find((d) => d.canChoose) : undefined;
     if (choice)
       append(
         actions,
@@ -684,7 +680,8 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       { class: "w-head" },
       toggle,
       row.issue ? issueTag(row.issue, ctx.nav) : null,
-      h("span", { class: `w-state tone-${row.state.tone}` }, row.state.summary),
+      // The state model's Work card line, as the server wrote it; the code only picks the colour.
+      h("span", { class: `w-state st-${row.state.code}` }, row.state.line),
       row.working ? workingMarker(row.working, ctx.nav.now()) : null,
     ),
     h("div", { class: "w-line" }, h("span", { class: "w-meta muted" }, meta.join(" · ")), actions, status),

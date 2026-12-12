@@ -5,7 +5,7 @@
  *
  * The shapes mirror src/core/work (rows.ts, projects.ts, strip.ts, visits.ts) as JSON: dates are ISO strings.
  */
-import type { CoarseChild, DocState, SetState } from "../../core/work/state.js";
+import type { CoarseChild, DocState, RowState } from "../../core/work/state.js";
 import type { StageMark } from "../../core/work/strip.js";
 import { ApiError, errorMessage, type Viewer } from "./api.js";
 
@@ -37,8 +37,8 @@ export interface WorkRowView {
   agentId: string | null;
   agentName: string | null;
   repository: string | null;
-  state: SetState;
-  waitingOn: string;
+  /** From the state model: `line` is the words to show; `code` and `markers` are codes, never shown. */
+  state: RowState;
   updatedAt: string;
   approvedAt: string | null;
   documents: {
@@ -62,7 +62,6 @@ export interface WorkRowView {
   /** The documents Archive archives: every member not archived yet, rejected ones included. */
   archiveIds: string[];
   working: WorkingView | null;
-  ask: "review" | "choose" | null;
   askedAt: string | null;
 }
 
