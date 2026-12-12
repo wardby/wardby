@@ -75,7 +75,13 @@ import type { PageViewer } from "./page.js";
 import { GUEST_RATE_LIMITS, WEB_RATE_BUCKETS, webRateLimiter } from "./rate-limits.js";
 import { liveAgentWhere } from "../core/live-agent.js";
 import { shownFacts } from "../core/states/model.js";
-import { approvedCount, documentListWords, ownReviewHeadline, RUN_FAILED_LINE } from "../core/states/words.js";
+import {
+  approvedCount,
+  documentListWords,
+  ownReviewHeadline,
+  waitingForLine,
+  RUN_FAILED_LINE,
+} from "../core/states/words.js";
 
 const invalid = (): never => {
   throw new WebError("invalid_request");
@@ -400,6 +406,19 @@ export function reviewJson(view: ReviewView) {
           forced: view.forced,
         }),
     stateWords: documentListWords({ reviewState: view.state, version: view.currentVersion }),
+    // In no set: the headline and who it still waits for (reviewers without a current approval), states/words.ts.
+    waitingLine: view.stage
+      ? null
+      : waitingForLine(
+          ownReviewHeadline({
+            reviewState: view.state,
+            version: view.currentVersion,
+            approved: view.progress.approved,
+            total: view.progress.total,
+            forced: view.forced,
+          }),
+          view.reviewers.filter((x) => !(x.verdict === "approved" && x.current)).map((x) => x.name),
+        ),
     readOnly: view.readOnly,
     currentVersion: view.currentVersion,
     progress: view.progress,

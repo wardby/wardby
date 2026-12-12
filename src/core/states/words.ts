@@ -140,6 +140,42 @@ export function ownReviewHeadline(r: {
   return counting && r.total > 0 ? `${head} · ${approvedCount(r.approved, r.total)}` : head;
 }
 
+/** A document in no set, waiting on reviewers: its headline, then who it waits for (none named: the headline alone). */
+export function waitingForLine(headline: string, names: readonly string[]): string {
+  return names.length ? `${headline}. Waiting for ${names.join(", ")}.` : headline;
+}
+
+const ASK_TO_REOPEN_TAIL = "To change it, ask someone who can edit it to reopen it.";
+/** The tail of a locked page's banner for a viewer who may not reopen it. */
+export const ASK_TO_REOPEN = `It's locked. ${ASK_TO_REOPEN_TAIL}`;
+
+/**
+ * A locked page's banner (approved, rejected or archived): its state words and version, that it is locked, and what
+ * the viewer may do. `after` follows the way-out button when the viewer may reopen or unarchive it.
+ */
+export function lockedLine(i: {
+  stateWords: string;
+  version: number;
+  archived: boolean;
+  canAct: boolean;
+  inStage: boolean;
+  agentName: string | null;
+}): { text: string; after: string | null } {
+  const head = `${i.stateWords} (v${i.version})`;
+  if (!i.canAct) {
+    const tail = i.archived
+      ? " To change it, ask its owner to unarchive it."
+      : i.inStage
+        ? ""
+        : ` ${ASK_TO_REOPEN_TAIL}`;
+    return { text: `${head} and locked.${tail}`, after: null };
+  }
+  return {
+    text: `${head}. It's locked, so it can't be edited${i.agentName ? ` or sent to ${i.agentName}` : ""}.`,
+    after: " to make changes.",
+  };
+}
+
 export function stageWords(label: string, v: StageView, now: Date = new Date()): StageWords {
   const base = baseWords(label, v);
   const markers: string[] = [];

@@ -4,6 +4,8 @@
 import { describe, expect, it } from "vitest";
 import { type DocumentFacts, type StageFacts, stageView } from "./model.js";
 import {
+  lockedLine,
+  waitingForLine,
   approvedCount,
   childProjectsDone,
   documentListWords,
@@ -194,5 +196,29 @@ describe("the words every list and count shares", () => {
     expect(stagePosition(2, 4)).toBe("stage 2 of 4");
     expect(projectWords("open", null)).toBe("Open");
     expect(projectWords("ended", "Dana")).toBe("Ended · by Dana");
+  });
+});
+
+describe("review sentences", () => {
+  it("names who a document in no set still waits for", () => {
+    expect(waitingForLine("In review · v1 · 0 of 2 approved", ["Lee", "Priya"])).toBe(
+      "In review · v1 · 0 of 2 approved. Waiting for Lee, Priya.",
+    );
+    expect(waitingForLine("Approved · v2", [])).toBe("Approved · v2");
+  });
+  it("says a locked page is locked, and what the viewer may do", () => {
+    const base = { stateWords: "Approved", version: 2, archived: false, inStage: false, agentName: null };
+    expect(lockedLine({ ...base, canAct: false })).toEqual({
+      text: "Approved (v2) and locked. To change it, ask someone who can edit it to reopen it.",
+      after: null,
+    });
+    expect(lockedLine({ ...base, canAct: false, inStage: true }).text).toBe("Approved (v2) and locked.");
+    expect(lockedLine({ ...base, archived: true, stateWords: "Archived", canAct: false }).text).toBe(
+      "Archived (v2) and locked. To change it, ask its owner to unarchive it.",
+    );
+    expect(lockedLine({ ...base, canAct: true, agentName: "pm-x" })).toEqual({
+      text: "Approved (v2). It's locked, so it can't be edited or sent to pm-x.",
+      after: " to make changes.",
+    });
   });
 });

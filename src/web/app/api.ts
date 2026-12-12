@@ -154,6 +154,8 @@ export interface ReviewPayload {
   state: ReviewState;
   /** The review's headline from the state model (states/words.ts): the stage's in a set, the document's own in none. */
   headline: string;
+  /** In no set: the headline and who it still waits for (states/words.ts waitingForLine); null in a set. */
+  waitingLine?: string | null;
   /** The document's own state words (states/words.ts documentListWords), for its chip. */
   stateWords: string;
   /** People may not edit it on the page (agents and MCP still publish). Older servers leave it out. */

@@ -740,10 +740,8 @@ export class ReviewPanel {
         }
         // In a set the stage says who has it (its line is the server's): no second wording here.
         if (r.stage) return card("wait", "Waiting", ...[bannerText(r), ...stageLines(r)].map(text));
-        const waiting = r.reviewers.filter((x) => !(x.verdict === "approved" && x.current)).map((x) => x.name);
-        // The state and its count are the server's (the headline); the page adds who it waits for.
-        const lead = r.headline;
-        return card("wait", "Waiting", text(waiting.length ? `${lead}. Waiting for ${waiting.join(", ")}.` : lead));
+        // The headline and who it waits for, as the server wrote them (states/words.ts waitingForLine).
+        return card("wait", "Waiting", text(r.waitingLine ?? r.headline));
       }
     }
   }

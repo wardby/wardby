@@ -10,6 +10,8 @@
  * - a state sentence: a literal that starts with one of the state model's own headlines. The headlines are read from
  *   words.ts itself (every `headline:` it writes, up to its first " · "), so a new state is guarded as soon as
  *   words.ts names it;
+ * - who has it, built from names on the page: "… Waiting for <names>.";
+ * - a lock sentence: "… and locked.", "it's locked";
  * - a state table: an object with three or more state codes as keys and words as values.
  *
  * A finding that is not state wording goes in ALLOWED with the reason.
@@ -108,6 +110,9 @@ function classify(raw: string, heads: readonly string[]): string | null {
   if (/#\s+of\s+#/.test(t)) return "count";
   if (/(^|#|\b)\s*(is|are)\s+(working|writing|starting|choosing)\b/i.test(t)) return "activity";
   if (heads.some((h) => t === h || t.startsWith(`${h} `) || t.startsWith(`${h}.`))) return "state";
+  // Who has it, built from names on the page ("… Waiting for #."), and a lock sentence ("… and locked.").
+  if (/\bwaiting (for|on) #/i.test(t)) return "holder";
+  if (/\b(and|it's|is) locked\b/i.test(t)) return "locked";
   return null;
 }
 
@@ -179,6 +184,8 @@ describe("state words come only from core/states/words.ts", () => {
     expect(probe("const a = `${name} is writing the next version`;")).toBe("activity");
     expect(probe('const a = "In review with two people";')).toBe("state");
     expect(probe('const a = "Approved.";')).toBe("state");
+    expect(probe("const a = `${lead}. Waiting for ${names}.`;")).toBe("holder");
+    expect(probe("const a = `${head} and locked.`;")).toBe("locked");
     expect(probe('const a = "Open to review";')).toBe("");
   });
 });

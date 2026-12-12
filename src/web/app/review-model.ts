@@ -1,4 +1,5 @@
 /** Review wording for the page (spec "Page"): pure, so it is unit-tested without a DOM. */
+import { lockedLine } from "../../core/states/words.js";
 import { optionFamily, optionGroup } from "../../core/documents/option-family.js";
 import type { SetKind } from "../../core/documents/choose-candidates.js";
 
@@ -250,8 +251,7 @@ export function approveAloneNote(
 }
 
 /** Shown on an approved document to anyone who can't reopen it (a guest, or a member without write access). */
-const ASK_TO_REOPEN_TAIL = "To change it, ask someone who can edit it to reopen it.";
-export const ASK_TO_REOPEN = `It's locked. ${ASK_TO_REOPEN_TAIL}`;
+export { ASK_TO_REOPEN } from "../../core/states/words.js";
 
 /**
  * The banner at the top of a locked page (approved, rejected or archived): why it can't be edited and what to do.
@@ -281,17 +281,21 @@ export function lockBannerText(i: {
   action: { kind: "reopen" | "unarchive" | "editable"; label: string; after: string } | null;
 } | null {
   if (!isLockedState(i.state)) return i.readOnly ? readOnlyBannerText(i.agentName, i.canSetReadOnly === true) : null;
-  const head = `${i.stateWords} (v${i.version})`;
   const archived = i.state === "archived";
-  if (!i.canAct) {
-    const tail = archived ? " To change it, ask its owner to unarchive it." : i.inStage ? "" : ` ${ASK_TO_REOPEN_TAIL}`;
-    return { text: `${head} and locked.${tail}`, action: null };
-  }
+  const line = lockedLine({
+    stateWords: i.stateWords,
+    version: i.version,
+    archived,
+    canAct: i.canAct,
+    inStage: i.inStage === true,
+    agentName: i.agentName,
+  });
+  if (line.after === null) return { text: line.text, action: null };
   return {
-    text: `${head}. It's locked, so it can't be edited${i.agentName ? ` or sent to ${i.agentName}` : ""}.`,
+    text: line.text,
     action: archived
-      ? { kind: "unarchive", label: "Unarchive", after: " to make changes." }
-      : { kind: "reopen", label: "Reopen for review", after: " to make changes." },
+      ? { kind: "unarchive", label: "Unarchive", after: line.after }
+      : { kind: "reopen", label: "Reopen for review", after: line.after },
   };
 }
 
