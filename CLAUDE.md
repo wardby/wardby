@@ -206,6 +206,10 @@ tables) and the actions offered ("Actions per state"). The owner agrees it.
 - **The state scenario test reads its expected words and actions from
   `docs/states.md` itself**, and fails if any row of those tables is not
   reached by a scenario. Do not keep a second copy of the tables in a test.
+- **Rules in `docs/states.md` are written as table rows, not prose.** A new
+  rule is a new row, a new column, or a small table with a one-line heading.
+  Never add a sentence or bullet that states a rule: prose and tables drift
+  apart and conflict.
 - Briefs, plans and reviews that touch states name `docs/states.md` as the
   source of truth.
 
