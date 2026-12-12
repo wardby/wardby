@@ -127,6 +127,10 @@ model Agent {
   reviewRouterId        String?
   reviewRouter          Agent?                @relation("ReviewRouter", fields: [reviewRouterId], references: [id], onDelete: SetNull)
   reviewRoutedWriters   Agent[]               @relation("ReviewRouter")
+  /// On a router: its optional ordered stage list, [{ label, shape, optional? }] (shape: single | options | bundle |
+  /// children). With a list the router picks each next stage from it; without one it decides freely.
+  stages                Json?
+  routedProjects        Project[]             @relation("ProjectRouter")
   /// On a router: the most agents one review job (one person decision) may start.
   maxStartsPerDecision  Int                   @default(20)
   routedDocuments       Document[]            @relation("DocumentRouter")
@@ -1605,6 +1609,7 @@ model Principal {
   ownedDocuments Document[]        @relation("DocumentOwner")
   webSessions    WebSession[]
   profile        PrincipalProfile?
+  ownedProjects  Project[]         @relation("ProjectOwner")
 
   hostIdentities           HostIdentity[]
   hostIdentityLinkRequests HostIdentityLinkRequest[]
@@ -2497,6 +2502,7 @@ model WorkItem {
   attributions   RunAttribution[]
   workIssueLinks WorkIssueLink[]
   documentBlock  IssueDocumentsBlock?
+  project        Project?
 
   @@unique([provider, key])
   @@index([provider, parentKey])
@@ -3106,6 +3112,12 @@ model Document {
   setId                    String?
   set                      DocumentSet?               @relation(fields: [setId], references: [id], onDelete: SetNull)
   option                   String?
+  /// An option points to its overview (the document its stage counts).
+  partOfId                 String?
+  partOf                   Document?                  @relation("DocumentPartOf", fields: [partOfId], references: [id], onDelete: SetNull)
+  parts                    Document[]                 @relation("DocumentPartOf")
+  currentOfStage           Stage?                     @relation("StageCurrentDocument")
+  chosenOfStage            Stage?                     @relation("StageChosenDocument")
   workIssueLinks           WorkIssueLink[]
   visits                   DocumentVisit[]
   eventSubscriptions       EventSubscription[]
@@ -3117,6 +3129,7 @@ model Document {
   @@index([planSetId])
   @@index([routerAgentId])
   @@index([setId])
+  @@index([partOfId])
 }
 
 /// A planner's plan for one repository and number (docs/private spec §4): its documents are Documents with planSetId.
@@ -3641,6 +3654,7 @@ model DocumentSet {
   documents      Document[]
   planSet        PlanSet?
   workIssueLinks WorkIssueLink[]
+  stage          Stage?
 
   @@unique([createdByRunId, name])
   @@unique([ownerId, ownedName])
@@ -3706,6 +3720,8 @@ model WorkIssueLink {
   /// The principal who attached or detached it (plain text, like DocumentReviewer.principalId).
   createdById    String?
   detachedAt     DateTime?
+  /// A set that joined a project whose issue differs: the project's issue applies until its owner confirms.
+  pending        Boolean      @default(false)
   createdAt      DateTime     @default(now())
 
   @@unique([workItemId, setId])
@@ -3751,4 +3767,71 @@ model IssueDocumentsBlock {
 
   @@index([nextAttemptAt])
   @@index([agentId])
+}
+
+/// One run of a loop, from its router hand-off to its end. Its state is stored (open, parked, done, ended); a stage's
+/// is computed from its documents and stored facts.
+model Project {
+  id              String    @id @default(cuid())
+  ownerId         String
+  owner           Principal @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  routerAgentId   String?
+  routerAgent     Agent?    @relation("ProjectRouter", fields: [routerAgentId], references: [id], onDelete: SetNull)
+  /// brief | document | request
+  triggerKind     String
+  /// A link to what started it (a document, a request, a brief).
+  triggerRef      String?
+  /// The project's one issue; one project per issue.
+  workItemId      String?   @unique
+  workItem        WorkItem? @relation(fields: [workItemId], references: [id], onDelete: SetNull)
+  /// open | parked | done | ended
+  state           String    @default("open")
+  parkedUntil     DateTime?
+  /// Principal ids are plain text here, like DocumentVersion.createdById.
+  parkedById      String?
+  endedById       String?
+  endedAt         DateTime?
+  endReason       String?
+  /// stopped | marked_done
+  endKind         String?
+  /// The label of the router stage it started at; earlier stages show as Not run.
+  startStage      String?
+  parentProjectId String?
+  parent          Project?  @relation("ProjectParent", fields: [parentProjectId], references: [id], onDelete: SetNull)
+  children        Project[] @relation("ProjectParent")
+  stages          Stage[]
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([ownerId])
+  @@index([routerAgentId])
+  @@index([parentProjectId])
+}
+
+/// One step of a project's loop. Stores its shape and pointers; its state is computed on read, never stored.
+model Stage {
+  id                String       @id @default(cuid())
+  projectId         String
+  project           Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  position          Int
+  label             String
+  /// single | options | bundle | children
+  shape             String       @default("single")
+  /// The stage's documents; a set belongs to at most one stage.
+  setId             String?      @unique
+  set               DocumentSet? @relation(fields: [setId], references: [id], onDelete: SetNull)
+  currentDocumentId String?      @unique
+  currentDocument   Document?    @relation("StageCurrentDocument", fields: [currentDocumentId], references: [id], onDelete: SetNull)
+  chosenDocumentId  String?      @unique
+  chosenDocument    Document?    @relation("StageChosenDocument", fields: [chosenDocumentId], references: [id], onDelete: SetNull)
+  /// null (open) | moved_on | last_done | ended
+  outcome           String?
+  /// Stored the moment the router picks the next step.
+  nextStageId       String?      @unique
+  nextStage         Stage?       @relation("StageNext", fields: [nextStageId], references: [id], onDelete: SetNull)
+  previousStage     Stage?       @relation("StageNext")
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@unique([projectId, position])
 }
