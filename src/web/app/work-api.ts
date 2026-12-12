@@ -88,9 +88,10 @@ export interface WorkQuery {
   repo: string;
 }
 
-/** One stored stage's chip on a project's strip; `label` and `chip` are null when the viewer cannot read it. */
+/** One stage's chip on a project's strip; `label` and `chip` are null when the viewer cannot read it. */
 export interface StageView {
-  stageId: string;
+  /** Null for a router stage list entry the project has not run (no stored stage). */
+  stageId: string | null;
   setId: string | null;
   label: string | null;
   chip: string | null;

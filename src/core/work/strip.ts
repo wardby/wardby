@@ -1,5 +1,6 @@
 /**
- * The project progress strip (spec sections 6 and 12), pure: one chip per stored stage, in position order, with its
+ * The project progress strip (spec sections 6 and 12), pure: one chip per stored stage (and per router stage list
+ * entry not run, from the caller), in position order, with its
  * words from the state model (states/words.ts stageWords().projects), its MCP code and marker codes, and its three
  * facts. The project-level line comes from the project's stored state. Nothing here is inferred from set links.
  */
@@ -10,7 +11,8 @@ import { stageWords, type McpCode, type McpMarker } from "../states/words.js";
 export type StageMark = "done" | "progress" | "partial" | "todo";
 
 export interface StripStage {
-  stageId: string;
+  /** Null for a router stage list entry the project has not run (no stored stage). */
+  stageId: string | null;
   /** The stage's set, when it has one. */
   setId: string | null;
   /** Null when the viewer cannot read the stage: it keeps its mark and codes, not its name or words. */
@@ -28,7 +30,8 @@ export interface StripStage {
 }
 
 export interface StripInputStage {
-  stageId: string;
+  /** Null for a router stage list entry the project has not run (no stored stage). */
+  stageId: string | null;
   setId: string | null;
   position: number;
   label: string;

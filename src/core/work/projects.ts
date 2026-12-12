@@ -15,6 +15,7 @@ import { stageView, type ProjectState, type StageFacts, type StageOutcome, type 
 import { showOnIssueAccess } from "./block-access.js";
 import { issueHref, loadWork, pageByTime, workViewer, type LoadedRow, type WorkRow, type WorkWho } from "./loader.js";
 import { buildStrip, projectLine, type Strip, type StripInputStage } from "./strip.js";
+import { notRunEntries, storedStageList } from "../projects/stage-list.js";
 
 /**
  * An issue as Projects shows it. `url`: the tracker's page for the issue, as stored (the page links it only when it
@@ -102,8 +103,9 @@ const PROJECT_SELECT = {
   endKind: true,
   endReason: true,
   parentProjectId: true,
+  startStage: true,
   updatedAt: true,
-  routerAgent: { select: { name: true } },
+  routerAgent: { select: { name: true, stages: true } },
   workItem: { select: { id: true, provider: true, key: true, title: true, url: true } },
   children: { select: { state: true } },
   stages: {
@@ -195,6 +197,50 @@ function setlessFacts(
   };
 }
 
+/**
+ * The router stage list's entries this project has not run (design 7a.4), as strip stages with no stored row:
+ * before the start stage, passed over, or after the last stored stage (stage-list.ts notRunEntries). Each sorts among
+ * the stored stages by a position just before the stored stage it precedes, or after the last. Labels are the router
+ * owner's config, shown like the project's stored stage labels; no document is read.
+ */
+function notRunInputs(p: ProjectRecord, nameOf: (id: string | null) => string): StripInputStage[] {
+  const list = storedStageList(p.routerAgent?.stages);
+  if (!list) return [];
+  const finished = p.state === "done" || p.state === "ended";
+  const entries = notRunEntries(
+    list,
+    p.stages.map((s) => s.label),
+    { finished },
+  );
+  const last = p.stages.reduce((m, s) => Math.max(m, s.position), 0);
+  const step = 1 / (list.length + 1);
+  return entries.map(({ index, entry, before }) => ({
+    stageId: null,
+    setId: null,
+    position: before === null ? last + 1 + index : p.stages[before].position - 1 + (index + 1) * step,
+    label: entry.label,
+    readable: true,
+    view: stageView({
+      shape: entry.shape,
+      started: false,
+      outcome: null,
+      nextStageLabel: null,
+      chosenDocumentId: null,
+      counted: [],
+      options: [],
+      children: [],
+      owner: { id: p.ownerId, name: nameOf(p.ownerId) },
+      router: p.routerAgent?.name ?? null,
+      markers: {
+        update: null,
+        parked: p.state === "parked" ? { until: p.parkedUntil ?? null, by: nameOf(p.parkedById) } : null,
+        issueToConfirm: false,
+      },
+    }),
+    href: null,
+  }));
+}
+
 /** Builds the rows of these projects, batched across them. */
 async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible): Promise<ProjectDetail[]> {
   const setIds = projects.flatMap((p) => p.stages.flatMap((s) => (s.setId ? [s.setId] : [])));
@@ -246,7 +292,7 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
         href: !readableSet ? null : s.setId ? `${href}#stage-${s.setId}` : `/d/${docId}`,
       };
     });
-    const strip = buildStrip({ state, stages: inputs });
+    const strip = buildStrip({ state, stages: [...inputs, ...notRunInputs(p, nameOf)] });
     const here = strip.stages.find((s) => s.here);
     const sets = p.stages.flatMap((s) => {
       const row = s.setId

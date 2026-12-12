@@ -156,6 +156,75 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     expect((await getProject(db, owner, { work: critique }))?.project?.id).toBe(p.id);
   });
 
+  it("with a stage list, entries before the start, passed over, and after the last stage show as Not run", async () => {
+    const owner = await fresh("Staged");
+    const staged = `wp-staged-${s}`;
+    await db.agent.create({
+      data: {
+        id: staged,
+        name: staged,
+        systemPrompt: "t",
+        model: "t",
+        budgetUsd: 1,
+        ownerId: owner,
+        router: true,
+        stages: [
+          { label: "Directions", shape: "options", optional: false },
+          { label: "Critique", shape: "single", optional: false },
+          { label: "Review", shape: "single", optional: false },
+          { label: "Plan", shape: "bundle", optional: false },
+          { label: "Wait for tickets", shape: "children", optional: true },
+        ],
+      },
+    });
+    try {
+      const critique = await newSet(owner, "Critique");
+      const critiqueDoc = await doc(owner, "Critique", critique);
+      await setState(critiqueDoc, "approved");
+      const plan = await newSet(owner, "Plan");
+      const planDoc = await doc(owner, "Plan", plan);
+      await setState(planDoc, "in_review");
+      const p = await db.project.create({
+        data: { ownerId: owner, routerAgentId: staged, triggerKind: "request", startStage: "Critique" },
+        select: { id: true },
+      });
+      const second = await db.stage.create({
+        data: { projectId: p.id, position: 1, label: "Plan", shape: "bundle", setId: plan },
+        select: { id: true },
+      });
+      await db.stage.create({
+        data: {
+          projectId: p.id,
+          position: 0,
+          label: "Critique",
+          shape: "single",
+          setId: critique,
+          outcome: "moved_on",
+          nextStageId: second.id,
+        },
+      });
+      const row = (await listProjects(db, owner, { done: false })).rows.find((r) => r.id === p.id);
+      expect(row?.strip.stages.map((st) => st.chip)).toEqual([
+        "○ Directions",
+        "Critique ✓ → Plan",
+        "○ Review",
+        "Plan · in review",
+      ]);
+      expect(row?.strip.stages.map((st) => st.code)).toEqual(["not_run", "moved_on", "not_run", "in_review"]);
+      expect(row?.strip.stages.map((st) => st.mark)).toEqual(["todo", "done", "todo", "progress"]);
+      expect(row?.strip.stages.map((st) => st.stageId)).toEqual([null, expect.any(String), null, second.id]);
+      expect(row?.strip.here).toBe(second.id);
+      // An entry after the last stored stage is Not run too; the optional one is not shown.
+      await db.stage.update({ where: { id: second.id }, data: { label: "Review" } });
+      const later = (await listProjects(db, owner, { done: false })).rows.find((r) => r.id === p.id);
+      expect(later?.strip.stages.map((st) => st.code)).toEqual(["not_run", "moved_on", "in_review", "not_run"]);
+      expect(later?.strip.stages.at(-1)?.chip).toBe("○ Plan");
+    } finally {
+      await db.project.deleteMany({ where: { routerAgentId: staged } });
+      await db.agent.deleteMany({ where: { id: staged } });
+    }
+  });
+
   it("a viewer who reads one stage's set sees the project; other stages keep their mark, not their name", async () => {
     const owner = await fresh("vis-owner");
     const reader = await fresh("vis-reader");
