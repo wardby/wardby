@@ -373,6 +373,46 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     }
   });
 
+  it("update_project parent: the owner sets and clears a parent; get_project counts the child projects", async () => {
+    const parent = await db.project.create({ data: { ownerId: owner.id, triggerKind: "request" } });
+    const child = await db.project.create({ data: { ownerId: owner.id, triggerKind: "request" } });
+    const theirs = await db.project.create({ data: { ownerId: stranger.id, triggerKind: "request" } });
+    const stageSet = (await db.documentSet.create({ data: { agentId: writer, ownerId: owner.id, name: "Wm par" } })).id;
+    await db.stage.create({
+      data: { projectId: parent.id, position: 0, label: "Par", shape: "bundle", setId: stageSet },
+    });
+    try {
+      const asOwner = await connect(owner);
+      const set = await asOwner("update_project", { projectId: child.id, parent: parent.id });
+      expect(set.json).toEqual({ updated: true, projectId: child.id, parentProjectId: parent.id });
+      const seen = await asOwner("get_project", { project: parent.id });
+      expect(seen.json.project.childProjects).toMatchObject({ done: 0, total: 1 });
+      expect(seen.json.titlesText).toContain("0 of 1 child project done");
+      // Refused: itself, a project below it, one not yours (as one not found), and an action with a parent.
+      expect((await asOwner("update_project", { projectId: parent.id, parent: parent.id })).text).toContain(
+        "project_parent_cycle",
+      );
+      expect((await asOwner("update_project", { projectId: parent.id, parent: child.id })).text).toContain(
+        "project_parent_cycle",
+      );
+      expect((await asOwner("update_project", { projectId: child.id, parent: theirs.id })).text).toContain(
+        "project_parent_not_found",
+      );
+      expect((await asOwner("update_project", { projectId: child.id, action: "stop", parent: null })).text).toContain(
+        "invalid_request: give exactly one of action and parent",
+      );
+      expect((await asOwner("update_project", { projectId: child.id })).text).toContain(
+        "invalid_request: give exactly one of action and parent",
+      );
+      const cleared = await asOwner("update_project", { projectId: child.id, parent: null });
+      expect(cleared.json).toEqual({ updated: true, projectId: child.id, parentProjectId: null });
+      expect((await db.project.findUniqueOrThrow({ where: { id: child.id } })).parentProjectId).toBeNull();
+    } finally {
+      await db.project.deleteMany({ where: { id: { in: [child.id, parent.id, theirs.id] } } });
+      await db.documentSet.deleteMany({ where: { id: stageSet } });
+    }
+  });
+
   it("list_documents filters by issue and rows carry set and issues", async () => {
     const asOwner = await connect(owner);
     const listed = await asOwner("list_documents", { issue: ref(1) });

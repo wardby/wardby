@@ -19,6 +19,7 @@ import { issueRef, parseIssueRef } from "../../core/work/issue-refs.js";
 import { workViewerOf, type WorkViewer } from "../../core/work/loader.js";
 import { getProject, listProjects } from "../../core/work/projects.js";
 import { resolveProjectIssue } from "../../core/projects/issue.js";
+import { setProjectParent } from "../../core/projects/parent.js";
 import { PROJECT_ACTION_KINDS, projectActionArgsProblem, updateProject } from "../../core/projects/actions.js";
 import { listWork, type WorkRow } from "../../core/work/rows.js";
 import { mapped } from "./documents.js";
@@ -154,7 +155,9 @@ const resolveArgs = z.object({
 
 const updateProjectArgs = z.object({
   projectId: id,
-  action: z.enum(PROJECT_ACTION_KINDS),
+  action: z.enum(PROJECT_ACTION_KINDS).optional(),
+  // A project id to make the parent, or null to clear it (projects/parent.ts).
+  parent: id.nullable().optional(),
   // Length is checked by projectActionArgsProblem, with fixed words; this bound only keeps the input small.
   reason: z.string().max(2000).optional(),
   until: z.string().min(1).max(64).optional(),
@@ -374,27 +377,46 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       "until is an ISO date-time in the future, at most a year away: on or after it the project comes back to your Waiting for me (pick it up or extend); it never restarts by itself. " +
       "Stop and mark_done end the current stage with the project; reopen clears the ending and keeps the history. No router or agent run starts while a project is parked, done or ended (project_not_open). " +
       "Only the project's owner: project_owner_only (403); work_not_found when you cannot see the project. project_action_invalid (409) when the action is not offered in the project's state (e.g. park on a parked project). " +
-      "Returns the project id, its state, parkedUntil, endKind and endedAt. get_project and list_projects show who parked or ended it, when, until and the reason.",
+      "Returns the project id, its state, parkedUntil, endKind and endedAt. get_project and list_projects show who parked or ended it, when, until and the reason. " +
+      "Or, instead of an action, parent: a project id you own to make this project's parent (a child project), or null to clear it. A parent is otherwise set when a project gets its issue (from the ticket's created_ticket link, else the tracker's parent issue). Refused project_parent_cycle (409) for the project itself or one below it, and project_parent_not_found (404) for a project that does not exist or is not yours. Returns the project id and parentProjectId. get_project shows a parent's childProjects count (done or ended of all).",
     inputSchema: {
       type: "object",
       properties: {
         projectId: { type: "string", description: "The project (from list_projects or get_project)." },
-        action: { type: "string", enum: [...PROJECT_ACTION_KINDS] },
+        action: { type: "string", enum: [...PROJECT_ACTION_KINDS], description: "Give this or parent." },
+        parent: {
+          type: ["string", "null"],
+          description: "Give this or action: a project id you own to make the parent, or null to clear it.",
+        },
         reason: { type: "string", description: "stop only: why, at most 500 characters." },
         until: { type: "string", description: "park (optional) and change_date (required): an ISO date-time." },
       },
-      required: ["projectId", "action"],
+      required: ["projectId"],
     },
     handler: async (args: unknown, ctx) => {
       const input = updateProjectArgs.parse(args);
-      const until = input.until !== undefined ? new Date(input.until) : undefined;
-      const problem = projectActionArgsProblem({ action: input.action, reason: input.reason, until });
       // Fixed words only: no argument value is echoed.
+      if ((input.action === undefined) === (input.parent === undefined)) {
+        throw new McpError(400, "invalid_request: give exactly one of action and parent");
+      }
+      if (input.parent !== undefined) {
+        if (input.reason !== undefined || input.until !== undefined) {
+          throw new McpError(400, "invalid_request: reason and until go with an action");
+        }
+        const parent = input.parent;
+        const out = await mapped(() =>
+          setProjectParent(ctx.db, { projectId: input.projectId, parent, who: viewerOf(ctx) }),
+        );
+        return textResult({ updated: true, projectId: out.projectId, parentProjectId: out.parentProjectId });
+      }
+      const action = input.action as NonNullable<typeof input.action>;
+      const until = input.until !== undefined ? new Date(input.until) : undefined;
+      const problem = projectActionArgsProblem({ action, reason: input.reason, until });
       if (problem) throw new McpError(400, `invalid_request: ${problem}`);
       const result = await mapped(() =>
         updateProject(ctx.db, ctx.providers.secrets, {
           projectId: input.projectId,
-          action: input.action,
+          action,
           ...(input.reason !== undefined ? { reason: input.reason } : {}),
           ...(until ? { until } : {}),
           who: viewerOf(ctx),
@@ -403,7 +425,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       // Ids, enums and times only: the reason is never echoed (get_project shows it, wrapped).
       return textResult({
         updated: true,
-        action: input.action,
+        action,
         projectId: result.projectId,
         state: result.state,
         parkedUntil: result.parkedUntil?.toISOString() ?? null,
