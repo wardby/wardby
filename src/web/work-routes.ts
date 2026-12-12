@@ -24,6 +24,7 @@ import { isProjectActionKind, projectActionArgsProblem, updateProject } from "..
 import { parseIssueRef } from "../core/work/issue-refs.js";
 import { linkTrackerProject, trackerLinkOptions } from "../core/work/tracker-links.js";
 import { resolveStanding } from "../core/teams/standing.js";
+import { withProjectPage } from "../core/projects/page.js";
 import { countOpenProjects, getProject, listProjects, type ProjectRef } from "../core/work/projects.js";
 import { listWork } from "../core/work/rows.js";
 import { recentFor } from "../core/work/visits.js";
@@ -201,7 +202,14 @@ async function project(deps: WebDeps, m: Member, q: URLSearchParams) {
   if (!ref) throw new Error("invalid_request");
   const found = await getProject(deps.db, viewerOf(m), ref);
   if (!found) throw new Error("work_not_found");
-  return found;
+  // The page's Current stage box and History (projects/page.ts): the web page only.
+  return withProjectPage(deps.db, found, m.principalId);
+}
+
+/** The first frame's project view, with the page's boxes, as `project` answers it; null when there is none. */
+async function projectForPage(deps: WebDeps, ctx: Member, viewer: WorkViewer, ref: ProjectRef) {
+  const found = await getProject(deps.db, viewer, ref);
+  return found ? withProjectPage(deps.db, found, ctx.principalId) : null;
 }
 
 async function attach(deps: WebDeps, m: Member, body: Record<string, unknown>) {
@@ -337,7 +345,7 @@ async function workPage(req: IncomingMessage, res: ServerResponse, url: URL, dep
   // The first frame's data; if building it fails, the page fetches it.
   try {
     bootstrap.initial = ref
-      ? { project: await getProject(deps.db, viewerOf(ctx), ref) }
+      ? { project: await projectForPage(deps, ctx, viewerOf(ctx), ref) }
       : await indexInitial(deps, ctx);
   } catch (err) {
     workLog.warn(

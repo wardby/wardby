@@ -174,6 +174,33 @@ export interface ProjectDetailView extends ProjectRowView {
   children: ChildView[];
   /** The documents of its sets the viewer may pin or unpin. */
   canPin?: string[];
+  /** The page's Current stage box (projects/page.ts); null when the current stage has nothing you can read. */
+  current?: CurrentStageView | null;
+  /** The newest review events on its documents you can read, then the project's start. */
+  history?: ProjectHistoryView[];
+}
+
+export interface CurrentStageView {
+  label: string;
+  documents: {
+    id: string;
+    title: string;
+    version: number;
+    by: string;
+    at: string;
+    pagePath: string;
+    reviewers: { name: string; chip: string; you: boolean }[];
+  }[];
+}
+
+export interface ProjectHistoryView {
+  at: string;
+  /** A review event's kind (review-model.ts EVENT_LABEL words it), or `project_started`. */
+  kind: string;
+  actor: string | null;
+  document: { id: string; title: string; pagePath: string } | null;
+  version: number | null;
+  note: string | null;
 }
 
 /** A document pinned on a project (projects/pins.ts PinnedDocument). */

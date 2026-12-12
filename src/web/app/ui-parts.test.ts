@@ -86,6 +86,7 @@ describe("openDialog", () => {
       what: [],
       fields: [],
       primary: { label: "Stop", run: async () => {} },
+      errorText: () => "x",
     });
     const fresh = h("button", { data: { focusKey: "project-act:stop" } }, "Stop…");
     opener.replaceWith(fresh);

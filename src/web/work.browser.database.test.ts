@@ -351,6 +351,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       "Stop…",
     ]);
     expect(await p.locator(".project-view .p-stage-card.here .here-pill").textContent()).toBe("Current");
+    // Current stage and History, as the design lays them out under the stage cards.
+    expect(await p.locator(".project-view .p-current h2").textContent()).toBe("Current stage · Owned stage");
+    expect(await p.locator(".project-view .p-current-title").allTextContents()).toEqual(["Owned doc v1"]);
+    expect(await p.locator(".project-view .p-history-list li").last().textContent()).toContain("Project started.");
     // Stop: the reason is focused first; an empty one is refused inside the dialog; Escape cancels.
     const stop = p.getByRole("button", { name: "Stop…" });
     await stop.click();

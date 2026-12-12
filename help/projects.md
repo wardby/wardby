@@ -181,7 +181,7 @@ Only a project with the same owner becomes a parent this way: another owner's pr
 - `/d/?work=<setId>`: the project the set belongs to, or the set alone when it is loose.
 - `/d/?project=<id>`: a project by its id (used for projects with no issue).
 
-The view shows the project's state, owner and router under its title, the owner's actions, a **Needs you** box when one of its stages waits on you (with **Open to review** or **Choose…**), and a card per stage with **Current** on the current one. Child projects are listed under their parent, with how many are done.
+The view shows the project's state, owner and router under its title, the owner's actions, a **Needs you** box when one of its stages waits on you (with **Open to review** or **Choose…**), and a card per stage with **Current** on the current one. Under the cards, **Current stage** shows each document of the current stage you can read, who wrote its version and when, and each reviewer's verdict (as on the Review tab); **History** shows the newest review events on the project's documents you can read (up to 20), then when the project started. **Pinned** and **Child projects** sit beside them on a wide screen. Child projects are listed under their parent, with how many are done.
 
 ## Pinned documents
 

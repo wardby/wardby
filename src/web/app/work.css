@@ -1742,3 +1742,78 @@ a.key-chip:hover {
   padding: 8px 14px;
   margin: 0;
 }
+
+/* ---- Project page columns: Current stage and History | Pinned and Child projects (work-project.ts columns) ---- */
+.p-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 24px;
+  margin: 8px 0 12px;
+}
+.project-view {
+  container: pv / inline-size;
+}
+@container pv (max-width: 760px) {
+  .p-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.p-col {
+  min-width: 0;
+}
+.p-box {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+.p-current-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  font-size: 13px;
+}
+.p-current-title {
+  font-weight: 600;
+  color: var(--tx);
+  overflow-wrap: anywhere;
+}
+.p-current-reviewers {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.p-current-reviewers li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.p-history-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.p-history-list li {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+}
+.p-history-list li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.p-history-when {
+  flex: none;
+  width: 90px;
+  color: var(--mu);
+}

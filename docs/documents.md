@@ -521,7 +521,14 @@ the project a set belongs to (or the set alone when it is loose), and
 project's state, owner and router, then the owner's actions; a **Needs you** box
 names a stage waiting on the viewer, with its lead button (**Open to review** or
 **Choose…**); each stage is a card with its state and **Current** on the current
-one. Child projects are listed under their parent. While a row's state says someone is working (being written, being
+one. Under the stage cards, **Current stage** lists each document of the
+current stage you can read (its title and version, who wrote that version and
+when) with each reviewer's verdict, worded as on the Review tab, and
+**History** lists the newest review events on the project's documents you can
+read (up to 20, newest first, each with who, what, the document and version,
+and the note), then when the project started. Beside them, on a wide screen,
+sit **Pinned** and **Child projects**. Child projects are listed under their
+parent. While a row's state says someone is working (being written, being
 revised, or approved with the router choosing) and a run on its set is pending
 or running, the row shows the agent's name and minutes (`<agent> working ·
 <n> min`) or `starting`, and nothing of the run itself. A finished row never
