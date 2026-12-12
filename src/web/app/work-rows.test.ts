@@ -221,11 +221,12 @@ describe("row actions: Choose…", () => {
     expect(link?.getAttribute("href")).toBe("/d/a?step=choose");
   });
 
-  it("is not offered when the viewer may not choose, or the row is not choosing", () => {
+  it("is not offered when the viewer may not choose; the server's canChoose decides", () => {
     const none = mount(row({ state: choosing as WorkRowView["state"], documents: [docView("a")] }));
     expect(none.host.querySelector('[data-focus-key="row:s1:choose"]')).toBeNull();
-    const review = mount(row({ documents: [docView("a", { canChoose: true })] }));
-    expect(review.host.querySelector('[data-focus-key="row:s1:choose"]')).toBeNull();
+    // A loose option set with an open choice reads in review; the server sets canChoose only where a choice is open.
+    const loose = mount(row({ documents: [docView("a", { canChoose: true })] }));
+    expect(loose.host.querySelector('[data-focus-key="row:s1:choose"]')).not.toBeNull();
   });
 });
 

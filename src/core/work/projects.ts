@@ -9,9 +9,8 @@
  * Nothing here logs.
  */
 import type { PrismaClient } from "#prisma";
-import { actsForOwner } from "../grants.js";
 import { principalNames } from "../documents/comments.js";
-import { loadSetStages } from "../states/load.js";
+import { loadSetStages, readableFacts } from "../states/load.js";
 import { stageView, type ProjectState, type StageFacts, type StageOutcome, type StageShape } from "../states/model.js";
 import { showOnIssueAccess } from "./block-access.js";
 import { issueHref, loadWork, pageByTime, workViewer, type LoadedRow, type WorkRow, type WorkWho } from "./loader.js";
@@ -199,7 +198,6 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
   const nameOf = (id: string | null) => (id ? (names.get(id) ?? "someone") : "someone");
 
   const details: ProjectDetail[] = projects.map((p) => {
-    const owns = actsForOwner(v.actsFor, p.ownerId);
     const state = p.state as ProjectState;
     const issue: ProjectIssue | null = p.workItem
       ? {
@@ -212,14 +210,19 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
       : null;
     const href = issue ? issueHref(issue) : projectHref(p.id);
     const inputs: StripInputStage[] = p.stages.map((s) => {
-      const facts = (s.setId ? loaded.get(s.setId)?.facts : undefined) ?? setlessFacts(p, s, nameOf);
-      const readableSet = s.setId ? v.rowBySet.has(s.setId) : false;
+      const row = s.setId ? v.rowBySet.get(s.setId) : undefined;
+      const readableSet = row !== undefined;
+      const stored = s.setId ? loaded.get(s.setId)?.facts : undefined;
+      // Only the documents the viewer can read feed a readable stage; an unreadable one shows no names (strip.ts).
+      const ids = new Set(row?.row.documents.map((d) => d.id) ?? []);
+      const facts =
+        (stored && readableSet ? readableFacts(stored, (id) => ids.has(id)) : stored) ?? setlessFacts(p, s, nameOf);
       return {
         stageId: s.id,
         setId: s.setId,
         position: s.position,
         label: s.label,
-        readable: owns || readableSet,
+        readable: readableSet,
         view: stageView(facts),
         href: readableSet ? `${href}#stage-${s.setId}` : null,
       };

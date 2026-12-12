@@ -7,7 +7,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import { World, type Person, type Stage } from "../states/world.test-support.js";
 import { createDocument } from "./service.js";
-import { forceApprove, getReviewView, reopenDocument, reviewDocument, submitForReview } from "./review.js";
+import {
+  forceApprove,
+  getReviewView,
+  rejectDocument,
+  reopenDocument,
+  reviewDocument,
+  submitForReview,
+} from "./review.js";
 
 const cipher = { keyId: () => "test", encrypt: async (s: string) => s, decrypt: async (s: string) => s };
 
@@ -140,6 +147,35 @@ describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { tim
         versionNumber: 1,
       }),
     ).rejects.toThrow("document_review_state_invalid");
+    // Nor is anything rejected or chosen in a stage the work has left.
+    expect((await view(s, world.owner)).can.reject).toBe(false);
+    await expect(
+      rejectDocument(db, cipher, { documentId: s.documentId, viewer: as(world.owner), note: "No." }),
+    ).rejects.toThrow("document_review_state_invalid");
+  });
+
+  it("a set's document the viewer cannot open adds no name or count to their stage", async () => {
+    const s = await world.startStage("Two docs");
+    await world.submit(s, [world.lee]);
+    const run = await db.run.create({ data: { agentId: world.writer, status: "running", trigger: "manual" } });
+    const other = await createDocument(db, cipher, {
+      ownerId: world.owner.id,
+      title: "Private one",
+      markdown: "# Private\n",
+      agentId: world.writer,
+      runId: run.id,
+      setId: s.setId,
+    });
+    await submitForReview(db, cipher, {
+      documentId: other.id,
+      viewer: { kind: "agent", agentId: world.writer, runId: run.id },
+      reviewers: [world.priya.id],
+    });
+    const lee = await view(s, world.lee);
+    expect(lee.stage?.facts.holder).toEqual(["Lee"]);
+    expect(JSON.stringify(lee.stage)).not.toContain("Priya");
+    // The owner reads both.
+    expect((await view(s, world.owner)).stage?.facts.holder).toEqual(["Lee", "Priya"]);
   });
 
   it("a loose set ends at Approved, and its owner may reopen it; a document in no set has no stage part", async () => {

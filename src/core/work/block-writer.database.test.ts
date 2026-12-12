@@ -257,6 +257,8 @@ describe.skipIf(!process.env.DATABASE_URL)("issue documents block writer (databa
     expect(text).toContain("Stories");
     expect(text).toContain(`${ORIGIN}/d/?issue=jira:${it1.key}`);
     expect(text).toContain('"Hi"');
+    // The tracker gets the state alone: no agent or person names from the Work line.
+    expect(text).not.toContain(agentId);
     const after = await block(it1.id);
     expect(after).toMatchObject({ pendingSince: null, nextAttemptAt: null, attempts: 0, lastError: null });
     expect(after?.lastHash).toMatch(/^[0-9a-f]{64}$/);

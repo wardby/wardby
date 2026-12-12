@@ -63,7 +63,6 @@ export async function loadSetStages(db: PrismaClient, setIds: string[]): Promise
               parkedById: true,
               endedById: true,
               endKind: true,
-              endReason: true,
               routerAgent: { select: { name: true } },
               children: { select: { state: true } },
             },
@@ -152,7 +151,9 @@ export async function loadSetStages(db: PrismaClient, setIds: string[]): Promise
           ? {
               by: nameOf(project.endedById),
               kind: project.endKind === "marked_done" ? "marked_done" : "stopped",
-              reason: project.endReason,
+              // The free-text reason is not shown until the action that stores it passes it through the shared
+              // redactor (Secrets never leave their boundary); until then the words name who ended it, and how.
+              reason: null,
             }
           : null,
     };
@@ -268,7 +269,13 @@ async function writerRuns(
     }),
     db.document.findMany({
       where: { id: { in: docIds } },
-      select: { id: true, setId: true, agentId: true, updatedAt: true },
+      select: {
+        id: true,
+        setId: true,
+        agentId: true,
+        updatedAt: true,
+        currentVersion: { select: { createdAt: true } },
+      },
     }),
     db.reviewJob.findMany({
       where: { setId: { in: setIds }, routerRunId: { not: null } },
@@ -291,12 +298,27 @@ async function writerRuns(
     }),
     routerRuns.length
       ? db.run.findMany({
-          where: { parentRunId: { in: routerRuns }, status: { in: [...LIVE_STATUSES] }, agent: LIVE_AGENT },
+          where: { parentRunId: { in: routerRuns }, agent: LIVE_AGENT },
           select: runSelect,
         })
       : [],
   ]);
   const runById = new Map(wrote.map((r) => [r.id, r]));
+  // A run that wrote a document of its own (the next stage's, say) is that document's writer, never a revision here.
+  const wroteOther = new Map<string, Set<string>>();
+  if (revising.length) {
+    for (const w of await db.documentVersion.findMany({
+      where: { runId: { in: revising.map((r) => r.id) } },
+      select: { documentId: true, runId: true },
+      distinct: ["documentId", "runId"],
+    })) {
+      const ids = wroteOther.get(w.runId as string) ?? new Set<string>();
+      ids.add(w.documentId);
+      wroteOther.set(w.runId as string, ids);
+    }
+  }
+  const versionsOf = new Map<string, string[]>();
+  for (const v of versions) versionsOf.set(v.documentId, [...(versionsOf.get(v.documentId) ?? []), v.runId as string]);
   const routerRunsOfSet = new Map<string, Set<string>>();
   for (const j of jobs) {
     if (!j.setId) continue;
@@ -305,12 +327,16 @@ async function writerRuns(
     routerRunsOfSet.set(j.setId, set);
   }
   for (const d of docs) {
-    const candidates: RunRow[] = versions
-      .filter((v) => v.documentId === d.id)
-      .flatMap((v) => (runById.has(v.runId as string) ? [runById.get(v.runId as string) as RunRow] : []));
+    const candidates: RunRow[] = (versionsOf.get(d.id) ?? []).flatMap((id) =>
+      runById.has(id) ? [runById.get(id) as RunRow] : [],
+    );
     const ofSet = d.setId ? routerRunsOfSet.get(d.setId) : undefined;
     for (const r of revising) {
-      if (ofSet?.has(r.parentRunId as string) && r.agentId === d.agentId && r.startedAt > d.updatedAt) {
+      // Started after the current version was written (not after any edit of the document's settings): a revision,
+      // live or failed, of this document by its own agent under one of its set's router runs.
+      const since = d.currentVersion?.createdAt ?? d.updatedAt;
+      const other = [...(wroteOther.get(r.id) ?? [])].some((id) => id !== d.id);
+      if (ofSet?.has(r.parentRunId as string) && r.agentId === d.agentId && r.startedAt > since && !other) {
         candidates.push(r);
       }
     }
@@ -318,4 +344,16 @@ async function writerRuns(
     if (pick) out.set(d.id, { agent: pick.agent.name, status: asStatus(pick.status) });
   }
   return out;
+}
+
+/**
+ * The stage facts as one viewer may know them: only the documents they can read are counted or offered, so no name,
+ * verdict or count comes from a document they cannot open. The stage's stored facts (outcome, choice, markers) stay.
+ */
+export function readableFacts(facts: StageFacts, readable: (documentId: string) => boolean): StageFacts {
+  return {
+    ...facts,
+    counted: facts.counted.filter((d) => readable(d.id)),
+    options: facts.options.filter((d) => readable(d.id)),
+  };
 }

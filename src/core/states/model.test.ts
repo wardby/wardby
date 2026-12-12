@@ -106,6 +106,31 @@ describe("stageView: a late change of mind", () => {
   });
 });
 
+describe("review fixes", () => {
+  it("a stage with nothing counted keeps its stored outcome", () => {
+    expect(stageView(stage({ counted: [], outcome: "moved_on", nextStageLabel: "C" })).state).toBe("moved_on");
+  });
+
+  it("the final approver may approve without waiting after their own verdict, and with changes asked", () => {
+    const d = doc({ reviewState: "changes_requested", run: null });
+    const v = stageView(stage({ counted: [d] }));
+    const fa = { isOwner: false, reviewer: { verdict: "approved" as const, finalApprover: true } };
+    expect(actionsFor(v, fa)).toEqual(["change_my_verdict", "approve_without_waiting"]);
+  });
+
+  it("two reviewers with one name both hold the work", () => {
+    const d = doc({
+      reviewState: "in_review",
+      run: null,
+      reviewers: [
+        { id: "a1", name: "Alex", verdict: null },
+        { id: "a2", name: "Alex", verdict: null },
+      ],
+    });
+    expect(stageView(stage({ counted: [d] })).facts).toMatchObject({ holder: ["Alex"], holderIds: ["a1", "a2"] });
+  });
+});
+
 describe("stageView: the three facts", () => {
   it("the writer has it while writing", () => {
     expect(stageView(stage()).facts).toEqual({ done: false, holder: ["writer"], holderIds: ["writer"], working: true });

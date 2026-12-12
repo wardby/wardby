@@ -285,7 +285,8 @@ async function buildModel(db: PrismaClient, ownerId: string, item: WorkItemRef, 
         .filter((r) => !r.state.archived)
         .map((r) => ({
           title: r.title,
-          summary: r.state.line,
+          // The tracker is outside the instance: the state alone, never the Work line's people or agent names.
+          summary: r.state.code.replaceAll("_", " "),
           url: r.kind === "set" ? `${indexUrl}#stage-${r.id}` : `${origin}/d/${r.id}`,
         })),
     ],

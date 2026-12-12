@@ -12,7 +12,7 @@ import { optionGroup } from "../documents/option-family.js";
 import { rejectablePlacement } from "../documents/review.js";
 import { isReviewState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
-import { loadDocumentStages, loadSetStages, type LoadedStage } from "../states/load.js";
+import { loadDocumentStages, loadSetStages, readableFacts, type LoadedStage } from "../states/load.js";
 import { actionsFor, stageView } from "../states/model.js";
 import { stageWords } from "../states/words.js";
 import type { DocState, RowState } from "./state.js";
@@ -464,7 +464,10 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     const loaded = setId ? setStages.get(setId) : docStages.get(first.id);
     if (!loaded) continue;
     const archived = members.every((d) => d.state === "archived");
-    const { state, canChooseOption } = rowState(loaded, viewer, archived);
+    // Only the documents the viewer can read feed the row (no name or count from one they cannot open).
+    const readableIds = new Set(members.map((d) => d.id));
+    const seen = { ...loaded, facts: readableFacts(loaded.facts, (id) => readableIds.has(id)) };
+    const { state, canChooseOption } = rowState(seen, viewer, archived);
     const looseChoice = loaded.facts.loose ? openLooseChoice(members) : new Set<string>();
     const issue = setId ? (setIssue.get(setId) ?? null) : (docIssues.get(first.id)?.[0] ?? null);
 
@@ -606,20 +609,28 @@ export function pageByTime<T>(
 }
 
 /**
- * The options of a loose set (no project, so no options stage yet) still in an open choice, as `main` offered them:
- * an option group with two or more live alternatives and none approved. An options stage in a project offers its
- * choice through the state model instead.
+ * The options of a loose set (no project, so no options stage yet) still in an open choice, as `main` offered them.
+ * Per option group: with none approved, every live alternative not rejected; with one approved and another back in
+ * review or changes, the approved one and those reopened. A choice is open with two or more candidates. An options
+ * stage in a project offers its choice through the state model instead.
  */
 function openLooseChoice(members: LoadedDoc[]): Set<string> {
   const groups = new Map<string, LoadedDoc[]>();
   for (const d of members) {
-    if (d.option === null || d.state === "archived" || d.state === "rejected") continue;
+    if (d.option === null || d.state === "archived") continue;
     const g = optionGroup(d.option);
     groups.set(g, [...(groups.get(g) ?? []), d]);
   }
   const out = new Set<string>();
   for (const group of groups.values()) {
-    if (group.length >= 2 && !group.some((d) => d.state === "approved")) for (const d of group) out.add(d.id);
+    const winner = group.find((d) => d.state === "approved");
+    const reopened = group.filter((d) => d.state === "in_review" || d.state === "changes_requested");
+    const candidates = winner
+      ? reopened.length > 0
+        ? [winner, ...reopened]
+        : []
+      : group.filter((d) => d.state !== "rejected");
+    if (candidates.length >= 2) for (const d of candidates) out.add(d.id);
   }
   return out;
 }

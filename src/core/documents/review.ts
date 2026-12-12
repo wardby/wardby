@@ -53,6 +53,7 @@ import {
 } from "./review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
 import {
+  rejectOffered,
   reopenOffered,
   reviewOffered,
   reviewStage,
@@ -712,6 +713,7 @@ export async function rejectDocument(
   await inReviewTx(
     db,
     async (tx) => {
+      await requireOffered(tx, input.documentId, viewer, rejectOffered);
       eventIds.push(await applyReject(tx, { documentId: input.documentId, viewer, note }));
     },
     eventIds,
@@ -781,6 +783,8 @@ export async function chooseOption(
       const { doc: chosen } = await readReview(tx, input.documentId);
       const set = memberOf(chosen);
       if (!rejectablePlacement(chosen) || set === null) throw new Error("document_reject_not_plan_document");
+      // A choice in a stage the work has left is refused, as its approve and rejects would be one by one.
+      await requireOffered(tx, chosen.id, viewer, rejectOffered);
       if (chosen.reviewState !== "approved") {
         const approved = await applyVerdict(tx, {
           documentId: chosen.id,
@@ -1318,8 +1322,8 @@ export async function getReviewView(
         REOPENABLE.has(state) &&
         atLeast("document", access, "write") &&
         offers((s) => reopenOffered(s, state)),
-      reject: canReject,
-      choose: canReject && (state === "approved" || canReview),
+      reject: canReject && offers(rejectOffered),
+      choose: canReject && offers(rejectOffered) && (state === "approved" || canReview),
       archive: owner && state !== "archived",
       unarchive: owner && state === "archived",
       setReadOnly: principalId !== null && atLeast("document", access, "write"),

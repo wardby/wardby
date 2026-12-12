@@ -13,7 +13,7 @@
  */
 import type { Prisma, PrismaClient } from "#prisma";
 import { documentAccess, type Viewer } from "./access.js";
-import { loadSetStages } from "../states/load.js";
+import { loadSetStages, readableFacts } from "../states/load.js";
 import {
   actionsFor,
   documentState,
@@ -50,6 +50,10 @@ export interface ReviewStageView {
 
 export interface ReviewStage {
   view: ReviewStageView;
+  /** The whole stage's state, even when the page shows the document's own (an option, a not-chosen one). */
+  stageState: StageState;
+  /** A loose set (no project): `main`'s writer rules still apply to Reopen there. */
+  loose: boolean;
   /** The viewer's verdict on the current version, when they are one of its reviewers. */
   mine: Verdict | null;
 }
@@ -74,9 +78,16 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
   if (!loaded) return null;
   const owner = (await documentAccess(db, documentId, viewer)) === "owner";
   const guest = viewer.kind === "guest";
+  // Only the set's documents this viewer can open feed the stage: no name, verdict or count from one they cannot.
+  const others = [...loaded.facts.counted, ...loaded.facts.options].map((d) => d.id).filter((id) => id !== documentId);
+  const readable = new Set([documentId]);
+  for (const id of new Set(others)) if ((await documentAccess(db, id, viewer)) !== "none") readable.add(id);
+  const visible = readableFacts(loaded.facts, (id) => readable.has(id));
   // A share-link guest is outside the instance: no agent names (as review.ts routingView and the lock banner).
-  const facts = guest ? withoutAgentNames(loaded.facts) : loaded.facts;
+  const facts = guest ? withoutAgentNames(visible) : visible;
 
+  const full = stageView(facts);
+  const loose = facts.loose === true;
   const counted = facts.counted.find((d) => d.id === documentId);
   if (!counted) {
     const own = facts.options.find((d) => d.id === documentId) ?? {
@@ -101,6 +112,8 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
         facts: { done: state === "not_chosen", holder: [], holderIds: [], working: false },
         actions,
       },
+      stageState: full.state,
+      loose,
       mine: null,
     };
   }
@@ -109,7 +122,6 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
   const reviewerId = principalId ?? (viewer.kind === "guest" ? viewer.guestId : null);
   const listed = reviewerId !== null ? counted.reviewers.find((r) => r.id === reviewerId) : undefined;
   const finalApprover = principalId !== null && principalId === doc.finalApproverId;
-  const full = stageView(facts);
   // A bundle's reviewer reviews one document of it: their actions follow that document, inside the stage's outcome
   // and markers, so a draft elsewhere in the bundle never takes this document's review away.
   const mineView =
@@ -134,6 +146,8 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
       facts: full.facts,
       actions: [...new Set(actions)],
     },
+    stageState: full.state,
+    loose,
     mine: listed?.verdict ?? null,
   };
 }
@@ -151,11 +165,19 @@ export const reviewOffered = (stage: ReviewStage): boolean =>
 
 /**
  * Whether Reopen is offered: the stage's Reopen, or, for a document `main` stored as rejected, Choose this instead
- * (Reopen is the endpoint that brings it back into its set).
+ * (Reopen is the endpoint that brings it back into its set). In a loose set `main`'s rule stands: any writer may
+ * reopen an approved or rejected document there, one by one, whatever its siblings are doing.
  */
 export const reopenOffered = (stage: ReviewStage, reviewState: string): boolean =>
+  stage.loose ||
   stage.view.actions.includes("reopen") ||
   (reviewState === "rejected" && stage.view.actions.includes("choose_this_instead"));
+
+/** A stage the work has left (ended, moved on, last stage done): nothing in it is rejected or chosen any more. */
+const CLOSED = new Set<StageState>(["ended", "moved_on", "last_stage_done"]);
+
+/** Whether Reject (and so a choice, which rejects the other options) is still open in the document's stage. */
+export const rejectOffered = (stage: ReviewStage): boolean => !CLOSED.has(stage.stageState);
 
 /** A document read on its own (spec section 12's Not chosen and Archived rows; the others by their state name). */
 function documentWords(state: DocumentState, chosen: string | null): { headline: string; line: string | null } {

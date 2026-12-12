@@ -173,6 +173,9 @@ function combine(s: StageFacts, counted: { d: DocumentFacts; state: DocumentStat
   if (s.shape === "children") {
     worst = s.children.every((c) => c === "done" || c === "ended") ? "approved" : "waiting_on_children";
   } else if (counted.length === 0) {
+    // Nothing counted (its current document archived, say): a stored moved-on or last-done outcome still stands.
+    if (s.outcome === "moved_on") return "moved_on";
+    if (s.outcome === "last_done") return "last_stage_done";
     worst = "being_written";
   } else {
     worst = (WORST_FIRST.find((w) => counted.some((c) => c.state === w)) ?? "being_written") as StageState;
@@ -191,13 +194,13 @@ function owing(counted: { d: DocumentFacts; state: DocumentState }[], state: Doc
     if (c.state !== state) continue;
     for (const r of c.d.reviewers) if (r.verdict === null && !seen.has(r.id)) seen.set(r.id, r.name);
   }
-  // Names stay unique as before; ids follow the names' order.
+  // Every id counts (two reviewers may share a name); names are listed once each.
   const holder: string[] = [];
   const holderIds: string[] = [];
   for (const [id, name] of seen) {
+    holderIds.push(id);
     if (holder.includes(name)) continue;
     holder.push(name);
-    holderIds.push(id);
   }
   return { holder, holderIds };
 }
@@ -285,11 +288,11 @@ const OWNER_ACTIONS: Record<StageState, Action[]> = {
 function reviewerActions(state: StageState, r: NonNullable<Viewer["reviewer"]>): Action[] {
   switch (state) {
     case "in_review":
-    case "changes_asked":
-      if (r.verdict !== null) return ["change_my_verdict"];
-      return state === "in_review" && r.finalApprover
-        ? ["approve", "request_changes", "approve_without_waiting"]
-        : ["approve", "request_changes"];
+    case "changes_asked": {
+      // The final approver may approve without waiting while others still owe, whatever their own verdict.
+      const own: Action[] = r.verdict !== null ? ["change_my_verdict"] : ["approve", "request_changes"];
+      return r.finalApprover ? [...own, "approve_without_waiting"] : own;
+    }
     case "approved":
     case "moved_on":
       return r.verdict !== null ? ["change_my_verdict"] : [];
