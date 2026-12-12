@@ -603,6 +603,29 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       expectWrapped(projects.json.titlesText);
       expect((await asOwner("list_projects", { done: true })).json.rows.some((r: any) => r.id === p.id)).toBe(false);
 
+      // pin_document: the owner pins the stage's document; list_projects and get_project carry it, its title in
+      // titlesText; a reader may not pin; unpin clears it.
+      expect(
+        await asOwner("pin_document", { projectId: stored.id, documentId: projDoc, note: "The pick" }),
+      ).toMatchObject({
+        json: { projectId: stored.id, documentId: projDoc, pinned: true },
+      });
+      const withPin = await asOwner("list_projects", {});
+      const pinnedRow = withPin.json.rows.find((r: any) => r.id === stored.id);
+      expect(pinnedRow.pinned).toEqual([
+        expect.objectContaining({ documentId: projDoc, kind: "document", pagePath: `/d/${projDoc}` }),
+      ]);
+      expect(pinnedRow.pinned[0]).not.toHaveProperty("title");
+      expect(withPin.json.titlesText).toContain('"Wm stage doc"');
+      expect(withPin.json.titlesText).toContain('"The pick"');
+      const pinView = await asOwner("get_project", { project: stored.id });
+      expect(pinView.json.project.canPin).toEqual([projDoc]);
+      const readerPin = await (await connect(reader))("pin_document", { projectId: stored.id, documentId: projDoc });
+      expect(readerPin.isError).toBe(true);
+      expect(readerPin.text).toContain("document_access_denied");
+      await asOwner("pin_document", { projectId: stored.id, documentId: projDoc, pinned: false });
+      expect((await asOwner("get_project", { project: stored.id })).json.project.pinned).toEqual([]);
+
       const got = await asOwner("get_project", { issue: ref(1) });
       expect(got.isError).toBe(false);
       expect(got.json.project.sets.map((r: any) => r.id)).toEqual([projSet]);

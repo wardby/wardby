@@ -50,6 +50,8 @@ tags:
     waiting_on_children,
     project_parent_cycle,
     project_parent_not_found,
+    pinned documents,
+    pin_document,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -181,6 +183,10 @@ Only a project with the same owner becomes a parent this way: another owner's pr
 
 The view shows the project's state, owner and router under its title, the owner's actions, a **Needs you** box when one of its stages waits on you (with **Open to review** or **Choose…**), and a card per stage with **Current** on the current one. Child projects are listed under their parent, with how many are done.
 
+## Pinned documents
+
+Up to ten of a project's documents can be pinned to the top of its page and its card. See [Pinned documents](pinned-documents.md).
+
 ## Archive in a project
 
 A stage keeps the documents it needs: its current document, its chosen option, and any option while choosing cannot be archived ([`document_archive_blocked`](errors/document-archive-blocked.md)). Everything else in the project can be. See [Archive](document-review.md#archive).
@@ -194,6 +200,8 @@ A stage keeps the documents it needs: its current document, its chosen option, a
 `resolve_project_issue` (`documents:write`) settles an issue to confirm, as above.
 
 `update_project` (`documents:write`) takes `projectId`, `action` (`stop`, `mark_done`, `park`, `change_date`, `unpark`, `reopen`), `reason` (stop only) and `until` (an ISO date-time: optional for `park`, needed for `change_date`; in the future, at most a year away). Arguments that do not fit the action are `invalid_request`. It returns `projectId`, `state`, `parkedUntil`, `endKind` (`stopped` or `marked_done`) and `endedAt`. Instead of `action` it takes `parent` (a project id, or `null` to clear it) and returns `projectId` and `parentProjectId`; giving both or neither is `invalid_request`. In `list_projects` and `get_project` a project carries `parked` (`until`, and who parked it), `ended` (`kind`, who, `at`, and the reason) and `childProjects` (`done` and `total`, or null with no children); names, the reason and the count's words arrive in `titlesText`. A children stage has code `waiting_on_children` while the project's `state` stays `open`.
+
+Each project in `list_projects` and `get_project` also carries `pinned` (its pinned documents you can read, in pin order: `documentId`, `kind`, `words`, `pagePath`; the title, who pinned it and the note arrive in `titlesText`), and `get_project` carries `canPin` (the ids of its documents you may pin). `pin_document` pins or unpins one; see [Pinned documents](pinned-documents.md).
 
 ## Related
 

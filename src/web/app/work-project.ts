@@ -10,11 +10,13 @@
  * Loads carry a generation (a response for an older load is dropped), and redraws keep focus (work-rows.ts).
  */
 import { append, clear, h } from "./dom.js";
+import { icon } from "./icons.js";
 import { stateChip } from "./ui-parts.js";
 import {
   ApiError,
   workErrorMessage,
   type BlockView,
+  type PinnedView,
   type ProjectDetailView,
   type ProjectPageView,
   type ProjectRef,
@@ -164,6 +166,21 @@ export class WorkProject {
     const issue = v.issue;
     const name = p?.name ?? issue?.title ?? issue?.key ?? v.loose[0]?.title ?? "Work";
     this.onName(issue ? `${issue.key} ${name}` : name, name);
+    const pinnedIds = new Set((p?.pinned ?? []).map((x) => x.documentId));
+    const canPin = new Set(p?.canPin ?? []);
+    const togglePin = (documentId: string, pin: boolean) => {
+      if (!p) return;
+      this.api.pin(p.id, documentId, pin).then(
+        () => {
+          this.actionError = null;
+          this.nav.refresh();
+        },
+        (err: unknown) => {
+          this.actionError = workErrorMessage(err);
+          this.draw();
+        },
+      );
+    };
     const ctx = {
       api: this.api,
       nav: this.nav,
@@ -171,6 +188,7 @@ export class WorkProject {
       confirming: this.confirming,
       status: this.rowStatus,
       anchors: true,
+      ...(p ? { pin: { pinned: pinnedIds, canPin, toggle: togglePin } } : {}),
     };
     append(
       this.el,
@@ -218,6 +236,7 @@ export class WorkProject {
           this.stageCards(p),
           holder ? h("p", { class: "muted p-waiting" }, `With ${holder}`) : null,
         ),
+        p.pinned && p.pinned.length ? this.pinnedSection(p.pinned, canPin, togglePin) : null,
         h("h2", {}, "Work"),
         p.sets.length ? renderRows(p.sets, ctx) : h("p", { class: "muted empty" }, "No work you can open here yet."),
       );
@@ -257,6 +276,59 @@ export class WorkProject {
       append(this.el, h("p", { class: "muted p-none" }, "Not in a project: no router has taken this work yet."));
     }
     if (v.loose.length > 0) append(this.el, h("h2", {}, p ? "Also on this issue" : "Work"), renderRows(v.loose, ctx));
+  }
+
+  /** Pinned: the project's pinned documents in pin order, each with its state, who pinned it and why, and Unpin. */
+  private pinnedSection(
+    pins: readonly PinnedView[],
+    canPin: ReadonlySet<string>,
+    toggle: (documentId: string, pin: boolean) => void,
+  ): HTMLElement {
+    return h(
+      "section",
+      { class: "p-pinned", aria: { labelledby: "p-pinned-h" } },
+      h("h2", { attrs: { id: "p-pinned-h" } }, "Pinned"),
+      h(
+        "ul",
+        { class: "p-pins" },
+        ...pins.map((pin) =>
+          h(
+            "li",
+            { class: "p-pin" },
+            h(
+              "div",
+              { class: "p-pin-head" },
+              icon(pin.kind === "design" ? "design" : "page"),
+              h(
+                "a",
+                {
+                  class: "p-pin-title",
+                  attrs: { href: pin.pagePath },
+                  data: { focusKey: `pin:${pin.documentId}` },
+                },
+                pin.title,
+              ),
+              h("span", { class: "p-pin-state muted" }, pin.words),
+              canPin.has(pin.documentId)
+                ? h(
+                    "button",
+                    {
+                      type: "button",
+                      class: "w-pin with-icon on",
+                      aria: { pressed: "true", label: `Unpin ${pin.title}` },
+                      data: { focusKey: `pin:${pin.documentId}:unpin` },
+                      onClick: () => toggle(pin.documentId, false),
+                    },
+                    icon("pin"),
+                    "Unpin",
+                  )
+                : null,
+            ),
+            h("p", { class: "p-pin-meta muted" }, `Pinned by ${pin.pinnedBy}`, pin.note ? ` · ${pin.note}` : null),
+          ),
+        ),
+      ),
+    );
   }
 
   /** "Needs you": the first of the project's sets that waits on the viewer, its sentence, and one filled lead. */

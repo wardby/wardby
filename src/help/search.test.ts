@@ -793,3 +793,16 @@ describe("Google Gemini models help", () => {
     }
   });
 });
+
+describe("pinned documents help", () => {
+  it("is found for the obvious queries, and each error code finds its article", async () => {
+    const { buildHelpCatalog } = await import("./catalog.js");
+    const { fileURLToPath } = await import("node:url");
+    const catalog = await buildHelpCatalog(fileURLToPath(new URL("../../help/", import.meta.url)));
+    for (const query of ["pinned documents", "pin_document", "doc_pin", "pin a document on a project"]) {
+      expect(searchHelp(catalog, query)[0]?.page.id, query).toBe("pinned-documents");
+    }
+    expect(searchHelp(catalog, "project_pin_limit")[0]?.page.id).toBe("errors/project-pin-limit");
+    expect(searchHelp(catalog, "project_pin_not_linked")[0]?.page.id).toBe("errors/project-pin-not-linked");
+  }, 60_000);
+});

@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import type { ProjectRowView, WorkApi } from "./work-api.js";
-import { inFilter, nestProjects, projectActions, renderProjectTable } from "./work-projects.js";
+import {
+  inFilter,
+  nestProjects,
+  pinnedLine,
+  projectActions,
+  renderProjectCards,
+  renderProjectTable,
+} from "./work-projects.js";
 
 const row = (id: string, extra: Partial<ProjectRowView> = {}): ProjectRowView => ({
   id,
@@ -73,5 +80,34 @@ describe("the Projects list", () => {
     expect([...rows[0].querySelectorAll(".w-menu-item")].map((b) => b.textContent)).toEqual(["Mark project done…"]);
     expect(rows[1].querySelectorAll(".card-actions button")).toHaveLength(0);
     expect(rows[0].querySelector(".p-meta")?.textContent).toBe("Owner · a-router");
+  });
+});
+
+describe("pinned documents on a project's card and row", () => {
+  const pin = (n: number) => ({
+    documentId: `d${n}`,
+    title: `Doc ${n}`,
+    kind: "document" as const,
+    words: "Approved",
+    pinnedBy: "Dana",
+    note: null,
+    pagePath: `/d/d${n}`,
+  });
+  it("names the first three as links, then how many more; none: nothing", () => {
+    expect(pinnedLine(row("a"))).toBeNull();
+    const line = pinnedLine(row("b", { pinned: [1, 2, 3, 4, 5].map(pin) }))!;
+    expect([...line.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Doc 1", "/d/d1"],
+      ["Doc 2", "/d/d2"],
+      ["Doc 3", "/d/d3"],
+    ]);
+    expect(line.textContent).toContain("+2 more");
+    expect(line.getAttribute("aria-label")).toBe("Pinned");
+  });
+  it("shows on the Projects cards and in the table", () => {
+    const ctx = { api: {} as WorkApi, nav, done: () => undefined, onError: () => undefined };
+    const rows = [row("c", { pinned: [pin(1)] })];
+    expect(renderProjectCards(rows, ctx).querySelector(".p-pinned-line a")?.textContent).toBe("Doc 1");
+    expect(renderProjectTable(rows, ctx).querySelector(".p-pinned-line a")?.textContent).toBe("Doc 1");
   });
 });

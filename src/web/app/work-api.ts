@@ -129,6 +129,8 @@ export interface ProjectRowView {
   strip: StripView;
   holder: string[];
   working: boolean;
+  /** Its pinned documents in pin order: title, state words, who pinned it and why. */
+  pinned?: PinnedView[];
   updatedAt: string;
   href: string;
   /** Who owns it, by display name. */
@@ -170,6 +172,19 @@ export interface BlockView {
 export interface ProjectDetailView extends ProjectRowView {
   sets: WorkRowView[];
   children: ChildView[];
+  /** The documents of its sets the viewer may pin or unpin. */
+  canPin?: string[];
+}
+
+/** A document pinned on a project (projects/pins.ts PinnedDocument). */
+export interface PinnedView {
+  documentId: string;
+  title: string;
+  kind: "document" | "design";
+  words: string;
+  pinnedBy: string;
+  note: string | null;
+  pagePath: string;
 }
 
 /** A project's view or an issue's: the stored project (null when there is none) and the issue's loose sets. */
@@ -324,6 +339,11 @@ export class WorkApi {
     return this.request("POST", `${API}/project-action`, { projectId, action, ...args });
   }
 
+  /** Pins (or unpins) a document on a project. */
+  pin(projectId: string, documentId: string, pinned: boolean): Promise<{ pinned: boolean }> {
+    return this.request("POST", `${API}/pin`, { projectId, documentId, pinned });
+  }
+
   showOnIssue(workItemId: string): Promise<{ ok: true }> {
     return this.request("POST", `${API}/show-on-issue`, { workItemId });
   }
@@ -364,6 +384,8 @@ export interface TrackerLinkOptionsView {
 
 /** The work page's own error wording; every other code falls back to the document pages' fixed text. */
 const WORK_MESSAGES: Record<string, string> = {
+  project_pin_limit: "This project already has 10 pinned documents. Unpin one first.",
+  project_pin_not_linked: "Only documents in this project's stages, or a child project's, can be pinned.",
   issue_not_tracked: "That issue isn't in a project or repository Wardby tracks.",
   issue_link_forbidden: "You can't link that agent here. Pick another, or reload the page.",
   issue_link_repo_access_denied:

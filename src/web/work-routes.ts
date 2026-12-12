@@ -14,6 +14,7 @@
  * - Issue titles and urls are tracker text, emitted as stored: see projects.ts ProjectRow for why they are not
  *   redacted by exact value.
  */
+import { MAX_PIN_NOTE_CHARS, pinDocument } from "../core/projects/pins.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { principalNames } from "../core/documents/comments.js";
 import { showOnIssueAccess } from "../core/work/block-access.js";
@@ -102,6 +103,7 @@ export function matchWorkRoute(
     if (sub === "/link-project") return write((m, b) => linkProject(deps, m, b));
     if (sub === "/show-on-issue") return write((m, b) => showOnIssue(deps, m, b));
     if (sub === "/project-action") return write((m, b) => projectAction(deps, m, b));
+    if (sub === "/pin") return write((m, b) => pin(deps, m, b));
   }
   return { page: false, run: () => Promise.reject(new Error("not_found")) };
 }
@@ -288,6 +290,25 @@ async function projectAction(deps: WebDeps, m: Member, body: Record<string, unkn
     who: viewerOf(m),
   });
   return { projectId: r.projectId, state: r.state, parkedUntil: r.parkedUntil ? r.parkedUntil.toISOString() : null };
+}
+
+/** Pin or unpin a document on a project (projects/pins.ts): ids and a flag in and out; the note is not echoed. */
+async function pin(deps: WebDeps, m: Member, body: Record<string, unknown>) {
+  const projectId = optionalId(body.projectId);
+  const documentId = optionalId(body.documentId);
+  if (!projectId || !documentId || typeof body.pinned !== "boolean") throw new Error("invalid_request");
+  if (body.note !== undefined && (typeof body.note !== "string" || body.note.length > MAX_PIN_NOTE_CHARS)) {
+    throw new Error("invalid_request");
+  }
+  const who = viewerOf(m);
+  const r = await pinDocument(deps.db, deps.cipher, {
+    projectId,
+    documentId,
+    pinned: body.pinned,
+    ...(typeof body.note === "string" ? { note: body.note } : {}),
+    viewer: { kind: "principal", principalId: who.principalId, actsFor: who.actsFor },
+  });
+  return { projectId: r.projectId, documentId: r.documentId, pinned: r.pinned };
 }
 
 // ---- the page -------------------------------------------------------------------

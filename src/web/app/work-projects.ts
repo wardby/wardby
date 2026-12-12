@@ -9,7 +9,7 @@
  * document's Review tab (review-model.ts PROJECT_ACTION_TEXT). Every server string is set as text (dom.ts h()).
  */
 import { append, h, type Child } from "./dom.js";
-import type { IconName } from "./icons.js";
+import { icon, type IconName } from "./icons.js";
 import { overflowMenu, type OverflowItem } from "./overflow-menu.js";
 import { dateInputValue, MAX_STOP_REASON, PROJECT_ACTION_TEXT } from "./review-model.js";
 import { dialogField, iconButton, openDialog, stateChip, timeEl } from "./ui-parts.js";
@@ -272,6 +272,7 @@ function renderProjectTableRow(p: ProjectRowView, depth: number, ctx: ProjectLis
         people,
       ),
       h("div", { class: `w-meta muted p-state-${p.state}` }, line.join(" · ")),
+      pinnedLine(p),
     ),
     h(
       "td",
@@ -286,6 +287,34 @@ function renderProjectTableRow(p: ProjectRowView, depth: number, ctx: ProjectLis
     ),
     h("td", { class: "p-cell-time" }, timeEl(p.updatedAt)),
     h("td", { class: "p-cell-act" }, rowActions(ctx.api, p, ctx.done, ctx.onError)),
+  );
+}
+
+/** How many pinned documents a card or row names before "+N more". */
+export const PINS_SHOWN = 3;
+
+/** A project's pinned documents on its card or row: the first few as links, then how many more; none: nothing. */
+export function pinnedLine(p: Pick<ProjectRowView, "id" | "pinned">): HTMLElement | null {
+  const pins = p.pinned ?? [];
+  if (pins.length === 0) return null;
+  const shown = pins.slice(0, PINS_SHOWN);
+  const more = pins.length - shown.length;
+  return h(
+    "div",
+    { class: "p-pinned-line", aria: { label: "Pinned" } },
+    icon("pin"),
+    ...shown.flatMap((pin, i) => [
+      i > 0 ? h("span", { class: "muted", aria: { hidden: "true" } }, " · ") : null,
+      h(
+        "a",
+        {
+          attrs: { href: pin.pagePath, title: pin.words },
+          data: { focusKey: `project:${p.id}:pin-${pin.documentId}` },
+        },
+        pin.title,
+      ),
+    ]),
+    more > 0 ? h("span", { class: "muted" }, ` · +${more} more`) : null,
   );
 }
 
@@ -341,6 +370,7 @@ function renderProjectCard(p: ProjectRowView, depth: number, ctx: ProjectListCon
       people,
     ),
     h("div", { class: `w-meta muted p-state-${p.state}` }, line.join(" · ")),
+    pinnedLine(p),
     renderStrip(p.strip.stages, (href, e) => navClick(ctx.nav, href)(e), { compact: true }),
     h(
       "div",

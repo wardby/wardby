@@ -20,6 +20,7 @@ import { workViewerOf, type WorkViewer } from "../../core/work/loader.js";
 import { getProject, listProjects } from "../../core/work/projects.js";
 import { resolveProjectIssue } from "../../core/projects/issue.js";
 import { setProjectParent } from "../../core/projects/parent.js";
+import { MAX_PIN_NOTE_CHARS, MAX_PINS_PER_PROJECT, pinDocument } from "../../core/projects/pins.js";
 import { PROJECT_ACTION_KINDS, projectActionArgsProblem, updateProject } from "../../core/projects/actions.js";
 import { listWork, type WorkRow } from "../../core/work/rows.js";
 import type { RowState } from "../../core/work/state.js";
@@ -65,6 +66,8 @@ const SAFE_KEYS = new Set([
   "code",
   "markers",
   "tab",
+  // The documents a viewer may pin on a project (get_project): ids.
+  "canPin",
 ]);
 
 /** The id a row is known by in titlesText: its id, setId, workItemId or provider:key; else its place under the parent. */
@@ -199,6 +202,15 @@ export function mcpRow(row: WorkRow): Omit<WorkRow, "canArchive" | "archiveIds" 
 }
 
 /** The caller as the index reads them: the person and every principal they act for (as list_documents does). */
+const pinDocumentArgs = z
+  .object({
+    projectId: z.string().min(1).max(64),
+    documentId: z.string().min(1).max(64),
+    pinned: z.boolean().optional(),
+    note: z.string().max(MAX_PIN_NOTE_CHARS).optional(),
+  })
+  .strict();
+
 const viewerOf = (ctx: Pick<McpRequestContext, "principal" | "actsFor">): WorkViewer =>
   workViewerOf(ctx.principal.id, ctx.actsFor);
 
@@ -371,6 +383,35 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
         stageId: result.stageId,
         issue: item ? issueRef(item) : null,
       });
+    },
+  });
+
+  mcp.registerTool({
+    name: "pin_document",
+    permission: "documents:write",
+    description: `Pins a document at the top of a project's page and card (or, with pinned false, unpins it): the chosen proposal, a product decision, a status page people keep coming back to. Display only: it changes no state and starts nothing. The document must be in one of the project's stages, or a child project's (project_pin_not_linked), and you need write access to it. At most ${MAX_PINS_PER_PROJECT} pins per project (project_pin_limit, 409), shown in the order pinned. Unpinning a document that is not pinned succeeds. note (optional, at most ${MAX_PIN_NOTE_CHARS} characters) says why; it is stored redacted. list_projects and get_project show each project's pinned documents (titles, who pinned them and the note in titlesText). Returns projectId, documentId and pinned.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string", description: "The project (from list_projects or get_project)." },
+        documentId: { type: "string", description: "The document to pin or unpin." },
+        pinned: { type: "boolean", description: "true to pin (the default), false to unpin." },
+        note: { type: "string", description: `Why it is pinned, at most ${MAX_PIN_NOTE_CHARS} characters.` },
+      },
+      required: ["projectId", "documentId"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = pinDocumentArgs.parse(args);
+      const result = await mapped(() =>
+        pinDocument(ctx.db, ctx.providers.secrets, {
+          projectId: input.projectId,
+          documentId: input.documentId,
+          pinned: input.pinned ?? true,
+          ...(input.note !== undefined ? { note: input.note } : {}),
+          viewer: { kind: "principal", principalId: ctx.principal.id, actsFor: ctx.actsFor },
+        }),
+      );
+      return textResult(result);
     },
   });
 

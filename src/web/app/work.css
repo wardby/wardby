@@ -1641,3 +1641,81 @@ a.key-chip:hover {
     padding-left: 0;
   }
 }
+
+/* ---- Pinned documents (work-project.ts pinnedSection, work-projects.ts pinnedLine, work-rows.ts pin toggle) ---- */
+.p-pinned-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  margin-top: 4px;
+  min-width: 0;
+}
+.p-pinned-line a {
+  color: var(--tx);
+  overflow-wrap: anywhere;
+}
+.p-pinned-line svg,
+.p-pin-head svg,
+.w-pin svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--mu);
+}
+.p-pins {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.p-pin {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  padding: 8px 10px;
+}
+.p-pin-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.p-pin-title {
+  font-weight: 600;
+  color: var(--tx);
+  overflow-wrap: anywhere;
+}
+.p-pin-head .w-pin {
+  margin-left: auto;
+}
+.p-pin-meta {
+  margin: 2px 0 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.w-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--tx2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.w-pin.on {
+  color: var(--tx);
+  background: var(--acbg);
+}
+.w-pin.on svg {
+  color: var(--ac);
+}

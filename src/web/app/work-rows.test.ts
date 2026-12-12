@@ -464,3 +464,33 @@ describe("row status lines", () => {
     expect(m.ctx.status!.has("s1")).toBe(true);
   });
 });
+
+describe("the project view's pin toggle", () => {
+  it("shows Pin or Pinned on each document the viewer may pin, and toggles it", () => {
+    const toggles: [string, boolean][] = [];
+    const el = renderRow(row({ documents: [docView("a"), docView("b"), docView("c")] }), {
+      api: {} as never,
+      nav,
+      expanded: new Set(["s1"]),
+      pin: {
+        pinned: new Set(["b"]),
+        canPin: new Set(["a", "b"]),
+        toggle: (id, on) => toggles.push([id, on]),
+      },
+    });
+    const items = el.querySelectorAll(".w-docs li");
+    const pinOf = (i: number) => items[i].querySelector<HTMLButtonElement>("button.w-pin");
+    expect(pinOf(0)?.textContent).toBe("Pin");
+    expect(pinOf(0)?.getAttribute("aria-pressed")).toBe("false");
+    expect(pinOf(1)?.textContent).toBe("Pinned");
+    expect(pinOf(1)?.getAttribute("aria-pressed")).toBe("true");
+    // No write access: no toggle.
+    expect(pinOf(2)).toBeNull();
+    pinOf(0)!.click();
+    pinOf(1)!.click();
+    expect(toggles).toEqual([
+      ["a", true],
+      ["b", false],
+    ]);
+  });
+});

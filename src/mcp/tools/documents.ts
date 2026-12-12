@@ -187,6 +187,8 @@ const EXACT_STATUS: Record<string, number> = {
   project_not_open: 409,
   project_parent_cycle: 409,
   project_parent_not_found: 404,
+  project_pin_limit: 409,
+  project_pin_not_linked: 409,
 };
 
 /** The HTTP status for a documents error code; undefined when it is not one. */

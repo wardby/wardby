@@ -8,6 +8,7 @@
  * name, words, holder and link. Stage state, facts and words come from the state model (states/model.ts, words.ts).
  * Nothing here logs.
  */
+import { pinsFor, type PinnedDocument } from "../projects/pins.js";
 import type { PrismaClient } from "#prisma";
 import { principalNames } from "../documents/comments.js";
 import { loadDocumentStages, loadSetStages, readableFacts } from "../states/load.js";
@@ -15,7 +16,19 @@ import { stageView, type ProjectState, type StageFacts, type StageOutcome, type 
 import { showOnIssueAccess } from "./block-access.js";
 import { childProjectsDone, documentListWords, stagePosition, stageWords } from "../states/words.js";
 import type { PartsDocument, PartsStage, ProjectParts } from "../plans/page-payload.js";
-import { issueHref, loadWork, pageByTime, workViewer, type LoadedRow, type WorkRow, type WorkWho } from "./loader.js";
+import {
+  accessViewer,
+  issueHref,
+  loadWork,
+  pageByTime,
+  workViewer,
+  type LoadedRow,
+  type WorkRow,
+  type WorkViewer,
+  type WorkWho,
+} from "./loader.js";
+import { documentAccess } from "../documents/access.js";
+import { atLeast } from "../grants.js";
 import { buildStrip, projectLine, type Strip, type StripInputStage } from "./strip.js";
 import { entryIndex, notRunEntries, storedStageList } from "../projects/stage-list.js";
 
@@ -74,6 +87,11 @@ export interface ProjectRow {
   /** Who has the current stage (display names), and whether someone is working on it. */
   holder: string[];
   working: boolean;
+  /**
+   * Its pinned documents in pin order (projects/pins.ts): those the viewer reads that are still in its, or a child
+   * project's, stages. Titles, state words, who pinned and the redacted note; MCP lifts the text.
+   */
+  pinned: PinnedDocument[];
   updatedAt: Date;
   href: string;
 }
@@ -118,7 +136,12 @@ export interface ChildProject {
   href: string;
 }
 
-export type ProjectDetail = ProjectRow & { sets: WorkRow[]; children: ChildProject[] };
+export type ProjectDetail = ProjectRow & {
+  sets: WorkRow[];
+  children: ChildProject[];
+  /** The documents of its sets the viewer may pin or unpin (write access, projects/pins.ts): ids only. */
+  canPin: string[];
+};
 
 /** The issue documents block as the project view shows it. `lastError` is a code and HTTP status only. */
 export interface BlockView {
@@ -190,6 +213,7 @@ interface Visible {
   /** A lone document's row (a document in no set), by its id: a project's stage can be one. */
   rowByDoc: Map<string, LoadedRow>;
   actsFor: readonly string[];
+  viewer: WorkViewer;
 }
 
 async function visibleRows(db: PrismaClient, who: WorkWho): Promise<Visible> {
@@ -197,7 +221,7 @@ async function visibleRows(db: PrismaClient, who: WorkWho): Promise<Visible> {
   const { rows } = await loadWork(db, viewer);
   const rowBySet = new Map(rows.filter((r) => r.setId).map((r) => [r.setId as string, r]));
   const rowByDoc = new Map(rows.filter((r) => !r.setId && r.docs[0]).map((r) => [r.docs[0].id, r]));
-  return { rows, rowBySet, rowByDoc, actsFor: viewer.actsFor };
+  return { rows, rowBySet, rowByDoc, actsFor: viewer.actsFor, viewer };
 }
 
 /** The projects the viewer may see, optionally narrowed. */
@@ -312,10 +336,16 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
   const lone = projects.flatMap((p) =>
     p.stages.flatMap((s) => (!s.setId && s.currentDocumentId ? [s.currentDocumentId] : [])),
   );
-  const [loaded, loadedDocs, names] = await Promise.all([
+  const readable = new Set(v.rows.flatMap((r) => r.row.documents.map((d) => d.id)));
+  const [loaded, loadedDocs, names, pins] = await Promise.all([
     loadSetStages(db, setIds),
     loadDocumentStages(db, lone),
     principalNames(db, [...people]),
+    pinsFor(
+      db,
+      projects.map((p) => p.id),
+      readable,
+    ),
   ]);
   const nameOf = (id: string | null) => (id ? (names.get(id) ?? "someone") : "someone");
 
@@ -404,10 +434,12 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
       strip,
       holder: here?.facts.holder ?? [],
       working: here?.facts.working ?? false,
+      pinned: pins.get(p.id) ?? [],
       updatedAt: times.reduce((a, t) => (t > a ? t : a)),
       href,
       sets,
       children: [],
+      canPin: [],
     };
     // The document page's parts list (projectParts): each strip stage's page words, whether its stage list entry is
     // optional, and its stored stage. Kept beside the detail, never on it, so the strip and MCP output are unchanged.
@@ -444,7 +476,7 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
   return details;
 }
 
-const toProjectRow = ({ sets: _s, children: _c, ...row }: ProjectDetail): ProjectRow => row;
+const toProjectRow = ({ sets: _s, children: _c, canPin: _p, ...row }: ProjectDetail): ProjectRow => row;
 const isOpen = (p: { state: ProjectState }) => p.state === "open" || p.state === "parked";
 
 /** The Projects count alone, for the badge on the index's other tabs: the open and parked projects the viewer sees. */
@@ -482,7 +514,15 @@ async function detailOf(db: PrismaClient, v: Visible, projectId: string): Promis
     await visibleProjects(db, v, { OR: [{ id: projectId }, { parentProjectId: projectId }] }),
     v,
   );
-  return all.find((p) => p.id === projectId) ?? null;
+  const detail = all.find((p) => p.id === projectId) ?? null;
+  if (detail) {
+    // Pin needs write on the document (projects/pins.ts): the documents of its sets the viewer may pin.
+    const ids = [...new Set(detail.sets.flatMap((r) => r.documents.map((d) => d.id)))];
+    const viewer = accessViewer(v.viewer);
+    const access = await Promise.all(ids.map((id) => documentAccess(db, id, viewer)));
+    detail.canPin = ids.filter((_, i) => atLeast("document", access[i], "write"));
+  }
+  return detail;
 }
 
 /** The readable sets among `setIds` that are in no stage. */

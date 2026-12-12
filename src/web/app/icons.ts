@@ -116,6 +116,12 @@ const SHAPES = {
   board: [["path", "M3.75 4.5h4.5v15h-4.5zM9.75 4.5h4.5V15h-4.5zM15.75 4.5h4.5V12h-4.5z"]],
   /** List layout: rows. */
   list: [["path", "M8.25 6h12M8.25 12h12M8.25 18h12M3.75 6h.01M3.75 12h.01M3.75 18h.01"]],
+  pin: [
+    [
+      "path",
+      "M15 3.75l5.25 5.25-3 1.5-3.75 3.75.75 4.5-1.5 1.5-3.75-3.75L4.5 21l-.75-.75 4.5-4.5L4.5 12l1.5-1.5 4.5.75 3.75-3.75z",
+    ],
+  ],
   /** Projects: a folder. */
   folder: [["path", "M3 6h6l2.25 2.25H21V19.5H3z"]],
   /** Attach to issue: a link. */

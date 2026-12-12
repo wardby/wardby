@@ -495,6 +495,73 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
       expect(await (await act(o, { projectId: pid, action: "reopen" })).json()).toMatchObject({ state: "open" });
     });
 
+    it("pin: the owner pins and unpins a stage's document; the note is never echoed; others are refused", async () => {
+      const pinSet = (await db.documentSet.create({ data: { agentId, ownerId: owner, name: "Pinning" } })).id;
+      const pinDoc = (
+        await createDocument(db, cipher, {
+          ownerId: owner,
+          title: "Pin doc",
+          markdown: "# P\n",
+          agentId,
+          setId: pinSet,
+        })
+      ).id;
+      await grant(pinDoc, member, "comment");
+      const pid = (await db.project.create({ data: { ownerId: owner, triggerKind: "request" }, select: { id: true } }))
+        .id;
+      await db.stage.create({
+        data: { projectId: pid, position: 0, label: "Pinning", setId: pinSet, currentDocumentId: pinDoc },
+      });
+      const pin = (who: { jar: Jar; csrf: string }, body: unknown, init: Partial<Init> = {}) =>
+        call("/web/api/work/pin", { method: "POST", jar: who.jar, csrf: who.csrf, body, ...init });
+      const o = await session(owner);
+      expect(
+        await (await call("/web/api/work/pin", { method: "POST", jar: o.jar, body: { projectId: pid } })).json(),
+      ).toEqual({ error: "web_csrf_failed" });
+      for (const body of [
+        { projectId: pid, documentId: pinDoc },
+        { projectId: pid, pinned: true },
+        { documentId: pinDoc, pinned: true },
+        { projectId: pid, documentId: pinDoc, pinned: true, note: 7 },
+        { projectId: pid, documentId: pinDoc, pinned: true, note: "x".repeat(501) },
+      ]) {
+        const res = await pin(o, body);
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error: "invalid_request" });
+      }
+      // A commenter may not pin; someone who cannot see it gets not found.
+      const reader = await pin(await session(member), { projectId: pid, documentId: pinDoc, pinned: true });
+      expect(reader.status).toBe(403);
+      expect(await reader.json()).toEqual({ error: "document_access_denied" });
+      const out = await pin(await session(outsider), { projectId: pid, documentId: pinDoc, pinned: true });
+      expect(out.status).toBe(404);
+      // The owner pins with a note: the answer carries ids and the flag only, and no secret value is stored.
+      const pinned = await pin(o, { projectId: pid, documentId: pinDoc, pinned: true, note: `Chosen ${SECRET}` });
+      expect(pinned.status).toBe(200);
+      const text = await pinned.text();
+      expect(text).not.toContain("Chosen");
+      expect(JSON.parse(text)).toEqual({ projectId: pid, documentId: pinDoc, pinned: true });
+      expect((await db.projectPin.findFirstOrThrow({ where: { projectId: pid } })).note ?? "").not.toContain(SECRET);
+      // The Projects list and the project carry it; the project says the owner may pin it.
+      const list = (await (await call("/web/api/work/projects", { jar: o.jar })).json()) as {
+        rows: { id: string; pinned: { documentId: string; title: string }[] }[];
+      };
+      expect(list.rows.find((r) => r.id === pid)?.pinned).toEqual([
+        expect.objectContaining({ documentId: pinDoc, title: "Pin doc" }),
+      ]);
+      const view = (await (await call(`/web/api/work/project?project=${pid}`, { jar: o.jar })).json()) as {
+        project: { canPin: string[] };
+      };
+      expect(view.project.canPin).toEqual([pinDoc]);
+      expect(await (await pin(o, { projectId: pid, documentId: pinDoc, pinned: false })).json()).toEqual({
+        projectId: pid,
+        documentId: pinDoc,
+        pinned: false,
+      });
+      const notLinked = await pin(o, { projectId: pid, documentId: readable, pinned: true });
+      expect([notLinked.status, await notLinked.json()]).toEqual([409, { error: "project_pin_not_linked" }]);
+    });
+
     it("never carries a secret value attached to the agent", async () => {
       const stored = await db.document.findUniqueOrThrow({ where: { id: readable }, select: { title: true } });
       expect(stored.title).not.toContain(SECRET);

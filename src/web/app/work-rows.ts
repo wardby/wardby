@@ -369,6 +369,12 @@ export interface RowContext {
   quiet?: boolean;
   /** The project view: each row is the target of its stage's `#stage-<id>` link. */
   anchors?: boolean;
+  /** The project view: a Pin / Unpin toggle on each document the viewer may pin. */
+  pin?: {
+    pinned: ReadonlySet<string>;
+    canPin: ReadonlySet<string>;
+    toggle: (documentId: string, pin: boolean) => void;
+  };
 }
 
 /** The Archive confirm's question for `n` documents. */
@@ -512,6 +518,24 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
     return out.length ? h("span", { class: "w-doc-actions" }, ...out) : null;
   };
 
+  const pinToggle = (id: string, title: string): HTMLElement | null => {
+    const pin = ctx.pin;
+    if (!pin || !pin.canPin.has(id)) return null;
+    const on = pin.pinned.has(id);
+    return h(
+      "button",
+      {
+        type: "button",
+        class: `w-pin with-icon${on ? " on" : ""}`,
+        aria: { pressed: on ? "true" : "false", label: `${on ? "Unpin" : "Pin"} ${title}` },
+        data: { focusKey: `row:${row.id}:pin-${id}` },
+        onClick: () => pin.toggle(id, !on),
+      },
+      icon("pin"),
+      on ? "Pinned" : "Pin",
+    );
+  };
+
   const docs = h(
     "ul",
     { class: "w-docs", hidden: !open, attrs: { id: docsId } },
@@ -523,6 +547,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         h("span", { class: `w-doc-state st-${d.state}` }, d.words),
         h("span", { class: "badge" }, `v${d.version}`),
         docActions(d),
+        pinToggle(d.id, d.title),
       ),
     ),
     row.rejectedCount > 0

@@ -420,6 +420,22 @@ Projects list shows the strip compactly: each stage's mark (✓ done, ● curren
 marks optional; the stage's words show on hover. A viewer sees a project they own, or whose stage documents they can read; a stage
 they cannot read keeps its mark and loses its name.
 
+**Pinned documents.** Up to ten documents can be pinned on a project, such as
+the chosen proposal or a product decision. They show in a **Pinned** section at
+the top of the project view (title, state, who pinned it and why) and on the
+project's card and row in the Projects list (the first three, then **+N
+more**). Anyone with write access to a document pins or unpins it with the
+**Pin** / **Pinned** button on its row in the project view; a native agent run
+working for the project does it with `doc_pin`, and an MCP client with
+`pin_document` (`projectId`, `documentId`, `pinned`, `note`). Only documents in
+the project's stages, or a child project's, can be pinned
+(`project_pin_not_linked`, 409); an eleventh is refused with
+`project_pin_limit` (409). A pin changes no state and routes nothing. Its note
+is stored with every secret value of the project's agents removed, and a viewer
+sees only the pins they can read. The work page's route is
+`POST /web/api/work/pin` (`{ projectId, documentId, pinned, note? }`,
+same-origin and CSRF), which answers the ids and `pinned` only.
+
 **Project actions.** The project's owner (or anyone acting for the Team that
 owns it) can act on the project itself: from the **Project** buttons on a stage
 document's Review tab, from the work page (a Projects row: **Park…** or
@@ -1560,7 +1576,8 @@ A native agent whose owner sets `documentTools` gets built-in `doc_*` tools in
 its runs: `doc_list`, `doc_get`, `doc_search`, `doc_list_threads` and
 `doc_get_thread`, and at
 `access: "write"` also `doc_create`, `doc_publish_version`,
-`doc_reply_to_thread`, `doc_resolve_thread` and `doc_submit_for_review`. They run
+`doc_reply_to_thread`, `doc_resolve_thread`, `doc_pin` (pin a document on the
+project the run works for) and `doc_submit_for_review`. They run
 in the control plane, never in the sandbox, and act as the agent, not as its
 owner.
 

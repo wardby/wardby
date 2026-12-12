@@ -377,6 +377,37 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
+  it("pins: Pin on a stage document puts it in Pinned and on the project's card; Unpin takes it off", async () => {
+    const me = await person("Pat Pinner");
+    const a = await agent(me.principalId);
+    const s = await set(me.principalId, a.id, "Pin stage");
+    const d = await doc(me.principalId, "Chosen proposal", { agentId: a.id, setId: s });
+    const pid = await storedProject(me.principalId, [["Pin stage", s]]);
+    const p = await open(me.cookie, `/d/?project=${pid}`);
+    const stageRow = p.locator(".project-view .w-row", { hasText: "Pin stage" });
+    await stageRow.waitFor();
+    expect(await p.locator(".project-view .p-pinned").count()).toBe(0);
+    const toggle = stageRow.locator(".w-toggle");
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    const pin = stageRow.getByRole("button", { name: "Pin Chosen proposal" });
+    await pin.click();
+    const pinned = p.locator(".project-view .p-pinned");
+    await pinned.waitFor();
+    expect(await pinned.locator(".p-pin-title").allTextContents()).toEqual(["Chosen proposal"]);
+    expect(await pinned.locator(".p-pin-title").getAttribute("href")).toBe(`/d/${d}`);
+    expect(await pinned.locator(".p-pin-meta").textContent()).toBe("Pinned by Pat Pinner");
+    // The project's card in the Projects list names it too.
+    await p.goto(`${server.origin}/d/?tab=projects`);
+    const listed = p.locator(".work-panel", { hasText: "Pin stage" }).locator(".p-pinned-line a");
+    await expect.poll(() => listed.allTextContents()).toEqual(["Chosen proposal"]);
+    // Unpin from the Pinned section.
+    await p.goto(`${server.origin}/d/?project=${pid}`);
+    await pinned.getByRole("button", { name: "Unpin Chosen proposal" }).click();
+    await expect.poll(() => p.locator(".project-view .p-pinned").count()).toBe(0);
+    expect(await server.db.projectPin.count({ where: { projectId: pid } })).toBe(0);
+    await p.context().close();
+  }, 90_000);
+
   it("someone who does not own a project sees no Park or Stop; a stage waiting on them shows Needs you", async () => {
     const owner = await person("Oli Projowner");
     const reviewer = await person("Rae Projreader");
