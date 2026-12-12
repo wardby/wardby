@@ -160,7 +160,7 @@ A project can have a **parent**: the project whose work created its ticket. Chil
 **How the parent is found.** When a project gets its issue (it is made with one, a joining set's issue becomes the project's, you switch its issue, or you attach one), Wardby looks for a parent:
 
 1. The ticket's **created_ticket** link: the project of the set or document that created the ticket (its stage's project, or the project of the run that made it).
-2. Else the tracker's parent issue (a Jira epic or parent, a GitHub parent issue), when a project holds that issue.
+2. Else the tracker's parent issue as Wardby last read it from the tracker (a Jira epic or parent issue), when a project holds that issue. Issues from a tracker Wardby reads no parent from (GitHub issues today) use the created_ticket link only.
 
 A project is never its own parent, never the parent of a project above it, and a parent once set is not changed by a later issue change.
 
