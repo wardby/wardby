@@ -24,6 +24,12 @@ export interface Stage {
   reviewers: Person[];
   /** An options stage's option documents, by letter (the stage's `documentId` is its overview). */
   options: Record<string, string>;
+  /** The stage's shape: an options stage once it has options. */
+  shape: "single" | "options";
+  /** The stored `Stage` row, once the router has taken the work. */
+  stageId: string | null;
+  /** The chosen option's document, once the owner chose. */
+  chosenDocumentId: string | null;
 }
 
 /** An event the clean model has and `main` does not: the step records it as refused. */
@@ -44,6 +50,9 @@ export class World {
   lee!: Person;
   priya!: Person;
   private routerRunId: string | null = null;
+  /** The project the router's first job created, and its newest stage. */
+  projectId: string | null = null;
+  private lastStage: { id: string; position: number } | null = null;
 
   constructor(readonly db: PrismaClient) {}
 
@@ -77,6 +86,7 @@ export class World {
     const agents = [this.writer, this.router];
     const people = [this.owner, this.lee, this.priya].filter(Boolean).map((p) => p.id);
     await this.db.reviewJob.deleteMany({ where: { routerAgentId: this.router } });
+    if (this.owner) await this.db.project.deleteMany({ where: { ownerId: this.owner.id } });
     await this.db.document.deleteMany({ where: { ownerId: { in: people } } });
     await this.db.documentSet.deleteMany({ where: { agentId: { in: agents } } });
     for (let i = 0; i < 4; i++) {
@@ -118,7 +128,18 @@ export class World {
       runId: writerRunId,
       setId,
     });
-    return { label, setId, documentId: doc.id, writerRunId, version: 1, reviewers: [], options: {} };
+    return {
+      label,
+      setId,
+      documentId: doc.id,
+      writerRunId,
+      version: 1,
+      reviewers: [],
+      options: {},
+      shape: "single",
+      stageId: null,
+      chosenDocumentId: null,
+    };
   }
 
   /** An options stage: the writer writes an overview and one document per option, in the same set and run. */
@@ -135,15 +156,26 @@ export class World {
         setId: stage.setId,
         option: `${family}-${letter}`,
       });
+      // An option points to its overview (spec section 2).
+      await this.db.document.update({ where: { id: doc.id }, data: { partOfId: stage.documentId } });
       stage.options[letter] = doc.id;
     }
+    stage.shape = "options";
     return stage;
   }
 
-  /** The owner picks one option; the others are not chosen. */
+  /**
+   * The owner picks one option; the others are not chosen. `main`'s chooseOption still records the choice on the
+   * options themselves (it is the only choose event `main` has); the clean model reads the stage's `chosenDocumentId`,
+   * stored here, or when the router takes the work if the stage is not stored yet.
+   */
   async choose(stage: Stage, letter: string): Promise<void> {
     const chosen = stage.options[letter];
     if (!chosen) throw new Error(`no option ${letter}`);
+    stage.chosenDocumentId = chosen;
+    if (stage.stageId) {
+      await this.db.stage.update({ where: { id: stage.stageId }, data: { chosenDocumentId: chosen } });
+    }
     await chooseOption(this.db, cipher, {
       documentId: chosen,
       viewer: { kind: "principal", principalId: this.owner.id },
@@ -152,6 +184,26 @@ export class World {
         .filter(([l]) => l !== letter)
         .map(([, id]) => id),
     });
+  }
+
+  /** The stored `Stage` for this stage's set, next in the project (as createProject and the router will write it). */
+  private async storeStage(stage: Stage): Promise<{ id: string; position: number }> {
+    if (!this.projectId) throw new Error("no project yet");
+    const position = this.lastStage ? this.lastStage.position + 1 : 0;
+    const row = await this.db.stage.create({
+      data: {
+        projectId: this.projectId,
+        position,
+        label: stage.label,
+        shape: stage.shape,
+        setId: stage.setId,
+        currentDocumentId: stage.documentId,
+        chosenDocumentId: stage.chosenDocumentId,
+      },
+      select: { id: true },
+    });
+    stage.stageId = row.id;
+    return { id: row.id, position };
   }
 
   /** The owner stops the stage (spec section 6). Not on `main`. */
@@ -212,8 +264,20 @@ export class World {
     });
   }
 
-  /** The router hook claims a job for the stage's last action and starts the router run. */
+  /**
+   * The router hook claims a job for the stage's last action and starts the router run. The first hand-off creates
+   * the project and the stage for this set before the run starts (spec section 6), as createProject will.
+   */
   async routerStarts(stage: Stage): Promise<void> {
+    if (!this.projectId) {
+      this.projectId = (
+        await this.db.project.create({
+          data: { ownerId: this.owner.id, routerAgentId: this.router, triggerKind: "request" },
+          select: { id: true },
+        })
+      ).id;
+      this.lastStage = await this.storeStage(stage);
+    }
     this.routerRunId = await this.run(this.router, "running");
     await this.db.reviewJob.create({
       data: {
@@ -227,7 +291,18 @@ export class World {
 
   /** The router's child run starts writing the next stage (the router's own run is still live). */
   async routerStartsNext(label: string): Promise<Stage> {
-    return this.startStage(label);
+    const stage = await this.startStage(label);
+    // The next stage is stored first, then the previous stage's outcome and its pointer to it.
+    const previous = this.lastStage;
+    const next = await this.storeStage(stage);
+    if (previous) {
+      await this.db.stage.update({
+        where: { id: previous.id },
+        data: { outcome: "moved_on", nextStageId: next.id },
+      });
+    }
+    this.lastStage = next;
+    return stage;
   }
 
   /** The router's own run ends; its child run carries on. */

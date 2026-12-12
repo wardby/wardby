@@ -47,6 +47,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
   let member: string;
   let outsider: string;
   let setId: string;
+  let projectId: string;
   let readable: string;
   let hidden: string;
   let assets: string;
@@ -120,6 +121,10 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
       await createDocument(db, cipher, { ownerId: owner, title: "Hidden story", markdown: "# B\n", agentId, setId })
     ).id;
     await grant(readable, member, "comment");
+    // The set is the one stage of a stored project (as a hand-off to a router writes it).
+    projectId = (await db.project.create({ data: { ownerId: owner, triggerKind: "request" }, select: { id: true } }))
+      .id;
+    await db.stage.create({ data: { projectId, position: 0, label: "Stories", setId, currentDocumentId: readable } });
     assets = await mkdtemp(join(tmpdir(), "wardby-work-assets-"));
     for (const [name, text] of Object.entries(TEXT)) await writeFile(join(assets, name), text);
     await writeFile(join(assets, "manifest.json"), JSON.stringify({ "work.js": WJS, "work.css": WCSS }));
@@ -136,6 +141,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
     await handle?.close();
     const people = [owner, member, outsider];
     await db.webSession.deleteMany({ where: { principalId: { in: people } } });
+    await db.project.deleteMany({ where: { ownerId: owner } });
     await db.document.deleteMany({ where: { ownerId: owner } });
     await db.documentSet.deleteMany({ where: { agentId } });
     await db.run.deleteMany({ where: { agentId } });
@@ -200,9 +206,12 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
       expect(byIssue.initial).toEqual({ project: null });
       const byWork = bootstrapOf(await (await call(`/d/?work=${setId}`, { jar })).text());
       expect(byWork.view).toEqual({ kind: "project", work: setId });
-      expect((byWork.initial as { project: { sets: { id: string }[] } }).project.sets.map((r) => r.id)).toEqual([
-        setId,
-      ]);
+      type Initial = { project: { project: { id: string; sets: { id: string }[] } } };
+      expect((byWork.initial as Initial).project.project.sets.map((r) => r.id)).toEqual([setId]);
+      const byProject = bootstrapOf(await (await call(`/d/?project=${projectId}`, { jar })).text());
+      expect(byProject.view).toEqual({ kind: "project", project: projectId });
+      expect((byProject.initial as Initial).project.project.id).toBe(projectId);
+      expect((await call(`/d/?project=${projectId}&work=${setId}`, { jar })).status).toBe(400);
       expect((await call("/d/?issue=nonsense", { jar })).status).toBe(400);
     });
 
@@ -289,7 +298,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
         redirect: "/d/?issue=jira:PROJ-9",
       });
       const projects = (await (await call("/web/api/work/projects", { jar })).json()) as { rows: { id: string }[] };
-      expect(projects.rows.some((p) => p.id === setId)).toBe(true);
+      expect(projects.rows.some((p) => p.id === projectId)).toBe(true);
       const one = await call(`/web/api/work/project?work=${setId}`, { jar });
       expect(one.status).toBe(200);
       const missing = await call("/web/api/work/project?work=no-such-set", { jar });
@@ -467,6 +476,14 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
       });
       await db.workIssueLink.create({ data: { workItemId: epic.id, setId: epicSet, source: "run" } });
       await db.workIssueLink.create({ data: { workItemId: child.id, setId: childSet, source: "run" } });
+      // The epic's set is a stage of a stored project on the epic (its strip is swept too).
+      const stored = await db.project.create({
+        data: { ownerId: owner, triggerKind: "request", workItemId: epic.id },
+        select: { id: true },
+      });
+      await db.stage.create({
+        data: { projectId: stored.id, position: 0, label: "Epic stage", setId: epicSet, currentDocumentId: epicDoc },
+      });
       await db.issueDocumentsBlock.create({
         data: { workItemId: epic.id, agentId, lastError: "tracker_api_error 503", lastWrittenAt: new Date() },
       });
@@ -485,7 +502,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
           // The paths do read these rows (so the sweep covers them).
           if (path.includes("-30")) {
             expect(text).toContain("Epic set");
-            expect(text).toContain(`${project}-31`);
+            expect(text).toContain("Epic stage");
             expect(text).toContain('"block"');
           }
         }

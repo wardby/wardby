@@ -22,7 +22,7 @@ import { attachIssue, detachIssue, type WorkTarget } from "../core/work/issue-li
 import { parseIssueRef } from "../core/work/issue-refs.js";
 import { linkTrackerProject, trackerLinkOptions } from "../core/work/tracker-links.js";
 import { resolveStanding } from "../core/teams/standing.js";
-import { countOpenProjects, getProject, listProjects } from "../core/work/projects.js";
+import { countOpenProjects, getProject, listProjects, type ProjectRef } from "../core/work/projects.js";
 import { listWork } from "../core/work/rows.js";
 import { recentFor } from "../core/work/visits.js";
 import { workViewerOf, type WorkViewer } from "../core/work/loader.js";
@@ -174,15 +174,20 @@ async function counts(deps: WebDeps, m: Member, q: URLSearchParams) {
   return { projects: await countOpenProjects(deps.db, viewerOf(m)) };
 }
 
-/** The project ref of `?issue=` or `?work=` (exactly one), or null when neither is given. */
-function projectRef(q: URLSearchParams): { issue: { provider: string; key: string } } | { work: string } | null {
+/** The project ref of `?issue=`, `?work=` or `?project=` (at most one), or null when none is given. */
+function projectRef(q: URLSearchParams): ProjectRef | null {
   const issue = optional(q, "issue", MAX_QUERY);
   const work = optional(q, "work", 64);
-  if (issue && work) throw new Error("invalid_request");
+  const project = optional(q, "project", 64);
+  if ([issue, work, project].filter(Boolean).length > 1) throw new Error("invalid_request");
   if (issue) return { issue: parseIssueRef(issue) };
-  if (work) {
-    if (!ID.test(work)) throw new Error("invalid_request");
-    return { work };
+  for (const [name, id] of [
+    ["work", work],
+    ["project", project],
+  ] as const) {
+    if (!id) continue;
+    if (!ID.test(id)) throw new Error("invalid_request");
+    return name === "work" ? { work: id } : { project: id };
   }
   return null;
 }
@@ -276,7 +281,9 @@ async function workPage(req: IncomingMessage, res: ServerResponse, url: URL, dep
       ? { kind: "index" }
       : "issue" in ref
         ? { kind: "project", issue: `${ref.issue.provider}:${ref.issue.key}` }
-        : { kind: "project", work: ref.work },
+        : "work" in ref
+          ? { kind: "project", work: ref.work }
+          : { kind: "project", project: ref.project },
   };
   // The first frame's data; if building it fails, the page fetches it.
   try {

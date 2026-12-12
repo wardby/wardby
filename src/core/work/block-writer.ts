@@ -269,26 +269,29 @@ async function buildModel(db: PrismaClient, ownerId: string, item: WorkItemRef, 
         select: { key: true, title: true },
       })
     : null;
-  const project = await getProject(db, ownerId, { issue: { provider: item.provider, key: item.key } });
+  const view = await getProject(db, ownerId, { issue: { provider: item.provider, key: item.key } });
+  const project = view?.project ?? null;
+  const indexUrl = `${origin}${issueHref(item)}`;
   const model: BlockModel = {
     strip: project ? stripLine(project.strip.stages) : "",
-    // The item's own work: a child ticket's sets are on its own line (D11), not repeated here.
-    sets: project
-      ? project.sets
-          .filter((r) => !r.state.archived && (r.issue === null || r.issue.workItemId === item.id))
-          .map((r) => ({
-            title: r.title,
-            summary: r.state.summary,
-            url: r.kind === "set" ? `${origin}${project.href}#stage-${r.id}` : `${origin}/d/${r.id}`,
-          }))
-      : [],
-    children: (project?.children ?? []).map((c) => ({
-      key: c.key,
-      title: c.title ?? "",
-      coarse: c.coarse,
-      url: `${origin}${c.href ?? issueHref({ provider: item.provider, key: c.key })}`,
-    })),
-    indexUrl: `${origin}${issueHref(item)}`,
+    // The project's stages the owner can read, by their chip, then the loose sets and documents on the issue.
+    sets: [
+      ...(project?.strip.stages ?? []).flatMap((s) =>
+        s.label !== null && s.chip !== null && s.setId
+          ? [{ title: s.label, summary: s.chip, url: `${indexUrl}#stage-${s.setId}` }]
+          : [],
+      ),
+      ...(view?.loose ?? [])
+        .filter((r) => !r.state.archived)
+        .map((r) => ({
+          title: r.title,
+          summary: r.state.summary,
+          url: r.kind === "set" ? `${indexUrl}#stage-${r.id}` : `${origin}/d/${r.id}`,
+        })),
+    ],
+    // Child projects carry no tracker state of their own here; the project page lists them.
+    children: [],
+    indexUrl,
   };
   if (parent) model.parent = { key: parent.key, title: parent.title ?? "" };
   return model;

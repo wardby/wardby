@@ -1,11 +1,12 @@
-/** Projects and their strips (spec §2a) against real PostgreSQL: an epic with child tickets, an issue-less chain. */
+/**
+ * Projects and their strips (spec sections 6, 9, 11 and 12) against real PostgreSQL: projects come from the stored
+ * Project and Stage rows only; a set in no project is loose and not listed.
+ */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import { createDocument } from "../documents/service.js";
-import { inputsOfSets } from "./chains.js";
-import { getProject, listProjects } from "./projects.js";
-import { listWork, type WorkList } from "./rows.js";
+import { getProject, listProjects, projectHref } from "./projects.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout: 120_000 }, () => {
   const db = createPrismaClient();
@@ -13,7 +14,6 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
   const s = randomUUID();
   const writer = `wp-writer-${s}`;
   const router = `wp-router-${s}`;
-  const secretAgent = `wp-secret-agent-${s}`;
   const project = `WP${s
     .slice(0, 6)
     .toUpperCase()
@@ -21,7 +21,11 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
   const key = (n: number) => `${project}-${n}`;
   const principals: string[] = [];
   const fresh = async (tag: string) => {
-    const id = (await db.principal.create({ data: { subject: `wp-${tag}-${s}` } })).id;
+    const id = (
+      await db.principal.create({
+        data: { subject: `wp-${tag}-${s}`, profile: { create: { displayName: tag, source: "self-hosted" } } },
+      })
+    ).id;
     principals.push(id);
     return id;
   };
@@ -32,52 +36,41 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     await db.agent.create({
       data: { id: router, name: router, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId, router: true },
     });
-    await db.agent.create({
-      data: { id: secretAgent, name: secretAgent, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId },
-    });
   });
 
   afterAll(async () => {
+    await db.project.deleteMany({ where: { ownerId: { in: principals } } });
     await db.document.deleteMany({ where: { ownerId: { in: principals } } });
     await db.documentSet.deleteMany({ where: { agentId: writer } });
     await db.resourceGrant.deleteMany({ where: { granteePrincipalId: { in: principals } } });
-    await db.issuePullRequest.deleteMany({ where: { issueKey: { startsWith: project } } });
-    await db.run.deleteMany({ where: { agentId: secretAgent } });
     await db.workItem.deleteMany({ where: { scopeKey: project } });
-    await db.agent.deleteMany({ where: { id: { in: [writer, router, secretAgent] } } });
+    await db.agent.deleteMany({ where: { id: { in: [writer, router] } } });
+    await db.principalProfile.deleteMany({ where: { principalId: { in: principals } } });
     await db.principal.deleteMany({ where: { id: { in: principals } } });
     await db.$disconnect();
   });
 
-  const newSet = async (ownerId: string, name: string, routed = false) =>
+  const newSet = async (ownerId: string, name: string) =>
     (
       await db.documentSet.create({
-        data: { agentId: writer, ownerId, name, routerAgentId: routed ? router : null },
+        data: { agentId: writer, ownerId, name, routerAgentId: router },
         select: { id: true },
       })
     ).id;
-  const doc = async (ownerId: string, title: string, setId?: string, markdown?: string) =>
+  const doc = async (ownerId: string, title: string, setId?: string) =>
     (
       await createDocument(db, cipher, {
         ownerId,
         title,
-        markdown: markdown ?? `# ${title}\n`,
+        markdown: `# ${title}\n`,
         agentId: writer,
         ...(setId ? { setId } : {}),
       })
     ).id;
-  const item = async (n: number, title: string, parent?: number) =>
-    (
-      await db.workItem.create({
-        data: { provider: "jira", key: key(n), scopeKey: project, title, parentKey: parent ? key(parent) : null },
-      })
-    ).id;
+  const item = async (n: number, title: string) =>
+    (await db.workItem.create({ data: { provider: "jira", key: key(n), scopeKey: project, title } })).id;
   const linkSet = (workItemId: string, setId: string) =>
     db.workIssueLink.create({ data: { workItemId, setId, source: "person" } });
-  const linkDoc = (workItemId: string, documentId: string) =>
-    db.workIssueLink.create({ data: { workItemId, documentId, source: "created_ticket" } });
-  const liveRun = async () =>
-    (await db.run.create({ data: { agentId: secretAgent, status: "running", trigger: "manual" } })).id;
   const grantRead = (documentId: string, principalId: string) =>
     db.resourceGrant.create({
       data: {
@@ -89,299 +82,169 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
         level: "read",
       },
     });
-  const approve = (id: string) => db.document.update({ where: { id }, data: { reviewState: "approved" } });
+  const setState = (id: string, reviewState: string) => db.document.update({ where: { id }, data: { reviewState } });
 
-  it("an epic groups its sets and its child tickets; a child opens its own view", async () => {
-    const owner = await fresh("epic-owner");
-    const reader = await fresh("epic-reader");
-    const epic = await item(1, "Lead-to-cash");
-    const child = await item(2, "Quote to order", 1);
-    const concepts = await newSet(owner, "Concepts");
-    const concept = await doc(owner, "Concept A", concepts);
-    await approve(concept);
-    const stories = await newSet(owner, "Stories");
-    const story = await doc(owner, "Story: quote to order", stories, `# Story\n\nFrom [concept](/d/${concept}).\n`);
-    await approve(story);
-    await linkSet(epic, concepts);
-    await linkSet(epic, stories);
-    await linkDoc(child, story);
-    const plan = await newSet(owner, "Plan for quote");
-    await doc(owner, "Plan doc", plan);
-    await linkSet(child, plan);
-    await db.issuePullRequest.create({
-      data: {
-        issueProvider: "jira",
-        issueKey: key(2),
-        codeProvider: "github",
-        repository: "o/r",
-        number: 7,
-        url: "https://example.invalid/7",
-        agentId: writer,
-        openedByRunId: "r",
-        state: "open",
-      },
+  /** A project as createProject writes it, with one stage per [label, setId, documentId], in that order. */
+  const newProject = async (
+    ownerId: string,
+    stages: [label: string, setId: string, documentId: string][],
+    extra: { workItemId?: string; state?: string; parkedById?: string; endedById?: string } = {},
+  ) => {
+    const p = await db.project.create({
+      data: { ownerId, routerAgentId: router, triggerKind: "request", ...extra },
+      select: { id: true },
     });
+    const ids: string[] = [];
+    for (const [i, [label, setId, documentId]] of stages.entries()) {
+      ids.push(
+        (
+          await db.stage.create({
+            data: { projectId: p.id, position: i, label, setId, currentDocumentId: documentId },
+            select: { id: true },
+          })
+        ).id,
+      );
+    }
+    // Every stage but the last moved on to the next.
+    for (let i = 0; i < ids.length - 1; i++) {
+      await db.stage.update({ where: { id: ids[i] }, data: { outcome: "moved_on", nextStageId: ids[i + 1] } });
+    }
+    return { id: p.id, stageIds: ids };
+  };
 
-    const { rows } = await listProjects(db, owner, { done: false });
-    expect(rows).toHaveLength(1);
-    const p = rows[0];
-    expect(p).toMatchObject({
-      id: epic,
-      name: "Lead-to-cash",
-      issue: { provider: "jira", key: key(1), title: "Lead-to-cash" },
-      href: `/d/?issue=jira:${key(1)}`,
-    });
-    expect(p.strip.stages.map((st) => st.label)).toEqual(["Concepts", "Stories", "Children"]);
-    expect(p.strip.stages[1].href).toBe(`/d/?issue=jira:${key(1)}#stage-${stories}`);
-    expect(p.strip.children).toEqual([
-      expect.objectContaining({
-        key: key(2),
-        title: "Quote to order",
-        coarse: "pr_open",
-        href: `/d/?issue=jira:${key(2)}`,
-      }),
+  it("a set in no project is not listed in Projects", async () => {
+    const owner = await fresh("loose-owner");
+    const setId = await newSet(owner, "Loose set");
+    await doc(owner, "Loose draft", setId);
+    for (const done of [false, true]) {
+      const list = await listProjects(db, owner, { done });
+      expect(list.rows).toEqual([]);
+      expect(list.openCount).toBe(0);
+    }
+    // Opened by its set, it is a loose row with no project.
+    const view = await getProject(db, owner, { work: setId });
+    expect(view?.project).toBeNull();
+    expect(view?.loose.map((r) => r.id)).toEqual([setId]);
+  });
+
+  it("stages show in position order with their chips, the current stage marked", async () => {
+    const owner = await fresh("Dana");
+    const directions = await newSet(owner, "Directions set");
+    const directionsDoc = await doc(owner, "Directions", directions);
+    await setState(directionsDoc, "approved");
+    const critique = await newSet(owner, "Critique set");
+    const critiqueDoc = await doc(owner, "Critique", critique);
+    await setState(critiqueDoc, "in_review");
+    const p = await newProject(owner, [
+      ["Directions", directions, directionsDoc],
+      ["Critique", critique, critiqueDoc],
     ]);
-    expect(p.strip.stages[2].here).toBe(true);
+    const { rows, openCount } = await listProjects(db, owner, { done: false });
+    expect(openCount).toBe(1);
+    const row = rows.find((r) => r.id === p.id);
+    expect(row).toMatchObject({ state: "open", line: "Open", name: "Directions set", href: projectHref(p.id) });
+    expect(row?.strip.stages.map((st) => st.chip)).toEqual(["Directions ✓ → Critique", "Critique · in review"]);
+    expect(row?.strip.stages.map((st) => st.code)).toEqual(["moved_on", "in_review"]);
+    expect(row?.strip.stages.map((st) => st.here)).toEqual([false, true]);
+    expect(row?.strip.here).toBe(p.stageIds[1]);
+    expect(row?.strip.stages[0].href).toBe(`${projectHref(p.id)}#stage-${directions}`);
 
-    const view = await getProject(db, owner, { issue: { provider: "jira", key: key(1) } });
-    expect(view?.sets.map((r) => r.id)).toEqual([concepts, stories, plan]);
-    expect(view?.children[0].strip.map((st) => st.label)).toEqual(["Plan for quote"]);
-
-    const childView = await getProject(db, owner, { issue: { provider: "jira", key: key(2) } });
-    expect(childView).toMatchObject({ id: child, name: "Quote to order" });
-    expect(childView?.strip.stages.map((st) => st.label)).toEqual(["Plan for quote"]);
-
-    // Live runs on work the reader cannot read: one wrote the Concepts document, one is attributed to a second
-    // child ticket whose only set the reader cannot read either.
-    await db.documentVersion.updateMany({ where: { documentId: concept }, data: { runId: await liveRun() } });
-    const hiddenChild = await item(3, "Hidden child", 1);
-    const hiddenSet = await newSet(owner, "Hidden child set");
-    await doc(owner, "Hidden child doc", hiddenSet);
-    await linkSet(hiddenChild, hiddenSet);
-    await db.runAttribution.create({ data: { runId: await liveRun(), workItemId: hiddenChild, source: "explicit" } });
-    const ownerView = (await listProjects(db, owner, { done: false })).rows[0];
-    expect(ownerView.strip.stages[0].working).toMatchObject({ agentName: secretAgent, status: "working" });
-    expect(ownerView.strip.children.find((c) => c.key === key(3))?.working).toMatchObject({ agentName: secretAgent });
-
-    // A reader of the stories only: the project shows, the Concepts stage keeps its mark without its name or link.
-    const storyGrant = { resourceType: "document", resourceId: story, granteeKind: "principal" };
-    await db.resourceGrant.create({
-      data: { ...storyGrant, granteePrincipalId: reader, granteeKey: `principal:${reader}`, level: "read" },
-    });
-    const seen = (await listProjects(db, reader, { done: false })).rows;
-    expect(seen).toHaveLength(1);
-    expect(seen[0].strip.stages[0]).toMatchObject({ label: null, href: null, mark: "done" });
-    expect(seen[0].strip.stages[1].label).toBe("Stories");
-    expect(seen[0].strip.children[0]).toMatchObject({ key: key(2), title: "Quote to order" });
-    expect(JSON.stringify(seen)).not.toContain("Concepts");
-    // No agent name or start time from work the reader cannot read: not on the stage, not on the hidden child.
-    expect(seen[0].strip.stages[0].working).toBeNull();
-    expect(seen[0].strip.children.find((c) => c.key === key(3))).toMatchObject({
-      title: null,
-      href: null,
-      working: null,
-    });
-    expect(JSON.stringify(seen)).not.toContain(secretAgent);
-    const readerView = await getProject(db, reader, { issue: { provider: "jira", key: key(1) } });
-    expect(JSON.stringify(readerView)).not.toContain(secretAgent);
-    // Someone who reads none of it sees no project.
-    expect((await listProjects(db, await fresh("nobody"), { done: false })).rows).toEqual([]);
-    expect(await getProject(db, await fresh("nobody2"), { issue: { provider: "jira", key: key(1) } })).toBeNull();
-
-    // The Projects count comes with the Projects list only; the other tabs leave it null (not computed).
-    expect((await listProjects(db, owner, { done: false })).openCount).toBe(1);
-    expect((await listProjects(db, owner, { done: true })).openCount).toBe(1);
-    expect(((await listWork(db, owner, { tab: "active" })) as WorkList).counts.projects).toBeNull();
+    const view = await getProject(db, owner, { project: p.id });
+    expect(view?.project?.sets.map((r) => r.id)).toEqual([directions, critique]);
+    // A set resolves set -> stage -> project.
+    expect((await getProject(db, owner, { work: critique }))?.project?.id).toBe(p.id);
   });
 
-  it("a child ticket linked only through a document opens a view of that document, its strip from its coarse state", async () => {
-    const owner = await fresh("doc-child-owner");
-    const reader = await fresh("doc-child-reader");
-    const epic = await item(20, "Doc-only epic");
-    const child = await item(21, "Doc-only story", 20);
-    const stories = await newSet(owner, "Doc stories");
-    const story = await doc(owner, "Story: doc-only", stories);
-    const other = await doc(owner, "Story: other", stories);
-    await linkSet(epic, stories);
-    await linkDoc(child, story);
-    await db.workItem.update({ where: { id: child }, data: { url: "https://jira.example.invalid/browse/X" } });
-    // The story was written by another agent than the set's: the lone row names that agent, id and name alike.
-    await db.document.update({ where: { id: story }, data: { agentId: router } });
-
-    const view = await getProject(db, owner, { issue: { provider: "jira", key: key(21) } });
-    expect(view).toMatchObject({
-      id: child,
-      name: "Doc-only story",
-      issue: { provider: "jira", key: key(21), url: "https://jira.example.invalid/browse/X" },
-      href: `/d/?issue=jira:${key(21)}`,
-      children: [],
-    });
-    expect(view?.sets.map((r) => [r.id, r.kind, r.title])).toEqual([[story, "document", "Story: doc-only"]]);
-    expect(view?.sets[0].issue).toMatchObject({ workItemId: child, key: key(21) });
-    expect(view?.sets[0]).toMatchObject({ agentId: router, agentName: router });
-    expect(view?.sets[0].documents.map((d) => d.pagePath)).toEqual([`/d/${story}`]);
-    expect(JSON.stringify(view)).not.toContain(other);
-    expect(view?.strip.stages.map((st) => [st.label, st.mark, st.here])).toEqual([
-      ["Story", "progress", true],
-      ["Plan", "todo", false],
-      ["Building", "todo", false],
-      ["PR open", "todo", false],
-      ["Merged", "todo", false],
+  it("a viewer who reads one stage's set sees the project; other stages keep their mark, not their name", async () => {
+    const owner = await fresh("vis-owner");
+    const reader = await fresh("vis-reader");
+    const outsider = await fresh("vis-outsider");
+    const first = await newSet(owner, "Secret directions");
+    const firstDoc = await doc(owner, "Secret directions", first);
+    const second = await newSet(owner, "Shared critique");
+    const secondDoc = await doc(owner, "Shared critique", second);
+    await grantRead(secondDoc, reader);
+    const p = await newProject(owner, [
+      ["Hidden stage", first, firstDoc],
+      ["Critique", second, secondDoc],
     ]);
-    // The parent's child row and the child's own view agree on the coarse state.
-    const epicView = await getProject(db, owner, { issue: { provider: "jira", key: key(20) } });
-    expect(epicView?.children.map((c) => [c.key, c.coarse])).toEqual([[key(21), "story"]]);
-
-    // A reader of the other story only: the child's document is not theirs, so no view.
-    await grantRead(other, reader);
-    expect(await getProject(db, reader, { issue: { provider: "jira", key: key(21) } })).toBeNull();
-    // Once they can read it, the view shows that document only.
-    await grantRead(story, reader);
-    const readerView = await getProject(db, reader, { issue: { provider: "jira", key: key(21) } });
-    expect(readerView?.sets.map((r) => r.id)).toEqual([story]);
+    const row = (await listProjects(db, reader, { done: false })).rows.find((r) => r.id === p.id);
+    expect(row?.strip.stages.map((st) => st.label)).toEqual([null, "Critique"]);
+    expect(row?.strip.stages[0]).toMatchObject({ chip: null, href: null, code: "moved_on", mark: "done" });
+    expect(JSON.stringify(row)).not.toContain("Secret");
+    expect(JSON.stringify(row)).not.toContain("Hidden stage");
+    expect((await listProjects(db, outsider, { done: false })).rows.find((r) => r.id === p.id)).toBeUndefined();
+    expect(await getProject(db, outsider, { project: p.id })).toBeNull();
   });
 
-  it("an epic with no work of its own is the project of its child tickets' work", async () => {
-    const owner = await fresh("bare-epic-owner");
-    const epic = await item(30, "Bare epic");
-    const child = await item(31, "Child with work", 30);
-    const grandchild = await item(32, "Grandchild with work", 31);
-    const plan = await newSet(owner, "Child plan");
-    await doc(owner, "Child plan doc", plan);
-    await linkSet(child, plan);
-    const sub = await newSet(owner, "Grandchild plan");
-    await doc(owner, "Grandchild plan doc", sub);
-    await linkSet(grandchild, sub);
-    // A tracked grandparent of the epic with nothing linked anywhere near it stays out (only a linked child's parent).
-    await db.workItem.create({ data: { provider: "jira", key: key(29), scopeKey: project, title: "Far" } });
-    await db.workItem.update({ where: { id: epic }, data: { parentKey: key(29) } });
-
-    const { rows } = await listProjects(db, owner, { done: false });
-    const mine = rows.filter((r) => [epic, child, grandchild].includes(r.id) || r.issue?.key === key(29));
-    expect(mine.map((r) => r.id)).toEqual([epic]);
-    expect(mine[0].strip.children.map((c) => c.key)).toEqual([key(31)]);
-
-    const view = await getProject(db, owner, { issue: { provider: "jira", key: key(30) } });
-    expect(view).toMatchObject({ id: epic, name: "Bare epic" });
-    expect(view?.children.map((c) => [c.key, c.title])).toEqual([[key(31), "Child with work"]]);
-    // The child still opens its own view.
-    expect((await getProject(db, owner, { issue: { provider: "jira", key: key(31) } }))?.id).toBe(child);
+  it("a parked project shows Parked, stays in the open list, and its stage reads Parked", async () => {
+    const owner = await fresh("Priya");
+    const setId = await newSet(owner, "Parked work");
+    const d = await doc(owner, "Parked doc", setId);
+    await setState(d, "in_review");
+    const p = await newProject(owner, [["Directions", setId, d]], { state: "parked", parkedById: owner });
+    const row = (await listProjects(db, owner, { done: false })).rows.find((r) => r.id === p.id);
+    expect(row).toMatchObject({ state: "parked", line: "Parked", holder: [], working: false });
+    expect(row?.strip.stages[0]).toMatchObject({ chip: "Parked", markers: ["parked"], here: true });
+    expect(row?.strip.done).toBe(false);
   });
 
-  it("issue-less work groups by its Inputs chain, named after the first set; it moves under the issue once linked", async () => {
-    const owner = await fresh("chain-owner");
-    const first = await newSet(owner, "Concepts round", true);
-    const a = await doc(owner, "Concept", first);
-    const second = await newSet(owner, "Wireframes round", true);
-    await doc(owner, "Wire", second, `# Wire\n\nBuilds on [concept](/d/${a}).\n`);
-    // Another router's set linking the same document is its own project.
-    const stray = await newSet(owner, "Unrelated", false);
-    await doc(owner, "Stray", stray, `# Stray\n\nSee [concept](/d/${a}).\n`);
-
-    const { rows } = await listProjects(db, owner, { done: false });
-    const chain = rows.find((r) => r.id === first);
-    expect(chain).toMatchObject({ name: "Concepts round", issue: null, href: `/d/?work=${first}` });
-    expect(chain?.strip.stages.map((st) => st.setId)).toEqual([first, second]);
-    expect(chain?.strip.stages[1].href).toBe(`/d/?work=${first}#stage-${second}`);
-    expect(rows.find((r) => r.id === stray)?.strip.stages.map((st) => st.setId)).toEqual([stray]);
-    expect((await getProject(db, owner, { work: second }))?.id).toBe(first);
-
-    // The first set gets an issue: the chain is that issue's project, nothing duplicated.
-    const issue = await item(10, "Chain epic");
-    await linkSet(issue, first);
-    const after = (await listProjects(db, owner, { done: false })).rows;
-    expect(after.find((r) => r.id === first)).toBeUndefined();
-    const issued = after.find((r) => r.id === issue);
-    expect(issued?.strip.stages.map((st) => st.setId).sort()).toEqual([first, second].sort());
-    expect((await getProject(db, owner, { work: second }))?.id).toBe(issue);
-
-    // A reader of the first set only sees the same shape: the joined second set is a stage without name or link.
-    const reader = await fresh("chain-reader");
-    await grantRead(a, reader);
-    const theirs = (await listProjects(db, reader, { done: false })).rows.find((r) => r.id === issue);
-    expect(theirs?.strip.stages.map((st) => st.setId).sort()).toEqual([first, second].sort());
-    const hidden = theirs?.strip.stages.find((st) => st.setId === second);
-    expect(hidden).toMatchObject({ label: null, href: null });
-    expect(JSON.stringify(theirs)).not.toContain("Wireframes round");
+  it("a done or ended project moves to the Done group with its line", async () => {
+    const owner = await fresh("Frank");
+    const setId = await newSet(owner, "Ended work");
+    const d = await doc(owner, "Ended doc", setId);
+    const p = await newProject(owner, [["Critique", setId, d]], { state: "ended", endedById: owner });
+    await db.stage.update({ where: { id: p.stageIds[0] }, data: { outcome: "ended" } });
+    expect((await listProjects(db, owner, { done: false })).rows.find((r) => r.id === p.id)).toBeUndefined();
+    const row = (await listProjects(db, owner, { done: true })).rows.find((r) => r.id === p.id);
+    expect(row).toMatchObject({ state: "ended", line: "Ended · by Frank" });
+    expect(row?.strip).toMatchObject({ done: true, here: null });
+    expect(row?.strip.stages[0].chip).toBe("Ended");
   });
 
-  it("an archived issue-less set (every document archived) is not a chain start for others' strips", async () => {
-    const owner = await fresh("archived-owner");
-    const other = await fresh("archived-other");
-    const linked = await newSet(owner, "Linked round", true);
-    const a = await doc(owner, "Linked doc", linked);
-    const issue = await item(11, "Archived chain epic");
-    await linkSet(issue, linked);
-    // Someone else's routed sets build on it: one live, one whose documents are all archived.
-    const live = await newSet(other, "Live follow-up", true);
-    await doc(other, "Live", live, `# Live\n\nFrom [doc](/d/${a}).\n`);
-    const archived = await newSet(other, "Archived follow-up", true);
-    const old = await doc(other, "Old", archived, `# Old\n\nFrom [doc](/d/${a}).\n`);
-    await db.document.update({ where: { id: old }, data: { reviewState: "archived" } });
+  it("the issue lookup finds the project with that issue and the loose sets linked to it", async () => {
+    const owner = await fresh("issue-owner");
+    const workItemId = await item(10, "Lead-to-cash");
+    const staged = await newSet(owner, "Staged set");
+    const stagedDoc = await doc(owner, "Staged", staged);
+    const p = await newProject(owner, [["Directions", staged, stagedDoc]], { workItemId });
+    const loose = await newSet(owner, "Loose set on the issue");
+    await doc(owner, "Loose", loose);
+    await linkSet(workItemId, loose);
+    const other = await newSet(owner, "Unrelated loose set");
+    await doc(owner, "Unrelated", other);
 
-    // The archived set is never walked: no query reads its documents (their content is what a walk loads).
-    const asked: string[] = [];
-    const spied = db.$extends({
-      query: {
-        document: {
-          async findMany({ args, query }) {
-            const inSets = (args.where?.setId as { in?: string[] } | undefined)?.in;
-            if (inSets) asked.push(...inSets);
-            return query(args);
-          },
-        },
-      },
-    }) as unknown as typeof db;
-    const strip = (await listProjects(spied, owner, { done: false })).rows.find((r) => r.id === issue)?.strip;
-    expect(strip?.stages.map((st) => st.setId).sort()).toEqual([linked, live].sort());
-    expect(asked).toContain(live);
-    expect(asked).not.toContain(archived);
+    const view = await getProject(db, owner, { issue: { provider: "jira", key: key(10) } });
+    expect(view?.issue).toMatchObject({ workItemId, key: key(10), title: "Lead-to-cash" });
+    expect(view?.project?.id).toBe(p.id);
+    expect(view?.project?.href).toBe(`/d/?issue=jira:${encodeURIComponent(key(10))}`);
+    expect(view?.project?.name).toBe("Lead-to-cash");
+    expect(view?.loose.map((r) => r.id)).toEqual([loose]);
+
+    // An issue with only loose sets: no project, the loose sets alone.
+    const bare = await item(11, "Only loose");
+    const lone = await newSet(owner, "Lone loose");
+    await doc(owner, "Lone", lone);
+    await linkSet(bare, lone);
+    const looseOnly = await getProject(db, owner, { issue: { provider: "jira", key: key(11) } });
+    expect(looseOnly?.project).toBeNull();
+    expect(looseOnly?.loose.map((r) => r.id)).toEqual([lone]);
+    expect(await getProject(db, owner, { issue: { provider: "jira", key: key(99) } })).toBeNull();
   });
 
-  it("a stage's mark comes from all of its set's documents: a reader of 1 of 2 sees the owner's mark", async () => {
-    const owner = await fresh("mark-owner");
-    const reader = await fresh("mark-reader");
-    const epic = await item(12, "Mark epic");
-    const setId = await newSet(owner, "Half approved");
-    const approved = await doc(owner, "Approved one", setId);
-    await approve(approved);
-    await doc(owner, "Draft one", setId);
-    await linkSet(epic, setId);
-    await grantRead(approved, reader);
-    const markOf = async (p: string) =>
-      (await listProjects(db, p, { done: false })).rows.find((r) => r.id === epic)?.strip.stages[0]?.mark;
-    expect(await markOf(owner)).toBe("partial");
-    expect(await markOf(reader)).toBe("partial");
-  });
-
-  it("a design's board links count as its set's Inputs (files batched)", async () => {
-    const owner = await fresh("design-owner");
-    const upstream = await newSet(owner, "Upstream");
-    const target = await doc(owner, "Target", upstream);
-    const designSet = await newSet(owner, "Design set");
-    const design = await db.document.create({
-      data: { title: "Board", kind: "design", ownerId: owner, setId: designSet },
-    });
-    const html = `<a href="/d/${target}">target</a>`;
-    await db.documentContent.create({ data: { documentId: design.id, hash: "h1", text: html, size: html.length } });
-    const version = await db.documentVersion.create({
-      data: { documentId: design.id, number: 1, format: "boards-v1", contentHash: "c1", via: "mcp" },
-    });
-    await db.documentFile.create({
-      data: { versionId: version.id, path: "boards/home.html", documentId: design.id, hash: "h1", mime: "text/html" },
-    });
-    await db.document.update({ where: { id: design.id }, data: { currentVersionId: version.id } });
-    expect((await inputsOfSets(db, [designSet, upstream])).get(designSet)).toEqual([upstream]);
-  });
-
-  it("a finished project moves to the Done group", async () => {
-    const owner = await fresh("done-owner");
-    const setId = await newSet(owner, "Only set");
-    await approve(await doc(owner, "Finished", setId));
-    expect((await listProjects(db, owner, { done: false })).rows).toEqual([]);
-    const done = await listProjects(db, owner, { done: true });
-    expect(done.rows.map((r) => r.id)).toEqual([setId]);
-    expect(done.rows[0].strip.done).toBe(true);
+  it("child projects are listed on their parent", async () => {
+    const owner = await fresh("parent-owner");
+    const a = await newSet(owner, "Parent work");
+    const aDoc = await doc(owner, "Parent", a);
+    const b = await newSet(owner, "Child work");
+    const bDoc = await doc(owner, "Child", b);
+    const parent = await newProject(owner, [["Plan", a, aDoc]]);
+    const child = await newProject(owner, [["Build", b, bDoc]]);
+    await db.project.update({ where: { id: child.id }, data: { parentProjectId: parent.id } });
+    const view = await getProject(db, owner, { project: parent.id });
+    expect(view?.project?.children).toEqual([
+      { id: child.id, name: "Child work", state: "open", line: "Open", href: projectHref(child.id) },
+    ]);
   });
 
   describe("the issue documents block (Show on issue)", () => {

@@ -91,16 +91,9 @@ async function observeProjects(db: PrismaClient, stage: Stage, owner: Person): P
     for (const project of rows) {
       const chip = project.strip.stages.find((s) => s.setId === stage.setId);
       if (!chip) continue;
-      const words = [chip.label, chip.mark === "done" ? "✓" : null, chip.sub, chip.working?.agentName]
-        .filter((w): w is string => typeof w === "string" && w.length > 0)
-        .join(" · ");
       return {
-        words,
-        facts: {
-          done: chip.mark === "done",
-          holder: chip.working?.agentName ?? (chip.here ? project.waitingOn || null : null),
-          working: chip.working ? chip.working.status !== "failed" : false,
-        },
+        words: chip.chip ?? "(no chip)",
+        facts: { done: chip.facts.done, holder: namesList(chip.facts.holder) || null, working: chip.facts.working },
       };
     }
   }

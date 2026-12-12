@@ -78,8 +78,8 @@ export interface WorkBootstrap {
   logoutUrl: string;
   /** The view's first data, as the work API answers it, so the first frame needs no request. Absent: the app fetches. */
   initial?: unknown;
-  /** The index, or one project's view (`/d/?issue=jira:PROJ-1`, `/d/?work=<setId>`). */
-  view: { kind: "index" } | { kind: "project"; issue?: string; work?: string };
+  /** The index, or one project's view (`/d/?issue=jira:PROJ-1`, `/d/?work=<setId>`, `/d/?project=<id>`). */
+  view: { kind: "index" } | { kind: "project"; issue?: string; work?: string; project?: string };
 }
 
 /** The browser bundles a page can run (scripts/build-web.mjs ENTRIES). */
