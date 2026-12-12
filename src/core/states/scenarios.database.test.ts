@@ -1,0 +1,166 @@
+/**
+ * The state scenarios (docs/private/restart-from-main/spec.md §12 and plan.md step 1), against real PostgreSQL. Each
+ * scenario is a sequence of real events with the real gaps between them; after every event each surface is read and
+ * checked against the agreed words and the three facts (spec.test-support.ts). Checks that fail today are listed in
+ * known-gaps.test-support.ts and run as expected failures.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createPrismaClient } from "../db.js";
+import { KNOWN_GAPS } from "./known-gaps.test-support.js";
+import { expected, type StageContext, type StateCode } from "./spec.test-support.js";
+import { observe, type Observed } from "./surfaces.test-support.js";
+import { World, type Stage } from "./world.test-support.js";
+
+interface Expectation {
+  stage: string;
+  code: StateCode;
+  context: (w: World) => Omit<StageContext, "stage" | "writer" | "router">;
+}
+
+interface Step {
+  name: string;
+  act: (w: World, stages: Map<string, Stage>) => Promise<void>;
+  expect: Expectation[];
+}
+
+interface Scenario {
+  name: string;
+  steps: Step[];
+}
+
+const awaiting = (w: World, names: ("lee" | "priya")[], approved: number) => ({
+  version: 1,
+  waitingFor: names.map((n) => w[n].name),
+  approved,
+  total: 2,
+});
+
+const SMOOTH: Scenario = {
+  name: "smooth",
+  steps: [
+    {
+      name: "the writer starts Directions",
+      act: async (w, s) => void s.set("Directions", await w.startStage("Directions")),
+      expect: [
+        {
+          stage: "Directions",
+          code: "being_written",
+          context: () => ({ version: 1, waitingFor: [], approved: 0, total: 0 }),
+        },
+      ],
+    },
+    {
+      name: "the writer asks Lee and Priya",
+      act: (w, s) => w.submit(s.get("Directions")!, [w.lee, w.priya]),
+      expect: [{ stage: "Directions", code: "in_review", context: (w) => awaiting(w, ["lee", "priya"], 0) }],
+    },
+    {
+      name: "Lee approves",
+      act: (w, s) => w.approve(s.get("Directions")!, w.lee),
+      expect: [{ stage: "Directions", code: "in_review", context: (w) => awaiting(w, ["priya"], 1) }],
+    },
+    {
+      name: "Priya approves",
+      act: (w, s) => w.approve(s.get("Directions")!, w.priya),
+      expect: [{ stage: "Directions", code: "approved", context: (w) => awaiting(w, [], 2) }],
+    },
+    {
+      name: "the router starts",
+      act: (w, s) => w.routerStarts(s.get("Directions")!),
+      expect: [{ stage: "Directions", code: "approved", context: (w) => awaiting(w, [], 2) }],
+    },
+    {
+      name: "the router starts the Critique",
+      act: async (w, s) => void s.set("Critique", await w.routerStartsNext("Critique")),
+      expect: [
+        { stage: "Directions", code: "moved_on", context: (w) => ({ ...awaiting(w, [], 2), next: "Critique" }) },
+        {
+          stage: "Critique",
+          code: "being_written",
+          context: () => ({ version: 1, waitingFor: [], approved: 0, total: 0 }),
+        },
+      ],
+    },
+    {
+      name: "the router's run ends",
+      act: (w) => w.routerEnds(),
+      expect: [
+        { stage: "Directions", code: "moved_on", context: (w) => ({ ...awaiting(w, [], 2), next: "Critique" }) },
+        {
+          stage: "Critique",
+          code: "being_written",
+          context: () => ({ version: 1, waitingFor: [], approved: 0, total: 0 }),
+        },
+      ],
+    },
+  ],
+};
+
+const SCENARIOS: Scenario[] = [SMOOTH];
+
+/** Each check compares one observed value with the agreed one. */
+const CHECKS: { name: string; pick: (o: Observed) => unknown; want: (e: ReturnType<typeof expected>) => unknown }[] = [
+  { name: "page.headline", pick: (o) => o.page.headline, want: (e) => e.page.headline },
+  { name: "page.line", pick: (o) => o.page.line, want: (e) => e.page.line },
+  { name: "page.done", pick: (o) => o.page.facts.done, want: (e) => e.facts.done },
+  { name: "page.holder", pick: (o) => o.page.facts.holder, want: (e) => e.facts.holder },
+  { name: "page.working", pick: (o) => o.page.facts.working, want: (e) => e.facts.working },
+  { name: "work.words", pick: (o) => o.work.words, want: (e) => e.work },
+  { name: "work.done", pick: (o) => o.work.facts.done, want: (e) => e.facts.done },
+  { name: "work.holder", pick: (o) => o.work.facts.holder, want: (e) => e.facts.holder },
+  { name: "work.working", pick: (o) => o.work.facts.working, want: (e) => e.facts.working },
+];
+
+describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeout: 120_000 }, () => {
+  const db = createPrismaClient();
+
+  for (const scenario of SCENARIOS) {
+    describe(scenario.name, () => {
+      const world = new World(db);
+      const stages = new Map<string, Stage>();
+      /** Per step, per expected stage: what the surfaces showed and what was agreed. */
+      const seen: { observed: Observed; want: ReturnType<typeof expected> }[][] = [];
+
+      beforeAll(async () => {
+        await world.setUp();
+        for (const step of scenario.steps) {
+          await step.act(world, stages);
+          const row = [];
+          for (const e of step.expect) {
+            const stage = stages.get(e.stage);
+            if (!stage) throw new Error(`step "${step.name}" names unknown stage ${e.stage}`);
+            const context: StageContext = {
+              stage: e.stage,
+              writer: world.writer,
+              router: world.router,
+              ...e.context(world),
+            };
+            row.push({ observed: await observe(db, stage, world.owner), want: expected(e.code, context) });
+          }
+          seen.push(row);
+        }
+      });
+
+      afterAll(async () => {
+        await world.tearDown();
+      });
+
+      scenario.steps.forEach((step, i) => {
+        step.expect.forEach((e, j) => {
+          for (const check of CHECKS) {
+            const key = `${scenario.name} › ${step.name} › ${e.stage} › ${check.name}`;
+            const run = KNOWN_GAPS.has(key) ? it.fails : it;
+            run(key, () => {
+              const { observed, want } = seen[i][j];
+              expect(check.pick(observed)).toEqual(check.want(want));
+            });
+          }
+        });
+      });
+    });
+  }
+
+  afterAll(async () => {
+    await db.$disconnect();
+  });
+});
