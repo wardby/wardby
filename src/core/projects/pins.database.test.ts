@@ -16,6 +16,7 @@ describe.skipIf(!process.env.DATABASE_URL)("project pins (database)", { timeout:
   const cipher = { keyId: () => "t", encrypt: async (x: string) => x, decrypt: async (x: string) => x };
   const s = randomUUID();
   const SECRET = `sk-fake-pin-note-${s}`;
+  const OTHER_SECRET = `sk-fake-pin-other-${s}`;
   const router = `pin-router-${s}`;
   const writer = `pin-writer-${s}`;
   const other = `pin-other-${s}`;
@@ -40,9 +41,20 @@ describe.skipIf(!process.env.DATABASE_URL)("project pins (database)", { timeout:
         documentTools: { access: "write", reviewers: [ownerId], finalApproverId: null, maxNewPerRun: 5, plans: [] },
       },
     });
-    await db.agent.create({ data: { ...base, id: other, name: other } });
+    // Another native agent that writes nothing in the projects but holds its own secret.
+    await db.agent.create({
+      data: {
+        ...base,
+        id: other,
+        name: other,
+        kind: "native",
+        documentTools: { access: "read", reviewers: [ownerId], finalApproverId: null, maxNewPerRun: 5, plans: [] },
+      },
+    });
     await createSecret(`PIN_KEY_${s.slice(0, 8)}`, SECRET, ownerId, cipher, db);
     await attachSecret(writer, `PIN_KEY_${s.slice(0, 8)}`, ownerId, db);
+    await createSecret(`PIN_OTHER_${s.slice(0, 8)}`, OTHER_SECRET, ownerId, cipher, db);
+    await attachSecret(other, `PIN_OTHER_${s.slice(0, 8)}`, ownerId, db);
   });
 
   afterAll(async () => {
@@ -52,7 +64,7 @@ describe.skipIf(!process.env.DATABASE_URL)("project pins (database)", { timeout:
     await db.document.deleteMany({ where: { ownerId } });
     await db.documentSet.deleteMany({ where: { ownerId } });
     await db.resourceGrant.deleteMany({ where: { granteePrincipalId: readerId } });
-    await db.agentSecret.deleteMany({ where: { agentId: writer } });
+    await db.agentSecret.deleteMany({ where: { agentId: { in: [writer, other] } } });
     await db.secret.deleteMany({ where: { ownerId } });
     await db.agent.deleteMany({ where: { id: { in: [router, writer, other] } } });
     await db.principalProfile.deleteMany({ where: { principalId: ownerId } });
@@ -247,5 +259,37 @@ describe.skipIf(!process.env.DATABASE_URL)("project pins (database)", { timeout:
       ),
     ).toBe("document_review_forbidden");
     expect(await db.projectPin.count({ where: { projectId: p.projectId, documentId: p.ids[1] } })).toBe(1);
+  });
+
+  it("a run below the router whose agent wrote nothing in the project: its own secret is kept out of the note", async () => {
+    const p = await project(1);
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: p.ids[0],
+        granteeKind: "agent",
+        granteeAgentId: other,
+        granteeKey: `agent:${other}`,
+        level: "read",
+      },
+    });
+    const routerRun = (
+      await db.run.create({ data: { agentId: router, status: "running", trigger: "manual", projectId: p.projectId } })
+    ).id;
+    const below = (
+      await db.run.create({ data: { agentId: other, status: "running", trigger: "manual", parentRunId: routerRun } })
+    ).id;
+    await pinDocument(db, cipher, {
+      projectId: p.projectId,
+      documentId: p.ids[0],
+      pinned: true,
+      note: `look: ${OTHER_SECRET}`,
+      viewer: { kind: "agent", agentId: other, runId: below },
+    });
+    const stored = await db.projectPin.findFirstOrThrow({ where: { projectId: p.projectId } });
+    expect(stored.note).not.toContain(OTHER_SECRET);
+    const shown = (await getProject(db, ownerId, { project: p.projectId }))?.project?.pinned[0];
+    expect(JSON.stringify(shown)).not.toContain(OTHER_SECRET);
+    await db.resourceGrant.deleteMany({ where: { resourceId: p.ids[0], granteeAgentId: other } });
   });
 });

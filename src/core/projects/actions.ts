@@ -123,17 +123,21 @@ async function projectAgentIds(db: PrismaClient, projectId: string): Promise<str
   return [...ids];
 }
 
-/** The reason as stored: trimmed, blank as none, redacted against every agent in the project. */
+/**
+ * The reason as stored: trimmed, blank as none, redacted against every agent in the project and every agent in
+ * `alsoAgents` (an agent that writes the text but may have written nothing in the project, such as a run that pins).
+ */
 export async function storedReason(
   db: PrismaClient,
   cipher: Cipher,
   projectId: string,
   reason: string | null | undefined,
+  alsoAgents: readonly string[] = [],
 ): Promise<string | null> {
   const text = reason?.trim() ?? "";
   if (text === "") return null;
   const values: string[] = [];
-  for (const agentId of await projectAgentIds(db, projectId)) {
+  for (const agentId of new Set([...(await projectAgentIds(db, projectId)), ...alsoAgents])) {
     values.push(...(await documentSecretValues(db, cipher, agentId)));
   }
   return redactExactSecretValues(text, values);

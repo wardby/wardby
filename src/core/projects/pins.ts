@@ -11,8 +11,8 @@
  * `document_review_forbidden`; a guest never pins. Unpinning a document that is not pinned succeeds and changes
  * nothing. A pin or an unpin sends the document's id-only `review` event (documents/events.ts), so open pages refetch.
  *
- * Secrets: a pin's note is redacted by exact value against every agent in the project (actions.ts storedReason)
- * before it is stored. A note, a title and a name are text people or agents wrote: MCP lifts them out of its
+ * Secrets: a pin's note is redacted by exact value against every agent in the project, and against the pinning
+ * run's own agent, which may have written nothing in the project (actions.ts storedReason), before it is stored. A note, a title and a name are text people or agents wrote: MCP lifts them out of its
  * structure (mcp/tools/work.ts). Errors are codes. Nothing here logs.
  */
 import type { PrismaClient } from "#prisma";
@@ -106,7 +106,13 @@ export async function pinDocument(
   const note =
     input.note === undefined || input.note === null
       ? null
-      : await storedReason(db, cipher, projectId, input.note.slice(0, MAX_PIN_NOTE_CHARS));
+      : await storedReason(
+          db,
+          cipher,
+          projectId,
+          input.note.slice(0, MAX_PIN_NOTE_CHARS),
+          viewer.kind === "agent" ? [viewer.agentId] : [],
+        );
 
   await db.$transaction(async (tx) => {
     // One pin at a time per project: the count and the position below cannot race.
