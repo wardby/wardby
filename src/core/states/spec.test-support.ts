@@ -46,6 +46,7 @@ export interface Expected {
   facts: Facts;
   page: { headline: string; line: string | null };
   work: string;
+  projects: string;
 }
 
 /** "Lee", "Lee and Priya", "Dana, Lee and Priya". */
@@ -63,6 +64,7 @@ export function expected(code: StateCode, c: StageContext): Expected {
         facts: { done: false, holder: c.writer, working: true },
         page: { headline: "Being written", line: `${c.writer} is writing v${c.version}` },
         work: `${c.stage} · being written · ${c.writer}`,
+        projects: `${c.stage} · writing`,
       };
     case "in_review":
       return {
@@ -73,6 +75,7 @@ export function expected(code: StateCode, c: StageContext): Expected {
           line: `Waiting for ${namesList(c.waitingFor)}`,
         },
         work: `${c.stage} · in review · waiting for ${c.waitingFor.join(", ")}`,
+        projects: `${c.stage} · in review`,
       };
     case "approved":
       return {
@@ -80,6 +83,7 @@ export function expected(code: StateCode, c: StageContext): Expected {
         facts: { done: false, holder: c.router, working: true },
         page: { headline: "Approved · picking next step", line: `${c.router} is choosing what comes next` },
         work: `${c.stage} · approved · ${c.router} choosing`,
+        projects: `${c.stage} ✓ · next…`,
       };
     case "moved_on":
       if (!c.next) throw new Error("moved_on needs the next stage");
@@ -88,6 +92,7 @@ export function expected(code: StateCode, c: StageContext): Expected {
         facts: { done: true, holder: null, working: false },
         page: { headline: `Approved · moved on to ${c.next} →`, line: null },
         work: `Done: ${c.stage} · moved on to ${c.next}`,
+        projects: `${c.stage} ✓ → ${c.next}`,
       };
     default:
       throw new Error(`state ${code} is not in the scenario test yet`);

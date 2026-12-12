@@ -109,6 +109,14 @@ const CHECKS: { name: string; pick: (o: Observed) => unknown; want: (e: ReturnTy
   { name: "work.done", pick: (o) => o.work.facts.done, want: (e) => e.facts.done },
   { name: "work.holder", pick: (o) => o.work.facts.holder, want: (e) => e.facts.holder },
   { name: "work.working", pick: (o) => o.work.facts.working, want: (e) => e.facts.working },
+  { name: "projects.words", pick: (o) => o.projects.words, want: (e) => e.projects },
+  { name: "projects.done", pick: (o) => o.projects.facts.done, want: (e) => e.facts.done },
+  { name: "projects.holder", pick: (o) => o.projects.facts.holder, want: (e) => e.facts.holder },
+  { name: "projects.working", pick: (o) => o.projects.facts.working, want: (e) => e.facts.working },
+  { name: "mcp.code", pick: (o) => o.mcp.code, want: (e) => e.code },
+  { name: "mcp.done", pick: (o) => o.mcp.facts.done, want: (e) => e.facts.done },
+  { name: "mcp.holder", pick: (o) => o.mcp.facts.holder, want: (e) => e.facts.holder },
+  { name: "mcp.working", pick: (o) => o.mcp.facts.working, want: (e) => e.facts.working },
 ];
 
 describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeout: 120_000 }, () => {

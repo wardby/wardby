@@ -7,6 +7,7 @@
  */
 import type { PrismaClient } from "#prisma";
 import { getReviewView, type ReviewView } from "../documents/review.js";
+import { listProjects } from "../work/projects.js";
 import { listWork, type WorkRow } from "../work/rows.js";
 import { namesList } from "./spec.test-support.js";
 import type { Person, Stage } from "./world.test-support.js";
@@ -20,6 +21,8 @@ export interface ObservedFacts {
 export interface Observed {
   page: { headline: string; line: string | null; facts: ObservedFacts };
   work: { words: string; facts: ObservedFacts };
+  projects: { words: string; facts: ObservedFacts };
+  mcp: { code: string; facts: ObservedFacts };
 }
 
 /**
@@ -79,6 +82,58 @@ async function observeWork(db: PrismaClient, stage: Stage, owner: Person): Promi
   return { words: "(not on the Work page)", facts: { done: null, holder: null, working: null } };
 }
 
+/** The stage's chip on its project's strip, as its owner sees it (open projects, then done ones). */
+async function observeProjects(db: PrismaClient, stage: Stage, owner: Person): Promise<Observed["projects"]> {
+  for (const done of [false, true]) {
+    const { rows } = await listProjects(db, owner.id, { done, limit: 100 });
+    for (const project of rows) {
+      const chip = project.strip.stages.find((s) => s.setId === stage.setId);
+      if (!chip) continue;
+      const words = [chip.label, chip.mark === "done" ? "✓" : null, chip.sub, chip.working?.agentName]
+        .filter((w): w is string => typeof w === "string" && w.length > 0)
+        .join(" · ");
+      return {
+        words,
+        facts: {
+          done: chip.mark === "done",
+          holder: chip.working?.agentName ?? (chip.here ? project.waitingOn || null : null),
+          working: chip.working ? chip.working.status !== "failed" : false,
+        },
+      };
+    }
+  }
+  return { words: "(not on Projects)", facts: { done: null, holder: null, working: null } };
+}
+
+/**
+ * list_work's row for the stage's set. MCP returns the Work row through mcpRow (src/mcp/tools/work.ts), which only
+ * drops the row actions, so the row is read here directly (importing the MCP tools would pull in the whole server).
+ * Its state tone stands for the state code.
+ */
+async function observeMcp(db: PrismaClient, stage: Stage, owner: Person): Promise<Observed["mcp"]> {
+  for (const tab of ["waiting", "active", "approved"] as const) {
+    const list = await listWork(db, owner.id, { tab });
+    if ("redirect" in list) continue;
+    const found = list.rows.find((r: WorkRow) => r.id === stage.setId);
+    if (!found) continue;
+    const row = found;
+    return {
+      code: row.state.tone,
+      facts: {
+        done: row.state.done,
+        holder: row.working?.agentName ?? (row.waitingOn || null),
+        working: row.working ? row.working.status !== "failed" : false,
+      },
+    };
+  }
+  return { code: "(not in list_work)", facts: { done: null, holder: null, working: null } };
+}
+
 export async function observe(db: PrismaClient, stage: Stage, owner: Person): Promise<Observed> {
-  return { page: await observePage(db, stage, owner), work: await observeWork(db, stage, owner) };
+  return {
+    page: await observePage(db, stage, owner),
+    work: await observeWork(db, stage, owner),
+    projects: await observeProjects(db, stage, owner),
+    mcp: await observeMcp(db, stage, owner),
+  };
 }

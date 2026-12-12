@@ -40,7 +40,10 @@ export class World {
   async setUp(): Promise<void> {
     const person = async (name: string): Promise<Person> => {
       const p = await this.db.principal.create({
-        data: { subject: `states-${name.toLowerCase()}-${this.suffix}`, authUser: { create: { displayName: name } } },
+        data: {
+          subject: `states-${name.toLowerCase()}-${this.suffix}`,
+          profile: { create: { displayName: name, source: "self-hosted" } },
+        },
       });
       return { id: p.id, name };
     };
@@ -71,7 +74,7 @@ export class World {
     }
     await this.db.run.deleteMany({ where: { agentId: { in: agents } } });
     await this.db.agent.deleteMany({ where: { id: { in: agents } } });
-    await this.db.authUser.deleteMany({ where: { principalId: { in: people } } });
+    await this.db.principalProfile.deleteMany({ where: { principalId: { in: people } } });
     await this.db.principal.deleteMany({ where: { id: { in: people } } });
   }
 
