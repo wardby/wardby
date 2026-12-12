@@ -27,6 +27,7 @@ import { documentSecretValues } from "../documents/redact.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import type { ProjectState } from "../states/model.js";
 import { workViewer, type WorkWho } from "../work/loader.js";
+import { runReviewActionHook } from "../documents/review-hooks.js";
 import { requireProjectOwnerById } from "./issue.js";
 
 export const PROJECT_ACTION_KINDS = ["stop", "mark_done", "park", "change_date", "unpark", "reopen"] as const;
@@ -172,7 +173,7 @@ export async function updateProject(
           ? { state: "open", parkedUntil: null, parkedById: null }
           : { state: "open", endKind: null, endReason: null, endedById: null, endedAt: null };
 
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     const changed = await tx.project.updateMany({
       where: { id: project.id, state: { in: FROM[input.action] } },
       data,
@@ -201,6 +202,44 @@ export async function updateProject(
       endKind: after.endKind === "stopped" || after.endKind === "marked_done" ? after.endKind : null,
       endedAt: after.endedAt,
     };
+  });
+  if (input.action === "unpark" || input.action === "reopen") await routeHeldAction(db, project.id);
+  return result;
+}
+
+/**
+ * The review action that routing skipped while the project was closed (review-routing/hook.ts routes nothing then,
+ * and claims no job), routed now that it is open again: the newest review event on the project's documents with no
+ * router job, made after the last one routed. One is enough: the router reads the work as it is now, so a stage
+ * approved while parked gets its "picking next step" run instead of waiting for the next review action.
+ */
+export async function routeHeldAction(db: PrismaClient, projectId: string): Promise<void> {
+  const stages = await db.stage.findMany({ where: { projectId }, select: { setId: true, currentDocumentId: true } });
+  const setIds = stages.flatMap((s) => (s.setId ? [s.setId] : []));
+  const loneIds = stages.flatMap((s) => (!s.setId && s.currentDocumentId ? [s.currentDocumentId] : []));
+  if (setIds.length + loneIds.length === 0) return;
+  const docs = await db.document.findMany({
+    where: { OR: [{ setId: { in: setIds } }, { id: { in: loneIds } }] },
+    select: { id: true },
+  });
+  const docIds = docs.map((d) => d.id);
+  if (docIds.length === 0) return;
+  const lastJob = await db.reviewJob.findFirst({
+    where: { OR: [{ documentId: { in: docIds } }, { setId: { in: setIds } }] },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  const held = await db.documentReviewEvent.findFirst({
+    where: { documentId: { in: docIds }, ...(lastJob ? { createdAt: { gt: lastJob.createdAt } } : {}) },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true, documentId: true, actorPrincipalId: true },
+  });
+  if (!held) return;
+  if (await db.reviewJob.findUnique({ where: { reviewEventId: held.id }, select: { id: true } })) return;
+  await runReviewActionHook(db, {
+    documentId: held.documentId,
+    eventIds: [held.id],
+    actorId: held.actorPrincipalId,
   });
 }
 

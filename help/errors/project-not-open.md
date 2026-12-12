@@ -16,6 +16,6 @@ appliesTo: ">=0.12.0"
 
 Review actions on a closed project's documents route nothing at all, so they never reach this refusal. Runs that were already going when the project was parked or ended are not stopped.
 
-To start work on it again, its owner unparks it (**Unpark**, or `update_project` with `action: "unpark"`) or reopens it (**Reopen project**, or `action: "reopen"`). The next review action then routes as usual.
+To start work on it again, its owner unparks it (**Unpark**, or `update_project` with `action: "unpark"`) or reopens it (**Reopen project**, or `action: "reopen"`). The newest review action made while it was closed is then routed, so the router picks up where the work stands.
 
 See [Projects](../projects.md#project-actions).

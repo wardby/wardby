@@ -420,8 +420,9 @@ Runs already going are not stopped. A parked project leaves everyone's Waiting
 for me; on or after its park date it comes back to the owner's Waiting for me
 ("pick it up or extend") and stays parked until the owner unparks, re-dates or
 ends it: it never restarts by itself. Reviewers can still give their verdicts
-on a parked project's documents; the router picks up from the next review
-action after the project is open again.
+on a parked project's documents; once the project is open again, the newest
+review action made meanwhile is routed, so the router picks up where the work
+stands.
 
 The reason given with Stop is shown on the stage's document page and in
 `get_project` / `list_projects`, to people who can see the project (never to a

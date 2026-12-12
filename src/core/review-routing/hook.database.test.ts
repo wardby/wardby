@@ -27,6 +27,7 @@ import { createPlanSetFixture } from "../plans/build.test-support.js";
 import { publishPlanFromRun } from "../plans/publish.js";
 import { reviewRouterStarter } from "../../providers/executor/composition.js";
 import { createReviewRouterHook, drainQueuedRouting, type StartRouter } from "./hook.js";
+import { routeHeldAction, updateProject } from "../projects/actions.js";
 import { addMember, createTeam, removeMember } from "../teams/teams.js";
 
 const SECRET = "s3cret-router-789";
@@ -227,6 +228,28 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await settle();
     expect(calls).toHaveLength(2);
     expect(calls[1].projectId).toBe(projectId);
+  });
+
+  it("unpark routes the action held while parked, once", async () => {
+    install();
+    const id = await doc({ title: "Held spec" });
+    await routed(id);
+    await submit(id);
+    await settle();
+    expect(calls).toHaveLength(1);
+    const { projectId } = await db.stage.findUniqueOrThrow({ where: { currentDocumentId: id } });
+    await updateProject(db, cipher, { projectId, action: "park", who: owner.id });
+    await approve(id, 1);
+    await settle();
+    expect(calls).toHaveLength(1);
+    await updateProject(db, cipher, { projectId, action: "unpark", who: owner.id });
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(calls[1].task).toContain("Review action: approved");
+    // Nothing is held any more: a second unpark-like replay starts nothing.
+    await routeHeldAction(db, projectId);
+    await settle();
+    expect(calls).toHaveLength(2);
   });
 
   it("falls back to the writer's reviewRouter, read at action time", async () => {

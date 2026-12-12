@@ -88,7 +88,7 @@ The project's owner (or anyone acting for the Team that owns it) can act on the 
 
 The stage then reads **Ended · stopped by** you (with your reason under it) or **Ended · project marked done by** you. Anything else is refused with [`project_action_invalid`](errors/project-action-invalid.md), for example Park on a parked project; someone who can read the project but does not own it gets [`project_owner_only`](errors/project-owner-only.md).
 
-**While a project is parked, done or ended**, no router or agent run starts for it: review actions on its documents route nothing, and a start for it is refused with [`project_not_open`](errors/project-not-open.md). Runs already going finish as usual. Reviewers can still give verdicts; the router picks up from the next review action once the project is open again.
+**While a project is parked, done or ended**, no router or agent run starts for it: review actions on its documents route nothing, and a start for it is refused with [`project_not_open`](errors/project-not-open.md). Runs already going finish as usual. Reviewers can still give verdicts; once the project is open again, the newest review action made meanwhile is routed, so the router picks up where the work stands.
 
 **Parked** work leaves everyone's Waiting for me. On or after its park date it comes back to the owner's Waiting for me, reading `parked until <date> · pick it up or extend`. It stays parked until you unpark it, change the date or end it: it never restarts by itself.
 
