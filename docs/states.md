@@ -18,23 +18,78 @@ Every state answers three questions, and every surface gives the same answers:
 
 ## Document states
 
-A document's own review lifecycle. How its stage or project ended is not a document state.
+A document's review lifecycle, from the loop's start to its ending. Moved on, Project done and Ended by a person are
+outcomes (endings), not open states.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> BeingWritten: a loop starts (brief, document or request)
-    BeingWritten --> InReview: the writer sends it
-    InReview --> ChangesAsked: a reviewer asks for changes
-    ChangesAsked --> BeingRevised: a run starts the next version
-    BeingRevised --> InReview: the writer sends it
-    InReview --> Approved: every reviewer approves
-    Approved --> ChangesAsked: a reviewer changes their mind
-    InReview --> NotChosen: another option is chosen
+    LoopStarts: Loop starts
+    LoopStarts: Brief, document, request
     BeingWritten: Being written
+    BeingWritten: Agent writes the draft
     InReview: In review
-    ChangesAsked: Changes asked
-    BeingRevised: Being revised
+    InReview: Waiting for verdicts
+    Choosing: Choosing
+    Choosing: Pick one option
     NotChosen: Not chosen
+    NotChosen: Another option won
+    ChangesAsked: Changes asked
+    ChangesAsked: Goes back for v2
+    BeingRevised: Being revised
+    BeingRevised: Agent writes v2
+    Approved: Approved
+    Approved: Router picks next step
+    MovedOn: Moved on
+    MovedOn: Next stage started
+    ProjectDone: Project done
+    ProjectDone: Last stage approved
+    Ended: Ended by a person
+    Ended: Stop or Mark done
+    Archived: Archived
+    Archived: Out of the flow
+    LoopStarts --> BeingWritten
+    BeingWritten --> InReview
+    InReview --> Choosing
+    Choosing --> NotChosen
+    Choosing --> Approved
+    InReview --> ChangesAsked
+    ChangesAsked --> BeingRevised
+    BeingRevised --> InReview
+    InReview --> Approved
+    Approved --> ChangesAsked: reviewer changes mind
+    Approved --> MovedOn
+    Approved --> ProjectDone
+    Approved --> BeingWritten: next stage starts, a new document
+    note right of Ended
+        ↻ Reopen sends a done stage back to In review.
+        Any open state can be ended by a person.
+        Change of mind, Reopen, or a changed input
+        put an Update marker on later stages.
+    end note
+    note right of Archived
+        ⇄ From any state. Unarchive returns it
+        to the state it was in.
+    end note
+    state "Markers on open states (not states of their own)" as Markers {
+        RunFailed: Run failed · writing
+        Parked: Parked · until a date
+        Update: Update · later stage
+    }
+    state "Legend" as Legend {
+        KeyOpen: Open
+        KeyEnded: Ended (an outcome)
+        KeyOff: Off the board (not an outcome)
+    }
+    classDef open fill:#EEEDFE,stroke:#534AB7,color:#26215C
+    classDef ended fill:#E1F5EE,stroke:#0F6E56,color:#04342C
+    classDef off fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
+    classDef start fill:#FFFFFF,stroke:#5F5E5A,color:#2C2C2A,stroke-dasharray:4 3
+    classDef failed fill:#FAEEDA,stroke:#854F0B,color:#412402
+    class BeingWritten, InReview, Choosing, ChangesAsked, BeingRevised, Approved, Update, KeyOpen open
+    class NotChosen, MovedOn, ProjectDone, Ended, KeyEnded ended
+    class Archived, Parked, KeyOff off
+    class LoopStarts start
+    class RunFailed failed
 ```
 
 | State         | Stored as                                                                            |
@@ -65,40 +120,70 @@ A stage's state is its current document's state, with three states only a stage 
 
 ```mermaid
 stateDiagram-v2
-    [*] --> NotRun: before the start stage
-    [*] --> BeingWritten
-    NotRun --> BeingWritten: Run now, or the loop reaches it
+    NotRun: Not run
+    NotRun: Before the start stage
+    BeingWritten: Being written
+    BeingWritten: Current doc in progress
+    BeingRevised: Being revised
+    BeingRevised: Agent writes v2
+    InReview: In review
+    InReview: Waiting for verdicts
+    Choosing: Choosing
+    Choosing: Stage only, pick one
+    ChangesAsked: Changes asked
+    ChangesAsked: Goes back for v2
+    Approved: Approved
+    Approved: Router picks next step
+    WaitingOnChildren: Waiting on children
+    WaitingOnChildren: Stage only, child projects
+    Ended: Ended by a person
+    Ended: Stop or Mark done
+    MovedOn: Moved on
+    MovedOn: Next stage started
+    LastStageDone: Last stage done
+    LastStageDone: Project is done
+    NotRun --> BeingWritten
     BeingWritten --> InReview
+    InReview --> Choosing
+    Choosing --> Approved
     InReview --> ChangesAsked
     ChangesAsked --> BeingRevised
     BeingRevised --> InReview
-    InReview --> Choosing: options stage, overview approved
-    Choosing --> Approved: an option is chosen
     InReview --> Approved
-    Approved --> ChangesAsked: a reviewer changes their mind
+    Approved --> ChangesAsked: reviewer changes mind
+    Approved --> MovedOn
+    Approved --> LastStageDone
     [*] --> WaitingOnChildren: children stage
     WaitingOnChildren --> MovedOn: every child project done or ended
     WaitingOnChildren --> LastStageDone: every child project done or ended
-    Approved --> MovedOn: the router starts the next stage
-    Approved --> LastStageDone: the router starts nothing more
-    BeingWritten --> Ended: Stop or Mark done
-    InReview --> Ended: Stop or Mark done
-    ChangesAsked --> Ended: Stop or Mark done
-    BeingRevised --> Ended: Stop or Mark done
-    Choosing --> Ended: Stop or Mark done
-    WaitingOnChildren --> Ended: Stop or Mark done
-    MovedOn --> InReview: Reopen
-    LastStageDone --> InReview: Reopen
-    Ended --> InReview: Reopen
-    NotRun: Not run
-    BeingWritten: Being written
-    InReview: In review
-    ChangesAsked: Changes asked
-    BeingRevised: Being revised
-    WaitingOnChildren: Waiting on children
-    MovedOn: Moved on
-    LastStageDone: Last stage done
-    Ended: Ended by a person
+    note right of Ended
+        A stage's state is its current document's state;
+        Not run, Choosing and Waiting on children are stage-only.
+        ↻ Reopen sends an ended stage back to In review.
+        Any open stage can be ended by a person.
+        Not run → Being written when someone presses
+        Run now, or the loop reaches it.
+    end note
+    state "Markers on open stages" as Markers {
+        RunFailed: Run failed · writing
+        Update: Update · earlier stage changed
+        Parked: Parked · from the project
+    }
+    state "Legend" as Legend {
+        KeyOpen: Open
+        KeyEnded: Ended
+        KeyNotStarted: Not started
+    }
+    classDef open fill:#EEEDFE,stroke:#534AB7,color:#26215C
+    classDef ended fill:#E1F5EE,stroke:#0F6E56,color:#04342C
+    classDef off fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A,stroke-dasharray:4 3
+    classDef notstarted fill:#FFFFFF,stroke:#5F5E5A,color:#2C2C2A,stroke-dasharray:4 3
+    classDef failed fill:#FAEEDA,stroke:#854F0B,color:#412402
+    class BeingWritten, BeingRevised, InReview, Choosing, ChangesAsked, Approved, WaitingOnChildren, Update, KeyOpen open
+    class Ended, MovedOn, LastStageDone, KeyEnded ended
+    class NotRun, KeyNotStarted notstarted
+    class Parked off
+    class RunFailed failed
 ```
 
 ### Shapes and what counts
