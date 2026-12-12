@@ -10,8 +10,13 @@
  * Output: ids only. Labels are set names and document titles the owner already sees; no document text reaches here.
  */
 import { Prisma, type PrismaClient } from "#prisma";
+import { logger } from "../logger.js";
+import type { StageShape } from "../states/model.js";
 import { requestBlockWrite } from "../work/block-writer.js";
 import type { WorkTarget } from "../work/issue-links.js";
+import { entryForSet, storedStageList } from "./stage-list.js";
+
+const log = logger.child({ module: "projects" });
 
 type Tx = Prisma.TransactionClient;
 type Db = PrismaClient | Tx;
@@ -30,6 +35,11 @@ export interface CreateProjectInput {
   setId?: string | null;
   /** A document in no set handed over: it becomes the first stage's current document. */
   documentId?: string | null;
+  /**
+   * The router stage list entry it starts at (request_work's `startAt`, checked against the list by the caller):
+   * stored as `Project.startStage`; the first set's stage is that entry and earlier entries show as Not run.
+   */
+  startStage?: string | null;
 }
 
 /**
@@ -93,26 +103,34 @@ async function insertProject(tx: Tx, input: CreateProjectInput): Promise<string>
       routerAgentId: input.routerAgentId,
       triggerKind: input.triggerKind,
       triggerRef: input.triggerRef ?? null,
+      startStage: input.startStage ?? null,
     },
     select: { id: true },
   });
+  const plan = { projectId: null, routerAgentId: input.routerAgentId, startStage: input.startStage ?? null };
   if (input.setId) {
-    const first = await stageFor(tx, input.setId);
-    await tx.stage.create({
-      data: { projectId: project.id, position: 0, label: first.label, shape: first.shape, setId: input.setId },
-    });
+    const first = await stageFor(tx, input.setId, plan);
+    if (first) {
+      await tx.stage.create({
+        data: { projectId: project.id, position: 0, label: first.label, shape: first.shape, setId: input.setId },
+      });
+    } else {
+      log.info({ projectId: project.id, setId: input.setId }, "set matches no entry of the router's stage list");
+    }
   } else if (input.documentId) {
     const doc = await tx.document.findUnique({
       where: { id: input.documentId },
       select: { title: true, reviewState: true },
     });
     // An archived document is never made current (spec section 8: unarchive first): the project starts with no stage.
-    if (doc && doc.reviewState !== "archived") {
+    const first = doc && doc.reviewState !== "archived" ? await listedStage(tx, doc.title || "Untitled", plan) : null;
+    if (first) {
       await tx.stage.create({
         data: {
           projectId: project.id,
           position: 0,
-          label: doc.title || "Untitled",
+          label: first.label,
+          ...(first.shape ? { shape: first.shape } : {}),
           currentDocumentId: input.documentId,
         },
       });
@@ -123,8 +141,9 @@ async function insertProject(tx: Tx, input: CreateProjectInput): Promise<string>
     : input.documentId
       ? { documentId: input.documentId }
       : null;
-  // Only work that became the first stage settles its issue (an archived document did not).
-  if (work && (input.setId || (await tx.stage.count({ where: { projectId: project.id } })) > 0)) {
+  // Only work that became the first stage settles its issue (an archived document, or a set the list has no
+  // entry for, did not).
+  if (work && (await tx.stage.count({ where: { projectId: project.id } })) > 0) {
     await settleJoinedIssue(tx, project.id, work);
   }
   return project.id;
@@ -189,12 +208,22 @@ async function settleLink(tx: Tx, projectId: string, link: { id: string; workIte
   return done("pending");
 }
 
+/** The project a new stage is for: its router (whose stage list applies) and its start stage. */
+interface StagePlan {
+  /** Null for a project being made (it has no stored stage yet). */
+  projectId: string | null;
+  routerAgentId: string | null;
+  startStage: string | null;
+}
+
 /**
- * A set's stage label and shape: its name (a plan set's is "Plan"), else its first document's title. The shape is
- * bundle, as a loose set reads (every live document counted, each reviewed on its own), so handing a set to a router
- * changes nothing in how it is reviewed; the options and single shapes come with the router's stage list.
+ * A set's stage label and shape, or null when the router's stage list has no entry for it (the set stays loose).
+ * Without a list: its name (a plan set's is "Plan"), else its first document's title, and the bundle shape, as a
+ * loose set reads (every live document counted, each reviewed on its own), so handing a set to a router changes
+ * nothing in how it is reviewed. With a list, the entry the set becomes (stage-list.ts entryForSet) gives the label
+ * and the shape; the entry's shape wins for a plan set too.
  */
-async function stageFor(db: Db, setId: string): Promise<{ label: string; shape: "bundle" }> {
+async function stageFor(db: Db, setId: string, plan: StagePlan): Promise<{ label: string; shape: StageShape } | null> {
   const set = await db.documentSet.findUnique({
     where: { id: setId },
     select: {
@@ -204,9 +233,37 @@ async function stageFor(db: Db, setId: string): Promise<{ label: string; shape: 
       documents: { orderBy: { createdAt: "asc" }, take: 1, select: { title: true } },
     },
   });
-  const plan = set?.planSet != null;
-  const label = set?.name ?? set?.ownedName ?? (plan ? "Plan" : set?.documents[0]?.title) ?? "Untitled";
-  return { label, shape: "bundle" };
+  const isPlan = set?.planSet != null;
+  const label = set?.name ?? set?.ownedName ?? (isPlan ? "Plan" : set?.documents[0]?.title) ?? "Untitled";
+  const listed = await listedStage(db, label, plan);
+  if (!listed) return null;
+  return { label: listed.label, shape: listed.shape ?? "bundle" };
+}
+
+/**
+ * The stage work named `name` becomes under the router's stage list: the entry's label and shape; without a list,
+ * the name itself and no shape (the caller's default). Null when the list has no entry for it.
+ */
+async function listedStage(
+  db: Db,
+  name: string,
+  plan: StagePlan,
+): Promise<{ label: string; shape: StageShape | null } | null> {
+  const router = plan.routerAgentId
+    ? await db.agent.findUnique({ where: { id: plan.routerAgentId }, select: { stages: true } })
+    : null;
+  const list = storedStageList(router?.stages);
+  if (!list) return { label: name, shape: null };
+  const stored = plan.projectId
+    ? await db.stage.findMany({
+        where: { projectId: plan.projectId },
+        orderBy: { position: "asc" },
+        select: { label: true },
+      })
+    : [];
+  const at = entryForSet(list, { name, storedLabels: stored.map((s) => s.label), startStage: plan.startStage });
+  if (at === null) return null;
+  return { label: list[at].label, shape: list[at].shape };
 }
 
 /** The project a run works for: its own, or the nearest run above it that has one. */
@@ -239,6 +296,12 @@ export async function addStageForRunSet(
   if (!projectId) return null;
   if (await client.stage.findUnique({ where: { setId: input.setId }, select: { id: true } })) return null;
   const added = await client.$transaction((tx) => addStageIn(tx, projectId, input));
+  if (!added) {
+    // The router's stage list has no entry for this set (none matches, already started, or past the end): it stays
+    // loose. Ids only.
+    log.info({ projectId, setId: input.setId, runId: input.runId }, "set matches no entry of the router's stage list");
+    return null;
+  }
   // The set left the issue's loose sets, or the project took the issue: its documents block changes.
   if (added.issue.workItemId && added.issue.outcome !== "pending" && added.issue.outcome !== "held_elsewhere") {
     await requestBlockWrite(client, added.issue.workItemId);
@@ -250,8 +313,14 @@ async function addStageIn(
   db: Tx,
   projectId: string,
   input: { runId: string; setId: string },
-): Promise<{ stageId: string; issue: SettledIssue }> {
-  const { label, shape } = await stageFor(db, input.setId);
+): Promise<{ stageId: string; issue: SettledIssue } | null> {
+  const project = await db.project.findUniqueOrThrow({
+    where: { id: projectId },
+    select: { routerAgentId: true, startStage: true },
+  });
+  const listed = await stageFor(db, input.setId, { projectId, ...project });
+  if (!listed) return null;
+  const { label, shape } = listed;
   const last = await db.stage.findFirst({
     where: { projectId },
     orderBy: { position: "desc" },
