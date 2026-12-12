@@ -10,7 +10,7 @@
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "#prisma";
 import { setReviewActionHook } from "../documents/review-hooks.js";
-import { chooseOption, reopenDocument, reviewDocument, submitForReview } from "../documents/review.js";
+import { chooseOption, reopenDocument, reviewDocument, setArchived, submitForReview } from "../documents/review.js";
 import { createDocument, publishVersion } from "../documents/service.js";
 import { ensureNamedSet } from "../documents/sets.js";
 import { createProject } from "../projects/create.js";
@@ -56,8 +56,11 @@ export interface Stage {
   reviewers: Person[];
   /** An options stage's option documents, by letter (the stage's `documentId` is its overview). */
   options: Record<string, string>;
-  /** The stage's shape: an options stage once it has options; a children stage has no set or document. */
-  shape: "single" | "options" | "children";
+  /**
+   * The stage's shape: an options stage once it has options; a children stage has no set or document; "not_run" is a
+   * router stage list entry the project has not run (no stored stage, no set: on the strip by its label only).
+   */
+  shape: "single" | "options" | "children" | "not_run";
   /** The stored `Stage` row, once the router has taken the work. */
   stageId: string | null;
   /** The chosen option's document, once the owner chose. */
@@ -334,6 +337,44 @@ export class World {
       }),
     );
     stage.chosenDocumentId = chosen;
+  }
+
+  /** One option of an options stage, as a stage of its own to read its document page (Not chosen, Archived). */
+  option(stage: Stage, letter: string): Stage {
+    const documentId = stage.options[letter];
+    if (!documentId) throw new Error(`no option ${letter}`);
+    return { ...stage, documentId, label: `${stage.label} ${letter.toUpperCase()}`, options: {} };
+  }
+
+  /** A router stage list entry the project has not run yet: on the Projects strip by its label. */
+  notRun(label: string): Stage {
+    return {
+      label,
+      setId: "",
+      documentId: "",
+      writerRunId: "",
+      writerAgentId: "",
+      version: 1,
+      reviewers: [],
+      options: {},
+      shape: "not_run",
+      stageId: null,
+      chosenDocumentId: null,
+    };
+  }
+
+  /** The owner archives (or unarchives) a document. */
+  async archive(stage: Stage, archived = true): Promise<void> {
+    await setArchived(this.db, {
+      documentId: stage.documentId,
+      viewer: { kind: "principal", principalId: this.owner.id },
+      archived,
+    });
+  }
+
+  /** The stage's writer run fails (the executor ends it as failed). */
+  async writerFails(stage: Stage): Promise<void> {
+    await this.finish(stage.writerRunId, "failed");
   }
 
   /** The owner stops the stage's project with a reason (spec sections 6 and 13): the project action Stop. */

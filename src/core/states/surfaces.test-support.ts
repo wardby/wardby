@@ -20,7 +20,8 @@ export interface ObservedFacts {
 }
 
 export interface Observed {
-  page: { label: string; detail: string | null; facts: ObservedFacts };
+  /** `code`: the state the page shows (the stage's, or a document's own for an option or an archived one). */
+  page: { code: string; label: string; detail: string | null; facts: ObservedFacts };
   /**
    * What the document page offers the owner (the stage's actions and the project's own, which the page shows too)
    * and the step's reviewer, by docs/states.md's action names. Sorted.
@@ -35,9 +36,15 @@ export interface Observed {
 async function observePage(db: PrismaClient, stage: Stage, owner: Person): Promise<Observed["page"]> {
   const view = await getReviewView(db, stage.documentId, { kind: "principal", principalId: owner.id });
   if (!view.stage) {
-    return { label: "(no stage on the page)", detail: null, facts: { done: null, holder: null, working: null } };
+    return {
+      code: "(no stage on the page)",
+      label: "(no stage on the page)",
+      detail: null,
+      facts: { done: null, holder: null, working: null },
+    };
   }
   return {
+    code: view.stage.state,
     label: view.stage.headline,
     detail: view.stage.line,
     facts: {
@@ -162,11 +169,13 @@ const NO_FACTS: ObservedFacts = { done: null, holder: null, working: null };
  * facts (the strip's, which get_project returns as is), found by its stage id.
  */
 async function observeSetless(db: PrismaClient, stage: Stage, owner: Person): Promise<Observed> {
-  const none = { label: NONE, detail: null, facts: NO_FACTS };
+  const none = { code: NONE, label: NONE, detail: null, facts: NO_FACTS };
   for (const done of [false, true]) {
     const { rows } = await listProjects(db, owner.id, { done, limit: 100 });
     for (const project of rows) {
-      const chip = project.strip.stages.find((s) => s.stageId === stage.stageId);
+      const chip = project.strip.stages.find((s) =>
+        stage.shape === "not_run" ? s.stageId === null && s.label === stage.label : s.stageId === stage.stageId,
+      );
       if (!chip) continue;
       const facts = {
         done: chip.facts.done,
@@ -211,7 +220,7 @@ export async function observeProject(
 }
 
 export async function observe(db: PrismaClient, stage: Stage, owner: Person, reviewer: Person): Promise<Observed> {
-  if (stage.shape === "children") return observeSetless(db, stage, owner);
+  if (stage.shape === "children" || stage.shape === "not_run") return observeSetless(db, stage, owner);
   return {
     actions: { owner: await observeActions(db, stage, owner), reviewer: await observeActions(db, stage, reviewer) },
     page: await observePage(db, stage, owner),

@@ -9,7 +9,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import { actionRowFor, DOC, expectFromDoc, type Expected, type StageContext } from "./doc-expect.test-support.js";
-import { KNOWN_GAPS } from "./known-gaps.test-support.js";
+import { knownGap } from "./known-gaps.test-support.js";
 import { observe, observeProject, type Observed, type ObservedProject } from "./surfaces.test-support.js";
 import { World, type Stage } from "./world.test-support.js";
 
@@ -27,9 +27,10 @@ interface Expectation {
   reviewer?: Reviewer;
   /**
    * "strip": a stage with no set or document (a children stage, a stage not run), on the Projects strip and
-   * get_project only; its document page, Work card and list_work checks do not apply.
+   * get_project only; its document page, Work card and list_work checks do not apply. "page": a document the stage
+   * does not count (an option, an archived one), on its own document page only.
    */
-  surfaces?: "strip";
+  surfaces?: "strip" | "page";
 }
 
 interface Step {
@@ -67,16 +68,20 @@ const stage = (s: Map<string, Stage>, label: string): Stage => {
 const PROJECT_DONE = { project: "Project done, ended" as const };
 const ended = (w: World, reason: string | null) => ({ ...PROJECT_DONE, ended: { by: w.owner.name, reason } });
 
+const UPDATE_CAUSES = "What puts the Update marker on later stages (it is the one mechanism for all of these)";
+
 const WRITE_DIRECTIONS: Step = {
   name: "the writer starts Directions",
   act: async (w, s) => void s.set("Directions", await w.startFirstStage("Directions")),
   expect: [{ stage: "Directions", row: "Being written", context: fresh }],
+  covers: ["Document rules › Being written or Being revised, with a live run", "How a stage gets its state › 8"],
 };
 
 const ASK_LEE_AND_PRIYA: Step = {
   name: "the writer asks Lee and Priya",
   act: (w, s) => w.submit(stage(s, "Directions"), [w.lee, w.priya]),
   expect: [{ stage: "Directions", row: "In review", context: (w) => awaiting(w, ["lee", "priya"], 0) }],
+  covers: ["Document states › In review"],
 };
 
 const SMOOTH: Scenario = {
@@ -143,11 +148,20 @@ const CHANGE_OF_MIND: Scenario = {
           context: () => ({ ...fresh(), update: { from: "Directions", version: 1 } }),
         },
       ],
+      covers: [
+        "Document rules › a reviewer changes their mind on an approved document",
+        "How a stage gets its state › 3",
+        "Markers › Update",
+        "The Update marker, step by step › 1",
+        "The Update marker, step by step › 2",
+        `${UPDATE_CAUSES} › a change of mind`,
+      ],
     },
     {
       name: "Dana says the update is not needed",
       act: (w, s) => w.notNeeded(stage(s, "Critique")),
       expect: [{ stage: "Critique", row: "Being written", context: fresh }],
+      covers: ["The Update marker, step by step › any time before step 3"],
     },
     {
       name: "the router's writer revises the Directions",
@@ -180,6 +194,7 @@ const REOPEN_EARLIER: Scenario = {
           context: () => ({ ...fresh(), update: { from: "Directions", version: 1 } }),
         },
       ],
+      covers: [`${UPDATE_CAUSES} › a Reopen`],
     },
   ],
 };
@@ -219,6 +234,7 @@ const LAST_STAGE: Scenario = {
         { stage: "Critique", row: "Last stage done", context: (w) => ({ ...awaiting(w, [], 2), ...PROJECT_DONE }) },
         { stage: "Directions", row: "Moved on", context: (w) => movedOn(w, true) },
       ],
+      covers: ["How a stage gets its state › 5", "Shapes and what counts › single"],
       project: { row: "Done" },
     },
     {
@@ -236,6 +252,7 @@ const LAST_STAGE: Scenario = {
         { stage: "Critique", row: "Approved", context: (w) => awaiting(w, [], 2) },
         { stage: "Directions", row: "Moved on", context: (w) => movedOn(w) },
       ],
+      covers: ["Project rules › the owner reopens a done or ended project"],
       project: { row: "Open" },
     },
     {
@@ -316,14 +333,26 @@ const LONE_STOPPED: Scenario = {
   ],
 };
 
-/** An options stage: the overview is reviewed, then the owner picks one of three directions. */
+/**
+ * An options stage: the overview is reviewed, then the owner picks one of three directions; the others read Not
+ * chosen, and one is archived and unarchived. The Critique, next on the router's list, reads Not run until the router
+ * starts it.
+ */
+const notRun = (): Context => ({ ...fresh(), project: "Project open" });
 const CHOOSE: Scenario = {
   name: "choose an option",
   steps: [
     {
       name: "the writer writes Directions with options A, B and C",
-      act: async (w, s) => void s.set("Directions", await w.startOptionsStage("Directions", ["a", "b", "c"])),
-      expect: [{ stage: "Directions", row: "Being written", context: fresh }],
+      act: async (w, s) => {
+        s.set("Directions", await w.startOptionsStage("Directions", ["a", "b", "c"]));
+        s.set("Critique", w.notRun("Critique"));
+      },
+      expect: [
+        { stage: "Directions", row: "Being written", context: fresh },
+        { stage: "Critique", row: "Not run", context: notRun, surfaces: "strip" },
+      ],
+      covers: ["How a stage gets its state › 1", "Document states › Being written"],
     },
     ASK_LEE_AND_PRIYA,
     {
@@ -333,16 +362,120 @@ const CHOOSE: Scenario = {
         await w.approve(stage(s, "Directions"), w.priya);
       },
       expect: [{ stage: "Directions", row: "Choosing", context: (w) => ({ ...awaiting(w, [], 2), options: 3 }) }],
+      covers: ["How a stage gets its state › 7"],
     },
     {
       name: "Dana chooses B",
-      act: (w, s) => w.choose(stage(s, "Directions"), "b"),
-      expect: [{ stage: "Directions", row: "Approved", context: (w) => awaiting(w, [], 2) }],
+      act: async (w, s) => {
+        await w.choose(stage(s, "Directions"), "b");
+        s.set("Directions A", w.option(stage(s, "Directions"), "a"));
+        s.set("Directions C", w.option(stage(s, "Directions"), "c"));
+      },
+      expect: [
+        { stage: "Directions", row: "Approved", context: (w) => awaiting(w, [], 2) },
+        { stage: "Directions A", row: "Not chosen", context: () => ({ ...fresh(), chosen: "B" }), surfaces: "page" },
+      ],
+      covers: ["Stage-only states › Choosing", "Shapes and what counts › options", "Document states › Not chosen"],
+    },
+    {
+      name: "Dana archives option C",
+      act: (w, s) => w.archive(stage(s, "Directions C")),
+      expect: [{ stage: "Directions C", row: "Archived", context: fresh, surfaces: "page" }],
+      covers: ["Document rules › a document is archived (from any state)", "Document states › Archived"],
+    },
+    {
+      name: "Dana unarchives option C",
+      act: (w, s) => w.archive(stage(s, "Directions C"), false),
+      expect: [
+        { stage: "Directions C", row: "Not chosen", context: () => ({ ...fresh(), chosen: "B" }), surfaces: "page" },
+      ],
     },
     {
       name: "the router starts",
       act: (w, s) => w.routerStarts(stage(s, "Directions")),
+      expect: [
+        { stage: "Directions", row: "Approved", context: (w) => awaiting(w, [], 2) },
+        { stage: "Critique", row: "Not run", context: notRun, surfaces: "strip" },
+      ],
+    },
+    {
+      name: "the router starts the Critique",
+      act: async (w, s) => void s.set("Critique", await w.routerStartsNext("Critique")),
+      expect: [
+        { stage: "Directions", row: "Moved on", context: (w) => ({ ...awaiting(w, [], 2), next: "Critique" }) },
+        { stage: "Critique", row: "Being written", context: fresh },
+      ],
+      covers: ["Stage-only states › Not run", "How a stage gets its state › 4"],
+    },
+  ],
+};
+
+/** Priya changes her mind while the router is still choosing what comes next: Approved goes back to Changes asked. */
+const CHANGE_OF_MIND_WHILE_APPROVED: Scenario = {
+  name: "change of mind while approved",
+  steps: [
+    WRITE_DIRECTIONS,
+    ASK_LEE_AND_PRIYA,
+    {
+      name: "Lee and Priya approve",
+      act: async (w, s) => {
+        await w.approve(stage(s, "Directions"), w.lee);
+        await w.approve(stage(s, "Directions"), w.priya);
+      },
       expect: [{ stage: "Directions", row: "Approved", context: (w) => awaiting(w, [], 2) }],
+      covers: ["Document states › Approved"],
+    },
+    {
+      name: "Priya changes her mind",
+      act: (w, s) => w.requestChanges(stage(s, "Directions"), w.priya),
+      expect: [
+        {
+          stage: "Directions",
+          row: "Changes asked",
+          context: (w) => ({ ...awaiting(w, [], 1), askers: [w.priya.name], role: "asker" }),
+        },
+      ],
+    },
+  ],
+};
+
+/** Priya asks for changes while Lee has not answered: it goes back for v2 at once. */
+const CHANGES_IN_REVIEW: Scenario = {
+  name: "changes asked in review",
+  steps: [
+    WRITE_DIRECTIONS,
+    ASK_LEE_AND_PRIYA,
+    {
+      name: "Priya asks for changes",
+      act: (w, s) => w.requestChanges(stage(s, "Directions"), w.priya),
+      expect: [
+        {
+          stage: "Directions",
+          row: "Changes asked",
+          context: (w) => ({ ...awaiting(w, [], 0), askers: [w.priya.name], role: "asker" }),
+        },
+        {
+          stage: "Directions",
+          row: "Changes asked",
+          reviewer: "lee",
+          context: (w) => ({ ...awaiting(w, [], 0), askers: [w.priya.name] }),
+        },
+      ],
+      covers: ["Document states › Changes asked"],
+    },
+  ],
+};
+
+/** The writer's run fails while it writes: the Run failed marker; the owner may retry or stop. */
+const RUN_FAILED: Scenario = {
+  name: "run failed",
+  steps: [
+    WRITE_DIRECTIONS,
+    {
+      name: "the writer's run fails",
+      act: (w, s) => w.writerFails(stage(s, "Directions")),
+      expect: [{ stage: "Directions", row: "Being written, no live run", markers: ["Run failed"], context: fresh }],
+      covers: ["Markers › Run failed"],
     },
   ],
 };
@@ -362,6 +495,7 @@ const STOP: Scenario = {
           context: (w) => ({ ...awaiting(w, [], 0), ...ended(w, "Out of scope") }),
         },
       ],
+      covers: ["Document rules › the owner wants to drop the work", "How a stage gets its state › 2"],
       project: { row: "Ended" },
     },
   ],
@@ -402,6 +536,7 @@ const PARK: Scenario = {
           context: (w) => parkedContext(w, ["lee", "priya"]),
         },
       ],
+      covers: ["Markers › Parked", "Parked work › Its state", "Parked work › Waiting for me"],
       project: { row: "Parked" },
     },
   ],
@@ -452,6 +587,7 @@ const CHILDREN: Scenario = {
         await w.approve(stage(s, "Plan"), w.priya);
       },
       expect: [{ stage: "Plan", row: "Approved", context: (w) => awaiting(w, [], 2) }],
+      covers: ["Shapes and what counts › bundle"],
     },
     {
       name: "two tickets the Plan created get projects of their own",
@@ -464,12 +600,14 @@ const CHILDREN: Scenario = {
         { stage: "Plan", row: "Moved on", context: (w) => ({ ...awaiting(w, [], 2), next: "Wait for tickets" }) },
         { stage: "Wait for tickets", row: "Waiting on children", context: children(0, 2), surfaces: "strip" },
       ],
+      covers: ["How a stage gets its state › 6"],
       project: { row: "Open" },
     },
     {
       name: "Dana marks the first ticket's project done",
       act: (w) => w.endChild(0, "mark_done"),
       expect: [{ stage: "Wait for tickets", row: "Waiting on children", context: children(1, 2), surfaces: "strip" }],
+      covers: ["Project rules › a child project changes state"],
     },
     {
       name: "Dana stops the second ticket's project",
@@ -486,6 +624,9 @@ const SCENARIOS: Scenario[] = [
   REOPEN_EARLIER,
   LAST_STAGE,
   CHOOSE,
+  CHANGE_OF_MIND_WHILE_APPROVED,
+  CHANGES_IN_REVIEW,
+  RUN_FAILED,
   STOP,
   MARK_DONE,
   PARK,
@@ -526,11 +667,23 @@ const CHECKS: { name: string; pick: (o: Observed) => unknown; want: (e: Expected
 
 /** The checks a stage with no set has: its strip chip and get_project's code, each with the three facts. */
 const STRIP_CHECKS = new Set(CHECKS.filter((c) => /^(projects|mcp)\./.test(c.name)).map((c) => c.name));
+/** The checks a document the stage does not count has: its own page, its code and the actions it offers. */
+const PAGE_CHECKS = new Set([
+  ...CHECKS.filter((c) => /^(page|actions)\./.test(c.name)).map((c) => c.name),
+  "page.code",
+]);
+CHECKS.push({ name: "page.code", pick: (o) => o.page.code, want: (e) => e.code });
 
 /** What the scenarios reached, for the coverage checks: "<table> › <row>" and "<diagram>: <from> → <to>". */
 const reached = new Set<string>();
 /** Per scenario, per stage: the codes observed, in order (for the arrows). */
 const paths: { scenario: string; stage: string; codes: string[] }[] = [];
+/**
+ * Document-diagram arrows that go from one document to another in one step: Approved → Being written (the stage moves
+ * on and the next stage's new document is first seen being written) and Choosing → Not chosen (the stage leaves
+ * Choosing and an option is first seen not chosen).
+ */
+const crossArrows = new Set<string>();
 
 function arrowsIn(codes: string[]): string[] {
   const out: string[] = [];
@@ -579,7 +732,7 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
             row.push({ observed, want });
             reached.add(`Words per state › ${e.row}`);
             for (const m of e.markers ?? []) reached.add(`Markers › ${m}`);
-            const ar = actionRowFor(e.row);
+            const ar = e.surfaces === "strip" ? undefined : actionRowFor(e.row);
             if (ar) reached.add(`Actions per state › ${ar.name}`);
             for (const m of e.markers ?? []) {
               const mr = actionRowFor(`+ ${m}`);
@@ -587,10 +740,23 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
             }
             if (context.project && context.project !== "none") reached.add(`Actions per state › ${context.project}`);
             const list = codes.get(e.stage) ?? [];
-            list.push(observed.mcp.code);
+            list.push(e.surfaces === "page" ? observed.page.code : observed.mcp.code);
             codes.set(e.stage, list);
           }
           seen.push(row);
+          const firstSeen = step.expect.filter((e) => !codes.has(e.stage) || codes.get(e.stage)?.length === 1);
+          const left = (from: string, to: string) =>
+            step.expect.some((e) => {
+              const list = codes.get(e.stage) ?? [];
+              return list.length > 1 && list[list.length - 2] === from && list[list.length - 1] === to;
+            });
+          const firstAs = (code: string) =>
+            firstSeen.some((e) => {
+              const list = codes.get(e.stage) ?? [];
+              return list.length === 1 && list[0] === code;
+            });
+          if (left("approved", "moved_on") && firstAs("being_written")) crossArrows.add("approved → being_written");
+          if (left("choosing", "approved") && firstAs("not_chosen")) crossArrows.add("choosing → not_chosen");
           projects.push(step.project ? await observeProject(db, world.projectId, world.owner) : null);
           if (step.project) reached.add(`Project states › ${step.project.row}`);
           for (const c of step.covers ?? []) reached.add(c);
@@ -606,14 +772,17 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
         const actKey = step.refused
           ? `${scenario.name} › ${step.name} › the app refuses it (${step.refused})`
           : `${scenario.name} › ${step.name} › the app allows it`;
-        (KNOWN_GAPS.has(actKey) ? it.fails : it)(actKey, () => {
+        (knownGap(actKey) ? it.fails : it)(actKey, () => {
           expect(refused[i]).toBe(step.refused);
         });
         step.expect.forEach((e, j) => {
           for (const check of CHECKS) {
             if (e.surfaces === "strip" && !STRIP_CHECKS.has(check.name)) continue;
-            const key = `${scenario.name} › ${step.name} › ${e.stage} › ${check.name}`;
-            (KNOWN_GAPS.has(key) ? it.fails : it)(key, () => {
+            if (e.surfaces === "page" && !PAGE_CHECKS.has(check.name)) continue;
+            if (e.surfaces !== "page" && check.name === "page.code") continue;
+            const who = e.reviewer ? ` (as ${e.reviewer})` : "";
+            const key = `${scenario.name} › ${step.name} › ${e.stage}${who} › ${check.name}`;
+            (knownGap(key) ? it.fails : it)(key, () => {
               const { observed, want } = seen[i][j];
               const expected = check.want(want);
               if (expected === undefined) return;
@@ -628,7 +797,7 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
         });
         if (step.project) {
           const key = `${scenario.name} › ${step.name} › the project`;
-          (KNOWN_GAPS.has(key) ? it.fails : it)(key, () => {
+          (knownGap(key) ? it.fails : it)(key, () => {
             const docRow = DOC.projectRows.find((r) => r.name === step.project?.row);
             const observed = projects[i];
             expect(observed?.code).toBe(docRow?.cells.Code.replace(/`/g, ""));
@@ -648,7 +817,7 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
     for (const [table, rows] of tables) {
       for (const r of rows) {
         const key = `coverage › ${table} › ${r.name}`;
-        (KNOWN_GAPS.has(key) ? it.fails : it)(key, () => {
+        (knownGap(key) ? it.fails : it)(key, () => {
           expect(reached.has(`${table} › ${r.name}`), `no scenario reaches "${r.name}"`).toBe(true);
         });
       }
@@ -656,15 +825,18 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
     for (const t of DOC.ruleTables) {
       for (const r of t.rows) {
         const key = `coverage › ${t.name} › ${r.name}`;
-        (KNOWN_GAPS.has(key) ? it.fails : it)(key, () => {
+        (knownGap(key) ? it.fails : it)(key, () => {
           expect(reached.has(`${t.name} › ${r.name}`), `no scenario covers "${t.name} › ${r.name}"`).toBe(true);
         });
       }
     }
     for (const a of DOC.arrows) {
       const key = `coverage › ${a.diagram} diagram › ${a.from} → ${a.to}`;
-      (KNOWN_GAPS.has(key) ? it.fails : it)(key, () => {
-        const all = new Set(paths.flatMap((p) => arrowsIn(p.codes)));
+      (knownGap(key) ? it.fails : it)(key, () => {
+        const all = new Set([
+          ...paths.flatMap((p) => arrowsIn(p.codes)),
+          ...(a.diagram === "document" ? crossArrows : []),
+        ]);
         expect(all.has(`${a.from} → ${a.to}`), `no scenario goes ${a.from} → ${a.to}`).toBe(true);
       });
     }

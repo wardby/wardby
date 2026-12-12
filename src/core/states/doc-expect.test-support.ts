@@ -222,16 +222,23 @@ export function expectFromDoc(name: string, c: StageContext, markers: string[] =
       nev.push(...never(ma.cells["Never offered"]));
     }
   }
-  if (c.project && c.project !== "none")
-    owner.push(...list(row(DOC.actionRows, c.project, "actions").cells["Owner is offered"], c));
+  let reviewerOffered = reviewer;
+  if (c.project && c.project !== "none") {
+    const pr = row(DOC.actionRows, c.project, "actions");
+    owner.push(...list(pr.cells["Owner is offered"], c));
+    // The project row's Never offered binds its stages' reviewers (a done project: reopen it first).
+    const projectNever = never(pr.cells["Never offered"]);
+    reviewerOffered = reviewer.filter((r) => !projectNever.includes(r));
+    nev.push(...projectNever.filter((n) => REVIEW_ACTIONS.includes(n)));
+  }
   owner = owner.filter((o) => !nev.includes(o));
-  nev = nev.filter((n) => !owner.includes(n) && !reviewer.includes(n));
+  nev = nev.filter((n) => !owner.includes(n) && !reviewerOffered.includes(n));
   return {
     code: s.cells.Code.replace(/`/g, ""),
     facts,
     label,
     detail,
     strip,
-    actions: { owner: sorted(owner), reviewer: sorted(reviewer), never: sorted(nev) },
+    actions: { owner: sorted(owner), reviewer: sorted(reviewerOffered), never: sorted(nev) },
   };
 }
