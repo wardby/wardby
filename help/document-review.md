@@ -19,6 +19,9 @@ tags:
     review_document,
     wait_for_review,
     force approve,
+    approve without waiting,
+    change my verdict,
+    stage,
     reviewNote,
     publish_version,
   ]
@@ -45,9 +48,9 @@ Only verdicts on the **current version** count, so publishing a new version whil
 ## Roles
 
 - **Reviewers**: the people the owner names: members with access to the document, or guests of this document's comment share links who gave a name. Naming a member gives them comment access if they lack it. The owner is a reviewer only if listed.
-- **Owner**: submits, changes the reviewer list, names the final approver, archives, and can always force approve.
+- **Owner**: submits, changes the reviewer list, names the final approver, archives, and can force approve a document in no set.
 - **Final approver** (optional, one person): can force approve; gives verdicts only if also listed as a reviewer.
-- **Writers** (write access) reopen an approved document for review: that creates a new version, a copy of the approved one, and puts it in review. Anyone else, a guest included, is told in the Review tab to ask someone who can edit it.
+- **Writers** (write access) reopen an approved document in no set for review (in a set, see [Documents in a set](#documents-in-a-set)): that creates a new version, a copy of the approved one, and puts it in review. Anyone else, a guest included, is told in the Review tab to ask someone who can edit it.
 
 Reviewers act only with live access: a member needs at least comment access, and a guest needs a comment share link that is not revoked or expired. A reviewer who loses access cannot act; they stay listed until the owner removes them, and a force approval covers them.
 
@@ -62,6 +65,19 @@ A reviewer is offered only the verdict they have not already given on the curren
 A named reviewer can also request changes on a document every reviewer approved: the Review tab offers only **Request changes on vN** (no Approve). It moves the document to Changes requested and unlocks it, so a new version can be published. A force approval is final: reviewers are offered no verdict on it, `review_document` is refused with `document_review_state_invalid`, and a writer reopens the document for review.
 
 **Force approve**: while the document is in review or has changes requested, the owner or the final approver approves the current version over missing verdicts and requested changes. A note is required, and the history records who was overridden.
+
+## Documents in a set
+
+A document in a set (a plan, an option set, or a stage of a project) follows its stage. The banner shows the stage's state and who has it, for example "In review · 1 of 2 approved" with "Waiting for Lee", "Approved · picking next step" while the router chooses what comes next, or "Approved · moved on to Critique →". Markers such as a failed run or a parked project add a line each.
+
+The actions follow the stage, and the server refuses any action the page does not offer (`document_review_state_invalid`):
+
+- A reviewer who already gave a verdict is offered **Change my verdict**: one button that gives the other verdict. On an approved document they are never offered a fresh Request changes, and nobody is told to ask someone to reopen it. Changing an approval after the stage moved on puts the document back to Changes requested.
+- **Approve without waiting** is force approve in a set. Only the final approver may use it, while the document is in review. The owner does not force approve a document in a set: name the owner as final approver if they should be able to.
+- **Reopen for review** is the owner's, once the stage is done: moved on, the project's last stage, or ended by a person. A set outside any project is done once approved. A rejected document comes back the same way.
+- While a new version is being written, or after a person ended the stage, reviewers are offered no verdict.
+
+A document in no set keeps the rules above.
 
 ## Reject
 
