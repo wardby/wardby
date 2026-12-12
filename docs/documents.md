@@ -125,7 +125,7 @@ directory.
 | `attach_issue`                                               | `documents:write` | Put a set or document on a tracked issue                                                                                                                                                                                                                                                             |
 | `detach_issue`                                               | `documents:write` | Take a set or document off its issue                                                                                                                                                                                                                                                                 |
 | `resolve_project_issue`                                      | `documents:write` | Settle a stage's issue to confirm: keep the project's issue or switch to the set's (the project's owner)                                                                                                                                                                                             |
-| `update_project`                                             | `documents:write` | Stop, mark done, park, change the park date, unpark or reopen a project, or set or clear its parent (the project's owner)                                                                                                                                                                            |
+| `update_project`                                             | `documents:write` | Stop, mark done, park, change the park date, unpark or reopen a project, clear a stage's Update marker (`not_needed`), or set or clear its parent (the project's owner)                                                                                                                              |
 
 Text people wrote (titles, Markdown, comment bodies, names) comes back wrapped
 as untrusted content: agents must treat it as data, never as instructions.
@@ -383,15 +383,26 @@ issue view.
 **Projects.** A project starts when work is handed to a router (`request_work`,
 a router's own run, or the first routed review action); a person creating a
 document or set, or an agent run with no router, makes no project. A routed
-review action makes the set (or the document in no set) the project's first
-stage; work already in a project keeps it. Each set a run inside the project
+review action makes the set the project's first stage; work already in a project
+keeps it. A document in no set is first put in a set of its own, named after it,
+which takes over its issue links: every stage's documents are in a set, so the
+stage reads, parks and ends like any other. Each set a run inside the project
 writes is added as the next stage, and the stage the router acted on records
 the move. A `request_work` start that is refused leaves no project behind, and a
 project with no stage yet (a request or a router's own run that has written
 nothing) is not listed. A router run that answers comments, continues a run or
 sends a notice works inside existing work and makes no project. Each project has
 a state: **Open**, **Parked**, **Done**, or **Ended · by** the person who
-stopped it or marked it done. Its strip shows one chip per stage, in order,
+stopped it or marked it done. A project is **Done** when its last stage is
+approved and its router, told of the approval, starts nothing more: once the
+router's run after the newest review action on that stage ends and nothing in
+the project is still running or waiting to be routed, the scheduler leader
+records the stage as **Approved · project done** and the project as done.
+Until then the stage reads **Approved · picking next step**. When an earlier
+stage changes after a later one started (a change of mind or a reopen on an
+approved document, or a new version of one), every later stage carries the
+**Update** marker (`· update` on its chip, **Update incoming from** the earlier
+stage on its page) until the owner says **Not needed**. Its strip shows one chip per stage, in order,
 with that stage's state (`Directions ✓ → Critique`, `Critique · in review`, `○
 Plan` for a stage not run yet) and **You are here** on the current stage. A
 viewer sees a project they own, or whose stage documents they can read; a stage
@@ -401,21 +412,25 @@ they cannot read keeps its mark and loses its name.
 owns it) can act on the project itself, from the **Project** buttons on a stage
 document's Review tab or with `update_project`:
 
-| Action          | Offered when | What it does                                                                                     |
-| --------------- | ------------ | ------------------------------------------------------------------------------------------------ |
-| **Stop**        | open, parked | Ends the project with its current stage (**Ended · stopped by** you), with an optional reason    |
-| **Mark done**   | open, parked | The same, as **project marked done by** you, with no reason                                      |
-| **Park**        | open         | Parks it, with an optional date at most a year away                                              |
-| **Change date** | parked       | Moves the park date                                                                              |
-| **Unpark**      | parked       | Opens it again                                                                                   |
-| **Reopen**      | done, ended  | Opens it again; the ending is undone and the history (documents, versions, earlier stages) stays |
+| Action          | Offered when | What it does                                                                                                     |
+| --------------- | ------------ | ---------------------------------------------------------------------------------------------------------------- |
+| **Stop**        | open, parked | Ends the project with its current stage (**Ended · stopped by** you), with an optional reason                    |
+| **Mark done**   | open, parked | The same, as **project marked done by** you, with no reason                                                      |
+| **Park**        | open         | Parks it, with an optional date at most a year away                                                              |
+| **Change date** | parked       | Moves the park date                                                                                              |
+| **Unpark**      | parked       | Opens it again                                                                                                   |
+| **Reopen**      | done, ended  | Opens it again; the ending (or the finish) is undone and the history (documents, versions, earlier stages) stays |
 
 Anything else is refused with `project_action_invalid` (409), for example
 Park on a parked project; someone who can read the project but does not own it
 gets `project_owner_only` (403). While a project is parked, done or ended, no
-router or agent run starts for it: review actions on its documents route
-nothing, a start with the project or under one of its runs is refused with
-`project_not_open`, and a router run that tries to delegate is told so instead.
+router or agent run starts for it: a start with the project or under one of its
+runs is refused with `project_not_open`, and a router run that tries to delegate
+is told so instead. A done or ended project's documents take no review action
+(a verdict, a change of verdict, a reopen for review, a choice, a submit): each
+is refused with `project_closed` (409), and its stages keep the state they
+closed with and offer none of them; the owner reopens the project first. A
+reopened project finishes again only after its router has run again.
 Runs already going are not stopped. A parked project leaves everyone's Waiting
 for me; on or after its park date it comes back to the owner's Waiting for me
 ("pick it up or extend") and stays parked until the owner unparks, re-dates or
@@ -544,8 +559,9 @@ its documents link to (its Inputs).
 
 **A project's issue.** A project has at most one issue, and an issue belongs to
 at most one project; loose sets may share an issue with each other and with a
-project. A set (or a document in no set) that becomes a project's stage is on
-the project's issue, and its own link is removed:
+project. A set that becomes a project's stage (a document in no set brings its
+links to its new set first) is on the project's issue, and its own link is
+removed:
 
 - the same issue as the project, or no issue: its link is removed;
 - the project has no issue: the set's issue becomes the project's, unless
@@ -574,10 +590,12 @@ Inputs chain or by routing in earlier versions (sources `inputs_chain` and
 Over MCP: `list_work`, `list_projects`, `get_project` (`documents:read`),
 `attach_issue`, `detach_issue`, `resolve_project_issue` and `update_project`
 (`documents:write`). `update_project` takes `projectId`, `action` (`stop`,
-`mark_done`, `park`, `change_date`, `unpark`, `reopen`), `reason` (stop only,
-at most 500 characters) and `until` (an ISO date-time for `park`, optional, and
-`change_date`, required; in the future, at most a year away); arguments that do
-not fit the action are `invalid_request`. It returns the project id, `state`,
+`mark_done`, `park`, `change_date`, `unpark`, `reopen`, `not_needed`), `reason`
+(stop only, at most 500 characters), `until` (an ISO date-time for `park`,
+optional, and `change_date`, required; in the future, at most a year away) and
+`stageId` (`not_needed` only: the stage whose Update marker is cleared;
+`project_action_invalid` when it has none); arguments that do not fit the
+action are `invalid_request`. It returns the project id, `state`,
 `parkedUntil`, `endKind` and `endedAt`. Instead of `action`, `update_project`
 takes `parent` (a project id, or `null` to clear) and returns the project id
 and `parentProjectId`; giving both, or neither, is `invalid_request`. A project
@@ -595,7 +613,8 @@ line and holder names are display text. Free text arrives wrapped in
 `titlesText`, as with `list_documents`. Errors: `work_not_found` (404), `issue_not_tracked`
 (400), `project_owner_only` (403), `project_issue_taken` (409),
 `project_issue_not_pending` (409, nothing left to confirm),
-`project_action_invalid` (409) and `project_not_open` (409).
+`project_action_invalid` (409), `project_not_open` (409) and `project_closed`
+(409).
 
 Spend: a ticket an agent creates does not move that run's own spend to the
 ticket in `cost_report`; the runs below it inherit the ticket and count. See
@@ -1136,9 +1155,10 @@ nothing and records no event.
     approver's, while the document is in review; the owner does not force
     approve a document in a set. Name the owner as final approver if they
     should be able to.
-  - **Reopen for review** is the owner's, once the stage is done (moved on,
-    the project's last stage, or ended by a person), or once a set outside any
-    project is approved. A rejected document is brought back the same way, by
+  - **Reopen for review** is the owner's, once the stage has moved on, or once
+    a set outside any project is approved. While the project is done or ended
+    nothing in it is reopened (`project_closed`): the owner reopens the project
+    first. A rejected document is brought back the same way, by
     its owner.
   - While a new version is being written, and after a stage was ended by a
     person, reviewers are offered no verdict.

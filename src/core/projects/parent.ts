@@ -19,7 +19,7 @@
 import type { Prisma, PrismaClient } from "#prisma";
 import { actsForOwner } from "../grants.js";
 import { liveAgentWhere } from "../live-agent.js";
-import { loadDocumentStages, loadSetStages } from "../states/load.js";
+import { loadSetStages } from "../states/load.js";
 import { stageView, type StageState } from "../states/model.js";
 import { workViewer, type WorkWho } from "../work/loader.js";
 import { owningProjectOfWork } from "./create.js";
@@ -146,22 +146,15 @@ interface LastStage {
   position: number;
   label: string;
   setId: string | null;
-  currentDocumentId: string | null;
   outcome: string | null;
   nextStageId: string | null;
 }
 
-/** The stored stage's state, from its set or its document in no set; null for a stage with neither. */
+/** The stored stage's state, from its set; null for a stage with none. */
 async function storedStageState(db: Db, stage: LastStage): Promise<StageState | null> {
-  if (stage.setId) {
-    const loaded = (await loadSetStages(db, [stage.setId])).get(stage.setId);
-    return loaded ? stageView(loaded.facts).state : null;
-  }
-  if (stage.currentDocumentId) {
-    const loaded = (await loadDocumentStages(db, [stage.currentDocumentId])).get(stage.currentDocumentId);
-    return loaded ? stageView({ ...loaded.facts, loose: false }).state : null;
-  }
-  return null;
+  if (!stage.setId) return null;
+  const loaded = (await loadSetStages(db, [stage.setId])).get(stage.setId);
+  return loaded ? stageView(loaded.facts).state : null;
 }
 
 /**
@@ -191,7 +184,6 @@ export async function addChildrenStageIfNext(db: Db, projectId: string): Promise
       position: true,
       label: true,
       setId: true,
-      currentDocumentId: true,
       outcome: true,
       nextStageId: true,
     },

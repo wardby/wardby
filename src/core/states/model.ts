@@ -71,6 +71,11 @@ export interface StageFacts {
   loose?: boolean;
   /** Who ended the stage and how, when its outcome is `ended` (stored on the project). */
   ended?: { by: string; kind: "stopped" | "marked_done"; reason: string | null } | null;
+  /**
+   * The stage's project's state (absent: open, or no project). A done or ended project is closed: its stages keep
+   * their stored outcomes and offer nothing; the project's own Reopen comes first.
+   */
+  projectState?: ProjectState;
 }
 
 export interface Facts {
@@ -109,6 +114,8 @@ export interface StageView {
   router: string | null;
   ended: StageFacts["ended"];
   children: { done: number; total: number };
+  /** The stage's project is done or ended: no review or stage action is offered until the project is reopened. */
+  projectClosed: boolean;
 }
 
 const LIVE = new Set(["pending", "running"]);
@@ -149,8 +156,9 @@ export function stageView(s: StageFacts, now: Date = new Date()): StageView {
   const counted = s.counted
     .map((d) => ({ d, state: documentState(d) }))
     .filter((c) => c.state !== "archived" && c.state !== "not_chosen");
-  const state = combine(s, counted);
-  const open = !CLOSED.has(state);
+  const projectClosed = s.projectState === "done" || s.projectState === "ended";
+  const state = combine(s, counted, projectClosed);
+  const open = !CLOSED.has(state) && !projectClosed;
   const writing = counted.find((c) => c.state === state && (state === "being_written" || state === "being_revised"));
   const runFailed = open && writing?.d.run?.status === "failed";
   const markers = { runFailed, ...(open ? s.markers : NO_MARKERS) };
@@ -158,7 +166,9 @@ export function stageView(s: StageFacts, now: Date = new Date()): StageView {
   const reviewers = focus?.reviewers ?? [];
   return {
     state,
-    facts: facts(s, state, counted, writing?.d ?? null, markers, now),
+    facts: projectClosed
+      ? { done: true, ...NOBODY, working: false }
+      : facts(s, state, counted, writing?.d ?? null, markers, now),
     markers,
     nextStageLabel: s.nextStageLabel,
     optionCount: s.options.length,
@@ -175,12 +185,21 @@ export function stageView(s: StageFacts, now: Date = new Date()): StageView {
     router: s.router,
     ended: s.ended ?? null,
     children: { done: s.children.filter((c) => c === "done" || c === "ended").length, total: s.children.length },
+    projectClosed,
   };
 }
 
-function combine(s: StageFacts, counted: { d: DocumentFacts; state: DocumentState }[]): StageState {
+function combine(
+  s: StageFacts,
+  counted: { d: DocumentFacts; state: DocumentState }[],
+  projectClosed: boolean,
+): StageState {
   if (!s.started) return "not_run";
   if (s.outcome === "ended") return "ended";
+  // A closed project's stages keep their stored outcomes: nothing in them reopens while the project is done or ended
+  // (review actions are refused, project_closed), so no stage reads open under a closed project.
+  if (projectClosed && s.outcome === "moved_on") return "moved_on";
+  if (projectClosed && s.outcome === "last_done") return "last_stage_done";
   let worst: StageState;
   if (s.shape === "children") {
     worst = s.children.every((c) => c === "done" || c === "ended") ? "approved" : "waiting_on_children";
@@ -329,6 +348,9 @@ export function actionsFor(target: StageView | { document: DocumentState }, view
     return [];
   }
   const out: Action[] = [];
+  // A done or ended project offers nothing on its stages: no Reopen for review, no verdict. Its own Reopen (a project
+  // action, projectActions) comes first.
+  if (target.projectClosed) return out;
   if (viewer.isOwner) {
     // A loose set ends at Approved (no router comes next): its owner may reopen it, as at a project's last stage.
     out.push(

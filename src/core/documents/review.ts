@@ -381,8 +381,22 @@ async function requireOffered(
   viewer: Viewer,
   offered: (stage: ReviewStage) => boolean,
 ): Promise<void> {
+  await requireProjectNotClosed(db, documentId);
   const stage = await reviewStage(db, documentId, viewer);
   if (stage && !offered(stage)) invalid();
+}
+
+/**
+ * A done or ended project takes no review action on its documents (a late change of mind, a reopen, a verdict, a
+ * choice): project_closed. Its owner reopens the project first. Fixed words only.
+ */
+async function requireProjectNotClosed(db: PrismaClient | Tx, documentId: string): Promise<void> {
+  const doc = await db.document.findUnique({
+    where: { id: documentId },
+    select: { set: { select: { stage: { select: { project: { select: { state: true } } } } } } },
+  });
+  const state = doc?.set?.stage?.project.state;
+  if (state === "done" || state === "ended") throw new Error("project_closed");
 }
 
 /**

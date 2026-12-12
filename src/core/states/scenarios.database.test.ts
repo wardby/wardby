@@ -31,6 +31,8 @@ interface Step {
   name: string;
   act: (w: World, stages: Map<string, Stage>) => Promise<void>;
   expect: Expectation[];
+  /** The error code the app refuses this step's event with; absent: the app allows it. */
+  refused?: string;
 }
 
 interface Scenario {
@@ -102,7 +104,11 @@ const SMOOTH: Scenario = {
   ],
 };
 
-/** After the smooth path, Priya changes her mind on the approved Directions while the Critique is being written. */
+/**
+ * After the smooth path, Priya changes her mind on the approved Directions while the Critique is being written: the
+ * Critique is told (the Update marker) until Dana says it is not needed; the Directions' revision (a change to what the
+ * Critique works from) tells it again.
+ */
 const CHANGE_OF_MIND: Scenario = {
   name: "change of mind",
   steps: [
@@ -116,7 +122,156 @@ const CHANGE_OF_MIND: Scenario = {
           code: "changes_asked",
           context: (w) => ({ ...awaiting(w, [], 1), askedBy: w.priya.name }),
         },
-        { stage: "Critique", code: "being_written", context: fresh },
+        { stage: "Critique", code: "being_written", context: () => ({ ...fresh(), update: "Directions" }) },
+      ],
+    },
+    {
+      name: "Dana says the update is not needed",
+      act: (w, s) => w.notNeeded(stage(s, "Critique")),
+      expect: [{ stage: "Critique", code: "being_written", context: fresh }],
+    },
+    {
+      name: "the router's writer revises the Directions",
+      act: (w, s) => w.revise(stage(s, "Directions")),
+      expect: [{ stage: "Critique", code: "being_written", context: () => ({ ...fresh(), update: "Directions" }) }],
+    },
+  ],
+};
+
+/** After the smooth path, Dana reopens the approved Directions for review: the Critique is told. */
+const REOPEN_EARLIER: Scenario = {
+  name: "reopen an earlier stage",
+  steps: [
+    ...SMOOTH.steps,
+    {
+      name: "Dana reopens the Directions",
+      act: (w, s) => w.reopen(stage(s, "Directions")),
+      expect: [{ stage: "Critique", code: "being_written", context: () => ({ ...fresh(), update: "Directions" }) }],
+    },
+  ],
+};
+
+const movedOn = (w: World, closed = false) => ({ ...awaiting(w, [], 2), next: "Critique", closed });
+
+/**
+ * The project finishes: the Critique is the last stage; once it is approved and the router's run after the approval
+ * starts nothing more, it reads Approved · project done and the project is done. A late change of mind is refused
+ * (project_closed). Dana reopens the project: the Critique is the router's again, and the sweep does not finish it
+ * again until the router has run since.
+ */
+const LAST_STAGE: Scenario = {
+  name: "last stage done",
+  steps: [
+    ...SMOOTH.steps,
+    {
+      name: "the Critique's writer asks Lee and Priya",
+      act: (w, s) => w.submit(stage(s, "Critique"), [w.lee, w.priya]),
+      expect: [{ stage: "Critique", code: "in_review", context: (w) => awaiting(w, ["lee", "priya"], 0) }],
+    },
+    {
+      name: "Lee and Priya approve the Critique",
+      act: async (w, s) => {
+        await w.approve(stage(s, "Critique"), w.lee);
+        await w.approve(stage(s, "Critique"), w.priya);
+      },
+      expect: [{ stage: "Critique", code: "approved", context: (w) => awaiting(w, [], 2) }],
+    },
+    {
+      name: "the router starts nothing more and its run ends",
+      act: (w) => w.routerEnds(),
+      expect: [
+        { stage: "Critique", code: "last_stage_done", context: (w) => ({ ...awaiting(w, [], 2), closed: true }) },
+        { stage: "Directions", code: "moved_on", context: (w) => movedOn(w, true) },
+      ],
+    },
+    {
+      name: "Priya changes her mind on the Critique",
+      act: (w, s) => w.requestChanges(stage(s, "Critique"), w.priya),
+      refused: "project_closed",
+      expect: [
+        { stage: "Critique", code: "last_stage_done", context: (w) => ({ ...awaiting(w, [], 2), closed: true }) },
+      ],
+    },
+    {
+      name: "Dana reopens the project",
+      act: (w) => w.reopenProject(),
+      expect: [
+        { stage: "Critique", code: "approved", context: (w) => awaiting(w, [], 2) },
+        { stage: "Directions", code: "moved_on", context: (w) => movedOn(w) },
+      ],
+    },
+    {
+      name: "the scheduler leader's sweep runs again",
+      act: (w) => w.routerEnds(),
+      expect: [{ stage: "Critique", code: "approved", context: (w) => awaiting(w, [], 2) }],
+    },
+  ],
+};
+
+/** A document in no set, handed to its writer's router at its first review action: it is a stage of a project. */
+const WRITE_BRIEF: Step = {
+  name: "the brief writer writes a brief in no set",
+  act: async (w, s) => void s.set("Brief", await w.writeLoneDocument("Brief")),
+  expect: [],
+};
+const ASK_ON_BRIEF: Step = {
+  name: "the brief writer asks Lee and Priya",
+  act: (w, s) => w.submit(stage(s, "Brief"), [w.lee, w.priya]),
+  expect: [{ stage: "Brief", code: "in_review", context: (w) => awaiting(w, ["lee", "priya"], 0) }],
+};
+
+const LONE_APPROVED: Scenario = {
+  name: "a document in no set is approved",
+  steps: [
+    WRITE_BRIEF,
+    ASK_ON_BRIEF,
+    {
+      name: "Lee and Priya approve the brief",
+      act: async (w, s) => {
+        await w.approve(stage(s, "Brief"), w.lee);
+        await w.approve(stage(s, "Brief"), w.priya);
+      },
+      expect: [{ stage: "Brief", code: "approved", context: (w) => awaiting(w, [], 2) }],
+    },
+  ],
+};
+
+const LONE_PARKED: Scenario = {
+  name: "a document in no set is parked",
+  steps: [
+    WRITE_BRIEF,
+    ASK_ON_BRIEF,
+    {
+      name: "Dana parks the brief's project until Monday",
+      act: (w) => w.park(PARK_UNTIL_LONE),
+      expect: [
+        {
+          stage: "Brief",
+          code: "in_review",
+          context: (w) => ({
+            ...awaiting(w, ["lee", "priya"], 0),
+            parked: { by: w.owner.name, until: PARK_UNTIL_LONE },
+          }),
+        },
+      ],
+    },
+  ],
+};
+
+const LONE_STOPPED: Scenario = {
+  name: "a document in no set is stopped",
+  steps: [
+    WRITE_BRIEF,
+    ASK_ON_BRIEF,
+    {
+      name: "Dana stops the brief's project",
+      act: (w, s) => w.stop(stage(s, "Brief"), "Not now"),
+      expect: [
+        {
+          stage: "Brief",
+          code: "ended",
+          context: (w) => ({ ...awaiting(w, [], 0), ended: { by: w.owner.name, kind: "stopped", reason: "Not now" } }),
+        },
       ],
     },
   ],
@@ -196,6 +351,7 @@ const MARK_DONE: Scenario = {
 
 /** Parking keeps the stage's state and adds the Parked marker: out of everyone's Waiting for me until its date. */
 const PARK_UNTIL = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+const PARK_UNTIL_LONE = PARK_UNTIL;
 const PARK: Scenario = {
   name: "park",
   steps: [
@@ -245,8 +401,8 @@ const CHILDREN: Scenario = {
     {
       name: "the writer starts the Plan",
       act: async (w, s) => {
-        await w.useStageList();
-        s.set("Plan", await w.startFirstStage("Plan"));
+        await w.startAt("Plan");
+        s.set("Plan", await w.routerWritesFirst("Plan"));
       },
       expect: [{ stage: "Plan", code: "being_written", context: fresh }],
     },
@@ -288,7 +444,21 @@ const CHILDREN: Scenario = {
   ],
 };
 
-const SCENARIOS: Scenario[] = [SMOOTH, CHANGE_OF_MIND, CHOOSE, STOP, MARK_DONE, PARK, START_AT, CHILDREN];
+const SCENARIOS: Scenario[] = [
+  SMOOTH,
+  CHANGE_OF_MIND,
+  REOPEN_EARLIER,
+  LAST_STAGE,
+  CHOOSE,
+  STOP,
+  MARK_DONE,
+  PARK,
+  START_AT,
+  CHILDREN,
+  LONE_APPROVED,
+  LONE_PARKED,
+  LONE_STOPPED,
+];
 
 type Want = ReturnType<typeof expected>;
 
@@ -331,7 +501,7 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
       const refused: (string | undefined)[] = [];
 
       beforeAll(async () => {
-        await world.setUp();
+        await world.setUp({ routing: true });
         for (const step of scenario.steps) {
           try {
             await step.act(world, stages);
@@ -360,9 +530,11 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
       }, 60_000);
 
       scenario.steps.forEach((step, i) => {
-        const actKey = `${scenario.name} › ${step.name} › the app allows it`;
+        const actKey = step.refused
+          ? `${scenario.name} › ${step.name} › the app refuses it (${step.refused})`
+          : `${scenario.name} › ${step.name} › the app allows it`;
         (KNOWN_GAPS.has(actKey) ? it.fails : it)(actKey, () => {
-          expect(refused[i]).toBeUndefined();
+          expect(refused[i]).toBe(step.refused);
         });
         step.expect.forEach((e, j) => {
           for (const check of CHECKS) {

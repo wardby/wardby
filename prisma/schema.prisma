@@ -3800,6 +3800,8 @@ model Project {
   parkedById      String?
   endedById       String?
   endedAt         DateTime?
+  /// The owner's last Reopen: a project finishes again only after its router has run since (projects/finish.ts).
+  reopenedAt      DateTime?
   endReason       String?
   /// stopped | marked_done
   endKind         String?
@@ -3827,9 +3829,11 @@ model Stage {
   label             String
   /// single | options | bundle | children
   shape             String       @default("single")
-  /// The stage's documents; a set belongs to at most one stage.
+  /// The stage's documents; a set belongs to at most one stage. Every stage but a children stage has one: a document
+  /// handed to a router on its own is put in a set of its own first (projects/create.ts).
   setId             String?      @unique
   set               DocumentSet? @relation(fields: [setId], references: [id], onDelete: SetNull)
+  /// The current document of a single or options stage, inside its set.
   currentDocumentId String?      @unique
   currentDocument   Document?    @relation("StageCurrentDocument", fields: [currentDocumentId], references: [id], onDelete: SetNull)
   chosenDocumentId  String?      @unique
@@ -3840,8 +3844,14 @@ model Stage {
   nextStageId       String?      @unique
   nextStage         Stage?       @relation("StageNext", fields: [nextStageId], references: [id], onDelete: SetNull)
   previousStage     Stage?       @relation("StageNext")
+  /// The Update marker: the earlier stage that changed after this one started, and when. Cleared by Not needed.
+  updateFromStageId String?
+  updateFrom        Stage?       @relation("StageUpdateFrom", fields: [updateFromStageId], references: [id], onDelete: SetNull)
+  updatesTo         Stage[]      @relation("StageUpdateFrom")
+  updateAt          DateTime?
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 
   @@unique([projectId, position])
+  @@index([updateFromStageId])
 }

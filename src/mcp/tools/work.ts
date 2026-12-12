@@ -20,6 +20,7 @@ import { workViewerOf, type WorkViewer } from "../../core/work/loader.js";
 import { getProject, listProjects } from "../../core/work/projects.js";
 import { resolveProjectIssue } from "../../core/projects/issue.js";
 import { setProjectParent } from "../../core/projects/parent.js";
+import { dismissStageUpdate } from "../../core/projects/updates.js";
 import { PROJECT_ACTION_KINDS, projectActionArgsProblem, updateProject } from "../../core/projects/actions.js";
 import { listWork, type WorkRow } from "../../core/work/rows.js";
 import { mapped } from "./documents.js";
@@ -155,7 +156,9 @@ const resolveArgs = z.object({
 
 const updateProjectArgs = z.object({
   projectId: id,
-  action: z.enum(PROJECT_ACTION_KINDS).optional(),
+  action: z.enum([...PROJECT_ACTION_KINDS, "not_needed"]).optional(),
+  // not_needed only: the stage whose Update marker is cleared (projects/updates.ts).
+  stageId: id.optional(),
   // A project id to make the parent, or null to clear it (projects/parent.ts).
   parent: id.nullable().optional(),
   // Length is checked by projectActionArgsProblem, with fixed words; this bound only keeps the input small.
@@ -375,7 +378,8 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     description:
       "The owner's actions on a project, as on its page: stop (open or parked; optional reason, at most 500 characters), mark_done (open or parked), park (open; optional until), change_date (parked; until), unpark (parked) and reopen (done or ended). " +
       "until is an ISO date-time in the future, at most a year away: on or after it the project comes back to your Waiting for me (pick it up or extend); it never restarts by itself. " +
-      "Stop and mark_done end the current stage with the project; reopen clears the ending and keeps the history. No router or agent run starts while a project is parked, done or ended (project_not_open). " +
+      "Stop and mark_done end the current stage with the project; reopen clears the ending (or the finish of a done project) and keeps the history. No router or agent run starts while a project is parked, done or ended (project_not_open), and its documents take no review actions while it is done or ended (project_closed). " +
+      "not_needed with stageId clears that stage's Update marker (an earlier stage changed after it started; get_project shows the marker as update); project_action_invalid (409) when the stage has none. " +
       "Only the project's owner: project_owner_only (403); work_not_found when you cannot see the project. project_action_invalid (409) when the action is not offered in the project's state (e.g. park on a parked project). " +
       "Returns the project id, its state, parkedUntil, endKind and endedAt. get_project and list_projects show who parked or ended it, when, until and the reason. " +
       "Or, instead of an action, parent: a project id you own to make this project's parent (a child project), or null to clear it. A parent is otherwise set when a project gets its issue (from the ticket's created_ticket link, else the tracker's parent issue). Refused project_parent_cycle (409) for the project itself or one below it, and project_parent_not_found (404) for a project that does not exist or is not yours. Returns the project id and parentProjectId. get_project shows a parent's childProjects count (done or ended of all).",
@@ -383,7 +387,12 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
       type: "object",
       properties: {
         projectId: { type: "string", description: "The project (from list_projects or get_project)." },
-        action: { type: "string", enum: [...PROJECT_ACTION_KINDS], description: "Give this or parent." },
+        action: {
+          type: "string",
+          enum: [...PROJECT_ACTION_KINDS, "not_needed"],
+          description: "Give this or parent.",
+        },
+        stageId: { type: "string", description: "not_needed only: the stage (from get_project)." },
         parent: {
           type: ["string", "null"],
           description: "Give this or action: a project id you own to make the parent, or null to clear it.",
@@ -409,7 +418,23 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
         );
         return textResult({ updated: true, projectId: out.projectId, parentProjectId: out.parentProjectId });
       }
-      const action = input.action as NonNullable<typeof input.action>;
+      if (input.action === "not_needed" || input.stageId !== undefined) {
+        if (input.action !== "not_needed" || input.stageId === undefined) {
+          throw new McpError(400, "invalid_request: stageId goes with not_needed, and not_needed needs stageId");
+        }
+        if (input.reason !== undefined || input.until !== undefined) {
+          throw new McpError(400, "invalid_request: reason and until do not go with not_needed");
+        }
+        const stageId = input.stageId;
+        const out = await mapped(async () => {
+          // The stage must be in the project named: any other is a stage the caller cannot reach this way.
+          const row = await ctx.db.stage.findUnique({ where: { id: stageId }, select: { projectId: true } });
+          if (row?.projectId !== input.projectId) throw new Error("work_not_found");
+          return dismissStageUpdate(ctx.db, { stageId, who: viewerOf(ctx) });
+        });
+        return textResult({ updated: true, action: "not_needed", projectId: out.projectId, stageId: out.stageId });
+      }
+      const action = input.action as Exclude<NonNullable<typeof input.action>, "not_needed">;
       const until = input.until !== undefined ? new Date(input.until) : undefined;
       const problem = projectActionArgsProblem({ action, reason: input.reason, until });
       if (problem) throw new McpError(400, `invalid_request: ${problem}`);
