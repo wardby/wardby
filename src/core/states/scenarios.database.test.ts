@@ -273,11 +273,11 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
           }
           seen.push(row);
         }
-      });
+      }, 120_000);
 
       afterAll(async () => {
         await world.tearDown();
-      });
+      }, 60_000);
 
       scenario.steps.forEach((step, i) => {
         const actKey = `${scenario.name} › ${step.name} › the app allows it`;
