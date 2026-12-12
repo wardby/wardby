@@ -1,0 +1,275 @@
+/**
+ * The clean state model's one state function and one action function. Every surface (document page, Work card,
+ * Projects, MCP) reads a stage's state, its three facts (done, who has it, is someone working), its markers and the
+ * actions it offers from here, so no two surfaces can disagree. Pure: facts in, a view out; loading the facts from the
+ * database is the caller's job.
+ *
+ * Levels: a project holds stages; a stage holds a set of documents; state lives on the project (stored), the stage
+ * (computed here from its counted documents and stored facts) and the document (its own review lifecycle).
+ */
+
+/** A document's own review lifecycle. How its stage or project ended is not a document fact. */
+export type DocumentState =
+  "being_written" | "being_revised" | "in_review" | "changes_asked" | "approved" | "not_chosen" | "archived";
+
+export type StageState =
+  | "not_run"
+  | "being_written"
+  | "being_revised"
+  | "changes_asked"
+  | "in_review"
+  | "choosing"
+  | "waiting_on_children"
+  | "approved"
+  | "moved_on"
+  | "last_stage_done"
+  | "ended";
+
+export type ProjectState = "open" | "parked" | "done" | "ended";
+export type StageShape = "single" | "options" | "bundle" | "children";
+export type StageOutcome = "moved_on" | "last_done" | "ended";
+export type Verdict = "approved" | "changes_requested";
+
+export interface DocumentFacts {
+  id: string;
+  /** As stored: draft | in_review | changes_requested | approved | archived. */
+  reviewState: string;
+  version: number;
+  /** The newest run writing this document, if any. */
+  run: { agent: string; status: "pending" | "running" | "succeeded" | "failed" } | null;
+  /** The reviewers asked on the current version and their verdict on it, in the order they were asked. */
+  reviewers: { id: string; name: string; verdict: Verdict | null }[];
+}
+
+export interface StageMarkerFacts {
+  /** An earlier stage changed after this one started. */
+  update: { from: string } | null;
+  /** The project is parked. */
+  parked: { until: Date | null; by: string } | null;
+  /** The stage's set joined the project with a different issue, and its owner has not confirmed which applies. */
+  issueToConfirm: boolean;
+}
+
+export interface StageFacts {
+  shape: StageShape;
+  /** False before the project's start stage or when skipped: Not run. */
+  started: boolean;
+  outcome: StageOutcome | null;
+  nextStageLabel: string | null;
+  chosenDocumentId: string | null;
+  /** The counted documents (section 4): the current one, an options stage's overview, a bundle's plan documents. */
+  counted: DocumentFacts[];
+  /** An options stage's options (read and compared, never counted). */
+  options: DocumentFacts[];
+  /** A children stage's child projects. */
+  children: ProjectState[];
+  owner: { id: string; name: string };
+  /** The project's router, by name. */
+  router: string | null;
+  markers: StageMarkerFacts;
+}
+
+export interface Facts {
+  done: boolean;
+  /** Who has the work, by name; empty for nobody. */
+  holder: string[];
+  working: boolean;
+}
+
+export interface StageView {
+  state: StageState;
+  facts: Facts;
+  markers: { runFailed: boolean } & StageMarkerFacts;
+  nextStageLabel: string | null;
+  optionCount: number;
+}
+
+const LIVE = new Set(["pending", "running"]);
+
+/** A document's state. `stage.chosenDocumentId` is passed for an options stage's options only. */
+export function documentState(d: DocumentFacts, stage?: { chosenDocumentId: string | null }): DocumentState {
+  if (d.reviewState === "archived") return "archived";
+  if (stage?.chosenDocumentId && stage.chosenDocumentId !== d.id) return "not_chosen";
+  switch (d.reviewState) {
+    case "approved":
+      return "approved";
+    case "in_review":
+      return "in_review";
+    case "changes_requested":
+      return d.run && LIVE.has(d.run.status) ? "being_revised" : "changes_asked";
+    default:
+      return d.version > 1 ? "being_revised" : "being_written";
+  }
+}
+
+/** The combine rule's order, worst first. */
+const WORST_FIRST: DocumentState[] = ["being_written", "being_revised", "changes_asked", "in_review", "approved"];
+
+const CLOSED = new Set<StageState>(["moved_on", "last_stage_done", "ended"]);
+const NO_MARKERS: StageMarkerFacts = { update: null, parked: null, issueToConfirm: false };
+
+/** The stage's state, facts and markers. */
+export function stageView(s: StageFacts): StageView {
+  const counted = s.counted.map((d) => ({ d, state: documentState(d) })).filter((c) => c.state !== "archived");
+  const state = combine(s, counted);
+  const open = !CLOSED.has(state);
+  const writing = counted.find((c) => c.state === state && (state === "being_written" || state === "being_revised"));
+  const runFailed = open && writing?.d.run?.status === "failed";
+  const markers = { runFailed, ...(open ? s.markers : NO_MARKERS) };
+  return {
+    state,
+    facts: facts(s, state, counted, writing?.d ?? null, markers),
+    markers,
+    nextStageLabel: s.nextStageLabel,
+    optionCount: s.options.length,
+  };
+}
+
+function combine(s: StageFacts, counted: { d: DocumentFacts; state: DocumentState }[]): StageState {
+  if (!s.started) return "not_run";
+  if (s.outcome === "moved_on") return "moved_on";
+  if (s.outcome === "last_done") return "last_stage_done";
+  if (s.outcome === "ended") return "ended";
+  if (s.shape === "children") {
+    return s.children.every((c) => c === "done" || c === "ended") ? "approved" : "waiting_on_children";
+  }
+  if (counted.length === 0) return "being_written";
+  const worst = WORST_FIRST.find((w) => counted.some((c) => c.state === w)) ?? "being_written";
+  if (worst === "approved" && s.shape === "options" && s.chosenDocumentId === null) return "choosing";
+  return worst as StageState;
+}
+
+function owing(counted: { d: DocumentFacts; state: DocumentState }[], state: DocumentState): string[] {
+  const names = counted.filter((c) => c.state === state).flatMap((c) => c.d.reviewers);
+  return [...new Set(names.filter((r) => r.verdict === null).map((r) => r.name))];
+}
+
+function facts(
+  s: StageFacts,
+  state: StageState,
+  counted: { d: DocumentFacts; state: DocumentState }[],
+  writing: DocumentFacts | null,
+  markers: StageView["markers"],
+): Facts {
+  if (CLOSED.has(state)) return { done: true, holder: [], working: false };
+  if (markers.parked) return { done: false, holder: [], working: false };
+  if (markers.runFailed) return { done: false, holder: [s.owner.name], working: false };
+  const router = s.router ? [s.router] : [];
+  switch (state) {
+    case "being_written":
+    case "being_revised":
+      return { done: false, holder: writing?.run ? [writing.run.agent] : [], working: true };
+    case "in_review":
+      return { done: false, holder: owing(counted, "in_review"), working: false };
+    case "changes_asked": {
+      const left = owing(counted, "changes_asked");
+      return { done: false, holder: left.length > 0 ? left : router, working: false };
+    }
+    case "choosing":
+      return { done: false, holder: [s.owner.name], working: false };
+    case "approved":
+      return { done: false, holder: router, working: router.length > 0 };
+    default:
+      return { done: false, holder: [], working: false };
+  }
+}
+
+export type Action =
+  | "run_now"
+  | "end_stage"
+  | "change_reviewers"
+  | "approve"
+  | "request_changes"
+  | "approve_without_waiting"
+  | "change_my_verdict"
+  | "choose_option"
+  | "ask_for_new_options"
+  | "reopen"
+  | "choose_this_instead"
+  | "unarchive"
+  | "retry"
+  | "not_needed"
+  | "unpark"
+  | "change_park_date"
+  | "use_project_issue"
+  | "switch_project_issue";
+
+export interface Viewer {
+  isOwner: boolean;
+  /** Set when the viewer was asked to review the stage's counted document: their verdict on the current version. */
+  reviewer?: { verdict: Verdict | null; finalApprover: boolean } | null;
+}
+
+const OWNER_ACTIONS: Record<StageState, Action[]> = {
+  not_run: ["run_now"],
+  being_written: ["end_stage"],
+  being_revised: ["end_stage"],
+  in_review: ["change_reviewers", "end_stage"],
+  changes_asked: ["end_stage"],
+  choosing: ["choose_option", "ask_for_new_options", "end_stage"],
+  waiting_on_children: ["end_stage"],
+  approved: [],
+  moved_on: ["reopen"],
+  last_stage_done: ["reopen"],
+  ended: ["reopen"],
+};
+
+function reviewerActions(state: StageState, r: NonNullable<Viewer["reviewer"]>): Action[] {
+  switch (state) {
+    case "in_review":
+    case "changes_asked":
+      if (r.verdict !== null) return ["change_my_verdict"];
+      return state === "in_review" && r.finalApprover
+        ? ["approve", "request_changes", "approve_without_waiting"]
+        : ["approve", "request_changes"];
+    case "approved":
+    case "moved_on":
+      return r.verdict !== null ? ["change_my_verdict"] : [];
+    default:
+      return [];
+  }
+}
+
+/**
+ * What the viewer is offered (section 13): for a stage, from its view; for a document read on its own (a not-chosen
+ * or archived option), from the document's state. Comments, history and archiving a non-critical document are always
+ * available where allowed, and are not listed.
+ */
+export function actionsFor(target: StageView | { document: DocumentState }, viewer: Viewer): Action[] {
+  if ("document" in target) {
+    if (!viewer.isOwner) return [];
+    if (target.document === "not_chosen") return ["choose_this_instead"];
+    if (target.document === "archived") return ["unarchive"];
+    return [];
+  }
+  const out: Action[] = [];
+  if (viewer.isOwner) {
+    out.push(...OWNER_ACTIONS[target.state]);
+    if (target.markers.runFailed) out.push("retry");
+    if (target.markers.update) out.push("not_needed");
+    if (target.markers.issueToConfirm) out.push("use_project_issue", "switch_project_issue");
+    if (target.markers.parked) {
+      for (const a of ["run_now", "retry"] as const) {
+        const i = out.indexOf(a);
+        if (i >= 0) out.splice(i, 1);
+      }
+      out.push("unpark", "change_park_date");
+    }
+  }
+  if (viewer.reviewer) out.push(...reviewerActions(target.state, viewer.reviewer));
+  return out;
+}
+
+export type ProjectAction = "park" | "unpark" | "stop" | "mark_done" | "attach_issue" | "reopen";
+
+/** What the owner is offered on the project itself. */
+export function projectActions(state: ProjectState): ProjectAction[] {
+  switch (state) {
+    case "open":
+      return ["park", "stop", "mark_done", "attach_issue"];
+    case "parked":
+      return ["unpark", "stop", "mark_done"];
+    default:
+      return ["reopen"];
+  }
+}
