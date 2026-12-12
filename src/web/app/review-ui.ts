@@ -15,6 +15,11 @@ import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon, type IconName } from "./icons.js";
 import {
   bannerText,
+  bannerTitle,
+  changeOnly,
+  forceLabel,
+  forcedText,
+  stageLines,
   EVENT_LABEL,
   ASK_TO_REOPEN,
   REJECT_EXPLAIN,
@@ -211,6 +216,7 @@ export class ReviewPanel {
       agentName: this.host.agentName?.() ?? null,
       readOnly: r.readOnly === true,
       canSetReadOnly: r.can.setReadOnly === true,
+      inStage: r.stage != null,
     });
     clear(el);
     el.hidden = b === null;
@@ -300,7 +306,7 @@ export class ReviewPanel {
         "button",
         { type: "button", class: "rb-status", title: "Open the Review tab", onClick: () => this.host.showReviewTab() },
         // A dot in the state's colour (CSS), then the state and progress as one line, cut short with the full text on hover.
-        h("span", { class: "rb-text", title: bannerText(r) }, bannerText(r)),
+        h("span", { class: "rb-text", title: bannerTitle(r) }, bannerText(r)),
         h("span", { class: "rb-more", aria: { hidden: "true" } }, "›"),
       ),
       r.can.review && r.currentVersion !== this.read && !this.raced
@@ -326,14 +332,18 @@ export class ReviewPanel {
     const { panel } = this.host;
     clear(panel);
     panel.classList.add("rv-panel");
+    // In a set: the stage's headline, line and marker lines as the server wrote them; else the document's own state.
     panel.append(
-      h(
-        "div",
-        { class: "rv-state" },
-        h("span", { class: `chip review-chip state-${r.state}` }, STATE_LABEL[r.state]),
-        " ",
-        bannerText(r),
-      ),
+      r.stage
+        ? h("div", { class: "rv-state" }, bannerText(r))
+        : h(
+            "div",
+            { class: "rv-state" },
+            h("span", { class: `chip review-chip state-${r.state}` }, STATE_LABEL[r.state]),
+            " ",
+            bannerText(r),
+          ),
+      ...stageLines(r).map((l) => h("div", { class: "rv-stage-line muted" }, l)),
     );
     // The Read only switch again, with what it does (the editing row's switch has only its label).
     const readOnly = this.readOnlySwitch("panel");
@@ -446,6 +456,7 @@ export class ReviewPanel {
       raced: this.raced !== null,
       forced: r.forced !== null,
       earlier: myVerdictVersion(r),
+      changeOnly: changeOnly(r),
     });
     if (c.status) box.append(h("div", { class: "rv-mine", role: "status" }, c.status));
     if (!c.review && !c.approve && !c.changes) return box;
@@ -535,8 +546,10 @@ export class ReviewPanel {
         // "12m" reads as "12m ago"; "just now" as is; an older date as "on 2026-11-20".
         const ago = /^\d+[mhd]$/.test(when) ? `${when} ago` : when === "just now" ? when : `on ${when}`;
         const who = by ? ` by ${by.actorName}, ${ago}` : "";
-        const lines = [text(r.forced ? bannerText(r) : `Approved v${r.currentVersion}${who}.`)];
-        lines.push(text(can.reopen ? "Nothing to do here." : ASK_TO_REOPEN));
+        const lines = [text(r.forced ? forcedText(r) : `Approved v${r.currentVersion}${who}.`)];
+        // In a set the stage decides what comes next (its words are in the banner): nobody is told to ask for a reopen.
+        if (!r.stage) lines.push(text(can.reopen ? "Nothing to do here." : ASK_TO_REOPEN));
+        else if (!can.review) lines.push(text("Nothing to do here."));
         return card("done", "Approved", ...lines);
       }
       case "rejected": {
@@ -571,6 +584,8 @@ export class ReviewPanel {
               : "Pick this option for the plan, or give your review.";
           return card("todo", "Your next step", text(prompt), this.verdictBox(choosable));
         }
+        // In a set the stage says who has it (its line is the server's): no second wording here.
+        if (r.stage) return card("wait", "Waiting", ...[bannerText(r), ...stageLines(r)].map(text));
         const waiting = r.reviewers.filter((x) => !(x.verdict === "approved" && x.current)).map((x) => x.name);
         const lead =
           r.state === "changes_requested"
@@ -601,7 +616,7 @@ export class ReviewPanel {
     const manage: HTMLElement[] = [];
     if (can.submit && r.state !== "draft")
       manage.push(this.button(PICKER.edit, () => void this.openSubmit(), "neutral", "reviewers"));
-    if (can.force) manage.push(this.button("Force approve", () => this.open("force"), "neutral", "force"));
+    if (can.force) manage.push(this.button(forceLabel(r), () => this.open("force"), "neutral", "force"));
     if (can.reopen) manage.push(this.button("Reopen for review", () => this.open("reopen"), "neutral", "reopen"));
     if (can.archive) manage.push(this.button("Archive", () => this.open("archive"), "neutral", "archive"));
     section("Manage", manage);
@@ -954,8 +969,9 @@ export class ReviewPanel {
   }
 
   private forceForm(): HTMLElement {
-    const form = h("div", { class: "rv-form", role: "group", aria: { label: "Force approve" } });
-    form.append(h("h3", {}, "Force approve"));
+    const name = forceLabel(this.review);
+    const form = h("div", { class: "rv-form", role: "group", aria: { label: name } });
+    form.append(h("h3", {}, name));
     const lines = pendingLines(this.review);
     form.append(
       h("p", {}, "This approves the current version over:"),
@@ -963,7 +979,7 @@ export class ReviewPanel {
     );
     const note = h("textarea", {
       attrs: { placeholder: "Why (required)", rows: "3" },
-      aria: { label: "Force approve note" },
+      aria: { label: `${name} note` },
       onInput: () => {
         this.forceNote = note.value;
         confirm.disabled = this.busy || note.value.trim() === "";
@@ -979,7 +995,7 @@ export class ReviewPanel {
         onClick: () => void this.act({ action: "force", note: this.forceNote }),
       },
       icon("force"),
-      "Force approve",
+      name,
     );
     form.append(
       note,

@@ -124,6 +124,20 @@ export interface ReviewEventPayload {
   createdAt: string;
 }
 
+/** The server's stage part (core/documents/review-stage.ts), as plain data. */
+export interface ReviewStagePayload {
+  of: "stage" | "document";
+  label: string;
+  /** A state code (core/states/model.ts); the page shows `headline`, never the code. */
+  state: string;
+  headline: string;
+  line: string | null;
+  markers: string[];
+  facts: { done: boolean; holder: string[]; working: boolean };
+  /** Every action offered, by code, including ones the page has no button for yet. */
+  actions: string[];
+}
+
 export interface ReviewPayload {
   state: ReviewState;
   /** People may not edit it on the page (agents and MCP still publish). Older servers leave it out. */
@@ -145,6 +159,12 @@ export interface ReviewPayload {
       started: { agentName: string; task: string | null }[];
     }[];
   } | null;
+  /**
+   * A document in a set: the words, facts and actions its stage (or, for an option, a not-chosen or an archived
+   * document, its own state) gives this viewer. The page shows these words as they are. Null in no set; older servers
+   * leave it out.
+   */
+  stage?: ReviewStagePayload | null;
   can: {
     submit: boolean;
     review: boolean;

@@ -36,13 +36,39 @@ export const EVENT_LABEL: Record<string, string> = {
   read_only_off: "made it editable",
 };
 
+/** Who forced an approval and over whom (the notes are the server's). */
+export const forcedText = (r: ReviewPayload): string =>
+  r.forced ? `Approved (forced by ${r.forced.byName}) · ${r.forced.notes.join(" · ")}` : "";
+
+/**
+ * The review headline. A document in a set shows its stage's headline exactly as the server wrote it
+ * (core/states/words.ts); the page never builds state words of its own for it.
+ */
 export function bannerText(r: ReviewPayload): string {
-  if (r.state === "approved" && r.forced)
-    return `Approved (forced by ${r.forced.byName}) · ${r.forced.notes.join(" · ")}`;
+  if (r.stage) return r.stage.headline;
+  if (r.state === "approved" && r.forced) return forcedText(r);
   const head = `${STATE_LABEL[r.state]} · v${r.currentVersion}`;
   if (r.state === "draft" || r.state === "archived" || r.state === "rejected" || r.progress.total === 0) return head;
   return `${head} · ${r.progress.approved} of ${r.progress.total} approved`;
 }
+
+/**
+ * The lines under the headline for a document in a set: the stage's line, then one per marker, as the server wrote
+ * them. Empty in no set.
+ */
+export function stageLines(r: ReviewPayload): string[] {
+  if (!r.stage) return [];
+  return [...(r.stage.line ? [r.stage.line] : []), ...r.stage.markers];
+}
+
+/** The banner's hover text: the headline and its lines on one line. */
+export const bannerTitle = (r: ReviewPayload): string => [bannerText(r), ...stageLines(r)].join(" · ");
+
+/** Whether the stage offers the viewer this action (by its code); false in no set. */
+export const stageOffers = (r: ReviewPayload, action: string): boolean => r.stage?.actions.includes(action) === true;
+
+/** Force approve's name: in a set it is the final approver's "Approve without waiting" (spec section 7). */
+export const forceLabel = (r: ReviewPayload): string => (r.stage ? "Approve without waiting" : "Force approve");
 
 /** Shown on a rejected plan document to anyone who can't reopen it. */
 export const REJECTED_NOTE =
@@ -200,6 +226,11 @@ export function lockBannerText(i: {
   readOnly?: boolean;
   /** Whether the viewer may turn read only off. */
   canSetReadOnly?: boolean;
+  /**
+   * The document is in a set: its stage decides who may reopen it and when (spec section 13), so nobody is told to ask
+   * someone to reopen it.
+   */
+  inStage?: boolean;
 }): {
   text: string;
   action: { kind: "reopen" | "unarchive" | "editable"; label: string; after: string } | null;
@@ -207,11 +238,10 @@ export function lockBannerText(i: {
   if (!isLockedState(i.state)) return i.readOnly ? readOnlyBannerText(i.agentName, i.canSetReadOnly === true) : null;
   const head = `${STATE_LABEL[i.state]} (v${i.version})`;
   const archived = i.state === "archived";
-  if (!i.canAct)
-    return {
-      text: `${head} and locked. ${archived ? "To change it, ask its owner to unarchive it." : ASK_TO_REOPEN_TAIL}`,
-      action: null,
-    };
+  if (!i.canAct) {
+    const tail = archived ? " To change it, ask its owner to unarchive it." : i.inStage ? "" : ` ${ASK_TO_REOPEN_TAIL}`;
+    return { text: `${head} and locked.${tail}`, action: null };
+  }
   return {
     text: `${head}. It's locked, so it can't be edited${i.agentName ? ` or sent to ${i.agentName}` : ""}.`,
     action: archived
@@ -293,6 +323,18 @@ export const verdictLabels = (read: number) => ({
   changes: `Request changes on v${read}`,
 });
 
+/** Change my verdict, as the verdict button it maps to: the verdict the reviewer has not given. */
+export const changeMyVerdict = {
+  approve: (read: number) => `Change my verdict: approve v${read}`,
+  changes: (read: number) => `Change my verdict: request changes on v${read}`,
+};
+
+/**
+ * Whether the stage offers this reviewer Change my verdict and no plain Approve or Request changes. False in no set.
+ */
+export const changeOnly = (r: ReviewPayload): boolean =>
+  stageOffers(r, "change_my_verdict") && !stageOffers(r, "approve") && !stageOffers(r, "request_changes");
+
 type MyVerdict = ReviewerPayload["verdict"];
 
 /** The viewer's own verdict while it counts (on the current version), else "none". */
@@ -330,6 +372,11 @@ export function verdictControls(i: {
   forced?: boolean;
   /** The version of the viewer's last verdict (myVerdictVersion), if any. */
   earlier?: number | null;
+  /**
+   * The stage offers this reviewer only Change my verdict (spec section 13): the one button re-gives the other
+   * verdict, named as a change, and never reads as a fresh Request changes.
+   */
+  changeOnly?: boolean;
 }): VerdictControls {
   const out: VerdictControls = { review: null, status: null, approve: null, changes: null, since: null };
   if (i.state !== "in_review" && i.state !== "changes_requested" && i.state !== "approved") return out;
@@ -338,6 +385,11 @@ export function verdictControls(i: {
   if (i.mine === "changes_requested") out.status = `You requested changes on v${i.current}`;
   if (i.forced && i.state === "approved") return out;
   const labels = verdictLabels(i.read);
+  if (i.changeOnly) {
+    if (i.mine === "changes_requested") out.approve = changeMyVerdict.approve(i.read);
+    if (i.mine === "approved") out.changes = changeMyVerdict.changes(i.read);
+    return out;
+  }
   if (i.state !== "approved" && i.mine !== "approved") out.approve = labels.approve;
   if (i.mine !== "changes_requested") out.changes = labels.changes;
   const earlier = i.earlier ?? null;

@@ -394,6 +394,19 @@ export function reviewJson(view: ReviewView) {
           })),
         }
       : null,
+    // Names and states only (review-stage.ts); a guest's carry no agent names.
+    stage: view.stage
+      ? {
+          of: view.stage.of,
+          label: view.stage.label,
+          state: view.stage.state,
+          headline: view.stage.headline,
+          line: view.stage.line,
+          markers: view.stage.markers,
+          facts: view.stage.facts,
+          actions: view.stage.actions,
+        }
+      : null,
     can: view.can,
   };
 }
