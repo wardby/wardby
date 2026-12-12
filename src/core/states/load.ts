@@ -1,7 +1,7 @@
 /**
  * Loads a set's stage facts from the database for the state model (model.ts). A set in a stage reads its project's
- * stored facts; a set in no project reads as a loose stage, done once approved. Only names, states and counts leave
- * here: no document text, notes or run output.
+ * stored facts; a set in no project, or a document in no set, reads as a loose stage, done once approved. Only names,
+ * titles, states and counts leave here: no document text, notes or run output.
  */
 import type { PrismaClient } from "#prisma";
 import { principalNames } from "../documents/comments.js";
@@ -9,6 +9,7 @@ import { LIVE_AGENT } from "../live-agent.js";
 import type { DocumentFacts, ProjectState, StageFacts, StageShape } from "./model.js";
 
 export interface LoadedStage {
+  /** The set's id; for a document in no set (loadDocumentStages), the document's id. */
   setId: string;
   stageId: string | null;
   projectId: string | null;
@@ -100,26 +101,11 @@ export async function loadSetStages(db: PrismaClient, setIds: string[]): Promise
   const nameOf = (id: string | null | undefined) => (id ? (names.get(id) ?? "someone") : "someone");
 
   for (const s of sets) {
-    const docs: (DocumentFacts & { partOfId: string | null; removedFromPlan: boolean })[] = s.documents.map((d) => {
-      const version = d.currentVersion?.number ?? 1;
-      const run = runsOfDoc.get(d.id) ?? null;
-      return {
-        id: d.id,
-        reviewState: d.reviewState,
-        version,
-        run,
-        partOfId: d.partOfId,
-        removedFromPlan: d.removedFromPlan,
-        reviewers: d.reviewers.map((r) => ({
-          id: r.principalId ?? r.guestId ?? "",
-          name: r.principalId ? nameOf(r.principalId) : "a guest",
-          verdict:
-            r.versionNumber === version && (r.verdict === "approved" || r.verdict === "changes_requested")
-              ? r.verdict
-              : null,
-        })),
-      };
-    });
+    const docs = s.documents.map((d) => ({
+      ...documentFacts(d, runsOfDoc, nameOf),
+      partOfId: d.partOfId,
+      removedFromPlan: d.removedFromPlan,
+    }));
     const stage = s.stage;
     const shape: StageShape = (stage?.shape as StageShape | undefined) ?? "bundle";
     const live = docs.filter((d) => d.reviewState !== "archived");
@@ -177,6 +163,88 @@ export async function loadSetStages(db: PrismaClient, setIds: string[]): Promise
       label: stage?.label ?? s.name ?? s.ownedName ?? "Untitled",
       facts,
     });
+  }
+  return out;
+}
+
+interface DocumentRow {
+  id: string;
+  reviewState: string;
+  currentVersion: { number: number } | null;
+  reviewers: { principalId: string | null; guestId: string | null; verdict: string; versionNumber: number | null }[];
+}
+
+/** A document's facts: its state, version, newest writing run and its reviewers' verdicts on the current version. */
+function documentFacts(
+  d: DocumentRow,
+  runsOfDoc: Map<string, NonNullable<DocumentFacts["run"]>>,
+  nameOf: (id: string | null | undefined) => string,
+): DocumentFacts {
+  const version = d.currentVersion?.number ?? 1;
+  return {
+    id: d.id,
+    reviewState: d.reviewState,
+    version,
+    run: runsOfDoc.get(d.id) ?? null,
+    reviewers: d.reviewers.map((r) => ({
+      id: r.principalId ?? r.guestId ?? "",
+      name: r.principalId ? nameOf(r.principalId) : "a guest",
+      verdict:
+        r.versionNumber === version && (r.verdict === "approved" || r.verdict === "changes_requested")
+          ? r.verdict
+          : null,
+    })),
+  };
+}
+
+/**
+ * The stage facts for each document in no set, keyed by document id: a loose single stage counting just that document,
+ * done once approved. Documents that do not exist, or that are in a set (loadSetStages reads those), are absent.
+ */
+export async function loadDocumentStages(db: PrismaClient, documentIds: string[]): Promise<Map<string, LoadedStage>> {
+  const out = new Map<string, LoadedStage>();
+  if (documentIds.length === 0) return out;
+  const docs = await db.document.findMany({
+    where: { id: { in: documentIds }, setId: null },
+    select: {
+      id: true,
+      title: true,
+      ownerId: true,
+      reviewState: true,
+      currentVersion: { select: { number: true } },
+      reviewers: { select: { principalId: true, guestId: true, verdict: true, versionNumber: true } },
+      workIssueLinks: { where: { detachedAt: null, pending: true }, select: { id: true } },
+    },
+  });
+  const runsOfDoc = await writerRuns(
+    db,
+    docs.map((d) => d.id),
+    [],
+  );
+  const people = new Set<string>();
+  for (const d of docs) {
+    people.add(d.ownerId);
+    for (const r of d.reviewers) if (r.principalId) people.add(r.principalId);
+  }
+  const names = await principalNames(db, [...people]);
+  const nameOf = (id: string | null | undefined) => (id ? (names.get(id) ?? "someone") : "someone");
+  for (const d of docs) {
+    const facts: StageFacts = {
+      shape: "single",
+      started: true,
+      outcome: null,
+      nextStageLabel: null,
+      chosenDocumentId: null,
+      counted: [documentFacts(d, runsOfDoc, nameOf)],
+      options: [],
+      children: [],
+      owner: { id: d.ownerId, name: nameOf(d.ownerId) },
+      router: null,
+      markers: { update: null, parked: null, issueToConfirm: d.workIssueLinks.length > 0 },
+      loose: true,
+      ended: null,
+    };
+    out.set(d.id, { setId: d.id, stageId: null, projectId: null, label: d.title, facts });
   }
   return out;
 }

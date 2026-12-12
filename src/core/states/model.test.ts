@@ -90,12 +90,17 @@ describe("stageView: the combine rule", () => {
 
 describe("stageView: the three facts", () => {
   it("the writer has it while writing", () => {
-    expect(stageView(stage()).facts).toEqual({ done: false, holder: ["writer"], working: true });
+    expect(stageView(stage()).facts).toEqual({ done: false, holder: ["writer"], holderIds: ["writer"], working: true });
   });
 
   it("reviewers who still owe a verdict have it in review", () => {
     const d = doc({ reviewState: "in_review", run: null, reviewers: reviewers(["Lee", "approved"], ["Priya", null]) });
-    expect(stageView(stage({ counted: [d] })).facts).toEqual({ done: false, holder: ["Priya"], working: false });
+    expect(stageView(stage({ counted: [d] })).facts).toEqual({
+      done: false,
+      holder: ["Priya"],
+      holderIds: ["priya"],
+      working: false,
+    });
   });
 
   it("changes asked: reviewers left, then the router", () => {
@@ -108,10 +113,16 @@ describe("stageView: the three facts", () => {
 
   it("approved: the router is choosing what comes next; not done until it stores the next stage", () => {
     const d = doc({ reviewState: "approved", run: null });
-    expect(stageView(stage({ counted: [d] })).facts).toEqual({ done: false, holder: ["router"], working: true });
+    expect(stageView(stage({ counted: [d] })).facts).toEqual({
+      done: false,
+      holder: ["router"],
+      holderIds: ["router"],
+      working: true,
+    });
     expect(stageView(stage({ counted: [d], outcome: "moved_on", nextStageLabel: "Critique" })).facts).toEqual({
       done: true,
       holder: [],
+      holderIds: [],
       working: false,
     });
   });
@@ -121,15 +132,42 @@ describe("stageView: the three facts", () => {
     expect(stageView(stage({ shape: "options", counted: [d] })).facts.holder).toEqual(["Dana"]);
   });
 
+  it("holderIds follow holder in order: reviewer and owner ids, an agent or router by name", () => {
+    const both = reviewers(["Lee", null], ["Priya", null]);
+    const review = doc({ reviewState: "in_review", run: null, reviewers: both });
+    const inReview = stageView(stage({ counted: [review] })).facts;
+    expect(inReview.holder).toEqual(["Lee", "Priya"]);
+    expect(inReview.holderIds).toEqual(["lee", "priya"]);
+    const approved = doc({ reviewState: "approved", run: null });
+    expect(stageView(stage({ shape: "options", counted: [approved] })).facts.holderIds).toEqual(["dana"]);
+    expect(stageView(stage({ counted: [approved] })).facts.holderIds).toEqual(["router"]);
+    const asked = doc({
+      reviewState: "changes_requested",
+      run: null,
+      reviewers: reviewers(["Lee", "changes_requested"]),
+    });
+    expect(stageView(stage({ counted: [asked], router: null })).facts).toMatchObject({ holder: [], holderIds: [] });
+  });
+
   it("a finished stage shows nobody working, whatever runs are live", () => {
-    expect(stageView(stage({ outcome: "ended" })).facts).toEqual({ done: true, holder: [], working: false });
+    expect(stageView(stage({ outcome: "ended" })).facts).toEqual({
+      done: true,
+      holder: [],
+      holderIds: [],
+      working: false,
+    });
   });
 });
 
 describe("stageView: loose sets and legacy documents", () => {
   it("a loose set is done once approved: there is no router step to wait for", () => {
     const d = doc({ reviewState: "approved", run: null });
-    expect(stageView(stage({ counted: [d], loose: true })).facts).toEqual({ done: true, holder: [], working: false });
+    expect(stageView(stage({ counted: [d], loose: true })).facts).toEqual({
+      done: true,
+      holder: [],
+      holderIds: [],
+      working: false,
+    });
   });
 
   it("a legacy rejected option reads as not chosen and is not counted", () => {
@@ -145,7 +183,7 @@ describe("stageView: markers", () => {
     const v = stageView(stage({ counted: [doc({ run: { agent: "writer", status: "failed" } })] }));
     expect(v.state).toBe("being_written");
     expect(v.markers.runFailed).toBe(true);
-    expect(v.facts).toEqual({ done: false, holder: ["Dana"], working: false });
+    expect(v.facts).toEqual({ done: false, holder: ["Dana"], holderIds: ["dana"], working: false });
   });
 
   it("parked: nobody has it", () => {
@@ -153,7 +191,7 @@ describe("stageView: markers", () => {
       stage({ markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: false } }),
     );
     expect(v.markers.parked).toEqual({ until: null, by: "Dana" });
-    expect(v.facts).toEqual({ done: false, holder: [], working: false });
+    expect(v.facts).toEqual({ done: false, holder: [], holderIds: [], working: false });
   });
 
   it("markers sit on open states only", () => {
