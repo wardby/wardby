@@ -58,18 +58,18 @@ Each row is on exactly one of the Documents tabs. Work is finished when it has e
 
 ## Row state
 
-Each row has one state line, the same words the document page and `list_work` use, for example:
+Each row shows its state's one label, the same label the document page and `list_work` show (every state's label is in [States](states.md)), for example:
 
-| Line                                              | Means                                                                   |
-| ------------------------------------------------- | ----------------------------------------------------------------------- |
-| `Directions · being written · feature-writer`     | An agent is writing it.                                                 |
-| `Directions · in review · waiting for Lee, Priya` | The reviewers who still owe a verdict on the current version have it.   |
-| `Directions · changes asked · waiting for Lee`    | Changes were asked; it goes back once the reviewers left have answered. |
-| `Directions · choosing · waiting for Dana`        | Its owner picks one of the options.                                     |
-| `Directions · approved · feature-router choosing` | Approved; the router is choosing the next step.                         |
-| `Done: Directions · moved on to Critique`         | Finished.                                                               |
+| Label                                                     | Means                                                                 |
+| --------------------------------------------------------- | --------------------------------------------------------------------- |
+| `Being written · feature-writer is writing v1`            | An agent is writing it.                                               |
+| `In review · 1 of 3 approved · waiting for Lee and Priya` | The reviewers who still owe a verdict on the current version have it. |
+| `Changes asked · going back for v2`                       | Changes were asked; it goes back for the next version.                |
+| `Choosing · pick one of 3 directions · waiting for Dana`  | Its owner picks one of the options.                                   |
+| `Approved · feature-router is choosing what comes next`   | Approved; the router is choosing the next step.                       |
+| `Moved on · to Critique`                                  | Finished.                                                             |
 
-A marker can follow the line: `· run failed`, `· update incoming`, `· parked` (or `· parked until <date>`) and `· issue to confirm`. Parked work is out of **Waiting for me**.
+A marker adds to the label, for example `· run failed` or `· Parked by Dana until Mon`. Parked work is out of **Waiting for me**.
 
 **Recently opened by you** lists the last 5 documents you opened. It is private to you: nobody else sees it, and Wardby keeps your latest 200.
 

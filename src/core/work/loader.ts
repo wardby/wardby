@@ -135,7 +135,16 @@ export function rowState(
   const mine = holderIds.includes(viewer.principalId) || (isOwner && holderIds.includes(ownerId));
   const tab = archived ? null : done ? "approved" : mine ? "waiting" : "active";
   return {
-    state: { code: words.mcp.code, markers: words.mcp.markers, line: words.work, done, holder, working, archived, tab },
+    state: {
+      code: words.mcp.code,
+      markers: words.mcp.markers,
+      line: words.label,
+      done,
+      holder,
+      working,
+      archived,
+      tab,
+    },
     canChooseOption: actionsFor(view, { isOwner }).includes("choose_option"),
   };
 }

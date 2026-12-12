@@ -72,7 +72,7 @@ A named reviewer can also request changes on a document every reviewer approved:
 
 ## Documents in a set
 
-A document in a set (a plan, an option set, or a stage of a project) follows its stage. The banner shows the stage's state and who has it, for example "In review · 1 of 2 approved" with "Waiting for Lee", "Approved · picking next step" while the router chooses what comes next, or "Approved · moved on to Critique →". Markers such as a failed run or a parked project add a line each.
+A document in a set (a plan, an option set, or a stage of a project) follows its stage. The banner shows the stage's one label (see [States](states.md)), for example "In review · 1 of 2 approved · waiting for Lee", "Approved · feature-router is choosing what comes next", or "Moved on · to Critique". Markers such as a failed run or a parked project add to the label; a detail line may follow.
 
 The actions follow the stage, and the server refuses any action the page does not offer (`document_review_state_invalid`):
 

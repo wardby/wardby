@@ -370,9 +370,10 @@ owner while the owner has it: choosing an option, or after a failed run) is on
 Waiting for me; the rest is on Active. An approved project stage stays on
 Active, held by its router, until the router stores the next step. Parked work
 is out of Waiting for me. Each row shows one state line, the same words the
-document page and `list_work` use (for example `Directions · in review ·
-waiting for Lee, Priya` or `Done: Directions · moved on to Critique`), with
-markers such as `· run failed` or `· parked until <date>` after it.
+document page and `list_work` use: the state's one label from
+[States](states.md) (for example `In review · 1 of 3 approved · waiting for
+Lee and Priya` or `Moved on · to Critique`), with markers such as
+`· run failed` added to it.
 
 **Recently opened by you** shows the last 5 documents a person opened. It is
 private to that person; Wardby keeps their latest 200 and records an open at
@@ -1145,10 +1146,11 @@ nothing and records no event.
     document its owner holds can be archived, as before.
 - **Documents in a set follow their stage.** For a document in a set (a plan, an
   option set, or a stage of a project), the page's banner shows the stage's
-  state, not the document's alone: for example "In review · 1 of 2 approved"
-  with "Waiting for Lee", "Approved · picking next step" while the router
-  chooses what comes next, or "Approved · moved on to Critique →". Markers such
-  as a failed run or a parked project add a line each. The review actions
+  state's one label (see [States](states.md)), not the document's alone: for
+  example "In review · 1 of 2 approved · waiting for Lee", "Approved ·
+  feature-router is choosing what comes next", or "Moved on · to Critique".
+  Markers such as a failed run or a parked project add to the label; the page
+  may add a detail line under it. The review actions
   follow the stage too, and the server refuses any action the page does not
   offer, with `document_review_state_invalid`:
   - A reviewer who already gave a verdict is offered **Change my verdict**
