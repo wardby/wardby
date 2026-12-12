@@ -191,7 +191,8 @@ const REOPEN_EARLIER: Scenario = {
           stage: "Critique",
           row: "Being written",
           markers: ["Update incoming"],
-          context: () => ({ ...fresh(), update: { from: "Directions", version: 1 } }),
+          // A Reopen writes the next version ("Reopened for review from v1"): Directions is at v2.
+          context: () => ({ ...fresh(), update: { from: "Directions", version: 2 } }),
         },
       ],
       covers: [`${UPDATE_CAUSES} › a Reopen`],

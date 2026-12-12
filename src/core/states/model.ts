@@ -54,7 +54,8 @@ export interface DocumentFacts {
 
 export interface StageMarkerFacts {
   /** An earlier stage changed after this one started. */
-  update: { from: string } | null;
+  /** The earlier stage that changed, and its counted document's version (null when it has none). */
+  update: { from: string; version: number | null } | null;
   /** The project is parked. */
   parked: { until: Date | null; by: string } | null;
   /** The stage's set joined the project with a different issue, and its owner has not confirmed which applies. */

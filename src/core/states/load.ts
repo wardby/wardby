@@ -70,7 +70,25 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
           currentDocumentId: true,
           chosenDocumentId: true,
           nextStage: { select: { label: true } },
-          updateFrom: { select: { label: true } },
+          updateFrom: {
+            select: {
+              label: true,
+              // Its counted document's version, as loadSetStages counts it: the chosen option, else the stage's
+              // current document, else the newest live top-level document of its set.
+              chosenDocument: { select: { currentVersion: { select: { number: true } } } },
+              currentDocument: { select: { currentVersion: { select: { number: true } } } },
+              set: {
+                select: {
+                  documents: {
+                    where: { partOfId: null, reviewState: { not: "archived" } },
+                    orderBy: { createdAt: "desc" },
+                    take: 1,
+                    select: { currentVersion: { select: { number: true } } },
+                  },
+                },
+              },
+            },
+          },
           project: {
             select: {
               id: true,
@@ -174,7 +192,17 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
       router: project ? (project.routerAgent?.name ?? null) : (s.routerAgent?.name ?? null),
       markers: {
         // An earlier stage changed after this one started (projects/updates.ts), until its owner says Not needed.
-        update: stage?.updateFrom ? { from: stage.updateFrom.label } : null,
+        update: stage?.updateFrom
+          ? {
+              from: stage.updateFrom.label,
+              version:
+                (
+                  stage.updateFrom.chosenDocument ??
+                  stage.updateFrom.currentDocument ??
+                  stage.updateFrom.set?.documents[0]
+                )?.currentVersion?.number ?? null,
+            }
+          : null,
         parked:
           project?.state === "parked" ? { until: project.parkedUntil ?? null, by: nameOf(project.parkedById) } : null,
         issueToConfirm: s.workIssueLinks.length > 0,

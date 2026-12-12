@@ -263,7 +263,11 @@ describe("stageView: markers", () => {
         outcome: "moved_on",
         nextStageLabel: "Critique",
         counted: [doc({ reviewState: "approved", run: null })],
-        markers: { update: { from: "Directions" }, parked: { until: null, by: "Dana" }, issueToConfirm: true },
+        markers: {
+          update: { from: "Directions", version: 1 },
+          parked: { until: null, by: "Dana" },
+          issueToConfirm: true,
+        },
       }),
     );
     expect(v.markers).toEqual({ runFailed: false, update: null, parked: null, issueToConfirm: false });
@@ -339,7 +343,9 @@ describe("actionsFor (spec section 13)", () => {
   it("markers add and take away owner actions", () => {
     const failed = view({ counted: [doc({ run: { agent: "writer", status: "failed" } })] });
     expect(actionsFor(failed, owner)).toEqual(["stop", "retry"]);
-    const updating = view({ markers: { update: { from: "Directions" }, parked: null, issueToConfirm: false } });
+    const updating = view({
+      markers: { update: { from: "Directions", version: 1 }, parked: null, issueToConfirm: false },
+    });
     expect(actionsFor(updating, owner)).toEqual(["stop", "not_needed"]);
     const parkedNotRun = view({
       started: false,

@@ -61,7 +61,8 @@ export function stageWords(label: string, v: StageView, now: Date = new Date()):
     mcpMarkers.push("run_failed");
   }
   if (v.markers.update) {
-    shown += ` · Update incoming from ${v.markers.update.from}`;
+    const { from, version } = v.markers.update;
+    shown += ` · Update incoming from ${from}${version === null ? "" : ` v${version}`}`;
     projects += " · Update";
     mcpMarkers.push("update");
   }
