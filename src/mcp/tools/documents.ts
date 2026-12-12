@@ -116,10 +116,12 @@ import {
   MAX_SECTION_CHARS,
 } from "../../core/documents/limits.js";
 import { LINK_NOTE } from "../../core/documents/link-check.js";
+import { checkPartOf, setPartOf } from "../../core/documents/part-of.js";
 import {
   addToSet,
   type AddToSetResult,
   checkSetForNewDocument,
+  findSet,
   MAX_SET_JOIN,
   removeFromSet,
 } from "../../core/documents/set-membership.js";
@@ -563,6 +565,7 @@ const createDocArgs = z.object({
   readOnly: z.boolean().optional(),
   set: z.string().trim().min(1).max(100).optional(),
   option: z.string().trim().min(1).max(100).optional(),
+  partOf: id.optional(),
   routerAgentId: id.optional(),
   ownerId: id.optional(),
 });
@@ -839,6 +842,11 @@ function registerContentTools(mcp: WardbyMcpServer): void {
           description:
             "Makes this document one of a group of alternatives a person chooses between: documents of the set whose labels share a family (wireframes-a, wireframes-b) are one group, and choosing one rejects the others of that group only. Only with set.",
         },
+        partOf: {
+          type: "string",
+          description:
+            "On an options stage: the id of the overview this document is an option of, a document in the same set (set) that is not itself an option and not archived. Reviewers approve the overview; the owner then chooses one option (choose_plan_option). Refused with document_part_of_invalid otherwise.",
+        },
         routerAgentId: { type: "string", description: SET_ROUTER_NOTE + " Only with set." },
         ownerId: {
           type: "string",
@@ -858,6 +866,12 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         throw new McpError(400, "document_set_invalid");
       }
       if (input.routerAgentId) await checkedRouter(ctx, input.routerAgentId, owner);
+      // An option's overview is a document of the set it joins: checked before anything is created, and again after
+      // the join (setPartOf), against the set as it is then.
+      if (input.partOf !== undefined) {
+        const setId = input.set === undefined ? null : ((await findSet(ctx.db, input.set, ownerId))?.id ?? null);
+        await mapped(() => checkPartOf(ctx.db, { overviewId: input.partOf as string, setId }));
+      }
       const design = input.kind === "design";
       if (!design && input.markdown === undefined) throw new McpError(400, "document_format_mismatch");
       if (!design && input.files !== undefined) throw new McpError(400, "document_format_mismatch");
@@ -928,6 +942,16 @@ function registerContentTools(mcp: WardbyMcpServer): void {
           setRefused = err.message;
         }
       }
+      let partOfRefused: string | null = null;
+      if (input.partOf !== undefined && joined) {
+        const overviewId = input.partOf;
+        try {
+          await mapped(() => setPartOf(ctx.db, { documentId: created.id, overviewId }));
+        } catch (err) {
+          if (!(err instanceof McpError)) throw err;
+          partOfRefused = err.message;
+        }
+      }
       return textResult({
         documentId: created.id,
         versionId: created.versionId,
@@ -940,6 +964,8 @@ function registerContentTools(mcp: WardbyMcpServer): void {
             }
           : {}),
         ...(setRefused ? { set: null, setRefused } : {}),
+        ...(input.partOf !== undefined ? (joined && !partOfRefused ? { partOf: input.partOf } : { partOf: null }) : {}),
+        ...(partOfRefused ? { partOfRefused } : {}),
         warnings: created.warnings.map(warningText),
         ...pageLink(ctx, `/d/${created.id}`),
         ...linkNote(ctx),

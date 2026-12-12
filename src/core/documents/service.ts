@@ -1,4 +1,5 @@
 import { loadVersionFiles } from "./files.js";
+import { checkPartOf } from "./part-of.js";
 import { emptiedBoardProblems } from "./boards/emptied.js";
 import { BoardFormatError } from "./boards/errors.js";
 import { Prisma } from "#prisma";
@@ -63,6 +64,11 @@ export async function createDocument(
     /** The native option set it joins (sets.ts ensureNamedSet), and its option label there. */
     setId?: string;
     option?: string;
+    /**
+     * The overview this document is an option of (part-of.ts): a document of the same set, not itself an option, not
+     * archived; else document_part_of_invalid and nothing is created.
+     */
+    partOfId?: string;
     /** People may not edit it on the page (setReadOnly); agents and MCP still publish. */
     readOnly?: boolean;
   },
@@ -76,6 +82,7 @@ export async function createDocument(
   // The router whose work produced this document (#646): its review actions go there.
   const routerAgentId = await routerForRun(db, input.runId ?? null);
   const created = await db.$transaction(async (tx) => {
+    if (input.partOfId !== undefined) await checkPartOf(tx, { overviewId: input.partOfId, setId: input.setId ?? null });
     const doc = await tx.document.create({
       data: {
         routerAgentId,
@@ -87,6 +94,7 @@ export async function createDocument(
         path: input.path ?? null,
         baseRef: input.baseRef ?? null,
         setId: input.setId ?? null,
+        partOfId: input.partOfId ?? null,
         readOnly: input.readOnly ?? false,
         // Model-written, shown with the set: redacted like the title.
         option: input.option === undefined ? null : redactExactSecretValues(input.option, secrets),

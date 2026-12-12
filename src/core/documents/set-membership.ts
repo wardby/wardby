@@ -44,7 +44,7 @@ function personOf(viewer: Viewer): Person {
 }
 
 /** The set `set` names: a set id, else the name of a set `ownerId` started over MCP; null for a new name. */
-async function findSet(
+export async function findSet(
   db: Pick<PrismaClient, "documentSet">,
   set: string,
   ownerId: string,
