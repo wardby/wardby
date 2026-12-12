@@ -44,7 +44,7 @@ describe("coding proxy HTTP boundary", () => {
   const upstream = vi.fn(async (input: string | URL | Request, _init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     return Response.json(
-      url.includes("anthropic.com")
+      new URL(url).hostname === "api.anthropic.com"
         ? { usage: { input_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 1 } }
         : { usage: { input_tokens: 1, output_tokens: 1 } },
       { status: 200 },
