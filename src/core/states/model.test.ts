@@ -284,7 +284,7 @@ describe("actionsFor (spec section 13)", () => {
   });
 
   it("being written or revised: the owner may end the stage; nobody reviews", () => {
-    expect(actionsFor(view(), owner)).toEqual(["end_stage"]);
+    expect(actionsFor(view(), owner)).toEqual(["stop"]);
     expect(actionsFor(view(), lee(null))).toEqual([]);
   });
 
@@ -296,26 +296,26 @@ describe("actionsFor (spec section 13)", () => {
       "approve_without_waiting",
     ]);
     expect(actionsFor(inReview, lee("approved"))).toEqual(["change_my_verdict"]);
-    expect(actionsFor(inReview, owner)).toEqual(["change_reviewers", "end_stage"]);
+    expect(actionsFor(inReview, owner)).toEqual(["change_reviewers", "stop"]);
   });
 
   it("changes asked: a reviewer left is offered nothing on this version; the asker may change their verdict", () => {
     const asked = view({ counted: [doc({ reviewState: "changes_requested", run: null })] });
     expect(actionsFor(asked, lee(null))).toEqual([]);
     expect(actionsFor(asked, lee("changes_requested"))).toEqual(["change_my_verdict"]);
-    expect(actionsFor(asked, owner)).toEqual(["end_stage"]);
+    expect(actionsFor(asked, owner)).toEqual(["stop"]);
   });
 
   it("choosing: only the owner acts", () => {
     const choosing = view({ shape: "options", counted: [doc({ reviewState: "approved", run: null })] });
-    expect(actionsFor(choosing, owner)).toEqual(["choose_option", "ask_for_new_options", "end_stage"]);
+    expect(actionsFor(choosing, owner)).toEqual(["choose_option", "ask_for_new_options", "stop"]);
     expect(actionsFor(choosing, lee("approved"))).toEqual([]);
   });
 
-  it("approved: a reviewer may change their verdict; never Request changes; nothing for the owner", () => {
+  it("approved: a reviewer may change their verdict; never Request changes; the owner may stop", () => {
     const approved = view({ counted: [doc({ reviewState: "approved", run: null })] });
     expect(actionsFor(approved, lee("approved"))).toEqual(["change_my_verdict"]);
-    expect(actionsFor(approved, owner)).toEqual([]);
+    expect(actionsFor(approved, owner)).toEqual(["stop"]);
   });
 
   it("moved on: the owner may reopen; a reviewer may change their verdict", () => {
@@ -338,16 +338,16 @@ describe("actionsFor (spec section 13)", () => {
 
   it("markers add and take away owner actions", () => {
     const failed = view({ counted: [doc({ run: { agent: "writer", status: "failed" } })] });
-    expect(actionsFor(failed, owner)).toEqual(["end_stage", "retry"]);
+    expect(actionsFor(failed, owner)).toEqual(["stop", "retry"]);
     const updating = view({ markers: { update: { from: "Directions" }, parked: null, issueToConfirm: false } });
-    expect(actionsFor(updating, owner)).toEqual(["end_stage", "not_needed"]);
+    expect(actionsFor(updating, owner)).toEqual(["stop", "not_needed"]);
     const parkedNotRun = view({
       started: false,
       markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: false },
     });
     expect(actionsFor(parkedNotRun, owner)).toEqual(["unpark", "change_park_date"]);
     const conflict = view({ markers: { update: null, parked: null, issueToConfirm: true } });
-    expect(actionsFor(conflict, owner)).toEqual(["end_stage", "use_project_issue", "switch_project_issue"]);
+    expect(actionsFor(conflict, owner)).toEqual(["stop", "use_project_issue", "switch_project_issue"]);
   });
 });
 

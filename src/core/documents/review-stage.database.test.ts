@@ -59,7 +59,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { tim
       state: "approved",
       headline: `Approved · ${world.router} is choosing what comes next`,
       line: null,
-      actions: [],
+      actions: ["stop"],
     });
     expect(owner.stage?.facts).toMatchObject({ done: false, holder: [world.router], working: true });
     // The router is choosing: nobody reopens it now (M5).
@@ -91,7 +91,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { tim
     expect(lee.stage?.actions).toEqual(["change_my_verdict"]);
     expect(lee.can.force).toBe(false);
     const owner = await view(s, world.owner);
-    expect(owner.stage?.actions).toEqual(["change_reviewers", "end_stage"]);
+    expect(owner.stage?.actions).toEqual(["change_reviewers", "stop"]);
     expect(owner.can.force).toBe(false);
     await expect(
       forceApprove(db, cipher, { documentId: s.documentId, viewer: as(world.owner), note: "go" }),

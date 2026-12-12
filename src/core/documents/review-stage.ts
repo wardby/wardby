@@ -46,7 +46,7 @@ export interface ReviewStageView {
   line: string | null;
   facts: Facts;
   /**
-   * What section 13 offers this viewer, in order. It lists actions that have no endpoint yet (End stage, Run now,
+   * What section 13 offers this viewer, in order. It lists actions that have no endpoint yet (Run now,
    * Retry and so on); the page shows buttons only for those it can carry out.
    */
   actions: Action[];

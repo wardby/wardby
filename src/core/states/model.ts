@@ -306,7 +306,8 @@ function facts(
 
 export type Action =
   | "run_now"
-  | "end_stage"
+  /** The project's Stop (projects/actions.ts updateProject), offered on every open stage. */
+  | "stop"
   | "change_reviewers"
   | "approve"
   | "request_changes"
@@ -332,13 +333,14 @@ export interface Viewer {
 
 const OWNER_ACTIONS: Record<StageState, Action[]> = {
   not_run: ["run_now"],
-  being_written: ["end_stage"],
-  being_revised: ["end_stage"],
-  in_review: ["change_reviewers", "end_stage"],
-  changes_asked: ["end_stage"],
-  choosing: ["choose_option", "ask_for_new_options", "end_stage"],
-  waiting_on_children: ["end_stage"],
-  approved: [],
+  being_written: ["stop"],
+  being_revised: ["stop"],
+  in_review: ["change_reviewers", "stop"],
+  changes_asked: ["stop"],
+  choosing: ["choose_option", "ask_for_new_options", "stop"],
+  waiting_on_children: ["stop"],
+  // The router is choosing: the owner may still stop the project.
+  approved: ["stop"],
   moved_on: ["reopen"],
   last_stage_done: ["reopen"],
   ended: ["reopen"],

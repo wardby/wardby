@@ -110,7 +110,7 @@ async function observeMcp(db: PrismaClient, stage: Stage, owner: Person): Promis
 /** docs/states.md's names for the actions the page offers ("Actions per state"). */
 const ACTION_LABEL: Record<Action, string> = {
   run_now: "Run now",
-  end_stage: "End stage",
+  stop: "Stop",
   change_reviewers: "Change reviewers",
   approve: "Approve",
   request_changes: "Request changes",
