@@ -99,6 +99,26 @@ export const PROJECT_ACTION_LABEL: Record<ProjectActionCode, string> = {
   reopen: "Reopen project",
 };
 
+/** The longest reason Stop takes (core/projects/actions.ts MAX_END_REASON_CHARS). */
+export const MAX_STOP_REASON = 500;
+
+/** "YYYY-MM-DD" for a date input, `days` from today (local). */
+export function dateInputValue(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** What the project's own actions do, in the same words wherever they are offered (Review tab, work page). */
+export const PROJECT_ACTION_TEXT = {
+  park: "It leaves everyone's Waiting for me and nothing starts on it. On the date you pick it comes back to your Waiting for me, to pick up or extend. With no date it waits until you unpark it.",
+  changeDate: "On this date it comes back to your Waiting for me, to pick up or extend.",
+  stop: "The project ends, with its current stage. No router or agent starts on it. You can reopen it later; its history stays.",
+  markDone:
+    "The project ends as done, with its current stage. No router or agent starts on it. You can reopen it later; its history stays.",
+} as const;
+
 /** Force approve's name: in a set it is the final approver's "Approve without waiting" (spec section 7). */
 export const forceLabel = (r: ReviewPayload): string => (r.stage ? "Approve without waiting" : "Force approve");
 

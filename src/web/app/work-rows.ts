@@ -14,12 +14,11 @@ import {
   issueRefOf,
   workErrorMessage,
   type IssueView,
-  type ProjectRowView,
   type TrackerLinkOptionsView,
   type WorkApi,
   type WorkRowView,
 } from "./work-api.js";
-import { holderText, renderStrip, workingMarker } from "./work-strip.js";
+import { workingMarker } from "./work-strip.js";
 
 /** What the page around a view does: in-page navigation, the page's coalesced refresh, the clock. */
 export interface WorkNav {
@@ -719,45 +718,4 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
 
 export function renderRows(rows: readonly WorkRowView[], ctx: RowContext): HTMLUListElement {
   return h("ul", { class: "rows" }, ...rows.map((r) => renderRow(r, ctx)));
-}
-
-/**
- * A Projects row: name (opens the project view), issue key and tracker, the strip, the project's state line, who has
- * the current stage, last change.
- */
-export function renderProjectRow(p: ProjectRowView, nav: WorkNav): HTMLLIElement {
-  const meta = [
-    p.line,
-    p.childProjects?.line ?? null,
-    holderText(p.holder, p.working),
-    relativeTime(p.updatedAt, nav.now()),
-  ].filter((x): x is string => !!x);
-  return h(
-    "li",
-    { class: "p-row" },
-    h(
-      "div",
-      { class: "p-head" },
-      h(
-        "a",
-        {
-          class: "p-name",
-          attrs: { href: p.href },
-          data: { focusKey: `project:${p.id}` },
-          onClick: navClick(nav, p.href),
-        },
-        p.name,
-      ),
-      p.issue
-        ? h(
-            "span",
-            { class: "w-issue-tag" },
-            h("span", { class: "w-issue-key" }, p.issue.key),
-            h("span", { class: "w-tracker muted" }, trackerName(p.issue.provider)),
-          )
-        : null,
-    ),
-    renderStrip(p.strip.stages, (href, e) => navClick(nav, href)(e)),
-    h("div", { class: "w-meta muted" }, meta.join(" · ")),
-  );
 }

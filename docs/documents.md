@@ -355,12 +355,12 @@ agent is not named on rows or offered as a filter; its documents stay.
 A sidebar picks the view (the address keeps it as `?tab=`), with each view's
 count; on a phone it is a bar above the page.
 
-| View (`tab`)               | Shows                                                                                                                                                                                                                               |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Waiting for me (`waiting`) | Work that is with the viewer, as a list in three groups: **Others wait on you** (the stage waits on the viewer alone), **Only you**, and **Coming to you** (not counted: a document they review is still being written or revised). |
-| Active (`active`)          | A board of five lanes: **Your turn**, **Waiting for others**, **Working**, **Parked**, and **Done** (the last 14 days). Work untouched for 14 days is listed under **Gone quiet**.                                                  |
-| Done (`approved`)          | Finished work, 25 rows a page.                                                                                                                                                                                                      |
-| Projects (`projects`)      | One entry per project, with its stages; done and ended projects are under **Done**.                                                                                                                                                 |
+| View (`tab`)               | Shows                                                                                                                                                                                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Waiting for me (`waiting`) | Work that is with the viewer, as a list in three groups: **Others wait on you** (the stage waits on the viewer alone), **Only you**, and **Coming to you** (not counted: a document they review is still being written or revised).  |
+| Active (`active`)          | A board of five lanes: **Your turn**, **Waiting for others**, **Working**, **Parked**, and **Done** (the last 14 days). Work untouched for 14 days is listed under **Gone quiet**.                                                   |
+| Done (`approved`)          | Finished work, 25 rows a page.                                                                                                                                                                                                       |
+| Projects (`projects`)      | A table of projects (name, issue key, owner and router; the stages as marks; the current stage; the last change; the owner's actions), a child under its parent marked ↳. A switch shows **Open**, **Parked** or **Done and ended**. |
 
 Each row has one place, decided by the review state model: finished work (a set
 in no project once approved, or a project stage that moved on, finished the
@@ -411,8 +411,17 @@ viewer sees a project they own, or whose stage documents they can read; a stage
 they cannot read keeps its mark and loses its name.
 
 **Project actions.** The project's owner (or anyone acting for the Team that
-owns it) can act on the project itself, from the **Project** buttons on a stage
-document's Review tab or with `update_project`:
+owns it) can act on the project itself: from the **Project** buttons on a stage
+document's Review tab, from the work page (a Projects row: **Park…** or
+**Unpark** and **Stop…**, with **Mark project done…** and **Reopen project…** in
+its **⋯**; a project view: the same buttons under its title), or with
+`update_project`. The work page asks in a dialog first: Stop needs a reason
+there, Park takes an optional date, Mark done warns when a stage is being
+written (its run is not stopped), and a refusal shows inside the dialog. Others
+see no buttons. The work page's route is `POST /web/api/work/project-action`
+(`{ projectId, action, reason?, until? }`, same-origin and CSRF); it answers
+the project's id, state and park date only, never the reason, and arguments
+that do not fit get `invalid_request`:
 
 | Action          | Offered when | What it does                                                                                     |
 | --------------- | ------------ | ------------------------------------------------------------------------------------------------ |
@@ -482,8 +491,11 @@ same for people using wardby.
 **Project view.** `/d/?issue=jira:KEY` or `/d/?issue=github:owner/repo#N` shows
 the issue's project and any loose sets on that issue; `/d/?work=<setId>` shows
 the project a set belongs to (or the set alone when it is loose), and
-`/d/?project=<id>` a project by its id. Child projects are listed under their
-parent. While a row's state says someone is working (being written, being
+`/d/?project=<id>` a project by its id. Under the title a line gives the
+project's state, owner and router, then the owner's actions; a **Needs you** box
+names a stage waiting on the viewer, with its lead button (**Open to review** or
+**Choose…**); each stage is a card with its state and **Current** on the current
+one. Child projects are listed under their parent. While a row's state says someone is working (being written, being
 revised, or approved with the router choosing) and a run on its set is pending
 or running, the row shows the agent's name and minutes (`<agent> working ·
 <n> min`) or `starting`, and nothing of the run itself. A finished row never

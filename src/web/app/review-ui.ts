@@ -56,6 +56,9 @@ import {
   reviewerChip,
   STATE_LABEL,
   verdictControls,
+  MAX_STOP_REASON,
+  dateInputValue,
+  PROJECT_ACTION_TEXT,
 } from "./review-model.js";
 
 /** A job's refusal code in plain words. */
@@ -115,17 +118,6 @@ type Form =
   | "project_stop"
   | "project_date"
   | "project_done";
-
-/** The longest reason Stop takes (core/projects/actions.ts MAX_END_REASON_CHARS). */
-const MAX_STOP_REASON = 500;
-
-/** "YYYY-MM-DD" for a date input, `days` from today (local). */
-function dateInputValue(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
 
 /** How many reviewers show before "Show all". */
 const REVIEWERS_SHOWN = 5;
@@ -897,14 +889,7 @@ export class ReviewPanel {
 
   private stopForm(): HTMLElement {
     const form = h("div", { class: "rv-form", role: "group", aria: { label: "Stop the project" } });
-    form.append(
-      h("h3", {}, "Stop the project"),
-      h(
-        "p",
-        {},
-        "The project ends, with its current stage. No router or agent starts on it. You can reopen it later; its history stays.",
-      ),
-    );
+    form.append(h("h3", {}, "Stop the project"), h("p", {}, PROJECT_ACTION_TEXT.stop));
     const reason = h("textarea", {
       attrs: {
         placeholder: "Why (optional), for example: Out of scope",
@@ -934,16 +919,7 @@ export class ReviewPanel {
     const park = this.dateAction === "park";
     const title = park ? "Park the project" : "Change the park date";
     const form = h("div", { class: "rv-form", role: "group", aria: { label: title } });
-    form.append(
-      h("h3", {}, title),
-      h(
-        "p",
-        {},
-        park
-          ? "It leaves everyone's Waiting for me and nothing starts on it. On the date you pick it comes back to your Waiting for me, to pick up or extend. With no date it waits until you unpark it."
-          : "On this date it comes back to your Waiting for me, to pick up or extend.",
-      ),
-    );
+    form.append(h("h3", {}, title), h("p", {}, park ? PROJECT_ACTION_TEXT.park : PROJECT_ACTION_TEXT.changeDate));
     const confirm = this.button(
       park ? "Park" : "Change date",
       () => {
@@ -971,7 +947,7 @@ export class ReviewPanel {
     return this.confirmStep(
       "Mark the project done",
       "Mark the project done",
-      "The project ends as done, with its current stage. No router or agent starts on it. You can reopen it later; its history stays.",
+      PROJECT_ACTION_TEXT.markDone,
       "Mark done",
       () => void this.act({ action: "project", projectAction: "mark_done" }),
       "approve",

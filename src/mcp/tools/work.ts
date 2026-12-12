@@ -55,6 +55,7 @@ const SAFE_KEYS = new Set([
   "repository",
   "next",
   "parentKey",
+  "parentId",
   "reviewState",
   "access",
   "here",

@@ -44,6 +44,17 @@ export interface ProjectRow {
   state: ProjectState;
   /** The project-level line: Open, Parked, Done, or Ended · by X. */
   line: string;
+  /** Who owns it, by display name. */
+  owner: { name: string };
+  /** The router it was handed to, by name, or null (none, or deleted). */
+  router: string | null;
+  /**
+   * The viewer may act on the project itself (Park, Stop, Mark done, Reopen): one of the principals they act for owns
+   * it, as projects/actions.ts requires. Only shows or hides the buttons; the action checks again.
+   */
+  canAct: boolean;
+  /** Its parent project's id, or null. The page nests a child under its parent when it lists both. */
+  parentId: string | null;
   /** Parked (spec section 5): until when (null: no date) and who parked it, by display name; null when not parked. */
   parked: { until: Date | null; by: string } | null;
   /**
@@ -366,6 +377,10 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
       name,
       state,
       line: projectLine(state, p.endedById ? nameOf(p.endedById) : null),
+      owner: { name: nameOf(p.ownerId) },
+      router: p.routerAgent?.name ?? null,
+      canAct: v.actsFor.includes(p.ownerId),
+      parentId: p.parentProjectId,
       parked: state === "parked" ? { until: p.parkedUntil ?? null, by: nameOf(p.parkedById) } : null,
       ended:
         state === "ended"

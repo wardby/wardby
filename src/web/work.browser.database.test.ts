@@ -240,7 +240,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
-  it("a project row opens the project view with its strip, loose sets and child projects; Done folds finished projects", async () => {
+  it("a project row opens the project view with its strip, loose sets and child projects; the switch shows finished projects", async () => {
     const me = await person("Jo Projector");
     const a = await agent(me.principalId);
     const epic = await issue(1, "Lead-to-cash");
@@ -283,10 +283,24 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await row.locator(".w-meta").textContent()).toMatch(/^Open/);
     // The parent's row counts its child projects.
     expect(await row.locator(".w-meta").textContent()).toContain("0 of 1 child project done");
-    const done = p.getByRole("button", { name: /^Done/ });
-    expect(await done.getAttribute("aria-expanded")).toBe("false");
+    // The child is listed right under its parent, marked ↳ and indented.
+    expect(await p.locator(".work-panel .p-row .p-name").allTextContents()).toEqual(["Lead-to-cash", "Quote to order"]);
+    const childListed = p.locator(".work-panel .p-row", { hasText: "Quote to order" });
+    expect(await childListed.getAttribute("class")).toContain("p-child");
+    expect(await childListed.locator(".p-child-mark").textContent()).toBe("↳");
+    const indent = (r: typeof row) =>
+      r
+        .locator(".p-name")
+        .evaluate(
+          (el) => (el as unknown as { getBoundingClientRect(): { left: number } }).getBoundingClientRect().left,
+        );
+    expect(await indent(childListed)).toBeGreaterThan(await indent(row));
+    const done = p.getByRole("button", { name: "Done and ended" });
+    expect(await done.getAttribute("aria-pressed")).toBe("false");
     await done.click();
-    await expect.poll(() => p.locator(".done-group .p-name").allTextContents()).toEqual(["Release notes"]);
+    await expect.poll(() => p.locator(".work-panel .p-name").allTextContents()).toEqual(["Release notes"]);
+    await p.getByRole("button", { name: "Open", exact: true }).click();
+    await expect.poll(() => p.locator(".work-panel .p-name").count()).toBe(2);
 
     await row.locator(".p-name").click();
     await p.locator(".project-view").waitFor();
@@ -319,6 +333,92 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     // The crumb back to the index.
     await p.locator("header .crumbs").getByRole("link", { name: "Work", exact: true }).click();
     await p.locator(".work-index").waitFor();
+    await p.context().close();
+  }, 90_000);
+
+  it("project dialogs: Stop needs a reason, Escape cancels and returns focus, Park then offers Unpark", async () => {
+    const me = await person("Pia Projowner");
+    const a = await agent(me.principalId);
+    const s = await set(me.principalId, a.id, "Owned stage");
+    await doc(me.principalId, "Owned doc", { agentId: a.id, setId: s });
+    const pid = await storedProject(me.principalId, [["Owned stage", s]]);
+    const p = await open(me.cookie, `/d/?project=${pid}`);
+    await p.locator(".project-view .p-actions").waitFor();
+    expect(await p.locator(".project-view .p-line").textContent()).toContain("owned by Pia Projowner");
+    expect(await p.locator(".project-view .p-actions button").allTextContents()).toEqual([
+      "Park…",
+      "Mark project done…",
+      "Stop…",
+    ]);
+    expect(await p.locator(".project-view .p-stage-card.here .here-pill").textContent()).toBe("Current");
+    // Stop: the reason is focused first; an empty one is refused inside the dialog; Escape cancels.
+    const stop = p.getByRole("button", { name: "Stop…" });
+    await stop.click();
+    const dlg = p.locator("dialog.w-dialog");
+    await dlg.waitFor();
+    expect(await dlg.locator("h2").textContent()).toBe("Stop Owned stage?");
+    expect(await p.evaluate<string | undefined>("document.activeElement?.tagName")).toBe("TEXTAREA");
+    await dlg.getByRole("button", { name: "Stop project" }).click();
+    expect(await dlg.locator(".dlg-problem").textContent()).toBe("Say why you are stopping it.");
+    await p.keyboard.press("Escape");
+    await expect.poll(() => dlg.count()).toBe(0);
+    expect(await p.evaluate<string | undefined>("document.activeElement?.textContent")).toBe("Stop…");
+    expect((await server.db.project.findUniqueOrThrow({ where: { id: pid } })).state).toBe("open");
+    // Park: the optional date is focused first; Park parks, and the page then offers Unpark.
+    await p.getByRole("button", { name: "Park…" }).click();
+    await dlg.waitFor();
+    expect(await dlg.locator("h2").textContent()).toBe("Park Owned stage?");
+    expect(await p.evaluate<string | undefined>("document.activeElement?.type")).toBe("date");
+    await dlg.getByRole("button", { name: "Park", exact: true }).click();
+    await expect.poll(() => dlg.count()).toBe(0);
+    await expect.poll(() => p.locator(".project-view .p-actions button").first().textContent()).toBe("Unpark");
+    expect((await server.db.project.findUniqueOrThrow({ where: { id: pid } })).state).toBe("parked");
+    expect(await p.locator(".project-view .p-state").textContent()).toMatch(/^Parked/);
+    await p.context().close();
+  }, 90_000);
+
+  it("someone who does not own a project sees no Park or Stop; a stage waiting on them shows Needs you", async () => {
+    const owner = await person("Oli Projowner");
+    const reviewer = await person("Rae Projreader");
+    const a = await agent(owner.principalId);
+    const s = await set(owner.principalId, a.id, "Read stage");
+    const d = await doc(owner.principalId, "Read doc", { agentId: a.id, setId: s });
+    await grant(d, reviewer.principalId, "comment");
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: d,
+      viewer: { kind: "principal", principalId: owner.principalId },
+      reviewers: [reviewer.principalId],
+    });
+    const pid = await storedProject(owner.principalId, [["Read stage", s]]);
+    const p = await open(reviewer.cookie, "/d/?tab=projects");
+    const listed = p.locator(".work-panel .p-row", { hasText: "Read stage" });
+    await listed.waitFor();
+    expect(await listed.locator(".card-actions button").count()).toBe(0);
+    await p.goto(`${server.origin}/d/?project=${pid}`);
+    await p.locator(".project-view .p-needs").waitFor();
+    expect(await p.locator(".project-view .p-actions").count()).toBe(0);
+    const lead = p.locator(".project-view .p-needs").getByRole("link", { name: "Open to review" });
+    expect(await lead.getAttribute("href")).toBe(`/d/${d}?tab=review`);
+    await p.context().close();
+  }, 90_000);
+
+  it("Open to review on a Work card opens the document with ?tab=review", async () => {
+    const asker = await person("Ora Asker");
+    const reviewer = await person("Ivo Reviewclick");
+    const a = await agent(asker.principalId);
+    const s = await set(asker.principalId, a.id, "Review click");
+    const d = await doc(asker.principalId, "Review click doc", { agentId: a.id, setId: s });
+    await grant(d, reviewer.principalId, "comment");
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: d,
+      viewer: { kind: "principal", principalId: asker.principalId },
+      reviewers: [reviewer.principalId],
+    });
+    const p = await open(reviewer.cookie, "/d/?tab=active");
+    await card(p, s).getByRole("link", { name: "Open to review" }).click();
+    await expect.poll(() => new URL(p.url()).pathname).toBe(`/d/${d}`);
+    expect(new URL(p.url()).searchParams.get("tab")).toBe("review");
+    await p.locator(".editor").waitFor({ timeout: 20_000 });
     await p.context().close();
   }, 90_000);
 
@@ -460,10 +560,12 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await p.locator(".side-recent").isVisible()).toBe(false);
     const count = (label: string) => view(p, label).locator(".side-count").textContent();
     await expect.poll(() => count("Done")).toBe("1");
-    expect(await count("Waiting for me")).toBe("0");
-    expect(await view(p, "Waiting for me").locator(".side-count").getAttribute("class")).not.toContain("strong");
+    await expect.poll(() => count("Waiting for me")).toBe("0");
+    await expect
+      .poll(() => view(p, "Waiting for me").locator(".side-count").getAttribute("class"))
+      .not.toContain("strong");
     await expect.poll(() => count("Projects")).toBe("0");
-    expect(await view(p, "Active").getAttribute("aria-current")).toBe("page");
+    await expect.poll(() => view(p, "Active").getAttribute("aria-current")).toBe("page");
 
     await p.goto(`${server.origin}/d/${d}`);
     await p.locator(".editor").waitFor({ timeout: 20_000 });
@@ -483,8 +585,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     type Box = { scrollWidth: number; clientWidth: number };
     const overflow = (cls: string) =>
       item.locator(cls).evaluate((el) => (el as unknown as Box).scrollWidth - (el as unknown as Box).clientWidth);
-    expect(await overflow(".recent-stage")).toBeLessThanOrEqual(0);
-    expect(await overflow(".recent-feature")).toBeGreaterThan(0);
+    await expect.poll(() => overflow(".recent-stage")).toBeLessThanOrEqual(0);
+    await expect.poll(() => overflow(".recent-feature")).toBeGreaterThan(0);
     await p.context().close();
   }, 90_000);
 

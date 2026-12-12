@@ -6,8 +6,8 @@
  * - Every list comes from src/core/work (rows.ts, projects.ts, visits.ts), which reads only what documentAccess
  *   lets this member read: their own principal and their Teams' (the session viewer's actsFor). A member's session is
  *   principal-only: share links never widen the index.
- * - Writes (attach, detach, show-on-issue, link-project) need Origin = the canonical origin and the session's CSRF value, as on
- *   the document API (routes.ts handleApi).
+ * - Writes (attach, detach, show-on-issue, link-project, project-action) need Origin = the canonical origin and the
+ *   session's CSRF value, as on the document API (routes.ts handleApi).
  * - Responses carry stored titles only (redacted of secret values when written), ids, states and times; errors are
  *   fixed codes (context.ts STATUS). The one log line is the page's: when its first frame's data cannot be built it
  *   logs the error's name only (never a message, title or id) and the page fetches the data itself.
@@ -19,6 +19,7 @@ import { principalNames } from "../core/documents/comments.js";
 import { showOnIssueAccess } from "../core/work/block-access.js";
 import { requestBlockWrite } from "../core/work/block-writer.js";
 import { attachIssue, detachIssue, type WorkTarget } from "../core/work/issue-links.js";
+import { isProjectActionKind, projectActionArgsProblem, updateProject } from "../core/projects/actions.js";
 import { parseIssueRef } from "../core/work/issue-refs.js";
 import { linkTrackerProject, trackerLinkOptions } from "../core/work/tracker-links.js";
 import { resolveStanding } from "../core/teams/standing.js";
@@ -100,6 +101,7 @@ export function matchWorkRoute(
     if (sub === "/detach") return write((m, b) => detach(deps, m, b));
     if (sub === "/link-project") return write((m, b) => linkProject(deps, m, b));
     if (sub === "/show-on-issue") return write((m, b) => showOnIssue(deps, m, b));
+    if (sub === "/project-action") return write((m, b) => projectAction(deps, m, b));
   }
   return { page: false, run: () => Promise.reject(new Error("not_found")) };
 }
@@ -260,6 +262,32 @@ async function showOnIssue(deps: WebDeps, m: Member, body: Record<string, unknow
   await deps.db.issueDocumentsBlock.update({ where: { workItemId }, data: { blockRemovedAt: null } });
   await requestBlockWrite(deps.db, workItemId);
   return { ok: true };
+}
+
+/**
+ * A project's own action (Park, Change date, Unpark, Stop, Mark done, Reopen), by its owner only: projects/actions.ts
+ * updateProject checks the owner (project_owner_only, or work_not_found to someone who cannot see it), the state it
+ * starts from (project_action_invalid) and the arguments, and redacts the Stop reason by exact value before storing
+ * it. Arguments that do not fit are invalid_request, and no argument value is echoed: the answer is the project's id,
+ * state and park date only, never the reason.
+ */
+async function projectAction(deps: WebDeps, m: Member, body: Record<string, unknown>) {
+  const projectId = optionalId(body.projectId);
+  if (!projectId || !isProjectActionKind(body.action)) throw new Error("invalid_request");
+  const action = body.action;
+  if (body.reason !== undefined && typeof body.reason !== "string") throw new Error("invalid_request");
+  if (body.until !== undefined && typeof body.until !== "string") throw new Error("invalid_request");
+  const reason = typeof body.reason === "string" ? body.reason : undefined;
+  const until = typeof body.until === "string" ? new Date(body.until) : undefined;
+  if (projectActionArgsProblem({ action, reason, until }) !== null) throw new Error("invalid_request");
+  const r = await updateProject(deps.db, deps.cipher, {
+    projectId,
+    action,
+    ...(reason !== undefined ? { reason } : {}),
+    ...(until ? { until } : {}),
+    who: viewerOf(m),
+  });
+  return { projectId: r.projectId, state: r.state, parkedUntil: r.parkedUntil ? r.parkedUntil.toISOString() : null };
 }
 
 // ---- the page -------------------------------------------------------------------

@@ -8,7 +8,8 @@
  *   days), decided by the state model's facts (work-cards.ts laneOf). Gone quiet folds open work with no change for
  *   14 days.
  * - Done (`approved`): the approved work, paged as you scroll.
- * - Projects (`projects`): the open projects, and Done folds the finished ones.
+ * - Projects (`projects`): a table of projects with an Open / Parked / Done and ended switch (work-projects.ts), a
+ *   child nested under its parent, and the owner's actions (Park…, Unpark, Stop…, Mark project done…, Reopen…).
  *
  * The heading, the filters and the fold toggles are built once and updated in place, and every redraw keeps focus
  * (work-rows.ts keepFocus), so a live refresh never takes focus away. Each load carries a generation: a response that
@@ -39,16 +40,10 @@ import {
   type CardContext,
   type WaitingOrder,
 } from "./work-cards.js";
+import { inFilter, renderProjectSwitch, renderProjectTable, type ProjectFilter } from "./work-projects.js";
 import { NAV } from "./work-sidebar.js";
 import { indexHref, NO_QUERY, pageKey, type PageState, type SavedView } from "./work-view-state.js";
-import {
-  keepFocus,
-  renderProjectRow,
-  settleStatuses,
-  startRefresh,
-  type RowStatus,
-  type WorkNav,
-} from "./work-rows.js";
+import { keepFocus, settleStatuses, startRefresh, type RowStatus, type WorkNav } from "./work-rows.js";
 
 export const isTab = (v: string | null): v is Tab => NAV.some((t) => t.id === v);
 
@@ -64,6 +59,12 @@ const EMPTY: Record<Tab, string> = {
   active: "No active work in the last 14 days.",
   projects: "No open projects.",
   approved: "Nothing done yet.",
+};
+
+const PROJECTS_EMPTY: Record<ProjectFilter, string> = {
+  open: "No open projects.",
+  parked: "No parked projects.",
+  done: "No finished projects yet.",
 };
 
 const TITLE: Record<Tab, string> = {
@@ -156,7 +157,9 @@ export class WorkIndex {
   private readonly errorHost = h("div");
   private readonly content = h("div", { class: "panel-content" });
   private readonly quiet: Fold;
-  private readonly doneFold: Fold;
+  /** The Projects switch: open, parked, or done and ended (remembered per page as its `done` fold). */
+  private projectFilter: ProjectFilter = "open";
+  private readonly switchHost = h("div", { class: "p-switch-host", hidden: true });
 
   constructor(
     private readonly api: WorkApi,
@@ -204,17 +207,12 @@ export class WorkIndex {
     this.filterBar = h("div", { class: "work-filters" }, agent.field, repo.field);
 
     this.quiet = this.fold("quiet", "Gone quiet", "Open work with no change for 14 days or more.", () => this.redraw());
-    this.doneFold = this.fold("done-group", "Done", "", () => {
-      if (this.doneFold.open && !this.done) void this.loadDone();
-      this.redraw();
-    });
     this.panel = h(
       "div",
       { class: "work-panel", role: "region", aria: { labelledby: "view-title" } },
       this.errorHost,
       this.content,
       this.quiet.el,
-      this.doneFold.el,
     );
     append(
       this.el,
@@ -222,7 +220,7 @@ export class WorkIndex {
         "div",
         { class: "view-head" },
         h("div", { class: "view-heading" }, this.title, this.summary),
-        h("div", { class: "view-tools" }, this.orderField, this.filterBar),
+        h("div", { class: "view-tools" }, this.switchHost, this.orderField, this.filterBar),
       ),
       this.panel,
     );
@@ -411,14 +409,14 @@ export class WorkIndex {
 
   /** The visible view's folds; the page adds the scroll. Cards do not open in place, so no rows are open. */
   pageState(): Omit<PageState, "scrollY"> {
-    return { expanded: [], folds: { quiet: this.quiet.open, done: this.doneFold.open } };
+    return { expanded: [], folds: { quiet: this.quiet.open, done: this.projectFilter === "done" } };
   }
 
   /** Arriving at a view: its own remembered folds (closed when it has none). */
   private applyPage(): void {
     const page = this.readPage(this.pageKey);
     this.quiet.open = page?.folds.quiet ?? false;
-    this.doneFold.open = page?.folds.done ?? false;
+    if (this.tab === "projects") this.projectFilter = page?.folds.done ? "done" : "open";
   }
 
   /** The Waiting for me count last loaded, or null before any. */
@@ -497,7 +495,7 @@ export class WorkIndex {
       let openCount: number | undefined;
       try {
         const open = await this.api.projects(false);
-        const done = this.doneFold.open ? await this.api.projects(true) : this.done;
+        const done = this.projectFilter === "done" ? await this.api.projects(true) : this.done;
         if (!current()) return false;
         this.projects = { rows: open.rows, next: open.next };
         this.done = done;
@@ -669,14 +667,7 @@ export class WorkIndex {
     this.drawFold(this.quiet, quietRows.length > 0, quietRows.length, (body) =>
       append(body, renderCards(quietRows, ctx)),
     );
-    this.drawFold(this.doneFold, tab === "projects" && loaded, null, (body) => {
-      if (!this.done) append(body, h("p", { class: "muted loading" }, "Loading…"));
-      else if (this.done.rows.length === 0) append(body, h("p", { class: "muted empty" }, "No finished projects yet."));
-      else {
-        append(body, h("ul", { class: "rows projects" }, ...this.done.rows.map((p) => renderProjectRow(p, this.nav))));
-        if (this.done.next) append(body, this.sentinel("done"));
-      }
-    });
+    this.drawSwitch(tab === "projects");
     if (!loaded) {
       append(this.content, h("p", { class: "muted loading" }, "Loading…"));
       return;
@@ -710,14 +701,42 @@ export class WorkIndex {
       if (paged.next) append(this.content, this.sentinel("approved"));
       return;
     }
-    const projects = this.projects as Paged<ProjectRowView>;
+    const filter = this.projectFilter;
+    const paged = filter === "done" ? this.done : (this.projects as Paged<ProjectRowView>);
+    if (!paged) {
+      append(this.content, h("p", { class: "muted loading" }, "Loading…"));
+      return;
+    }
+    const rows = paged.rows.filter((p) => inFilter(p, filter));
+    const pctx = {
+      api: this.api,
+      nav: this.nav,
+      done: () => this.nav.refresh(),
+      onError: (words: string) => {
+        this.error = words;
+        this.redraw();
+      },
+    };
     append(
       this.content,
-      projects.rows.length
-        ? h("ul", { class: "rows projects" }, ...projects.rows.map((p) => renderProjectRow(p, this.nav)))
-        : h("p", { class: "empty muted" }, EMPTY.projects),
+      rows.length ? renderProjectTable(rows, pctx) : h("p", { class: "empty muted" }, PROJECTS_EMPTY[filter]),
     );
-    if (projects.next) append(this.content, this.sentinel("projects"));
+    if (paged.next) append(this.content, this.sentinel(filter === "done" ? "done" : "projects"));
+  }
+
+  /** The Projects switch, on the Projects view only. */
+  private drawSwitch(visible: boolean): void {
+    this.switchHost.hidden = !visible;
+    clear(this.switchHost);
+    if (!visible) return;
+    append(
+      this.switchHost,
+      renderProjectSwitch(this.projectFilter, (f) => {
+        this.projectFilter = f;
+        if (f === "done" && !this.done) void this.loadDone();
+        this.redraw();
+      }),
+    );
   }
 
   /** "Matching “x” · agent pm-stories · acme/web": the narrowing in words. */

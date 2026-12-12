@@ -1,12 +1,15 @@
 ---
 id: projects
 title: Projects (work handed to a router, its stages and states)
-summary: A project starts when work is handed to a router and holds that work's stages in order. The Projects tab and list_projects show each project's state (open, parked, done, ended) and one chip per stage with its state; a set in no project is a loose set and is not listed. Its owner can stop, mark done, park, change the date, unpark or reopen it (the Project buttons, or update_project). A project has one issue; an issue to confirm is settled with Use KEY or Switch project to KEY, or resolve_project_issue. A project whose ticket another project's work created is that project's child; update_project parent sets or clears it. Work from before the upgrade appears as loose sets.
+summary: A project starts when work is handed to a router and holds that work's stages in order. The work page's Projects view (an Open / Parked / Done and ended switch, children nested under parents) and list_projects show each project's state (open, parked, done, ended) and one chip per stage with its state; a set in no project is a loose set and is not listed. Its owner can stop, mark done, park, change the date, unpark or reopen it (the Project buttons, the work page's Park…, Stop…, Mark project done… and Reopen project… dialogs, or update_project). A project has one issue; an issue to confirm is settled with Use KEY or Switch project to KEY, or resolve_project_issue. A project whose ticket another project's work created is that project's child; update_project parent sets or clears it. Work from before the upgrade appears as loose sets.
 audience: operator
 tags:
   [
     projects,
     project state,
+    mark project done,
+    needs you,
+    project-action,
     stages,
     stage chips,
     progress strip,
@@ -86,11 +89,13 @@ Projects are stored records. Work made before the upgrade to a version with stor
 | Done   | The last stage finished.                                   |
 | Ended  | A person stopped it or marked it done (**Ended · by** …).  |
 
-Open and parked projects are on the Projects tab; done and ended ones are under **Done**.
+The work page's **Projects** view lists them in a table: the name with its issue key, owner and router; the stages as marks (✓ done, ● open, ○ not run); the current stage; when it last changed; and the owner's actions. A switch above it shows **Open**, **Parked**, or **Done and ended** projects. A child project is listed right under its parent, marked ↳; when its parent is not in the list, it is listed on its own.
 
 ## Project actions
 
-The project's owner (or anyone acting for the Team that owns it) can act on the project itself: on a stage document's page, the Review tab's **Project** buttons, or `update_project` over MCP.
+The project's owner (or anyone acting for the Team that owns it) can act on the project itself: on a stage document's page, the Review tab's **Project** buttons; on the work page, a Projects row (**Park…** or **Unpark**, and **Stop…**, with **Mark project done…** and **Reopen project…** in its **⋯**) or the buttons under a project view's title; or `update_project` over MCP. Anyone else sees no buttons.
+
+On the work page each action except Unpark asks in a dialog first: **Park** takes an optional **Until** date; **Stop** needs a reason; **Mark project done** says stages not run yet are not started, and warns when a stage is being written now (its run is not stopped); **Reopen project** opens it again at the stage it ended on, and its router routes it again. **Escape** or **Cancel** changes nothing. A refusal shows inside the dialog.
 
 | Action          | Offered when | What it does                                                                      |
 | --------------- | ------------ | --------------------------------------------------------------------------------- |
@@ -174,7 +179,7 @@ Only a project with the same owner becomes a parent this way: another owner's pr
 - `/d/?work=<setId>`: the project the set belongs to, or the set alone when it is loose.
 - `/d/?project=<id>`: a project by its id (used for projects with no issue).
 
-Child projects are listed under their parent.
+The view shows the project's state, owner and router under its title, the owner's actions, a **Needs you** box when one of its stages waits on you (with **Open to review** or **Choose…**), and a card per stage with **Current** on the current one. Child projects are listed under their parent, with how many are done.
 
 ## Archive in a project
 

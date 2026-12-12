@@ -125,7 +125,20 @@ export interface ProjectRowView {
   working: boolean;
   updatedAt: string;
   href: string;
+  /** Who owns it, by display name. */
+  owner: { name: string };
+  /** The router it was handed to, by name, or null. */
+  router: string | null;
+  /** The viewer may Park, Stop, Mark done or Reopen it (the server checks again). */
+  canAct: boolean;
+  /** Its parent project's id, or null: a child is nested under its parent when both are listed. */
+  parentId: string | null;
+  /** Until when (null: no date) and by whom, while parked. */
+  parked: { until: string | null; by: string } | null;
 }
+
+/** A project's own actions, as projects/actions.ts names them. */
+export type ProjectActionKind = "park" | "unpark" | "change_date" | "stop" | "mark_done" | "reopen";
 
 /** A child project the viewer can see. */
 export interface ChildView {
@@ -291,6 +304,18 @@ export class WorkApi {
   /** Links the issue's Jira project or GitHub repository to one of this person's agents (a read link). */
   linkProject(issue: string, agentId: string): Promise<{ provider: string; project: string; linked: boolean }> {
     return this.request("POST", `${API}/link-project`, { issue, agentId });
+  }
+
+  /**
+   * A project's own action, by its owner: refused with project_owner_only, work_not_found, project_action_invalid, or
+   * invalid_request for arguments that do not fit (no argument is echoed back).
+   */
+  projectAction(
+    projectId: string,
+    action: ProjectActionKind,
+    args: { reason?: string; until?: string } = {},
+  ): Promise<{ projectId: string; state: ProjectStateCode; parkedUntil: string | null }> {
+    return this.request("POST", `${API}/project-action`, { projectId, action, ...args });
   }
 
   showOnIssue(workItemId: string): Promise<{ ok: true }> {

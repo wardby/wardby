@@ -1,18 +1,21 @@
 /**
  * The project view: `/d/?issue=jira:PROJ-123`, `/d/?work=<setId>` or `/d/?project=<id>`. A project is stored: it
- * starts when work is handed to a router. The view shows the issue key and title (or the project's name), the
- * project's state line, its strip (one chip per stored stage, You are here on the current one), every stage's set in
- * stage order (each the target of its stage's `#stage-<id>` link), its child projects, and, for an issue, the loose
+ * starts when work is handed to a router. The view shows the issue key and title (or the project's name), a line
+ * with the project's state, owner and router, the owner's actions on the project (work-projects.ts), a "Needs you"
+ * box when one of its sets waits on the viewer, a card per stored stage (Current on the current one), every stage's
+ * set in stage order (each the target of its stage's `#stage-<id>` link), its child projects, and, for an issue, the loose
  * sets on that issue that are in no project. The issue's tracker page is linked ("Open in Jira ↗") only when its URL
  * is http(s).
  *
  * Loads carry a generation (a response for an older load is dropped), and redraws keep focus (work-rows.ts).
  */
 import { append, clear, h } from "./dom.js";
+import { stateChip } from "./ui-parts.js";
 import {
   ApiError,
   workErrorMessage,
   type BlockView,
+  type ProjectDetailView,
   type ProjectPageView,
   type ProjectRef,
   type WorkApi,
@@ -29,7 +32,9 @@ import {
   type RowStatus,
   type WorkNav,
 } from "./work-rows.js";
-import { holderText, renderStrip } from "./work-strip.js";
+import { leadAction, titleLink } from "./work-cards.js";
+import { projectHeadActions } from "./work-projects.js";
+import { holderText, markSymbol } from "./work-strip.js";
 import { keepExisting, pageKey, type PageState } from "./work-view-state.js";
 
 export type { ProjectRef };
@@ -44,6 +49,8 @@ export class WorkProject {
   private error: string | null = null;
   private showError: string | null = null;
   private showing = false;
+  /** A refusal of Unpark (the other actions show theirs in their dialog). */
+  private actionError: string | null = null;
   private gen = 0;
   private readonly expanded = new Set<string>();
   /** Rows' status lines (an Approve's error or lost race) and Archive confirms, kept across refetches. */
@@ -184,10 +191,31 @@ export class WorkProject {
       append(
         this.el,
         h(
+          "p",
+          { class: "p-line muted" },
+          h("span", { class: `p-state p-state-${p.state}` }, p.line),
+          ` · owned by ${p.owner.name}`,
+          p.router ? ` · ${p.router}` : null,
+        ),
+        projectHeadActions(
+          this.api,
+          p,
+          () => {
+            this.actionError = null;
+            this.nav.refresh();
+          },
+          (words) => {
+            this.actionError = words;
+            this.draw();
+          },
+        ),
+        this.actionError ? h("p", { class: "w-error", role: "alert" }, this.actionError) : null,
+        this.needsYou(p),
+        h(
           "div",
           { class: "p-strip" },
-          h("p", { class: `p-state p-state-${p.state}` }, p.line),
-          renderStrip(p.strip.stages, (href, e) => this.stageClick(href, e)),
+          h("h2", { class: "visually-hidden" }, "Stages"),
+          this.stageCards(p),
           holder ? h("p", { class: "muted p-waiting" }, `With ${holder}`) : null,
         ),
         h("h2", {}, "Work"),
@@ -229,6 +257,68 @@ export class WorkProject {
       append(this.el, h("p", { class: "muted p-none" }, "Not in a project: no router has taken this work yet."));
     }
     if (v.loose.length > 0) append(this.el, h("h2", {}, p ? "Also on this issue" : "Work"), renderRows(v.loose, ctx));
+  }
+
+  /** "Needs you": the first of the project's sets that waits on the viewer, its sentence, and one filled lead. */
+  private needsYou(p: ProjectDetailView): HTMLElement | null {
+    const row = p.sets.find((s) => s.state.tab === "waiting");
+    if (!row) return null;
+    const link = titleLink(row);
+    const href = link.getAttribute("href");
+    const lead = leadAction(row) ?? (href ? h("a", { class: "pill primary w-lead", attrs: { href } }, "Open") : null);
+    // Its own focus keys: the same set's row below keeps its own.
+    for (const el of [link, lead]) if (el?.dataset.focusKey) el.dataset.focusKey = `needs:${el.dataset.focusKey}`;
+    return h(
+      "section",
+      { class: "p-needs", aria: { labelledby: "p-needs-h" } },
+      h("h2", { class: "p-needs-title", attrs: { id: "p-needs-h" } }, "Needs you"),
+      h(
+        "div",
+        { class: "p-needs-body" },
+        h(
+          "div",
+          { class: "p-needs-words" },
+          link,
+          h("span", { class: "p-needs-sentence" }, row.state.words.sentence ?? row.state.words.headline),
+        ),
+        lead,
+      ),
+    );
+  }
+
+  /** A card per stage, in order: its mark, its name (a link to its set), its state chip, and Current on the current one. */
+  private stageCards(p: ProjectDetailView): HTMLElement {
+    return h(
+      "ol",
+      { class: "p-stages" },
+      ...p.strip.stages.map((s) => {
+        const name =
+          s.chip === null
+            ? h("span", { class: "p-stage-name muted" }, "Another stage")
+            : s.href
+              ? h(
+                  "a",
+                  {
+                    class: "p-stage-name stage-name",
+                    attrs: { href: s.href },
+                    onClick: (e: MouseEvent) => this.stageClick(s.href as string, e),
+                  },
+                  s.label ?? s.chip,
+                )
+              : h("span", { class: "p-stage-name" }, s.label ?? s.chip);
+        return h(
+          "li",
+          {
+            class: `p-stage-card stage-${s.mark}${s.here ? " here" : ""}`,
+            data: { code: s.code },
+            ...(s.here ? { attrs: { "aria-current": "step" } } : {}),
+          },
+          h("div", { class: "p-stage-top" }, markSymbol(s.mark), name),
+          s.chip !== null ? stateChip(s.chip, s.code) : null,
+          s.here ? h("span", { class: "here-pill" }, "Current") : null,
+        );
+      }),
+    );
   }
 
   /** The block's status line, with Show on issue when a person turned it off and this viewer may turn it on. */
