@@ -45,7 +45,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { tim
     await db.$disconnect();
   }, 60_000);
 
-  it("an approved, routed document shows Approved · picking next step; a reviewer who approved is offered only Change my verdict", async () => {
+  it("an approved, routed document shows Approved · the router is choosing what comes next; a reviewer who approved is offered only Change my verdict", async () => {
     const s = await world.startStage("Directions");
     await inProject(s);
     await world.submit(s, [world.lee, world.priya]);
@@ -210,6 +210,6 @@ describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { tim
       permission: "view",
     });
     expect(JSON.stringify(v.stage)).not.toContain(world.writer);
-    expect(v.stage?.line).toBe("the writer is writing v1");
+    expect(v.stage?.headline).toBe("Being written · the writer is writing v1");
   });
 });

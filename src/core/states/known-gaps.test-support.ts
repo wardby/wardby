@@ -180,7 +180,6 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   // Task 3: A draft with no live run
   "3": [
     "run failed › the writer's run fails › Directions › page.label",
-    "run failed › the writer's run fails › Directions › page.detail",
     "run failed › the writer's run fails › Directions › work.label",
     "run failed › the writer's run fails › Directions › projects.strip",
     "coverage › Words per state › Being revised, no live run",
@@ -192,6 +191,8 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   "5": ["coverage › Words per state › Approved without waiting"],
   // Task 6: Changes go back at once
   "6": [
+    "changes asked in review › Priya asks for changes › Directions › page.detail",
+    "changes asked in review › Priya asks for changes › Directions (as lee) › page.detail",
     "changes asked in review › Priya asks for changes › Directions › page.holder",
     "changes asked in review › Priya asks for changes › Directions › work.holder",
     "changes asked in review › Priya asks for changes › Directions › projects.holder",

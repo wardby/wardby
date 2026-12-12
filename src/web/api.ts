@@ -407,7 +407,6 @@ export function reviewJson(view: ReviewView) {
           state: view.stage.state,
           headline: view.stage.headline,
           line: view.stage.line,
-          markers: view.stage.markers,
           // Holder ids stay on the server (shownFacts).
           facts: shownFacts(view.stage.facts),
           actions: view.stage.actions,

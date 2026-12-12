@@ -1,7 +1,7 @@
 /**
  * A project finishes (spec sections 5 and 6): its last stage was approved and its router, told of the approval,
  * started nothing more. Then the stage records `last_done` and the project is done, so it stops reading "Approved ·
- * picking next step" for good. The router decides what comes next; when its run after the newest action on the
+ * … is choosing what comes next" for good. The router decides what comes next; when its run after the newest action on the
  * stage's set (and after the owner's last Reopen) ended, succeeded, and nothing in the project is running or waiting
  * to route, there is no next step.
  *

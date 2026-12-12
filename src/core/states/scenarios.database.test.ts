@@ -373,7 +373,12 @@ const CHOOSE: Scenario = {
       },
       expect: [
         { stage: "Directions", row: "Approved", context: (w) => awaiting(w, [], 2) },
-        { stage: "Directions A", row: "Not chosen", context: () => ({ ...fresh(), chosen: "B" }), surfaces: "page" },
+        {
+          stage: "Directions A",
+          row: "Not chosen",
+          context: () => ({ ...fresh(), chosen: "directions-b" }),
+          surfaces: "page",
+        },
       ],
       covers: ["Stage-only states › Choosing", "Shapes and what counts › options", "Document states › Not chosen"],
     },
@@ -387,7 +392,12 @@ const CHOOSE: Scenario = {
       name: "Dana unarchives option C",
       act: (w, s) => w.archive(stage(s, "Directions C"), false),
       expect: [
-        { stage: "Directions C", row: "Not chosen", context: () => ({ ...fresh(), chosen: "B" }), surfaces: "page" },
+        {
+          stage: "Directions C",
+          row: "Not chosen",
+          context: () => ({ ...fresh(), chosen: "directions-b" }),
+          surfaces: "page",
+        },
       ],
     },
     {
