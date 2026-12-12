@@ -126,6 +126,20 @@ describe("stageView: the three facts", () => {
   });
 });
 
+describe("stageView: loose sets and legacy documents", () => {
+  it("a loose set is done once approved: there is no router step to wait for", () => {
+    const d = doc({ reviewState: "approved", run: null });
+    expect(stageView(stage({ counted: [d], loose: true })).facts).toEqual({ done: true, holder: [], working: false });
+  });
+
+  it("a legacy rejected option reads as not chosen and is not counted", () => {
+    expect(documentState(doc({ reviewState: "rejected", run: null }))).toBe("not_chosen");
+    const kept = doc({ id: "a", reviewState: "approved", run: null });
+    const lost = doc({ id: "b", reviewState: "rejected", run: null });
+    expect(stageView(stage({ shape: "bundle", counted: [kept, lost] })).state).toBe("approved");
+  });
+});
+
 describe("stageView: markers", () => {
   it("run failed: the owner has it and nobody is working", () => {
     const v = stageView(stage({ counted: [doc({ run: { agent: "writer", status: "failed" } })] }));

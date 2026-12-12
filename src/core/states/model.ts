@@ -67,6 +67,8 @@ export interface StageFacts {
   /** The project's router, by name. */
   router: string | null;
   markers: StageMarkerFacts;
+  /** A set in no project (made before projects, or never handed to a router): approved is the end of it. */
+  loose?: boolean;
 }
 
 export interface Facts {
@@ -89,6 +91,8 @@ const LIVE = new Set(["pending", "running"]);
 /** A document's state. `stage.chosenDocumentId` is passed for an options stage's options only. */
 export function documentState(d: DocumentFacts, stage?: { chosenDocumentId: string | null }): DocumentState {
   if (d.reviewState === "archived") return "archived";
+  // `main` stored an option that lost a choice as rejected; it reads as not chosen.
+  if (d.reviewState === "rejected") return "not_chosen";
   if (stage?.chosenDocumentId && stage.chosenDocumentId !== d.id) return "not_chosen";
   switch (d.reviewState) {
     case "approved":
@@ -110,7 +114,9 @@ const NO_MARKERS: StageMarkerFacts = { update: null, parked: null, issueToConfir
 
 /** The stage's state, facts and markers. */
 export function stageView(s: StageFacts): StageView {
-  const counted = s.counted.map((d) => ({ d, state: documentState(d) })).filter((c) => c.state !== "archived");
+  const counted = s.counted
+    .map((d) => ({ d, state: documentState(d) }))
+    .filter((c) => c.state !== "archived" && c.state !== "not_chosen");
   const state = combine(s, counted);
   const open = !CLOSED.has(state);
   const writing = counted.find((c) => c.state === state && (state === "being_written" || state === "being_revised"));
@@ -151,7 +157,7 @@ function facts(
   writing: DocumentFacts | null,
   markers: StageView["markers"],
 ): Facts {
-  if (CLOSED.has(state)) return { done: true, holder: [], working: false };
+  if (CLOSED.has(state) || (s.loose && state === "approved")) return { done: true, holder: [], working: false };
   if (markers.parked) return { done: false, holder: [], working: false };
   if (markers.runFailed) return { done: false, holder: [s.owner.name], working: false };
   const router = s.router ? [s.router] : [];
