@@ -75,7 +75,7 @@ When the router has a [stage list](router-stage-list.md), the stages follow it i
 
 ## After an upgrade
 
-Projects are stored records. Work made before the upgrade to a version with stored projects is not converted: it appears as loose sets, stays readable and reviewable, and no longer shows under Projects. Live work gets a project the next time it is handed to a router.
+Projects are stored records. Work made before the upgrade to a version with stored projects is not converted: it appears as loose sets, stays readable and reviewable, and no longer shows under Projects. Live work gets a project the next time it is handed to a router. [Upgrading to stored projects](upgrade-projects.md) lists everything that changes for existing work.
 
 ## Project state
 
@@ -192,4 +192,4 @@ A stage keeps the documents it needs: its current document, its chosen option, a
 
 ## Related
 
-[The work index](work-index.md) · [Route work from reviews](route-work-from-reviews.md) · [A router's stage list](router-stage-list.md) · [Document sets](document-sets.md)
+[Upgrading to stored projects](upgrade-projects.md) · [The work index](work-index.md) · [Route work from reviews](route-work-from-reviews.md) · [A router's stage list](router-stage-list.md) · [Document sets](document-sets.md)

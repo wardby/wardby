@@ -451,9 +451,20 @@ A parent's state never depends on its children unless its router's stage list
 has a `children` stage (see **Stage list** under Review routing).
 
 A set in no project is a **loose set**: it is listed on Waiting for me, Active
-and Approved but not under Projects. Work made before an upgrade to a version
-with stored projects appears as loose sets; it gets a project the next time it
-is handed to a router.
+and Approved but not under Projects.
+
+**Upgrading to stored projects.** The upgrade's migrations (`prisma migrate
+deploy`, the Helm chart's migrate Job) add the project and stage records and
+convert nothing; there is nothing to run by hand. Existing sets and documents
+stay readable and reviewable as loose sets with their issues, reviewers and
+history. The Projects tab and `list_projects` start empty, because projects
+shown before were worked out from text links and issues, not stored. Live work
+gets a project the next time a review action routes it (its set or document has
+a router, or its writer's `reviewRouterId` names one); work with no router stays
+loose. Issue links a set's Inputs carried in earlier versions (source
+`inputs_chain`) stay where they are; no new ones are made. Routers without a
+stage list behave as before. The help article `upgrade-projects` covers the
+same for people using wardby.
 
 **Project view.** `/d/?issue=jira:KEY` or `/d/?issue=github:owner/repo#N` shows
 the issue's project and any loose sets on that issue; `/d/?work=<setId>` shows
