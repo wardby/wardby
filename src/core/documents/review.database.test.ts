@@ -943,6 +943,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       reject: false,
       choose: false,
       archive: true,
+      archiveBlocked: null,
       unarchive: false,
       setReadOnly: true,
     });
@@ -955,6 +956,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       reject: false,
       choose: false,
       archive: false,
+      archiveBlocked: null,
       unarchive: false,
       setReadOnly: false,
     });

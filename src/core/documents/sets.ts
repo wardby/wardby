@@ -10,6 +10,10 @@ import { Prisma } from "#prisma";
 import type { PrismaClient } from "#prisma";
 import { routerForRun } from "../review-routing/lineage.js";
 import { linkCreatedWork } from "../work/issue-links.js";
+import { ensureStageForRunSet } from "../projects/create.js";
+import { logger } from "../logger.js";
+
+const log = logger.child({ module: "document-sets" });
 
 /** Which set, and so which home its approval and membership live in. */
 export type SetRef = { kind: "plan"; planSetId: string } | { kind: "documents"; setId: string };
@@ -63,7 +67,11 @@ export async function ensureNamedSet(
 ): Promise<string> {
   const where = { createdByRunId_name: { createdByRunId: input.runId, name: input.name } };
   const existing = await db.documentSet.findUnique({ where, select: { id: true } });
-  if (existing) return existing.id;
+  if (existing) {
+    // A set made inside a project is its next stage; a write that missed it (a lost race) adds it now.
+    await ensureStageForRunSet(db, { runId: input.runId, setId: existing.id }, (f, m) => log.warn(f, m));
+    return existing.id;
+  }
   const routerAgentId = await routerForRun(db, input.runId);
   try {
     const created = await db.documentSet.create({
@@ -77,6 +85,8 @@ export async function ensureNamedSet(
       select: { id: true },
     });
     await linkCreatedWork(db, { setId: created.id }, input.runId);
+    // A set a run inside a project makes is the project's next stage: the router picked the next step.
+    await ensureStageForRunSet(db, { runId: input.runId, setId: created.id }, (f, m) => log.warn(f, m));
     return created.id;
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {

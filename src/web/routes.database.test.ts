@@ -1915,7 +1915,8 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect(res.status).toBe(200);
       const review = ((await res.json()) as any).review;
       expect(review.state).toBe("in_review");
-      expect(Object.values(review.can).every((v) => v === false)).toBe(true);
+      // Every flag false; archiveBlocked (the owner's reason) null.
+      expect(Object.values(review.can).every((v) => v === false || v === null)).toBe(true);
       expect(review.reviewers[0]).not.toHaveProperty("ref");
       expect(review.reviewers[0].me).toBe(false);
       expect(JSON.stringify(review)).not.toContain(member.id);
@@ -2036,6 +2037,143 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
         body: { markdown: "typed on purpose", baseNumber: 1 },
       });
       expect(saved.status).toBe(200);
+    });
+
+    it("settles an issue to confirm from the page: the project owner's two buttons, codes for anyone else", async () => {
+      const key = `PG${s
+        .slice(0, 4)
+        .toUpperCase()
+        .replace(/[^A-Z]/g, "X")}`;
+      const item = async (n: number) =>
+        (await db.workItem.create({ data: { provider: "jira", key: `${key}-${n}`, scopeKey: key } })).id;
+      const x = await item(1);
+      const y = await item(2);
+      const setId = (await db.documentSet.create({ data: { ownerId: owner.id, name: `Page set ${s}` } })).id;
+      const id = (await createDocument(db, cipher, { ownerId: owner.id, title: "In stage", markdown: "x", setId })).id;
+      const project = await db.project.create({
+        data: { ownerId: owner.id, triggerKind: "request", workItemId: x },
+      });
+      await db.stage.create({ data: { projectId: project.id, position: 0, label: "Stage", shape: "bundle", setId } });
+      await db.workIssueLink.create({ data: { workItemId: y, setId, source: "run", pending: true } });
+      const o = await session(owner.id);
+      const out = await session(outsider.id);
+      try {
+        const page = (await (await call(`/d/api/${id}`, { jar: o.jar })).json()) as any;
+        expect(page.review.stage.actions).toEqual(
+          expect.arrayContaining(["use_project_issue", "switch_project_issue"]),
+        );
+        expect(page.review.stage.issueChoice).toEqual({ project: `jira:${key}-1`, set: `jira:${key}-2` });
+        expect((await post(id, o, { action: "project_issue", use: "neither" })).status).toBe(400);
+        expect((await post(id, out, { action: "project_issue", use: "set" })).status).toBe(404);
+        const switched = await post(id, o, { action: "project_issue", use: "set" });
+        expect(switched.status).toBe(200);
+        const after = ((await switched.json()) as any).review.stage;
+        expect(after.actions).not.toContain("switch_project_issue");
+        expect(after).not.toHaveProperty("issueChoice");
+        expect((await db.project.findUniqueOrThrow({ where: { id: project.id } })).workItemId).toBe(y);
+        const again = await post(id, o, { action: "project_issue", use: "project" });
+        expect([again.status, await again.json()]).toEqual([409, { error: "project_issue_not_pending" }]);
+      } finally {
+        await db.project.deleteMany({ where: { id: project.id } });
+        await db.document.deleteMany({ where: { id } });
+        await db.documentSet.deleteMany({ where: { id: setId } });
+        await db.workItem.deleteMany({ where: { scopeKey: key } });
+      }
+    });
+
+    it("the project's owner parks, stops and reopens it from the page; the reason shows redacted; codes for anyone else", async () => {
+      const agentId = `web-pa-${s}`;
+      const secretName = `WEB_PA_${s.slice(0, 8)}`;
+      const value = `fake-web-project-${s}`;
+      await db.agent.create({
+        data: { id: agentId, name: agentId, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: owner.id },
+      });
+      await createSecret(secretName, value, owner.id, cipher, db);
+      await attachSecret(agentId, secretName, owner.id, db);
+      const setId = (await db.documentSet.create({ data: { ownerId: owner.id, name: `Act set ${s}`, agentId } })).id;
+      const id = (
+        await createDocument(db, cipher, { ownerId: owner.id, title: "Acted", markdown: "x", setId, agentId })
+      ).id;
+      const project = await db.project.create({ data: { ownerId: owner.id, triggerKind: "request" } });
+      const stage = await db.stage.create({
+        data: { projectId: project.id, position: 0, label: "Stage", shape: "single", setId, currentDocumentId: id },
+      });
+      await db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: id,
+          granteeKind: "principal",
+          granteePrincipalId: member.id,
+          granteeKey: `principal:${member.id}`,
+          level: "write",
+        },
+      });
+      const o = await session(owner.id);
+      const m = await session(member.id);
+      const out = await session(outsider.id);
+      try {
+        const page = (await (await call(`/d/api/${id}`, { jar: o.jar })).json()) as any;
+        expect(page.review.stage.project).toEqual({
+          id: project.id,
+          state: "open",
+          actions: ["park", "stop", "mark_done"],
+          parkedUntil: null,
+        });
+        // Someone who can read the page but does not own the project is offered nothing, and refused.
+        const asMember = (await (await call(`/d/api/${id}`, { jar: m.jar })).json()) as any;
+        expect(asMember.review.stage).not.toHaveProperty("project");
+        const refused = await post(id, m, { action: "project", projectAction: "stop" });
+        expect([refused.status, await refused.json()]).toEqual([403, { error: "project_owner_only" }]);
+        expect((await post(id, out, { action: "project", projectAction: "stop" })).status).toBe(404);
+        expect((await post(id, o, { action: "project", projectAction: "explode" })).status).toBe(400);
+        expect((await post(id, o, { action: "project", projectAction: "park", until: "soon" })).status).toBe(400);
+        const bad = await post(id, o, { action: "project", projectAction: "mark_done", reason: value });
+        expect(bad.status).toBe(400);
+        expect(await bad.text()).not.toContain(value);
+        const wrong = await post(id, o, { action: "project", projectAction: "unpark" });
+        expect([wrong.status, await wrong.json()]).toEqual([409, { error: "project_action_invalid" }]);
+
+        const until = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+        const parked = await post(id, o, { action: "project", projectAction: "park", until });
+        expect(parked.status).toBe(200);
+        const parkedStage = ((await parked.json()) as any).review.stage;
+        expect(parkedStage.project).toEqual({
+          id: project.id,
+          state: "parked",
+          actions: ["unpark", "change_date", "stop", "mark_done"],
+          parkedUntil: until,
+        });
+        expect(parkedStage.markers[0]).toMatch(/^Parked by /);
+
+        const stopped = await post(id, o, {
+          action: "project",
+          projectAction: "stop",
+          reason: `Out of scope ${value}`,
+        });
+        expect(stopped.status).toBe(200);
+        const text = await stopped.text();
+        expect(text).not.toContain(value);
+        const ended = JSON.parse(text).review.stage;
+        expect(ended.state).toBe("ended");
+        expect(ended.line).toContain("Out of scope");
+        expect(ended.project).toMatchObject({ state: "ended", actions: ["reopen"] });
+        expect((await db.stage.findUniqueOrThrow({ where: { id: stage.id } })).outcome).toBe("ended");
+        // A reader sees the reason too (they can read the stage), redacted.
+        const read = await (await call(`/d/api/${id}`, { jar: m.jar })).text();
+        expect(read).toContain("Out of scope");
+        expect(read).not.toContain(value);
+
+        const reopened = await post(id, o, { action: "project", projectAction: "reopen" });
+        expect(((await reopened.json()) as any).review.stage.project.state).toBe("open");
+      } finally {
+        await db.project.deleteMany({ where: { id: project.id } });
+        await db.resourceGrant.deleteMany({ where: { resourceId: id } });
+        await db.document.deleteMany({ where: { id } });
+        await db.documentSet.deleteMany({ where: { id: setId } });
+        await db.agentSecret.deleteMany({ where: { agentId } });
+        await db.secret.deleteMany({ where: { name: secretName } });
+        await db.agent.deleteMany({ where: { id: agentId } });
+      }
     });
 
     it("answers the review codes with their statuses and refuses malformed bodies", async () => {

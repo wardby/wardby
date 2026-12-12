@@ -94,6 +94,7 @@ import {
   documentReviewState,
   forceApprove,
   MAX_CHOOSE_REJECTS,
+  ownerCan,
   rejectDocument,
   getReviewView,
   reopenDocument,
@@ -105,6 +106,7 @@ import {
   submitForReview,
   type ReviewView,
 } from "../../core/documents/review.js";
+import { ARCHIVE_BLOCK_REASONS, DocumentArchiveBlockedError } from "../../core/documents/archive-guard.js";
 import { REVIEW_STATES, type ReviewState } from "../../core/documents/review-state.js";
 import {
   MAX_FILE_PATH_CHARS,
@@ -114,10 +116,12 @@ import {
   MAX_SECTION_CHARS,
 } from "../../core/documents/limits.js";
 import { LINK_NOTE } from "../../core/documents/link-check.js";
+import { checkPartOf, setPartOf } from "../../core/documents/part-of.js";
 import {
   addToSet,
   type AddToSetResult,
   checkSetForNewDocument,
+  findSet,
   MAX_SET_JOIN,
   removeFromSet,
 } from "../../core/documents/set-membership.js";
@@ -163,6 +167,7 @@ const EXACT_STATUS: Record<string, number> = {
   document_review_forbidden: 403,
   document_reject_not_plan_document: 409,
   document_choice_not_alternative: 409,
+  document_archive_blocked: 409,
   document_set_owner_mismatch: 409,
   document_set_router_conflict: 409,
   document_set_plan: 409,
@@ -175,11 +180,18 @@ const EXACT_STATUS: Record<string, number> = {
   document_transfer_set_name_taken: 409,
   issue_not_tracked: 400,
   work_not_found: 404,
+  project_owner_only: 403,
+  project_issue_taken: 409,
+  project_issue_not_pending: 409,
+  project_action_invalid: 409,
+  project_not_open: 409,
+  project_parent_cycle: 409,
+  project_parent_not_found: 404,
 };
 
 /** The HTTP status for a documents error code; undefined when it is not one. */
 export function documentErrorStatus(code: string): number | undefined {
-  if (!/^(document|share|comment|board|export|issue|work|dry_run)_[a-z_]+$/.test(code)) return undefined;
+  if (!/^(document|share|comment|board|export|issue|work|project|dry_run)_[a-z_]+$/.test(code)) return undefined;
   // The same statuses as the web routes (src/web/context.ts STATUS) for these codes.
   const exact = EXACT_STATUS[code];
   if (exact !== undefined) return exact;
@@ -224,6 +236,13 @@ export async function mapped<T>(run: () => Promise<T>): Promise<T> {
         `document_version_conflict: the current version is v${error.currentVersion}; read it with get_document and review that version`,
       );
     }
+    // A blocked archive: the rule's fixed words only (archive-guard.ts), never a title or document text.
+    if (error instanceof DocumentArchiveBlockedError) {
+      throw new McpError(
+        409,
+        `document_archive_blocked: ${ARCHIVE_BLOCK_REASONS[error.rule]} The project's other documents can still be archived.`,
+      );
+    }
     const status = documentErrorStatus(error.message);
     if (status === undefined) throw error;
     throw new McpError(status, error.message);
@@ -236,7 +255,7 @@ export async function mapped<T>(run: () => Promise<T>): Promise<T> {
  * as on the web page.
  */
 export function reviewPayload(view: ReviewView, extraLines: string[] = []) {
-  const owner = view.can.submit || view.can.archive || view.can.unarchive;
+  const owner = ownerCan(view.can);
   const lines: string[] = [];
   for (const r of view.reviewers) {
     const verdict =
@@ -258,6 +277,8 @@ export function reviewPayload(view: ReviewView, extraLines: string[] = []) {
   return {
     reviewState: view.state,
     readOnly: view.readOnly,
+    // The owner only: why archive_document would be refused (current, chosen or choosing), a fixed rule name.
+    ...(view.can.archiveBlocked ? { archiveBlocked: view.can.archiveBlocked.rule } : {}),
     currentVersion: view.currentVersion,
     progress: view.progress,
     reviewers: view.reviewers.map((r) => ({
@@ -548,6 +569,7 @@ const createDocArgs = z.object({
   readOnly: z.boolean().optional(),
   set: z.string().trim().min(1).max(100).optional(),
   option: z.string().trim().min(1).max(100).optional(),
+  partOf: id.optional(),
   routerAgentId: id.optional(),
   ownerId: id.optional(),
 });
@@ -616,7 +638,7 @@ const rejectArgs = forceArgs;
 const chooseArgs = z.object({
   documentId: id,
   versionNumber: z.number().int().min(1),
-  reject: z.array(id).min(1).max(MAX_CHOOSE_REJECTS),
+  reject: z.array(id).max(MAX_CHOOSE_REJECTS).default([]),
   note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional(),
 });
 const archiveArgs = z.object({ documentId: id, archived: z.boolean() });
@@ -824,6 +846,11 @@ function registerContentTools(mcp: WardbyMcpServer): void {
           description:
             "Makes this document one of a group of alternatives a person chooses between: documents of the set whose labels share a family (wireframes-a, wireframes-b) are one group, and choosing one rejects the others of that group only. Only with set.",
         },
+        partOf: {
+          type: "string",
+          description:
+            "On an options stage: the id of the overview this document is an option of, a document in the same set (set) that is not itself an option and not archived. Reviewers approve the overview; the owner then chooses one option (choose_plan_option). Refused with document_part_of_invalid otherwise.",
+        },
         routerAgentId: { type: "string", description: SET_ROUTER_NOTE + " Only with set." },
         ownerId: {
           type: "string",
@@ -843,6 +870,12 @@ function registerContentTools(mcp: WardbyMcpServer): void {
         throw new McpError(400, "document_set_invalid");
       }
       if (input.routerAgentId) await checkedRouter(ctx, input.routerAgentId, owner);
+      // An option's overview is a document of the set it joins: checked before anything is created, and again after
+      // the join (setPartOf), against the set as it is then.
+      if (input.partOf !== undefined) {
+        const setId = input.set === undefined ? null : ((await findSet(ctx.db, input.set, ownerId))?.id ?? null);
+        await mapped(() => checkPartOf(ctx.db, { overviewId: input.partOf as string, setId }));
+      }
       const design = input.kind === "design";
       if (!design && input.markdown === undefined) throw new McpError(400, "document_format_mismatch");
       if (!design && input.files !== undefined) throw new McpError(400, "document_format_mismatch");
@@ -913,6 +946,16 @@ function registerContentTools(mcp: WardbyMcpServer): void {
           setRefused = err.message;
         }
       }
+      let partOfRefused: string | null = null;
+      if (input.partOf !== undefined && joined) {
+        const overviewId = input.partOf;
+        try {
+          await mapped(() => setPartOf(ctx.db, { documentId: created.id, overviewId }));
+        } catch (err) {
+          if (!(err instanceof McpError)) throw err;
+          partOfRefused = err.message;
+        }
+      }
       return textResult({
         documentId: created.id,
         versionId: created.versionId,
@@ -925,6 +968,8 @@ function registerContentTools(mcp: WardbyMcpServer): void {
             }
           : {}),
         ...(setRefused ? { set: null, setRefused } : {}),
+        ...(input.partOf !== undefined ? (joined && !partOfRefused ? { partOf: input.partOf } : { partOf: null }) : {}),
+        ...(partOfRefused ? { partOfRefused } : {}),
         warnings: created.warnings.map(warningText),
         ...pageLink(ctx, `/d/${created.id}`),
         ...linkNote(ctx),
@@ -1275,10 +1320,9 @@ function registerContentTools(mcp: WardbyMcpServer): void {
       const planSet = out.doc.planSetId ? await planSetPayload(ctx.db, out.doc.planSetId, viewerOf(ctx)) : null;
       const review = await mapped(() => getReviewView(ctx.db, out.doc.id, viewerOf(ctx)));
       // Owner only: reviewCandidates refuses everyone else, and the can flags say who the owner is.
-      const candidates =
-        review.can.submit || review.can.archive || review.can.unarchive
-          ? await mapped(() => reviewCandidates(ctx.db, out.doc.id, viewerOf(ctx)))
-          : null;
+      const candidates = ownerCan(review.can)
+        ? await mapped(() => reviewCandidates(ctx.db, out.doc.id, viewerOf(ctx)))
+        : null;
       const candidateLines = candidates
         ? [
             ...candidates.members.map((m) => `Candidate ${m.principalId} ${JSON.stringify(m.name)}`),
@@ -1775,16 +1819,17 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "choose_plan_option",
     permission: "documents:write",
     description:
-      'Chooses one option of a plan in a single step: approves documentId as your verdict (as review_document approve: you must be a named reviewer; versionNumber is the version you read; skipped when it is already approved) and rejects every document in reject (as reject_document: the same rights, documents of the same plan, never plan.md), all in one transaction, so if any part is refused nothing changes. The approval of documentId and each rejected document get the note "Chose <path>" plus your note when given; the note also reaches a review router. Use it when a plan offers alternatives (for example option-a/, option-b/, option-c/) and one is picked; leave out documents that are not alternatives (shared screens). Returns the chosen document\'s review and the rejected ids.',
+      'Chooses one option of a plan in a single step: approves documentId as your verdict (as review_document approve: you must be a named reviewer; versionNumber is the version you read; skipped when it is already approved) and rejects every document in reject (as reject_document: the same rights, documents of the same plan, never plan.md), all in one transaction, so if any part is refused nothing changes. The approval of documentId and each rejected document get the note "Chose <path>" plus your note when given; the note also reaches a review router. Use it when a plan offers alternatives (for example option-a/, option-b/, option-c/) and one is picked; leave out documents that are not alternatives (shared screens). Returns the chosen document\'s review and the rejected ids. ' +
+      "On a project's options stage (a router stage list entry of shape options), documentId is an option of the stage's overview (create_document partOf): once the overview is approved, the project's owner chooses it, the choice is stored on the stage, the other options read Not chosen, reject is ignored and nothing is rejected (rejected is empty). Refused with document_review_state_invalid unless the stage is Choosing, and document_choice_not_alternative for a document that is not an option of the overview.",
     inputSchema: {
       type: "object",
       properties: {
         documentId: { type: "string" },
         versionNumber: { type: "integer", minimum: 1 },
-        reject: { type: "array", items: { type: "string" }, minItems: 1, maxItems: MAX_CHOOSE_REJECTS },
+        reject: { type: "array", items: { type: "string" }, maxItems: MAX_CHOOSE_REJECTS },
         note: { type: "string" },
       },
-      required: ["documentId", "versionNumber", "reject"],
+      required: ["documentId", "versionNumber"],
     },
     handler: async (args: unknown, ctx) => {
       const input = chooseArgs.parse(args);
@@ -1846,7 +1891,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "archive_document",
     permission: "documents:write",
     description:
-      "Archives (archived: true) or unarchives (false) a document you own. An archived document takes no new version; comments stay open. Unarchive returns it to the state it had before.",
+      "Archives (archived: true) or unarchives (false) a document you own. An archived document takes no new version; comments stay open, and its reviewers no longer owe a verdict (their verdicts stay in the history). Unarchive is always allowed and returns it to the state it had before. In a project, archiving is refused with document_archive_blocked for the stage's current document, its chosen option, and any option while the stage is choosing; get_document's archiveBlocked names the rule (current, chosen, choosing) before you try. An archived document cannot be chosen: unarchive it first.",
     inputSchema: {
       type: "object",
       properties: { documentId: { type: "string" }, archived: { type: "boolean" } },

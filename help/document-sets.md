@@ -1,7 +1,7 @@
 ---
 id: document-sets
 title: Document sets over MCP - group documents with create_document set, add_to_set and remove_from_set
-summary: Group documents you make from an MCP client into one document set (one piece of work in the work index, one stage on its issue's progress strip, one router run per review action) with create_document set, add_to_set, and take one out with remove_from_set. Covers set names, routers, issue links and what is refused.
+summary: Group documents you make from an MCP client into one document set (one piece of work in the work index, one stage of its project once a router takes it, one router run per review action) with create_document set, add_to_set, and take one out with remove_from_set. Covers set names, routers, issue links and what is refused.
 audience: operator
 tags:
   [
@@ -24,7 +24,7 @@ appliesTo: ">=0.12.0"
 
 A **document set** is one piece of work made of several documents or designs, each reviewed on its own: for example a problem statement, a request, research and a design discussion for one ticket. A set gives the documents:
 
-- one row in the [work index](work-index.md) and one stage on its issue's progress strip;
+- one row in the [work index](work-index.md) and, once a router takes the work, one stage of its [project](projects.md);
 - one router run per review action for the whole set, instead of one router link per document;
 - one rail on every document page of the set, and agents and routers that read the set's documents together.
 
@@ -44,6 +44,8 @@ Native agents make sets with `doc_create` `set` (see [Documents from native agen
 - **An id** joins an existing set you can write (`list_documents` shows each document's set). Use the id to add to a set a native agent made: an agent's set names count only inside the run that made them, so a name never finds one.
 
 `option` (only with `set`, on `create_document`) makes the document one of a group of alternatives a person chooses between, as for a native agent's set.
+
+`partOf` (with `set`, on `create_document`) makes the document an option of an overview in the same set, for a router's options stage: reviewers approve the overview, and the project's owner then chooses one option, which is stored on the stage without rejecting the others (see [A router's stage list](router-stage-list.md#options-stages)). An overview in another set, one that is itself an option, or an archived one is refused with [document_part_of_invalid](errors/document-part-of-invalid.md).
 
 The documents and the set must have the **same owner**, and you need write access to every document and to the set. `add_to_set` is all or nothing: every document joins, or the call is refused and nothing changes.
 

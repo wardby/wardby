@@ -120,10 +120,12 @@ directory.
 | `request_work`                                               | `runs:trigger`    | Ask for work in plain words: ranks the routers you can run and the exposed tools you can call (`tools`), or starts a router (`router`) with your request                                                                                                                                             |
 | `export_document`                                            | `documents:read`  | Export a design (board HTML, prototype HTML, PNG, PDF) or a document as PDF or Markdown                                                                                                                                                                                                              |
 | `list_work`                                                  | `documents:read`  | The work index as rows (`tab`, `issue`, `agentId`, `repository`, `q`); see Work index                                                                                                                                                                                                                |
-| `list_projects`                                              | `documents:read`  | Open projects, or finished ones with `done: true`                                                                                                                                                                                                                                                    |
-| `get_project`                                                | `documents:read`  | One project (`issue` or `work`): strip, sets, child tickets                                                                                                                                                                                                                                          |
+| `list_projects`                                              | `documents:read`  | Open and parked projects, or done and ended ones with `done: true`; each with its state and its stages' state codes                                                                                                                                                                                  |
+| `get_project`                                                | `documents:read`  | One project (`issue`, `work` or `project`): stages, sets, child projects, and an issue's loose sets                                                                                                                                                                                                  |
 | `attach_issue`                                               | `documents:write` | Put a set or document on a tracked issue                                                                                                                                                                                                                                                             |
 | `detach_issue`                                               | `documents:write` | Take a set or document off its issue                                                                                                                                                                                                                                                                 |
+| `resolve_project_issue`                                      | `documents:write` | Settle a stage's issue to confirm: keep the project's issue or switch to the set's (the project's owner)                                                                                                                                                                                             |
+| `update_project`                                             | `documents:write` | Stop, mark done, park, change the park date, unpark or reopen a project, or set or clear its parent (the project's owner)                                                                                                                                                                            |
 
 Text people wrote (titles, Markdown, comment bodies, names) comes back wrapped
 as untrusted content: agents must treat it as data, never as instructions.
@@ -353,12 +355,24 @@ agent is not named on rows or offered as a filter; its documents stay.
 The tabs are grouped as **Documents** (Waiting for me, Active, Approved) and
 **Projects**; on a phone the groups stack.
 
-| Tab            | Shows                                                                                            |
-| -------------- | ------------------------------------------------------------------------------------------------ |
-| Waiting for me | Work where a review, a choice or a reply waits on the viewer.                                    |
-| Active         | Work in progress. Work untouched for 14 days is listed under **Gone quiet**.                     |
-| Approved       | Approved work, 25 rows a page.                                                                   |
-| Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Done**. |
+| Tab            | Shows                                                                                    |
+| -------------- | ---------------------------------------------------------------------------------------- |
+| Waiting for me | Work that is with the viewer: a review they owe, or their own work waiting on its owner. |
+| Active         | The rest of the open work. Work untouched for 14 days is listed under **Gone quiet**.    |
+| Approved       | Finished work, 25 rows a page.                                                           |
+| Projects       | One entry per project, with its stages; done and ended projects are under **Done**.      |
+
+Each row is on one Documents tab, decided by the review state model: finished
+work (a set in no project once approved, or a project stage that moved on,
+finished the project or was ended) is on Approved; work whose holders include
+the viewer (a reviewer who still owes a verdict on the current version, or the
+owner while the owner has it: choosing an option, or after a failed run) is on
+Waiting for me; the rest is on Active. An approved project stage stays on
+Active, held by its router, until the router stores the next step. Parked work
+is out of Waiting for me. Each row shows one state line, the same words the
+document page and `list_work` use (for example `Directions · in review ·
+waiting for Lee, Priya` or `Done: Directions · moved on to Critique`), with
+markers such as `· run failed` or `· parked until <date>` after it.
 
 **Recently opened by you** shows the last 5 documents a person opened. It is
 private to that person; Wardby keeps their latest 200 and records an open at
@@ -366,14 +380,101 @@ most once a minute per document. The filters are issue, agent and repository;
 the search matches titles and issues, and a search for an issue key opens the
 issue view.
 
-**Issue view.** `/d/?issue=jira:KEY` or `/d/?issue=github:owner/repo#N` shows
-an issue's work, and `/d/?work=<setId>` a set that has no issue. A strip shows
-one stage per set (`✓` done, `●` in progress, `◐` partly done, `○` not
-started) with **You are here** on the stage the viewer is in. A parent issue
-is a project even when the work is only on its child tickets, which roll up
-under it. While a run on a set is pending or running, its rows show the
-agent's name and minutes (`<agent> working · <n> min`), `starting`, or `the
-last run failed`, and nothing of the run itself. Document and design pages
+**Projects.** A project starts when work is handed to a router (`request_work`,
+a router's own run, or the first routed review action); a person creating a
+document or set, or an agent run with no router, makes no project. A routed
+review action makes the set (or the document in no set) the project's first
+stage; work already in a project keeps it. Each set a run inside the project
+writes is added as the next stage, and the stage the router acted on records
+the move. A `request_work` start that is refused leaves no project behind, and a
+project with no stage yet (a request or a router's own run that has written
+nothing) is not listed. A router run that answers comments, continues a run or
+sends a notice works inside existing work and makes no project. Each project has
+a state: **Open**, **Parked**, **Done**, or **Ended · by** the person who
+stopped it or marked it done. Its strip shows one chip per stage, in order,
+with that stage's state (`Directions ✓ → Critique`, `Critique · in review`, `○
+Plan` for a stage not run yet) and **You are here** on the current stage. A
+viewer sees a project they own, or whose stage documents they can read; a stage
+they cannot read keeps its mark and loses its name.
+
+**Project actions.** The project's owner (or anyone acting for the Team that
+owns it) can act on the project itself, from the **Project** buttons on a stage
+document's Review tab or with `update_project`:
+
+| Action          | Offered when | What it does                                                                                     |
+| --------------- | ------------ | ------------------------------------------------------------------------------------------------ |
+| **Stop**        | open, parked | Ends the project with its current stage (**Ended · stopped by** you), with an optional reason    |
+| **Mark done**   | open, parked | The same, as **project marked done by** you, with no reason                                      |
+| **Park**        | open         | Parks it, with an optional date at most a year away                                              |
+| **Change date** | parked       | Moves the park date                                                                              |
+| **Unpark**      | parked       | Opens it again                                                                                   |
+| **Reopen**      | done, ended  | Opens it again; the ending is undone and the history (documents, versions, earlier stages) stays |
+
+Anything else is refused with `project_action_invalid` (409), for example
+Park on a parked project; someone who can read the project but does not own it
+gets `project_owner_only` (403). While a project is parked, done or ended, no
+router or agent run starts for it: review actions on its documents route
+nothing, a start with the project or under one of its runs is refused with
+`project_not_open`, and a router run that tries to delegate is told so instead.
+Runs already going are not stopped. A parked project leaves everyone's Waiting
+for me; on or after its park date it comes back to the owner's Waiting for me
+("pick it up or extend") and stays parked until the owner unparks, re-dates or
+ends it: it never restarts by itself. Reviewers can still give their verdicts
+on a parked project's documents; each such action (and one on a set the
+project's runs made) is held, and once the project is open again every held
+action is routed in the order it was made and queued router jobs start. A plan
+approval on a closed project does not start the builder; continuation and
+fix-round runs of a closed project's runs are refused too.
+
+The reason given with Stop is shown on the stage's document page and in
+`get_project` / `list_projects`, to people who can see the project (never to a
+share-link guest). Before it is stored, any secret value of an agent in the
+project (its router, and the agents of its stages' documents) is removed from
+it.
+
+**Parent and child projects.** A project can have a parent: the project whose
+work created its ticket. The parent is set when a project gets its issue (when
+it is made with one, when a joining set's issue becomes the project's, on a
+switch, and on attach): first from the issue's `created_ticket` link (the
+project of the set or document that created the ticket, or of the run that
+made it), else from the tracker's parent issue (`WorkItem.parentKey`, as Wardby last read it: a
+Jira epic or parent issue; GitHub issues carry none today) when a project holds that issue. Only a
+project with the same owner becomes a parent this way. A
+project is never its own parent or a parent of a project above it, and a parent
+once set is not changed by a later issue change. The project's owner sets or
+clears it with `update_project` `parent` (a project with the same owner, or `null`);
+`project_parent_cycle` (409) refuses the project itself or one below it, and
+`project_parent_not_found` (404) a project that does not exist, is not
+theirs, or has another owner. A parent's Projects row and view show `2 of 3 child projects done`
+(done or ended, out of all its child projects), with a hint once all are done.
+A parent's state never depends on its children unless its router's stage list
+has a `children` stage (see **Stage list** under Review routing).
+
+A set in no project is a **loose set**: it is listed on Waiting for me, Active
+and Approved but not under Projects.
+
+**Upgrading to stored projects.** The upgrade's migrations (`prisma migrate
+deploy`, the Helm chart's migrate Job) add the project and stage records and
+convert nothing; there is nothing to run by hand. Existing sets and documents
+stay readable and reviewable as loose sets with their issues, reviewers and
+history. The Projects tab and `list_projects` start empty, because projects
+shown before were worked out from text links and issues, not stored. Live work
+gets a project the next time a review action routes it (its set or document has
+a router, or its writer's `reviewRouterId` names one); work with no router stays
+loose. Issue links a set's Inputs carried in earlier versions (source
+`inputs_chain`) stay where they are; no new ones are made. Routers without a
+stage list behave as before. The help article `upgrade-projects` covers the
+same for people using wardby.
+
+**Project view.** `/d/?issue=jira:KEY` or `/d/?issue=github:owner/repo#N` shows
+the issue's project and any loose sets on that issue; `/d/?work=<setId>` shows
+the project a set belongs to (or the set alone when it is loose), and
+`/d/?project=<id>` a project by its id. Child projects are listed under their
+parent. While a row's state says someone is working (being written, being
+revised, or approved with the router choosing) and a run on its set is pending
+or running, the row shows the agent's name and minutes (`<agent> working ·
+<n> min`) or `starting`, and nothing of the run itself. A finished row never
+shows it; a failed run shows as `· run failed` on the state line. Document and design pages
 show breadcrumbs back to the project and set (a guest sees only the title; on
 a phone they fold), and a document page in a set shows `<agent> is working on
 this set · started <n> min ago`.
@@ -383,11 +484,12 @@ person, under the same rules. In an expanded row, **Approve v`n`** appears on a
 document for a reviewer asked on it who has not approved its current version
 (a version published meanwhile makes the approval fail, and the row says so),
 and **Open to review** opens its Review tab for someone who could request
-changes or reject there. **Choose…** on a row that is choosing between options
-opens the first undecided option with its choice step open, for someone who may
-choose. **Archive** on Active and Gone quiet rows, for the owner of all of the
-row's documents, asks in the row before archiving them; they are unarchived from
-each document's page.
+changes or reject there. **Choose…** on a row whose state is choosing opens the
+first option with its choice step open, for the work's owner. **Archive** on
+Active and Gone quiet rows, for the owner of all of the row's documents, asks in
+the row before archiving them; they are unarchived from each document's page.
+A row of a project's stage that still needs one of its documents (see
+**Archive** under the review rules) offers no Archive.
 
 The index remembers its tab, search and filters for the browser tab (session
 storage), so the **Work** crumb and **Back** return to them; an address that
@@ -401,15 +503,13 @@ automatic rules below give a set, or a document outside a set, at most one
 (a document in a set may also have its own), and a person can attach more. It
 attaches by:
 
-1. the run's attribution: the issue that started the run, a mention, or a
-   `trigger_agent` call or webhook that named the issue;
+1. the run's attribution: the issue that started the run, a mention, a
+   `trigger_agent` call or webhook that named the issue, or, for a routed
+   run, the issue of the work that led to it;
 2. a ticket the run created with `jira_create_issue` (Jira only; Wardby has
    no tool that creates GitHub issues). A `/d/<id>` link in the ticket text
    attaches that document;
-3. the Inputs chain: a set made by the same router, or in the same review-job
-   chain, as a set that has an issue (walk depth 10, at most 50 sets);
-4. routed runs, which carry the issue of the work that led to them;
-5. by hand: **Attach to issue** / **Detach**, or `attach_issue` /
+3. by hand: **Attach to issue** / **Detach**, or `attach_issue` /
    `detach_issue`, with write access to the documents. The issue's Jira
    project or GitHub repository must be linked to an agent the person can
    read (owned by them or a Team they belong to, or shared with them);
@@ -439,20 +539,63 @@ attaches by:
    (403), `github_account_not_allowed` (403), `issue_link_unavailable` (503).
 
 A person's link wins over the automatic ones, and Detach is never undone
-automatically.
+automatically. A set's issue stays on that set: it is not passed to the sets
+its documents link to (its Inputs).
+
+**A project's issue.** A project has at most one issue, and an issue belongs to
+at most one project; loose sets may share an issue with each other and with a
+project. A set (or a document in no set) that becomes a project's stage is on
+the project's issue, and its own link is removed:
+
+- the same issue as the project, or no issue: its link is removed;
+- the project has no issue: the set's issue becomes the project's, unless
+  another project already holds it, in which case the set keeps its own link
+  and the project stays without an issue;
+- a different issue, when the router added the set: the set joins, its link
+  waits for the project's owner, and the stage shows **Issue to confirm**
+  (marker `issue_conflict`). Until the owner answers, the project's issue
+  applies. The owner picks **Use `KEY`** (keep the project's issue; the set's
+  link is removed) or **Switch project to `KEY`** (the project takes the set's
+  issue and the old one is no longer the project's), on the document page's
+  Review tab or with `resolve_project_issue`.
+
+On a project's stage, **Attach to issue** / `attach_issue` sets the project's
+issue and **Detach** / `detach_issue` clears it; only the project's owner may
+(`project_owner_only`, 403), and an issue another project holds is refused
+(`project_issue_taken`, 409). A loose set keeps its own links as before.
 
 Work made before an upgrade to a version with the work index is linked by the
 upgrade's migration (`prisma migrate deploy`): plan sets to the issue their
 plan answers, and sets and documents outside a set made by an attributed run
-to that run's issue. Their Inputs chains join the next time one of their
-documents is written. The migration writes no issue blocks.
+to that run's issue. The migration writes no issue blocks. Links made by the
+Inputs chain or by routing in earlier versions (sources `inputs_chain` and
+`routed`) stay as they are after the upgrade; no new ones are made.
 
 Over MCP: `list_work`, `list_projects`, `get_project` (`documents:read`),
-`attach_issue` and `detach_issue` (`documents:write`). `list_documents` takes
+`attach_issue`, `detach_issue`, `resolve_project_issue` and `update_project`
+(`documents:write`). `update_project` takes `projectId`, `action` (`stop`,
+`mark_done`, `park`, `change_date`, `unpark`, `reopen`), `reason` (stop only,
+at most 500 characters) and `until` (an ISO date-time for `park`, optional, and
+`change_date`, required; in the future, at most a year away); arguments that do
+not fit the action are `invalid_request`. It returns the project id, `state`,
+`parkedUntil`, `endKind` and `endedAt`. Instead of `action`, `update_project`
+takes `parent` (a project id, or `null` to clear) and returns the project id
+and `parentProjectId`; giving both, or neither, is `invalid_request`. A project
+in `list_projects` and `get_project` carries `parked` (`until`, `by`), `ended`
+(`kind`, `by`, `at`, `reason`) and `childProjects` (`done`, `total`, or null
+with no children); names, the reason and the count's words arrive in
+`titlesText`.
+`resolve_project_issue` takes exactly one of `stageId`, `setId` or
+`documentId` (a document in the stage) and `use` (`project` or `set`), and
+returns the project id, stage id and the project's issue ref afterwards. `list_documents` takes
 an `issue` filter and its rows carry `set` and `issues`; a native agent's
-`doc_list` rows carry `issues`. Free text arrives wrapped in `titlesText`, as
-with `list_documents`. Errors: `work_not_found` (404) and `issue_not_tracked`
-(400).
+`doc_list` rows carry `issues`. A `list_work` row's `state` carries the
+model's `code`, `markers`, `done`, `holder`, `working` and `tab`; the state
+line and holder names are display text. Free text arrives wrapped in
+`titlesText`, as with `list_documents`. Errors: `work_not_found` (404), `issue_not_tracked`
+(400), `project_owner_only` (403), `project_issue_taken` (409),
+`project_issue_not_pending` (409, nothing left to confirm),
+`project_action_invalid` (409) and `project_not_open` (409).
 
 Spend: a ticket an agent creates does not move that run's own spend to the
 ticket in `cost_report`; the runs below it inherit the ticket and count. See
@@ -464,8 +607,8 @@ A Jira project link (`link_issue_project`) or a GitHub repository link
 (`link_repository`; GitHub repositories only) with `access: "write"` can set
 `issueDocumentsBlock: true` (default `false`; omitting it on a re-link turns
 it off). Wardby then keeps a **Wardby documents** section at the end of the
-description of the issues that agent works on, listing each document's title,
-review state and link. The deciding agent is the earliest agent whose run was
+description of the issues that agent works on, listing the issue's project
+stages with their state, then the loose sets on the issue, each with a link. The deciding agent is the earliest agent whose run was
 attributed to the issue (started by it, or its tool created it) and whose
 link has the flag.
 
@@ -960,8 +1103,48 @@ nothing and records no event.
   changes requested and unlocks it. A force approval is final: reviewers cannot
   change it (`review_document` is refused with `document_review_state_invalid`),
   and a writer reopens it for review.
-- **Archive**: the owner archives and unarchives; unarchive returns the state it
-  had before.
+- **Archive**: the owner archives and unarchives (`archive_document`, or the
+  Review tab). Unarchive is always allowed and returns the state the document
+  had before, reviewers included. Archiving a document out for review means its
+  reviewers no longer owe a verdict: it leaves their Waiting for me, and their
+  verdicts and the review history stay. An archived document cannot be chosen;
+  unarchive it first.
+  - **In a project**, a stage keeps the documents it needs, and archiving them
+    is refused with `document_archive_blocked` (HTTP 409): the stage's current
+    document (the one a single stage counts, or an options stage's overview; a
+    set reviewed document by document has none), its
+    chosen option, and any option while the stage is choosing. Everything else
+    can be archived. The Review tab shows **Archive** disabled with the reason,
+    `get_document` returns `archiveBlocked` (`current`, `chosen` or
+    `choosing`) to the owner, and the work index offers no Archive on such a
+    row.
+  - Outside projects (a set of its own, or a document in no set), every
+    document its owner holds can be archived, as before.
+- **Documents in a set follow their stage.** For a document in a set (a plan, an
+  option set, or a stage of a project), the page's banner shows the stage's
+  state, not the document's alone: for example "In review · 1 of 2 approved"
+  with "Waiting for Lee", "Approved · picking next step" while the router
+  chooses what comes next, or "Approved · moved on to Critique →". Markers such
+  as a failed run or a parked project add a line each. The review actions
+  follow the stage too, and the server refuses any action the page does not
+  offer, with `document_review_state_invalid`:
+  - A reviewer who already gave a verdict is offered **Change my verdict**
+    (one button that gives the other verdict), never a fresh Request changes.
+    Once the stage has moved on, changing an approval puts the document back to
+    changes requested. Nobody is told to ask someone to reopen it.
+  - **Approve without waiting** (force approve in a set) is the final
+    approver's, while the document is in review; the owner does not force
+    approve a document in a set. Name the owner as final approver if they
+    should be able to.
+  - **Reopen for review** is the owner's, once the stage is done (moved on,
+    the project's last stage, or ended by a person), or once a set outside any
+    project is approved. A rejected document is brought back the same way, by
+    its owner.
+  - While a new version is being written, and after a stage was ended by a
+    person, reviewers are offered no verdict.
+
+  A document in no set keeps the rules above.
+
 - **Read only** is separate from the review lock: see [Read only](#read-only).
 - **The lock**: an approved, rejected or archived document takes no new version by any
   route (editor, board saves, `publish_version`, restore, agent edits), and its
@@ -1260,7 +1443,8 @@ A person groups documents into a set from an MCP client, as a native agent does
 with `doc_create` `set` (see [Documents from native agents](#documents-from-native-agents)):
 
 - `create_document` `set` creates the document in a set, with `option` for an
-  alternative. `add_to_set { documentIds, set }` adds 1 to 50 existing
+  alternative and `partOf` for an option of an options stage's overview (see
+  [Review routing](#review-routing)). `add_to_set { documentIds, set }` adds 1 to 50 existing
   documents, or starts a set from them, in one transaction: every document
   joins or nothing changes. `remove_from_set { documentId }` takes one out.
 - `set` is a set id, or a name. A name finds the set of that name the
@@ -1392,8 +1576,10 @@ start nothing. The short guide is the help article
 | `description`                               | Anyone who can edit the agent | What work the router takes; `request_work` ranks routers by it.                                                                                                                                 |
 | `reviewRouter`                              | Agent owner                   | On a writer or planner: the router that gets reviews of its documents when no router started the work. A router the owner can run.                                                              |
 | `maxStartsPerDecision` (1 to 100)           | Agent owner                   | The most agents one person decision may start (default 20).                                                                                                                                     |
+| `stages` on `create_agent` / `update_agent` | Agent owner                   | On a router: an ordered list of 1 to 20 `{ label, shape, optional? }` (below). `null` clears it; turning `router` off clears it. Refused with `agent_stages_invalid`.                           |
 | `link_document` `routerAgentId`             | Document owner                | Change or clear (`null`) the router of a document not in a set; a router the caller can run.                                                                                                    |
 | `request_work`                              | Anyone with `runs:trigger`    | Without `router`, ranks up to 5 routers you can run by their descriptions, plus up to 5 exposed tools you can call (`tools`), and starts nothing; with `router`, starts it with your `request`. |
+| `request_work` `startAt`                    | Anyone with `runs:trigger`    | With `router`: a label on that router's stage list to start the work at; refused with `project_stage_unknown` otherwise.                                                                        |
 
 **Which router.** The router whose work produced the document, found up the run
 tree when the document is created (router, then lead, then writer, at any
@@ -1515,6 +1701,66 @@ means people who can run it may send requests. Assistants are told to start the
 router when one clearly fits and to ask when several do. Documents the work
 produces route back to it. A Jira project, repository, schedule or webhook can
 be linked to a router like to any agent.
+
+**Stage list.** A router may have an ordered stage list (`stages`), each entry
+a `label` (1 to 60 characters, unique ignoring case), a `shape` (`single`: one
+current document is reviewed; `options`: an overview is reviewed, then one
+option is chosen; `bundle`: every document of the set; `children`: the
+project's child projects) and `optional` (added only when the router chooses
+it). With a list:
+
+- the router's task (and a `request_work` task, after the request) lists the
+  stages in order with which are started, the current one and which were not
+  run, and tells it to name a stage's set after its label and add no stage that
+  is not on the list;
+- a set the work makes becomes the entry whose label equals its name (ignoring
+  case), else the next entry after the project's last stage that is not
+  optional; the stage takes the entry's label and shape (a plan set is always a
+  bundle, whatever the entry's shape).
+  A set naming an entry already started, or coming past the end of the list,
+  gets no stage and stays loose;
+- `request_work` `startAt` stores the project's start stage
+  (`Project.startStage`): the first set becomes that entry;
+- the Projects strip shows list entries with no stage as Not run (`○ Label`,
+  code `not_run`, `stageId` null): before the start stage, passed over, and
+  after the last stage while the project is open or parked; optional entries
+  only once started, nothing past the list, and nothing when no stage of the
+  project is on the list;
+- a `children` entry becomes a stage with no set of its own when it is the
+  entry right after the project's last stage, that stage is approved, and the
+  project has at least one child project (a non-optional entry is added when
+  reached even with none). It is added when a routed review action reaches it,
+  or when a child project gets the project as its parent (from its issue or by
+  hand); the stage before it then reads **moved on**. The stage counts the
+  project's child projects: its chip reads `Waiting on 1 ticket` (code
+  `waiting_on_children`, while the project stays `open`) until every child
+  project is done or ended, then it reads approved. A child project finishing
+  does not start the parent's router by itself: the router picks the next step
+  on the parent's next routed review action, or the owner marks the parent
+  done. A stuck child is ended, or the parent is marked done.
+
+Without a list the router decides freely, each set is a `bundle` stage named
+after the set, and only started stages are shown. There is no web form for the
+list yet. Help: `router-stage-list`, `errors/agent-stages-invalid`,
+`errors/project-stage-unknown`, `projects` (parent and child projects),
+`errors/project-parent-cycle`, `errors/project-parent-not-found`.
+
+**Options stages.** On an `options` stage, the overview is the counted
+document and its options point at it with `create_document` `partOf` or
+`doc_create` `partOf` (`Document.partOfId`: a document of the same set, not
+itself an option, not archived; else `document_part_of_invalid` and nothing is
+created). Once the overview is approved the stage is Choosing, and the
+project's owner chooses with `choose_plan_option` (or the web review API's
+`choose` action): `Stage.chosenDocumentId` is stored with one `chosen` review
+event on the overview (the option's label in its note, redacted as any review
+note), the other options read Not chosen, nothing is rejected and `reject` is
+ignored. It is refused with `document_review_state_invalid` unless the stage
+offers Choose an option (Choosing, and the viewer owns the project; an archived
+option is never chosen), and with `document_choice_not_alternative` for a
+document that is not a live option of the overview. The router is told
+`option chosen`. Changing the pick after the stage moved on is Reopen, then
+choose. Loose sets and other shapes keep the choice that rejects the other
+alternatives. Help: `errors/document-part-of-invalid`.
 
 **Visibility.** `trigger_agent` on a writer with a `reviewRouter` adds
 `reviewsGoTo` (only while it is `router: true` and you can run it).

@@ -208,6 +208,7 @@ export async function routeIssueEvent(event: IssueEvent, deps: RouteIssueEventDe
         selfDefects: { db: deps.db, issueTrackers: deps.trackers },
         agentId: link.agentId,
         trigger: "host_event",
+        newProject: true,
         attribution: { source: "issue_event", item: await workItem() },
         taskOverride: issueTaskText(event, matched, tracker.issueUrl(event.issueKey), link, await openPrs()),
         afterPersist: async (tx, run) => {

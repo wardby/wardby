@@ -10,6 +10,7 @@ import { logger } from "../logger.js";
 import { combinedRouterTask } from "./task.js";
 import { routedIssue } from "./jobs.js";
 import type { StartRouter } from "./hook.js";
+import { owningProjectOfWork } from "../projects/create.js";
 
 const log = logger.child({ module: "review-routing" });
 
@@ -20,7 +21,17 @@ export const MAX_COMBINED_ACTIONS = 20;
 
 type QueueDb = Pick<
   PrismaClient,
-  "$transaction" | "reviewJob" | "$queryRaw" | "$executeRaw" | "document" | "workIssueLink"
+  | "$transaction"
+  | "reviewJob"
+  | "$queryRaw"
+  | "$executeRaw"
+  | "document"
+  | "workIssueLink"
+  | "stage"
+  | "documentSet"
+  | "documentVersion"
+  | "run"
+  | "project"
 >;
 
 /** Whether the work (by its set or document id) has a router run starting or running, or actions already waiting. */
@@ -142,6 +153,13 @@ async function drainWork(db: QueueDb, key: string, startRouter: StartRouter): Pr
     });
     if (jobs.length === 0) return null;
     const [lead] = jobs;
+    // A parked, done or ended project starts nothing (spec section 5): its queued jobs keep waiting, and are drained
+    // when it is open again (projects/actions.ts).
+    const projectId = await owningProjectOfWork(tx, lead);
+    if (projectId) {
+      const project = await tx.project.findUnique({ where: { id: projectId }, select: { state: true } });
+      if (project && project.state !== "open") return null;
+    }
     // Checked as a new action would be, the lead aside: another router run, or a reservation, waits for its end.
     const others = await tx.$queryRaw<{ one: number }[]>`
       SELECT 1 AS one FROM "ReviewJob" j LEFT JOIN "Run" r ON r."id" = j."routerRunId"
@@ -159,10 +177,10 @@ async function drainWork(db: QueueDb, key: string, startRouter: StartRouter): Pr
         data: { outcome: "combined", combinedIntoId: lead.id },
       });
     }
-    return { lead, same };
+    return { lead, same, projectId };
   });
   if (!taken) return false;
-  const { lead, same } = taken;
+  const { lead, same, projectId } = taken;
   const task = combinedRouterTask(same.map((j) => j.queuedTask ?? "").filter((t) => t !== ""));
   const documentIds = [...new Set(same.flatMap((j) => j.queuedDocumentIds))];
   try {
@@ -173,7 +191,18 @@ async function drainWork(db: QueueDb, key: string, startRouter: StartRouter): Pr
       jobId: lead.id,
       documentIds,
       workItemId: await routedIssue(db, lead),
+      // The hand-off that queued it made the work's project.
+      projectId,
     });
+    // The project closed between the check and the start: the jobs go back to waiting, not lost.
+    if ("refused" in result && result.refused === "project_not_open") {
+      await db.reviewJob.updateMany({
+        where: { OR: [{ id: lead.id }, { combinedIntoId: lead.id }] },
+        data: { outcome: "queued", combinedIntoId: null, routerRunId: null },
+      });
+      log.info({ jobId: lead.id, code: result.refused }, "queued router waits: the project is not open");
+      return false;
+    }
     await db.reviewJob.update({
       where: { id: lead.id },
       data: "runId" in result ? { routerRunId: result.runId, outcome: "started" } : { outcome: result.refused },

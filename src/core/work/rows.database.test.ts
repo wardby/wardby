@@ -116,7 +116,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     expect(owner.rows.find((r) => r.id === lone)).toMatchObject({ kind: "document", title: "Hidden lone" });
   });
 
-  it("Waiting holds a pending review and an open choice, not a reviewer who already gave a current verdict", async () => {
+  it("Waiting holds the reviews the viewer still owes, not a reviewer who already gave a current verdict", async () => {
     const pending = await doc("Waiting review");
     await setReview(pending, "in_review");
     await grant(pending, viewerId, "comment");
@@ -133,6 +133,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     await grant(stale, viewerId, "comment");
     await reviewer(stale, viewerId, { verdict: "changes_requested", versionNumber: 0 });
 
+    // A loose set's options are counted like any document (there is no choosing step outside a project stage): both
+    // approved by the viewer, nobody owes a verdict, so it waits on nobody.
     const choiceSet = await newSet("Wireframes");
     const optA = await doc("Wire A", { setId: choiceSet, option: "wireframes-a" });
     const optB = await doc("Wire B", { setId: choiceSet, option: "wireframes-b" });
@@ -141,9 +143,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       await grant(id, viewerId, "comment");
       await reviewer(id, viewerId, { verdict: "approved", versionNumber: 1 });
     }
-    // The viewer asked first on the choice: it is the oldest request.
+    // The viewer was asked on the stale one first: it is the oldest request.
     await db.documentReviewer.updateMany({
-      where: { documentId: { in: [optA, optB] } },
+      where: { documentId: stale },
       data: { createdAt: new Date(Date.now() - 60 * 60 * 1000) },
     });
 
@@ -151,20 +153,25 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     const ids = waiting.rows.map((r) => r.id);
     expect(ids).toContain(pending);
     expect(ids).toContain(stale);
-    expect(ids).toContain(choiceSet);
+    expect(ids).not.toContain(choiceSet);
     expect(ids).not.toContain(done);
-    expect(waiting.rows.find((r) => r.id === pending)).toMatchObject({ ask: "review" });
-    expect(waiting.rows.find((r) => r.id === choiceSet)).toMatchObject({ ask: "choose" });
-    expect(waiting.rows.find((r) => r.id === choiceSet)?.state.summary).toBe("Choosing A · B");
-    expect(ids.indexOf(choiceSet)).toBeLessThan(ids.indexOf(pending));
+    expect(waiting.rows.find((r) => r.id === pending)?.state).toMatchObject({
+      code: "in_review",
+      tab: "waiting",
+      done: false,
+      working: false,
+    });
+    expect(waiting.rows.find((r) => r.id === stale)?.state).toMatchObject({ code: "changes_asked", tab: "waiting" });
+    expect(ids.indexOf(stale)).toBeLessThan(ids.indexOf(pending));
     expect(waiting.counts.waiting).toBe(waiting.rows.length);
 
-    // Read access only: no choosing (can.choose needs comment), and the owner who is no reviewer is not asked.
+    // The owner who is no reviewer is not asked.
     const owner = await list(ownerId, { tab: "waiting" });
+    expect(owner.rows.map((r) => r.id)).not.toContain(pending);
     expect(owner.rows.map((r) => r.id)).not.toContain(choiceSet);
   });
 
-  it("a chosen set with an alternative reopened in review is waiting on its reviewer again, not approved", async () => {
+  it("a set with one document approved and another in review waits on its reviewer, not approved", async () => {
     const setId = await newSet("Reopened choice");
     const optA = await doc("Reopen A", { setId, option: "reopen-a" });
     const optC = await doc("Reopen C", { setId, option: "reopen-c" });
@@ -177,8 +184,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     const waiting = await list(viewerId, { tab: "waiting" });
     const row = waiting.rows.find((r) => r.id === setId);
     expect(row).toBeDefined();
-    expect(row?.state).toMatchObject({ summary: "Choosing A · C", tone: "choose", done: false });
-    expect(row?.ask).toBe("choose");
+    expect(row?.state).toMatchObject({ code: "in_review", done: false, tab: "waiting" });
+    expect(row?.state.line).toMatch(/^Reopened choice · in review · waiting for /);
+    // A loose option set keeps main's Choose… until it is an options stage in a project.
     expect(row?.documents.find((d) => d.id === optA)).toMatchObject({ canChoose: true });
 
     const approved = await list(viewerId, { tab: "approved" });
@@ -228,7 +236,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     });
     await verdict(approvedByMe, "approve");
     await verdict(changesByMe, "request_changes");
-    await forceApprove(db, cipher, { documentId: forced, viewer: as(ownerId), note: "ship it" });
+    await forceApprove(db, cipher, { documentId: forced, viewer: as(approverId), note: "ship it" });
 
     // What the document page offers each viewer (review-ui.ts): Approve, Request changes or Reject, Choose, Archive.
     const pageFlags = async (documentId: string, principalId: string) => {
@@ -241,12 +249,14 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
         archive: r.can.archive,
       };
     };
+    // Every row the viewer has, whichever tab it is on (each row is on one tab: the state model's).
     const rowsOf = async (principalId: string) => {
-      const [active, approved] = await Promise.all([
+      const [waiting, active, approved] = await Promise.all([
+        list(principalId, { tab: "waiting" }),
         list(principalId, { tab: "active" }),
         list(principalId, { tab: "approved" }),
       ]);
-      return [...active.rows, ...(active.quiet ?? []), ...approved.rows];
+      return [...waiting.rows, ...active.rows, ...(active.quiet ?? []), ...approved.rows];
     };
     for (const who of [viewerId, ownerId, outsiderId, approverId, readerId]) {
       const rows = await rowsOf(who);
@@ -263,7 +273,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
             id: d.id,
             canApprove: page.canApprove,
             canOpenReview: page.canOpenReview,
-            // Choose is offered only inside an open choice (the Waiting for me rule).
+            // A loose option set offers Choose… as the page does (main's rule, until it is an options stage).
             canChoose: rowId === choice ? page.canChoose : false,
           });
         }
@@ -427,7 +437,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       const loneRow = after.rows.find((r) => r.id === lone);
       expect(setRow).toMatchObject({ kind: "set", agentId: null, agentName: null });
       expect(loneRow).toMatchObject({ kind: "document", agentId: null, agentName: null });
-      expect(setRow?.waitingOn).not.toContain(ghost);
+      expect(JSON.stringify(setRow?.state)).not.toContain(ghost);
       expect(after.filters.agents.some((a) => a.id === ghost)).toBe(false);
       expect(JSON.stringify(after)).not.toContain(ghost);
       expect((await list(ownerId, { tab: "active", agentId: ghost })).rows).toEqual([]);
@@ -516,6 +526,173 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       await db.document.deleteMany({ where: { agentId: hidden } });
       await db.agent.deleteMany({ where: { id: hidden } });
     }
+  });
+
+  describe("the state model's facts on the row", () => {
+    const router = `wr-router-${s}`;
+    const named: Record<string, string> = {};
+    const person = async (name: string) => {
+      const id = (
+        await db.principal.create({
+          data: {
+            subject: `wr-${name.toLowerCase()}-${s}`,
+            profile: { create: { displayName: name, source: "self-hosted" } },
+          },
+        })
+      ).id;
+      principals.push(id);
+      named[name] = id;
+      return id;
+    };
+    const run = async (agentId: string, status: "running" | "succeeded") =>
+      (
+        await db.run.create({
+          data: { agentId, status, trigger: "manual", finishedAt: status === "running" ? null : new Date() },
+        })
+      ).id;
+    const as = (principalId: string) => ({ kind: "principal" as const, principalId });
+    const rowIn = async (principalId: string, id: string) => {
+      for (const tab of ["waiting", "active", "approved"] as const) {
+        const res = await list(principalId, { tab });
+        const row = [...res.rows, ...(res.quiet ?? [])].find((r) => r.id === id);
+        if (row) return { tab, row };
+      }
+      return null;
+    };
+
+    beforeAll(async () => {
+      await db.agent.create({
+        data: { id: router, name: router, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId, router: true },
+      });
+      await person("Lee");
+      await person("Priya");
+    });
+    afterAll(async () => {
+      await db.project.deleteMany({ where: { ownerId } });
+      await db.document.deleteMany({ where: { ownerId } });
+      await db.run.deleteMany({ where: { agentId: { in: [writer, router] } } });
+      await db.agent.deleteMany({ where: { id: router } });
+      await db.principalProfile.deleteMany({ where: { principalId: { in: Object.values(named) } } });
+    });
+
+    it("a done row shows nobody working, even with a live run under it", async () => {
+      const setId = await newSet("Finished brief");
+      const live = await run(writer, "running");
+      const id = (
+        await createDocument(db, cipher, {
+          ownerId,
+          title: "Brief",
+          markdown: "# Brief\n",
+          agentId: writer,
+          runId: live,
+          setId,
+        })
+      ).id;
+      // While the run writes it, the writer has it and is working.
+      const writing = await rowIn(ownerId, setId);
+      expect(writing?.tab).toBe("active");
+      expect(writing?.row.state).toMatchObject({ code: "being_written", holder: [writer], working: true });
+      expect(writing?.row.working).toMatchObject({ agentName: writer, status: "working" });
+
+      // Approved (a loose set: that is the end of it) while the run is still live: done, nobody has it, nobody works.
+      await setReview(id, "approved");
+      const done = await rowIn(ownerId, setId);
+      expect(done?.tab).toBe("approved");
+      expect(done?.row.state).toMatchObject({
+        code: "approved",
+        done: true,
+        holder: [],
+        working: false,
+        tab: "approved",
+      });
+      expect(done?.row.state.line).toBe("Done: Finished brief · approved");
+      expect(done?.row.working).toBeNull();
+    });
+
+    it("who has it is the reviewers who still owe a verdict, not the writer", async () => {
+      const setId = await newSet("Critique");
+      const wrote = await run(writer, "succeeded");
+      const id = (
+        await createDocument(db, cipher, {
+          ownerId,
+          title: "Critique",
+          markdown: "# Critique\n",
+          agentId: writer,
+          runId: wrote,
+          setId,
+        })
+      ).id;
+      await submitForReview(db, cipher, { documentId: id, viewer: as(ownerId), reviewers: [named.Lee, named.Priya] });
+      await reviewDocument(db, cipher, { documentId: id, viewer: as(named.Lee), verdict: "approve", versionNumber: 1 });
+
+      const owner = await rowIn(ownerId, setId);
+      expect(owner?.tab).toBe("active");
+      expect(owner?.row.state).toMatchObject({ code: "in_review", holder: ["Priya"], working: false });
+      expect(owner?.row.state.holder).not.toContain(writer);
+      expect(owner?.row.state.line).toBe("Critique · in review · waiting for Priya");
+      expect(owner?.row.working).toBeNull();
+      // Waiting for me is the holder's tab: Priya's, not Lee's (who has answered).
+      expect((await rowIn(named.Priya, setId))?.tab).toBe("waiting");
+      expect((await rowIn(named.Lee, setId))?.tab).toBe("active");
+    });
+
+    it("an approved set in a project stage with no outcome is not done: the router has it until the outcome is stored", async () => {
+      const setId = await newSet("Directions");
+      const id = await doc("Directions", { setId });
+      await setReview(id, "approved");
+      const project = await db.project.create({ data: { ownerId, routerAgentId: router, triggerKind: "request" } });
+      const stage = await db.stage.create({
+        data: { projectId: project.id, position: 0, label: "Directions", setId, currentDocumentId: id },
+      });
+
+      const choosing = await rowIn(ownerId, setId);
+      expect(choosing?.tab).toBe("active");
+      expect(choosing?.row.state).toMatchObject({ code: "approved", done: false, holder: [router], working: true });
+      expect(choosing?.row.state.line).toBe(`Directions · approved · ${router} choosing`);
+      expect(choosing?.row.approvedAt).toBeNull();
+
+      const next = await db.stage.create({ data: { projectId: project.id, position: 1, label: "Critique" } });
+      await db.stage.update({ where: { id: stage.id }, data: { outcome: "moved_on", nextStageId: next.id } });
+      const moved = await rowIn(ownerId, setId);
+      expect(moved?.tab).toBe("approved");
+      expect(moved?.row.state).toMatchObject({ code: "moved_on", done: true, holder: [], working: false });
+      expect(moved?.row.state.line).toBe("Done: Directions · moved on to Critique");
+    });
+
+    it("a choosing stage waits on its owner, who alone is offered Choose on the options", async () => {
+      const setId = await newSet("Layouts");
+      const overview = await doc("Layouts", { setId });
+      const optA = await doc("Layout A", { setId, option: "layout-a" });
+      const optB = await doc("Layout B", { setId, option: "layout-b" });
+      await db.document.updateMany({ where: { id: { in: [optA, optB] } }, data: { partOfId: overview } });
+      await setReview(overview, "approved");
+      for (const d of [overview, optA, optB]) await grant(d, viewerId, "comment");
+      const project = await db.project.create({ data: { ownerId, routerAgentId: router, triggerKind: "request" } });
+      await db.stage.create({
+        data: {
+          projectId: project.id,
+          position: 0,
+          label: "Layouts",
+          shape: "options",
+          setId,
+          currentDocumentId: overview,
+        },
+      });
+
+      const owner = await rowIn(ownerId, setId);
+      expect(owner?.tab).toBe("waiting");
+      expect(owner?.row.state).toMatchObject({ code: "choosing", working: false });
+      expect(owner?.row.state.line).toMatch(/^Layouts · choosing · waiting for /);
+      expect(
+        owner?.row.documents
+          .filter((d) => d.canChoose)
+          .map((d) => d.id)
+          .sort(),
+      ).toEqual([optA, optB].sort());
+      const viewer = await rowIn(viewerId, setId);
+      expect(viewer?.tab).toBe("active");
+      expect(viewer?.row.documents.some((d) => d.canChoose)).toBe(false);
+    });
   });
 
   it("search matches the keys and titles of a row's set-level and document-level issues", async () => {

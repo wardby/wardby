@@ -110,6 +110,7 @@ import {
 import { checkPlanDocumentSetting } from "../../core/plans/settings.js";
 import { checkDocumentToolsSetting, DocumentToolsSchema } from "../../core/documents/tools-setting.js";
 import { checkRouterSettings } from "../../core/review-routing/settings.js";
+import { MAX_STAGES, MAX_STAGE_LABEL_CHARS, parseStageList, StageListError } from "../../core/projects/stage-list.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
 
@@ -440,6 +441,8 @@ const CreateAgentSchema = z
     description: agentFields.description.optional(),
     router: agentFields.router.optional(),
     reviewRouter: agentFields.reviewRouter.optional(),
+    /** Checked by the handler (checkStages), so a bad list is agent_stages_invalid. */
+    stages: z.unknown().optional(),
     maxStartsPerDecision: agentFields.maxStartsPerDecision.optional(),
     schedule: agentFields.schedule.optional(),
     timezone: agentFields.timezone.optional(),
@@ -512,6 +515,8 @@ const UpdateAgentSchema = z
     description: agentFields.description.nullable().optional(),
     router: agentFields.router.optional(),
     reviewRouter: agentFields.reviewRouter.nullable().optional(),
+    /** Checked by the handler (checkStages), so a bad list is agent_stages_invalid. */
+    stages: z.unknown().optional(),
     maxStartsPerDecision: agentFields.maxStartsPerDecision.optional(),
     schedule: agentFields.schedule.nullable().optional(),
     timezone: agentFields.timezone.optional(),
@@ -799,6 +804,30 @@ async function checkDocumentTools(
   }
 }
 
+/**
+ * A router's stage list as given (undefined: unchanged; null: cleared), checked, or a 400 with agent_stages_invalid:
+ * a bad entry, or a list on an agent that is no router after this change. The message names the entry, never its text.
+ */
+function checkStages(stages: unknown, router: boolean): Prisma.InputJsonValue | typeof Prisma.DbNull | undefined {
+  if (stages === undefined) return undefined;
+  if (stages === null) return Prisma.DbNull;
+  if (!router) throw new McpError(400, "agent_stages_invalid: only a router (router: true) has a stage list.");
+  try {
+    return parseStageList(stages) as unknown as Prisma.InputJsonValue;
+  } catch (err) {
+    if (err instanceof StageListError) throw new McpError(400, `agent_stages_invalid: ${err.message}.`);
+    throw err;
+  }
+}
+
+const STAGES_DESCRIPTION =
+  `On a router: the ordered stages its work goes through, 1-${MAX_STAGES} entries of { label, shape, optional? }. ` +
+  `label: 1-${MAX_STAGE_LABEL_CHARS} characters, unique ignoring case; shape: single (one document reviewed), options ` +
+  "(an overview reviewed, then one option chosen), bundle (every document reviewed), children (waits for the child " +
+  "projects); optional: true for a stage added only when the router chooses it. The router's task carries the list, a " +
+  "set named after a label becomes that stage, and request_work may start at a stage (startAt). Null clears it. " +
+  "Refused with agent_stages_invalid. See help article router-stage-list.";
+
 /** checkRouterSettings with its error mapped to a fixed-text 400. */
 async function checkRouter(
   db: Parameters<typeof checkRouterSettings>[0],
@@ -1055,6 +1084,18 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           description:
             "On a router: the most agents one person decision may set off, across every router run that decision leads to (default 20). maxDelegationsPerRun still limits each single run.",
         },
+        stages: {
+          type: ["array", "null"],
+          items: {
+            type: "object",
+            properties: {
+              label: { type: "string" },
+              shape: { type: "string", description: "single, options, bundle or children" },
+              optional: { type: "boolean" },
+            },
+          },
+          description: STAGES_DESCRIPTION,
+        },
         schedule: { type: "string" },
         timezone: { type: "string" },
         scheduleEnabled: { type: "boolean" },
@@ -1123,8 +1164,10 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         nativeExecutionMode,
         documentTools,
         reviewRouter,
+        stages,
         ...agentFieldsData
       } = args;
+      const stagesChecked = checkStages(stages ?? undefined, args.router ?? false);
       const documentToolsChecked = documentTools
         ? await checkDocumentTools(ctx.db, { id: "", ownerId, kind: args.kind }, actsForOf(ctx), documentTools)
         : undefined;
@@ -1140,6 +1183,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       const agentData = {
         ...agentFieldsData,
         ...(reviewRouter ? { reviewRouterId: reviewRouter } : {}),
+        ...(stagesChecked !== undefined && stagesChecked !== Prisma.DbNull ? { stages: stagesChecked } : {}),
         ...(documentToolsChecked ? { documentTools: documentToolsChecked } : {}),
         ...(nativeExecutionMode ? { nativeExecutionMode: toStoredMode(nativeExecutionMode) } : {}),
       };
@@ -1268,6 +1312,18 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           maximum: 100,
           description:
             "On a router: the most agents one person decision may set off, across every router run that decision leads to (default 20). maxDelegationsPerRun still limits each single run.",
+        },
+        stages: {
+          type: ["array", "null"],
+          items: {
+            type: "object",
+            properties: {
+              label: { type: "string" },
+              shape: { type: "string", description: "single, options, bundle or children" },
+              optional: { type: "boolean" },
+            },
+          },
+          description: STAGES_DESCRIPTION,
         },
         schedule: { type: ["string", "null"] },
         timezone: { type: "string" },
@@ -1432,6 +1488,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         args.documentTools !== undefined ||
         args.router !== undefined ||
         args.reviewRouter !== undefined ||
+        args.stages !== undefined ||
         args.maxStartsPerDecision !== undefined ||
         args.allowTaskOverride !== undefined;
       const refuseOwnerOnly = () => {
@@ -1631,8 +1688,15 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             promptSummary,
             documentTools: documentToolsArg,
             reviewRouter: reviewRouterArg,
+            stages: stagesArg,
             ...fieldUpdates
           } = args;
+          const nextRouter = args.router ?? existing.router ?? false;
+          // Turning router off clears the list: only a router has one.
+          const stagesData = checkStages(
+            stagesArg === undefined && !nextRouter && existing.stages !== null ? null : stagesArg,
+            nextRouter,
+          );
           // The setting is judged against the kind the agent has after this update; a coding agent
           // keeps no setting, so becoming coding clears it.
           const nextDocumentTools =
@@ -1673,6 +1737,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           const updates = {
             ...fieldUpdates,
             ...(reviewRouterArg !== undefined ? { reviewRouterId: reviewRouterArg } : {}),
+            ...(stagesData !== undefined ? { stages: stagesData } : {}),
             ...documentToolsData,
             ...(modeArg ? { nativeExecutionMode: toStoredMode(modeArg) } : {}),
           };

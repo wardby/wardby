@@ -26,6 +26,7 @@ import { logger } from "../logger.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { blockAdf, blockHash, blockMarkdown, replaceAdfTail, stripLine, type BlockModel } from "./block-render.js";
 import { issueHref } from "./loader.js";
+import { COUNTED_LINK, projectIssuesOf } from "./project-issue.js";
 import { getProject } from "./projects.js";
 
 const log = logger.child({ module: "work-block-writer" });
@@ -198,10 +199,12 @@ export async function requestBlockWritesForDocument(db: PrismaClient, documentId
     const doc = await db.document.findUnique({ where: { id: documentId }, select: { setId: true } });
     if (!doc) return;
     const links = await db.workIssueLink.findMany({
-      where: { detachedAt: null, OR: [{ documentId }, ...(doc.setId ? [{ setId: doc.setId }] : [])] },
+      where: { ...COUNTED_LINK, OR: [{ documentId }, ...(doc.setId ? [{ setId: doc.setId }] : [])] },
       select: { workItemId: true },
     });
-    for (const workItemId of new Set(links.map((l) => l.workItemId))) await requestBlockWrite(db, workItemId);
+    const fromProject = await projectIssuesOf(db, doc.setId ? { setIds: [doc.setId] } : { documentIds: [documentId] });
+    const ids = [...links.map((l) => l.workItemId), ...fromProject.bySet.values(), ...fromProject.byDocument.values()];
+    for (const workItemId of new Set(ids)) await requestBlockWrite(db, workItemId);
   } catch (err) {
     log.warn({ documentId, code: errorCode(err) }, "issue documents block not queued");
   }
@@ -210,8 +213,10 @@ export async function requestBlockWritesForDocument(db: PrismaClient, documentId
 /** A set's change (a plan's build start) asks for the block of its issue. Never throws. */
 export async function requestBlockWritesForSet(db: PrismaClient, setId: string): Promise<void> {
   try {
-    const links = await db.workIssueLink.findMany({ where: { setId, detachedAt: null }, select: { workItemId: true } });
-    for (const workItemId of new Set(links.map((l) => l.workItemId))) await requestBlockWrite(db, workItemId);
+    const links = await db.workIssueLink.findMany({ where: { setId, ...COUNTED_LINK }, select: { workItemId: true } });
+    const fromProject = (await projectIssuesOf(db, { setIds: [setId] })).bySet.get(setId);
+    const ids = [...links.map((l) => l.workItemId), ...(fromProject ? [fromProject] : [])];
+    for (const workItemId of new Set(ids)) await requestBlockWrite(db, workItemId);
   } catch (err) {
     log.warn({ setId, code: errorCode(err) }, "issue documents block not queued");
   }
@@ -269,26 +274,30 @@ async function buildModel(db: PrismaClient, ownerId: string, item: WorkItemRef, 
         select: { key: true, title: true },
       })
     : null;
-  const project = await getProject(db, ownerId, { issue: { provider: item.provider, key: item.key } });
+  const view = await getProject(db, ownerId, { issue: { provider: item.provider, key: item.key } });
+  const project = view?.project ?? null;
+  const indexUrl = `${origin}${issueHref(item)}`;
   const model: BlockModel = {
     strip: project ? stripLine(project.strip.stages) : "",
-    // The item's own work: a child ticket's sets are on its own line (D11), not repeated here.
-    sets: project
-      ? project.sets
-          .filter((r) => !r.state.archived && (r.issue === null || r.issue.workItemId === item.id))
-          .map((r) => ({
-            title: r.title,
-            summary: r.state.summary,
-            url: r.kind === "set" ? `${origin}${project.href}#stage-${r.id}` : `${origin}/d/${r.id}`,
-          }))
-      : [],
-    children: (project?.children ?? []).map((c) => ({
-      key: c.key,
-      title: c.title ?? "",
-      coarse: c.coarse,
-      url: `${origin}${c.href ?? issueHref({ provider: item.provider, key: c.key })}`,
-    })),
-    indexUrl: `${origin}${issueHref(item)}`,
+    // The project's stages the owner can read, by their chip, then the loose sets and documents on the issue.
+    sets: [
+      ...(project?.strip.stages ?? []).flatMap((s) =>
+        s.label !== null && s.chip !== null && s.setId
+          ? [{ title: s.label, summary: s.chip, url: `${indexUrl}#stage-${s.setId}` }]
+          : [],
+      ),
+      ...(view?.loose ?? [])
+        .filter((r) => !r.state.archived)
+        .map((r) => ({
+          title: r.title,
+          // The tracker is outside the instance: the state alone, never the Work line's people or agent names.
+          summary: r.state.code.replaceAll("_", " "),
+          url: r.kind === "set" ? `${indexUrl}#stage-${r.id}` : `${origin}/d/${r.id}`,
+        })),
+    ],
+    // Child projects carry no tracker state of their own here; the project page lists them.
+    children: [],
+    indexUrl,
   };
   if (parent) model.parent = { key: parent.key, title: parent.title ?? "" };
   return model;

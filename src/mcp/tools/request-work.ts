@@ -12,6 +12,10 @@ import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
 import { requireTriggerable } from "./trigger.js";
 import { liveAgentWhere } from "../../core/live-agent.js";
+import { createProject } from "../../core/projects/create.js";
+import { projectStageLines, resolveStartStage } from "../../core/projects/stage-brief.js";
+import { MAX_STAGE_LABEL_CHARS } from "../../core/projects/stage-list.js";
+import { stageListText } from "../../core/review-routing/task.js";
 
 /** The most router names a no-match answer lists. */
 const MAX_YOURS = 20;
@@ -70,18 +74,20 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
       "Ask for work in plain words. Without router: returns up to 5 routers you can run that fit the request (none started), and up to 5 Wardby tools you can call yourself (tools) when some fit. " +
       "For a question a listed tool can answer, call it with call_exposed_tool (inputSchema from list_exposed_tools) instead of starting a router: it runs no agent. " +
       "If one router clearly fits, start it by calling again with router, and tell the person which one; ask the person only when several fit. " +
-      "With router: starts it with your request.",
+      "With router: starts it with your request. " +
+      "startAt (only with router): a stage label on that router's stage list (get_agent stages) to start the work there; earlier stages show as Not run. Refused with project_stage_unknown when it is not on the list or the router has none.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
       properties: {
         request: { type: "string", minLength: 1, maxLength: MAX_REVIEW_NOTE_CHARS },
         router: { type: "string" },
+        startAt: { type: "string", minLength: 1, maxLength: MAX_STAGE_LABEL_CHARS },
       },
       required: ["request"],
     },
     handler: async (rawArgs: unknown, ctx) => {
-      const args = (rawArgs ?? {}) as { request?: unknown; router?: unknown };
+      const args = (rawArgs ?? {}) as { request?: unknown; router?: unknown; startAt?: unknown };
       // The request is people-written: no message below repeats it.
       if (typeof args.request !== "string" || args.request.trim() === "") {
         throw new McpError(400, "Invalid request_work arguments: request: write what you need, in plain words.");
@@ -94,6 +100,9 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
       }
       if (args.router !== undefined && typeof args.router !== "string") {
         throw new McpError(400, "Invalid request_work arguments: router: must be an agent id.");
+      }
+      if (args.startAt !== undefined && (typeof args.startAt !== "string" || args.router === undefined)) {
+        throw new McpError(400, "Invalid request_work arguments: startAt: a stage label, only with router.");
       }
       const request = args.request;
 
@@ -120,6 +129,19 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
       // Same access answer as trigger_agent (404 below read, 403 below execute); no task override applies.
       const agent = await requireTriggerable(ctx, row, routerId, {});
       if (!agent.router || agent.kind !== "native") throw new McpError(400, INVALID_ROUTER);
+      // The stage to start at, as the router's list spells it. The label is the caller's: no message repeats it.
+      let startStage: string | null = null;
+      if (typeof args.startAt === "string") {
+        try {
+          startStage = await resolveStartStage(ctx.db, agent.id, args.startAt);
+        } catch (err) {
+          if (!(err instanceof Error) || err.message !== "project_stage_unknown") throw err;
+          throw new McpError(
+            400,
+            "project_stage_unknown: startAt must be a stage label on the router's stage list (get_agent stages); this router has no such stage.",
+          );
+        }
+      }
 
       const job = await claimJob(ctx.db, {
         reviewEventId: `request:${randomUUID()}`,
@@ -130,15 +152,30 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
         rootJobId: null,
       });
       if (!job) throw new Error("request_work: the request key was already claimed.");
+      // A hand-off to a router makes the project, before the run starts (spec section 6); its stages come from
+      // the sets the router's runs make.
+      const { projectId, created } = await createProject(ctx.db, {
+        ownerId: ctx.principal.id,
+        routerAgentId: agent.id,
+        triggerKind: "request",
+        triggerRef: job.id,
+        startStage,
+      });
+      // With a stage list on the router, its task carries it after the request (spec section 2).
+      const stageLines = stageListText(await projectStageLines(ctx.db, projectId));
+      const task = stageLines.length > 0 ? [request, "", ...stageLines].join("\n") : request;
       const selfDefects = { db: ctx.db, issueTrackers: ctx.providers.issueTrackers };
       // The shared router-start path: the job keeps its outcome (started, a refusal code, route_failed).
+      // A start that is refused or throws hands nothing over: this request's project (new, and its own) goes with it.
+      const dropProject = () => ctx.db.project.delete({ where: { id: projectId } }).catch(() => undefined);
       const started = await startRouterRun(
         { db: ctx.db, executor: ctx.providers.executor, cipher: ctx.providers.secrets, selfDefects },
         {
           routerAgentId: agent.id,
-          task: request,
+          task,
           triggeredById: ctx.principal.id,
           jobId: job.id,
+          projectId,
           documentIds: [],
           trigger: "manual",
           // Re-checked through the transaction: a concurrent revoke or make_owner conflicts.
@@ -146,7 +183,11 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
             await requireTriggerable(ctx, current, agent.id, {}, tx);
           },
         },
-      );
+      ).catch(async (err: unknown) => {
+        if (created) await dropProject();
+        throw err;
+      });
+      if ("refused" in started && created) await dropProject();
       const router = { id: agent.id, name: agent.name };
       if ("runId" in started) return textResult({ runId: started.runId, router });
       if (started.refused === "review_router_invalid") throw new McpError(400, INVALID_ROUTER);

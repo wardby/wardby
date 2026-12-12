@@ -28,6 +28,7 @@ import { documentAccess, requireDocumentAccess, type Viewer } from "./access.js"
 import { mentionCandidates, principalNames } from "./comments.js";
 import { resolveRouter } from "../review-routing/lineage.js";
 import { notifyDocumentChange } from "./events.js";
+import { loadSetStages } from "../states/load.js";
 import { runReviewHooks } from "./review-hooks.js";
 import { loadContent } from "./files.js";
 import { formatFor } from "./formats/index.js";
@@ -52,6 +53,21 @@ import {
   type Verdict,
 } from "./review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
+import {
+  rejectOffered,
+  reopenOffered,
+  reviewOffered,
+  reviewStage,
+  verdictOffered,
+  type ReviewStage,
+  type ReviewStageView,
+} from "./review-stage.js";
+import {
+  ARCHIVE_BLOCK_REASONS,
+  archiveBlock,
+  DocumentArchiveBlockedError,
+  type ArchiveBlock,
+} from "./archive-guard.js";
 
 export type Cipher = Parameters<typeof loadAgentSecretValues>[1];
 type Tx = Prisma.TransactionClient;
@@ -101,10 +117,19 @@ export interface ReviewCan {
   /** Choose this document over others in a set (chooseOption): approve it (or it is approved) and reject them. */
   choose: boolean;
   archive: boolean;
+  /**
+   * Why Archive is not offered to the owner of a document that is not archived (a project's stage keeps it,
+   * archive-guard.ts): the rule and its fixed words, which the page shows on the disabled button. Null otherwise.
+   */
+  archiveBlocked: { rule: ArchiveBlock; reason: string } | null;
   unarchive: boolean;
   /** Switch read only on or off (setReadOnly): a member with write. */
   setReadOnly: boolean;
 }
+
+/** Whether the flags are the owner's (any owner-only flag): the payloads show principal refs to the owner only. */
+export const ownerCan = (can: ReviewCan): boolean =>
+  can.submit || can.archive || can.unarchive || can.archiveBlocked !== null;
 
 export interface ReviewView {
   documentId: string;
@@ -121,6 +146,12 @@ export interface ReviewView {
   /** Where review actions go now and where the newest went (names are stored, redacted text). */
   /** Null for a share-link guest (named or anonymous): the page shows them no Routing section. */
   routing: ReviewRoutingView | null;
+  /**
+   * For a document in a set: its stage's (or, for an option or a not-chosen or archived document, its own) words,
+   * facts and the actions offered to this viewer (review-stage.ts). Null for a document in no set.
+   */
+  stage: ReviewStageView | null;
+  /** In a set, narrowed to what `stage.actions` offers: the server never allows what the page does not offer. */
   can: ReviewCan;
 }
 
@@ -340,6 +371,21 @@ async function ensureCommentAccess(tx: Tx, doc: { id: string; ownerId: string },
 }
 
 /**
+ * Refuses an action the document's stage does not offer the viewer (spec section 13), as an action that does not fit
+ * the state. A document in no set has no stage: nothing more is checked. Runs after the action's own access checks,
+ * so a viewer without the right is still told so first.
+ */
+async function requireOffered(
+  db: PrismaClient | Tx,
+  documentId: string,
+  viewer: Viewer,
+  offered: (stage: ReviewStage) => boolean,
+): Promise<void> {
+  const stage = await reviewStage(db, documentId, viewer);
+  if (stage && !offered(stage)) invalid();
+}
+
+/**
  * An agent never approves, force-approves, reopens or archives. The document check runs first, so an agent
  * with no access to the document sees document_not_found, not a refusal that confirms it exists.
  */
@@ -466,7 +512,15 @@ export async function submitForReview(
  */
 async function applyVerdict(
   tx: Tx,
-  input: { documentId: string; viewer: Viewer; verdict: Verdict; versionNumber: number; note: string | null },
+  input: {
+    documentId: string;
+    viewer: Viewer;
+    verdict: Verdict;
+    versionNumber: number;
+    note: string | null;
+    /** Refuse a verdict the document's stage does not offer this viewer (review-stage.ts). */
+    byStage?: boolean;
+  },
 ): Promise<string | null> {
   // Live access decides inside the transaction: a grant or link revoked since the early check is seen here.
   await requireDocumentAccess(tx, input.documentId, input.viewer, "comment");
@@ -481,6 +535,10 @@ async function applyVerdict(
   // A force approval is final: only a writer's reopen takes the document back to review.
   if (row.reviewState === "approved" && forceCounts(rule)) invalid();
   if (input.versionNumber !== rule.currentVersion) throw new ReviewVersionConflictError(rule.currentVersion);
+  if (input.byStage)
+    await requireOffered(tx, row.id, viewer, (s) =>
+      verdictOffered(s, verdict === "approved" ? "approved" : "changes_requested"),
+    );
   // A repeat of the verdict that counts now changes nothing: no row update, no event (a new note is dropped).
   const counted = rule.reviewers.find((r) => r.id === mine.id);
   if (counted && counted.verdict === verdict && reviewerCounts(counted, rule)) return null;
@@ -564,6 +622,7 @@ export async function reviewDocument(
         verdict,
         versionNumber: input.versionNumber,
         note,
+        byStage: true,
       });
       if (id === null) return false;
       eventIds.push(id);
@@ -615,6 +674,7 @@ export async function forceApprove(
       const approverNow = doc.finalApproverId === principalId && atLeast("document", accessNow, "comment");
       if (accessNow !== "owner" && !approverNow) throw new Error("document_review_forbidden");
       if (!FORCEABLE.has(doc.reviewState)) invalid();
+      await requireOffered(tx, doc.id, viewer, (s) => s.view.actions.includes("approve_without_waiting"));
       const ids = overriddenReviewerIds(rule);
       const eventId = await record(tx, {
         documentId: doc.id,
@@ -669,6 +729,7 @@ export async function rejectDocument(
   await inReviewTx(
     db,
     async (tx) => {
+      await requireOffered(tx, input.documentId, viewer, rejectOffered);
       eventIds.push(await applyReject(tx, { documentId: input.documentId, viewer, note }));
     },
     eventIds,
@@ -704,6 +765,9 @@ export async function chooseOption(
   // An agent never chooses (it would approve): denied as approve denies it.
   if (viewer.kind === "agent") return denyAgent(db, input.documentId, viewer);
   if (viewer.kind !== "principal") throw new Error("document_review_forbidden");
+  // On a project's options stage the choice is the stage's (spec section 4): stored there, nothing is rejected.
+  const optionsStage = await optionsStageOf(db, input.documentId);
+  if (optionsStage) return chooseOnOptionsStage(db, cipher, { ...input, viewer }, optionsStage);
   const rejectIds = [...new Set(input.reject)];
   if (rejectIds.length === 0 || rejectIds.length > MAX_CHOOSE_REJECTS || rejectIds.includes(input.documentId)) {
     invalid();
@@ -738,6 +802,8 @@ export async function chooseOption(
       const { doc: chosen } = await readReview(tx, input.documentId);
       const set = memberOf(chosen);
       if (!rejectablePlacement(chosen) || set === null) throw new Error("document_reject_not_plan_document");
+      // A choice in a stage the work has left is refused, as its approve and rejects would be one by one.
+      await requireOffered(tx, chosen.id, viewer, rejectOffered);
       if (chosen.reviewState !== "approved") {
         const approved = await applyVerdict(tx, {
           documentId: chosen.id,
@@ -757,6 +823,93 @@ export async function chooseOption(
   for (const id of [input.documentId, ...rejectIds]) await notifyDocumentChange(db, id, "review");
   await runReviewHooks(db, { documentId: input.documentId, eventIds, actorId: viewer.principalId });
   return { view: await getReviewView(db, input.documentId, viewer, cipher), rejected: rejectIds };
+}
+
+/** The options stage the document's set is, when it is a project's stage of the options shape; else null. */
+async function optionsStageOf(
+  db: PrismaClient | Tx,
+  documentId: string,
+): Promise<{ stageId: string; setId: string } | null> {
+  const doc = await db.document.findUnique({ where: { id: documentId }, select: { setId: true } });
+  if (!doc?.setId) return null;
+  const stage = await db.stage.findUnique({ where: { setId: doc.setId }, select: { id: true, shape: true } });
+  return stage?.shape === "options" ? { stageId: stage.id, setId: doc.setId } : null;
+}
+
+/**
+ * The owner chooses an option on an options stage (spec sections 4 and 13): refused unless the stage offers Choose an
+ * option (it is Choosing: its overview approved and nothing chosen yet; its project's owner) and the document is an
+ * option of the counted overview. Stores `Stage.chosenDocumentId` and one `chosen` event on the overview, with the
+ * option's label in its note (redacted against the overview's writer); the other options read Not chosen from the
+ * stage, so nothing is rejected and `reject` is ignored. Choosing again on a stage that moved on is Reopen, then
+ * choose. The review router is told as for any choice (option_chosen).
+ */
+async function chooseOnOptionsStage(
+  db: PrismaClient,
+  cipher: Cipher,
+  input: { documentId: string; viewer: Viewer & { kind: "principal" }; note?: string },
+  stage: { stageId: string; setId: string },
+): Promise<{ view: ReviewView; rejected: string[] }> {
+  const viewer = input.viewer;
+  await requireDocumentAccess(db, input.documentId, viewer, "comment");
+  const chosen = await db.document.findUniqueOrThrow({
+    where: { id: input.documentId },
+    select: { option: true, title: true, partOfId: true, agentId: true },
+  });
+  const overview = chosen.partOfId
+    ? await db.document.findUnique({ where: { id: chosen.partOfId }, select: { id: true, agentId: true } })
+    : null;
+  if (!overview) throw new Error("document_choice_not_alternative");
+  const userNote = input.note === undefined || input.note.trim() === "" ? null : input.note.trim();
+  // The note names the option and lands on the overview: redacted against both writers' secret values.
+  const overviewNote = await storedNote(
+    db,
+    cipher,
+    overview.agentId,
+    choiceNote(chosen.option ?? chosen.title, userNote),
+  );
+  const note =
+    overviewNote !== null && chosen.agentId !== overview.agentId
+      ? await redactForDocumentAgent(db, cipher, chosen.agentId, overviewNote)
+      : overviewNote;
+  const eventIds: string[] = [];
+  await inReviewTx(
+    db,
+    async (tx) => {
+      // The stage's own snapshot: the overview counted now, its options, and what the viewer is offered.
+      const loaded = (await loadSetStages(tx, [stage.setId])).get(stage.setId);
+      const counted = loaded?.facts.counted[0];
+      if (!loaded || !counted || counted.id !== overview.id) throw new Error("document_choice_not_alternative");
+      // An archived option is never chosen (spec section 8): unarchive it first.
+      const now = await tx.document.findUniqueOrThrow({
+        where: { id: input.documentId },
+        select: { reviewState: true },
+      });
+      if (now.reviewState === "archived") invalid();
+      if (!loaded.facts.options.some((o) => o.id === input.documentId)) {
+        throw new Error("document_choice_not_alternative");
+      }
+      await requireOffered(tx, overview.id, viewer, (s) => s.view.actions.includes("choose_option"));
+      const { lastEventAt } = await readReview(tx, overview.id);
+      await tx.stage.update({ where: { id: stage.stageId }, data: { chosenDocumentId: input.documentId } });
+      eventIds.push(
+        await record(tx, {
+          documentId: overview.id,
+          viewer,
+          kind: "chosen",
+          from: "approved",
+          to: "approved",
+          versionNumber: counted.version,
+          at: await actionTime(tx, lastEventAt),
+          note,
+        }),
+      );
+    },
+    eventIds,
+  );
+  for (const id of [overview.id, input.documentId]) await notifyDocumentChange(db, id, "review");
+  await runReviewHooks(db, { documentId: input.documentId, eventIds, actorId: viewer.principalId });
+  return { view: await getReviewView(db, input.documentId, viewer, cipher), rejected: [] };
 }
 
 /**
@@ -797,6 +950,7 @@ export async function reopenDocument(
     if (!row?.currentVersion) throw new Error("document_not_found");
     // Early refusal (the transaction decides): nothing is staged for a document that is not approved or rejected.
     if (!REOPENABLE.has(row.reviewState)) invalid();
+    await requireOffered(db, input.documentId, input.viewer, (s) => reopenOffered(s, row.reviewState));
     const approved = row.currentVersion;
     const fmt = formatFor(row.kind);
     const secrets = await documentSecretValues(db, cipher, row.agentId);
@@ -807,6 +961,7 @@ export async function reopenDocument(
         await requireDocumentAccess(tx, input.documentId, input.viewer, "write");
         const { doc, lastEventAt } = await readReview(tx, input.documentId);
         if (!REOPENABLE.has(doc.reviewState)) invalid();
+        await requireOffered(tx, doc.id, input.viewer, (s) => reopenOffered(s, doc.reviewState));
         // A conflict means another reopen, publish and approval happened since the copy was staged.
         const written = await writeVersion(tx, doc.id, staged, {
           via: "review",
@@ -864,6 +1019,11 @@ export async function setArchived(
       await requireDocumentAccess(tx, input.documentId, input.viewer, "owner");
       const { doc, rule, lastEventAt } = await readReview(tx, input.documentId);
       if (input.archived === (doc.reviewState === "archived")) invalid();
+      // In a project, the stage's current document, its chosen option and an option while choosing stay (section 8).
+      if (input.archived) {
+        const block = await archiveBlock(tx, doc.id);
+        if (block) throw new DocumentArchiveBlockedError(block);
+      }
       const back = doc.reviewStateBeforeArchive;
       const to: ReviewState = input.archived
         ? "archived"
@@ -1228,6 +1388,10 @@ export async function getReviewView(
     (owner ||
       (((listed && viewer.kind === "principal") || doc.finalApproverId === principalId) &&
         atLeast("document", access, "comment")));
+  // In a set, each flag is also narrowed to what the stage offers (review-stage.ts); in no set, nothing changes.
+  const stage = await reviewStage(db, documentId, viewer);
+  const offers = (ok: (s: ReviewStage) => boolean) => stage === null || ok(stage);
+  const archiveRule = owner && state !== "archived" ? await archiveBlock(db, documentId) : null;
   return {
     documentId,
     state,
@@ -1256,17 +1420,24 @@ export async function getReviewView(
       createdAt: e.createdAt,
     })),
     routing: await routingView(db, documentId, viewer, owner, cipher),
+    stage: stage?.view ?? null,
     can: {
       submit: (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) && SUBMITTABLE.has(state),
-      review: canReview,
+      review: canReview && offers(reviewOffered),
       force:
         FORCEABLE.has(state) &&
         (owner ||
-          (principalId !== null && principalId === doc.finalApproverId && atLeast("document", access, "comment"))),
-      reopen: principalId !== null && REOPENABLE.has(state) && atLeast("document", access, "write"),
-      reject: canReject,
-      choose: canReject && (state === "approved" || canReview),
-      archive: owner && state !== "archived",
+          (principalId !== null && principalId === doc.finalApproverId && atLeast("document", access, "comment"))) &&
+        offers((s) => s.view.actions.includes("approve_without_waiting")),
+      reopen:
+        principalId !== null &&
+        REOPENABLE.has(state) &&
+        atLeast("document", access, "write") &&
+        offers((s) => reopenOffered(s, state)),
+      reject: canReject && offers(rejectOffered),
+      choose: canReject && offers(rejectOffered) && (state === "approved" || canReview),
+      archive: owner && state !== "archived" && archiveRule === null,
+      archiveBlocked: archiveRule ? { rule: archiveRule, reason: ARCHIVE_BLOCK_REASONS[archiveRule] } : null,
       unarchive: owner && state === "archived",
       setReadOnly: principalId !== null && atLeast("document", access, "write"),
     },

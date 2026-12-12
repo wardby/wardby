@@ -87,6 +87,7 @@ import { dispatchRunStepsLevel } from "./run-steps/config.js";
 import { fileSelfDefectForRun, type SelfDefectSink } from "./self-defects.js";
 import { registeredSkillFiles } from "./skills.js";
 import { LIVE_AGENT, liveAgentWhere } from "./live-agent.js";
+import { createEmptyProjectIn, projectForRun } from "./projects/create.js";
 
 const dispatchLog = logger.child({ module: "dispatch" });
 
@@ -202,6 +203,14 @@ export interface DispatchRunOptions {
   triggeredById?: string | null;
   /** Sub-agent dispatch (see AgentSubAgent): links this run into a run tree. */
   parentRunId?: string;
+  /** The project a router run works for (projects/create.ts), made by the hand-off that starts it. */
+  projectId?: string | null;
+  /**
+   * A hand-off to a router of its own (a schedule, a webhook, an issue event, a fresh trigger_agent call): when the
+   * agent is a router and the run is top-level, dispatch makes its project in the persist transaction, before the
+   * run starts. Never set for a reply, a continuation, a fix or a notice: those work inside existing work.
+   */
+  newProject?: boolean;
   /**
    * The parent's delegation call (the model's tool-call id) that dispatches this sub-agent run.
    * Unique per parent, so a re-executed delegate step finds the child its call created
@@ -1391,6 +1400,19 @@ export async function dispatchRun(options: DispatchRunOptions): Promise<Dispatch
           include: { codingProfile: true },
         });
         if (!agent) throw new Error(`Unknown agent "${options.agentId}".`);
+        // No router or agent run starts for a parked, done or ended project (spec section 5): neither a run given
+        // the project nor a sub-agent of a run that works for it. Read FOR SHARE, so a Stop or Park that commits
+        // first is seen and one that comes later waits for this run.
+        // A continuation (a review fix round, a resumed coding run) works for its original run's project.
+        const workingFor =
+          options.projectId ??
+          (options.parentRunId ? await projectForRun(tx, options.parentRunId) : null) ??
+          (options.continuesCodingRunId ? await projectForRun(tx, options.continuesCodingRunId) : null);
+        if (workingFor) {
+          const rows = await tx.$queryRaw<{ state: string }[]>`
+            SELECT "state" FROM "Project" WHERE "id" = ${workingFor} FOR SHARE`;
+          if (rows[0]?.state !== "open") throw new Error("project_not_open");
+        }
         if (options.beforePersist && !(await options.beforePersist(tx, agent))) return null;
 
         if (options.taskOverride !== undefined && agent.kind !== "native") {
@@ -1467,9 +1489,23 @@ export async function dispatchRun(options: DispatchRunOptions): Promise<Dispatch
           ? undefined
           : (servicesRefusal ?? inTxSetRefusal ?? extrasRefusal ?? planRefusal ?? codingBudget?.refusal);
 
+        // A router's own top-level run is a hand-off to a router (spec section 6): its project is made with it, so
+        // the sets its runs make become that project's stages. A refused or failed run starts nothing.
+        const ownProjectOwner = options.triggeredById ?? agent.ownerId;
+        const projectId =
+          options.projectId != null
+            ? options.projectId
+            : options.newProject && agent.router && !options.parentRunId && !modelFailure && !refusal && ownProjectOwner
+              ? await createEmptyProjectIn(tx, {
+                  ownerId: ownProjectOwner,
+                  routerAgentId: agent.id,
+                  triggerKind: "brief",
+                })
+              : null;
         const run = await tx.run.create({
           data: {
             agentId: agent.id,
+            projectId,
             trigger: options.trigger ?? "manual",
             executionManaged: true,
             // Fixed for the run's life: the executor routes on this, never on the agent's current setting.

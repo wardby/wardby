@@ -75,6 +75,8 @@ function fakeDb(
           ? (writeLinks.get(where.agentId) ?? []).map((repository) => ({ repository, baseRef: null }))
           : (localLinks.get(where.agentId) ?? []).map((repository) => ({ repository, provider: where.provider })),
     },
+    // A router's own run makes its project (projects/create.ts) in the run's transaction.
+    project: { create: async () => ({ id: "project_1" }) },
     localPullRequest: {
       create: async ({ data }: { data: { repository: string; branch: string; base: string } }) => {
         const row = { id: `pr_${pullRequests.length + 1}`, number: pullRequests.length + 1, runId: null, ...data };

@@ -40,7 +40,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.addCookies([cookie]);
       const page = await context.newPage();
       await page.goto(`${server.origin}/d/${documentId}`);
-      await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+      await expect.poll(() => page.locator(".review-banner .rb-text").textContent(), { timeout: 20_000 }).toMatch(/\w/);
       return page;
     };
     const banner = (p: Page) => p.locator(".review-banner").textContent();
@@ -1276,7 +1276,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await context.addCookies([d.cookie]);
         const page = await context.newPage();
         await page.goto(`${server.origin}/d/${d.documentId}`);
-        await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+        await expect
+          .poll(() => page.locator(".review-banner .rb-text").textContent(), { timeout: 20_000 })
+          .toMatch(/\w/);
         await page.locator(".topbar").getByRole("button", { name: "Share" }).click();
         await expect.poll(() => page.locator(".share-note").textContent()).toBe(COPIED);
         const copied = await page.evaluate<string>("navigator.clipboard.readText()");
@@ -1317,7 +1319,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.addCookies([d.cookie]);
       const page = await context.newPage();
       await page.goto(`${server.origin}/d/${d.documentId}`);
-      await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+      await expect.poll(() => page.locator(".review-banner .rb-text").textContent(), { timeout: 20_000 }).toMatch(/\w/);
       expect(await page.locator(".editor .ProseMirror").getAttribute("contenteditable")).toBe("true");
       const local = page.locator(".editor .ProseMirror a", { hasText: "the wireframes" });
       const site = page.locator(".editor .ProseMirror a", { hasText: "the site" });
@@ -1357,7 +1359,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.addCookies([d.cookie]);
       const page = await context.newPage();
       await page.goto(`${server.origin}/d/${d.documentId}`);
-      await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+      await expect.poll(() => page.locator(".review-banner .rb-text").textContent(), { timeout: 20_000 }).toMatch(/\w/);
       await page.locator(".topbar").getByRole("button", { name: "Share" }).click();
       const field = page.getByRole("textbox", { name: "Comment link" });
       await expect.poll(() => field.inputValue()).toMatch(/\/s\/[A-Za-z0-9_-]{43}$/);
@@ -1682,5 +1684,47 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await button.click();
       await expect.poll(async () => (await measure()).editor).toBe(normal.editor);
     });
+
+    it("the project's owner parks, stops and reopens the project from the Review tab", async () => {
+      const d = await server.design({ title: "Acted", kind: "document", markdown: "# A\n\nx\n", access: "owner" });
+      const ownerId = d.principalIds.owner;
+      const set = await server.db.documentSet.create({ data: { ownerId, name: "Directions" } });
+      await server.db.document.update({ where: { id: d.documentId }, data: { setId: set.id } });
+      const project = await server.db.project.create({ data: { ownerId, triggerKind: "request" } });
+      await server.db.stage.create({
+        data: {
+          projectId: project.id,
+          position: 0,
+          label: "Directions",
+          setId: set.id,
+          currentDocumentId: d.documentId,
+        },
+      });
+      try {
+        const o = await open(d.ownerCookie, d.documentId);
+        await o.getByRole("tab", { name: "Review" }).click();
+        const panel = o.locator(".rv-panel");
+        await panel.getByRole("button", { name: "Park", exact: true }).click();
+        await o.locator(".rv-form").getByRole("button", { name: "Park", exact: true }).click();
+        await expect.poll(() => panel.textContent()).toContain("Parked by");
+        expect(await panel.getByRole("button", { name: "Unpark" }).isVisible()).toBe(true);
+
+        await panel.getByRole("button", { name: "Stop", exact: true }).click();
+        await o.getByRole("textbox", { name: "Reason for stopping" }).fill("Out of scope");
+        await o.getByRole("button", { name: "Stop project" }).click();
+        await expect.poll(() => panel.textContent()).toContain("Out of scope");
+        expect(await panel.textContent()).toContain("Ended · stopped by");
+        expect((await server.db.project.findUniqueOrThrow({ where: { id: project.id } })).state).toBe("ended");
+
+        await panel.getByRole("button", { name: "Reopen project" }).click();
+        await expect.poll(() => panel.getByRole("button", { name: "Park", exact: true }).count()).toBe(1);
+        expect((await server.db.project.findUniqueOrThrow({ where: { id: project.id } })).state).toBe("open");
+        await o.context().close();
+      } finally {
+        await server.db.project.deleteMany({ where: { id: project.id } });
+        await server.db.document.update({ where: { id: d.documentId }, data: { setId: null } });
+        await server.db.documentSet.deleteMany({ where: { id: set.id } });
+      }
+    }, 90_000);
   },
 );

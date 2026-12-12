@@ -34,8 +34,9 @@ function findSubstrateLauncher(value: unknown, depth = 0): SubstrateJobLauncher 
   }
   return undefined;
 }
-// Construction never queries the database.
-const db = {} as unknown as PrismaClient;
+// Construction never queries the database; a ticket start reads only the plan set's shared set (none here, so no
+// project).
+const db = { planSet: { findUnique: async () => ({ setId: null }) } } as unknown as PrismaClient;
 // The kind harness's local registry form (host with a port).
 const REGISTRY_IMAGE = `localhost:5001/wardby-coding-worker@sha256:${"a".repeat(64)}`;
 const LOCAL_IMAGE = `sha256:${"b".repeat(64)}`;
@@ -802,6 +803,21 @@ describe("planTicketStarter", () => {
   it("a start the guard refuses reports what the guard saw under the lock, not plan_not_approved", async () => {
     expect(await starter(tx(new Date(), 3))(input)).toEqual({ running: 3 });
     expect(await starter(tx(null, null))(input)).toEqual({ refused: "plan_not_approved" });
+  });
+
+  it("a plan set that is a project's stage builds for that project, and a closed project is a refusal", async () => {
+    const staged = {
+      planSet: { findUnique: async () => ({ setId: "shared-1" }) },
+      stage: { findUnique: async () => ({ projectId: "project-1" }) },
+    } as unknown as PrismaClient;
+    const dispatch = vi.fn(async (_options: Parameters<typeof dispatchRunType>[0]) => {
+      throw new Error("project_not_open");
+    });
+    const out = await planTicketStarter({ db: staged, executor: () => native, issueTrackers: undefined, dispatch })(
+      input,
+    );
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ projectId: "project-1" }));
+    expect(out).toEqual({ refused: "project_not_open" });
   });
 
   it("asks dispatch to build from the started set only (expectedPlanSetId)", async () => {

@@ -39,6 +39,7 @@ import {
   chooseOption,
   forceApprove,
   MAX_CHOOSE_REJECTS,
+  ownerCan,
   rejectDocument,
   getReviewView,
   reopenDocument,
@@ -55,6 +56,9 @@ import type { VersionWarning } from "../core/documents/warnings.js";
 import { getVersion, listVersions, MAX_VERSIONS_PAGE, restoreVersion } from "../core/documents/versions.js";
 import { resolvePlanLinks } from "../core/plans/links.js";
 import { crumbsFor } from "../core/work/crumbs.js";
+import { workViewerOf } from "../core/work/loader.js";
+import { requireProjectOwner, resolveProjectIssue } from "../core/projects/issue.js";
+import { isProjectActionKind, projectActionArgsProblem, updateProject } from "../core/projects/actions.js";
 import { workingOnSets } from "../core/work/working.js";
 import type { PlanLinksPayload, PlanSetPayload } from "../core/plans/page-payload.js";
 import {
@@ -69,6 +73,7 @@ export type { PlanLinksPayload, PlanSetPayload } from "../core/plans/page-payloa
 import type { PageViewer } from "./page.js";
 import { GUEST_RATE_LIMITS, WEB_RATE_BUCKETS, webRateLimiter } from "./rate-limits.js";
 import { liveAgentWhere } from "../core/live-agent.js";
+import { shownFacts } from "../core/states/model.js";
 
 const invalid = (): never => {
   throw new WebError("invalid_request");
@@ -347,7 +352,7 @@ export type WebReview = ReturnType<typeof reviewJson>;
 
 /** The review as the page shows it: names and notes as text; refs (principal ids, guest:<id>) for the owner only. */
 export function reviewJson(view: ReviewView) {
-  const owner = view.can.submit || view.can.archive || view.can.unarchive;
+  const owner = ownerCan(view.can);
   return {
     state: view.state,
     readOnly: view.readOnly,
@@ -392,6 +397,24 @@ export function reviewJson(view: ReviewView) {
             routerName: j.routerName,
             started: j.started.map((c) => ({ agentName: c.agentName, task: c.task })),
           })),
+        }
+      : null,
+    // Names and states only (review-stage.ts); a guest's carry no agent names.
+    stage: view.stage
+      ? {
+          of: view.stage.of,
+          label: view.stage.label,
+          state: view.stage.state,
+          headline: view.stage.headline,
+          line: view.stage.line,
+          markers: view.stage.markers,
+          // Holder ids stay on the server (shownFacts).
+          facts: shownFacts(view.stage.facts),
+          actions: view.stage.actions,
+          // Issue refs only (provider:key), and only for the project's owner.
+          ...(view.stage.issueChoice ? { issueChoice: view.stage.issueChoice } : {}),
+          // The project's own actions, for its owner only: ids, enums and a date.
+          ...(view.stage.project ? { project: view.stage.project } : {}),
         }
       : null,
     can: view.can,
@@ -481,6 +504,44 @@ export async function postReview(
       if (typeof body.readOnly !== "boolean") return invalid();
       view = await setReadOnly(deps.db, { documentId, viewer, readOnly: body.readOnly, cipher: deps.cipher });
       break;
+    case "project_issue": {
+      // The "issue to confirm" banner (spec section 9): keep the project's issue, or switch it to the set's. Only the
+      // project's owner (resolveProjectIssue); a guest or agent is never one.
+      if (body.use !== "project" && body.use !== "set") return invalid();
+      if (viewer.kind !== "principal") throw new Error("document_review_forbidden");
+      await requireDocumentAccess(deps.db, documentId, viewer, "read");
+      await resolveProjectIssue(deps.db, {
+        stage: { documentId },
+        use: body.use,
+        who: workViewerOf(viewer.principalId, viewer.actsFor),
+      });
+      view = await getReviewView(deps.db, documentId, viewer, deps.cipher);
+      break;
+    }
+    case "project": {
+      // The project's own actions (spec section 13), by its owner only (projects/actions.ts). Bad arguments are
+      // invalid_request: no argument value is echoed.
+      const projectAction = body.projectAction;
+      if (!isProjectActionKind(projectAction)) return invalid();
+      if (body.reason !== undefined && typeof body.reason !== "string") return invalid();
+      if (body.until !== undefined && typeof body.until !== "string") return invalid();
+      const until = typeof body.until === "string" ? new Date(body.until) : undefined;
+      const reason = typeof body.reason === "string" ? body.reason : undefined;
+      if (projectActionArgsProblem({ action: projectAction, reason, until }) !== null) return invalid();
+      if (viewer.kind !== "principal") throw new Error("document_review_forbidden");
+      await requireDocumentAccess(deps.db, documentId, viewer, "read");
+      const who = workViewerOf(viewer.principalId, viewer.actsFor);
+      const stage = await requireProjectOwner(deps.db, { documentId }, who);
+      await updateProject(deps.db, deps.cipher, {
+        projectId: stage.projectId,
+        action: projectAction,
+        ...(reason !== undefined ? { reason } : {}),
+        ...(until ? { until } : {}),
+        who,
+      });
+      view = await getReviewView(deps.db, documentId, viewer, deps.cipher);
+      break;
+    }
     default:
       return invalid();
   }

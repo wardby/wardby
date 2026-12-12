@@ -50,9 +50,7 @@ const list = (over: Partial<WorkListCard> = {}): WorkListCard => ({
   rows: [
     {
       title: "Row one",
-      state: "Waiting",
-      tone: "warn",
-      waitingOn: "you",
+      state: "Row one · in review · waiting for Lee",
       issue: null,
       agent: null,
       documents: [

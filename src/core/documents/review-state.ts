@@ -30,6 +30,8 @@ export const REVIEW_EVENT_KINDS = [
   "unarchived",
   "read_only_on",
   "read_only_off",
+  // An option chosen on an options stage: on the overview, the option in its note (chooseOption).
+  "chosen",
 ] as const;
 /** Read only switched on or off (setReadOnly): recorded with the review events, never routed, ending no round. */
 export const READ_ONLY_EVENT_KINDS = ["read_only_on", "read_only_off"] as const;

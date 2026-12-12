@@ -122,6 +122,34 @@ describe.skipIf(!process.env.DATABASE_URL)("document set MCP tools (database)", 
     expect(JSON.stringify(listed.json)).toContain(a.set!.id);
   });
 
+  it("create_document partOf makes the new document an option of an overview in the same set", async () => {
+    const call = await connect(owner);
+    const name = `directions-${s}`;
+    const overview = await create(call, "Directions", { set: name });
+    const option = await create(call, "Direction A", { set: name, option: "direction-a", partOf: overview.documentId });
+    expect(option).toMatchObject({ partOf: overview.documentId });
+    expect((await db.document.findUniqueOrThrow({ where: { id: option.documentId } })).partOfId).toBe(
+      overview.documentId,
+    );
+
+    const refused = async (extra: object) => {
+      const before = await db.document.count({ where: { ownerId: owner.id } });
+      const r = await call("create_document", { title: "Nope", markdown: "# Nope", ...extra });
+      expect(r.isError).toBe(true);
+      expect(r.text).toMatch(/^document_part_of_invalid/);
+      // Nothing was created.
+      expect(await db.document.count({ where: { ownerId: owner.id } })).toBe(before);
+    };
+    // The overview is in another set, is itself an option, is archived, does not exist, or no set is given.
+    const elsewhere = await create(call, "Elsewhere", { set: `other-${s}` });
+    await refused({ set: name, partOf: elsewhere.documentId });
+    await refused({ set: name, partOf: option.documentId });
+    await refused({ set: name, partOf: "no-such-document" });
+    await refused({ partOf: overview.documentId });
+    await db.document.update({ where: { id: overview.documentId }, data: { reviewState: "archived" } });
+    await refused({ set: name, partOf: overview.documentId });
+  });
+
   it("names are per owner: another owner's same name starts their own set", async () => {
     const name = `shared-name-${s}`;
     const mine = await create(await connect(owner), "Mine", { set: name });

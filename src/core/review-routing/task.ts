@@ -1,3 +1,5 @@
+import type { StageListLine } from "../projects/stage-list.js";
+
 /**
  * The router's task (#646, spec §3.6): fixed text Wardby writes from its own fields. Titles, option labels and
  * the note are stored (redacted) values; no version content is included — the router reads that through doc_get.
@@ -23,6 +25,8 @@ export interface RouterTaskInput {
   byName: string | null;
   note: string | null;
   builderStarted: boolean;
+  /** The router's stage list for the work's project (projects/stage-brief.ts); absent or null without one. */
+  stages?: StageListLine[] | null;
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -45,6 +49,33 @@ export function combinedRouterTask(tasks: string[]): string {
     ...tasks.map((t, i) => `--- Action ${i + 1} of ${tasks.length} ---\n${strip(t)}`),
     ROUTER_TASK_INSTRUCTION,
   ].join("\n\n");
+}
+
+const STATUS_WORDS: Record<StageListLine["status"], string | null> = {
+  started: "started",
+  current: "current",
+  not_run: "not run",
+  next: null,
+};
+
+/**
+ * The stage list lines of a router's task (spec section 2: with a list, the router picks a stage from it and cannot
+ * add one that is not on it): the entries in order with their shape and status, then the naming rule. Nothing
+ * without a list. Labels are the router owner's config, each kept on one line.
+ */
+export function stageListText(stages: readonly StageListLine[] | null | undefined): string[] {
+  if (!stages || stages.length === 0) return [];
+  const entries = stages.map((st) => {
+    const about = [st.shape, st.optional ? "optional" : null, STATUS_WORDS[st.status]].filter((x) => x !== null);
+    return `${oneLine(st.label)} (${about.join(", ")})`;
+  });
+  const example =
+    stages.find((st) => st.status === "next" && !st.optional) ?? stages.find((st) => st.status === "next");
+  const named = example ? ` (a set named ${oneLine(example.label)} becomes the ${oneLine(example.label)} stage)` : "";
+  return [
+    `Stages (your stage list, in order): ${entries.join(", ")}.`,
+    `Name a stage's set after its label${named}; you cannot add a stage that is not on the list.`,
+  ];
 }
 
 export function routerTask(input: RouterTaskInput): string {
@@ -74,6 +105,7 @@ export function routerTask(input: RouterTaskInput): string {
   // One line: a multi-line note cannot imitate the task's own lines.
   if (input.note) lines.push(`Note from ${who}: "${oneLine(input.note)}"`);
   if (input.builderStarted) lines.push("The builder for this plan was already started.");
+  lines.push(...stageListText(input.stages));
   lines.push(ROUTER_TASK_INSTRUCTION);
   return lines.join("\n");
 }

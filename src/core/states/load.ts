@@ -1,0 +1,374 @@
+/**
+ * Loads a set's stage facts from the database for the state model (model.ts). A set in a stage reads its project's
+ * stored facts; a set in no project, or a document in no set, reads as a loose stage, done once approved. Only names,
+ * titles, states and counts leave here, and an ended project's reason (redacted by exact value before it was
+ * stored, projects/actions.ts): no document text, notes or run output.
+ */
+import type { PrismaClient } from "#prisma";
+import { principalNames } from "../documents/comments.js";
+import { LIVE_AGENT } from "../live-agent.js";
+import type { DocumentFacts, ProjectState, StageFacts, StageShape } from "./model.js";
+
+export interface LoadedStage {
+  /** The set's id; for a document in no set (loadDocumentStages), the document's id. */
+  setId: string;
+  stageId: string | null;
+  projectId: string | null;
+  label: string;
+  facts: StageFacts;
+}
+
+type RunStatus = NonNullable<DocumentFacts["run"]>["status"];
+interface RunRow {
+  id: string;
+  status: string;
+  startedAt: Date;
+  agentId: string;
+  agent: { name: string };
+}
+
+/** What the loader reads: a client or a transaction (projects/parent.ts reads a stage's state inside one). */
+export type StateDb = Pick<
+  PrismaClient,
+  | "documentSet"
+  | "document"
+  | "documentVersion"
+  | "reviewJob"
+  | "run"
+  | "principal"
+  | "principalProfile"
+  | "hostIdentity"
+>;
+
+const LIVE_STATUSES = ["pending", "running"] as const;
+const LIVE = new Set<string>(LIVE_STATUSES);
+const asStatus = (s: string): RunStatus => (s === "pending" || s === "running" || s === "failed" ? s : "succeeded");
+const newest = (rows: RunRow[]) =>
+  rows.reduce<RunRow | undefined>((a, r) => (!a || r.startedAt > a.startedAt ? r : a), undefined);
+
+/** The stage facts for each set, keyed by set id. Sets that do not exist are absent. */
+export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<string, LoadedStage>> {
+  const out = new Map<string, LoadedStage>();
+  if (setIds.length === 0) return out;
+  const sets = await db.documentSet.findMany({
+    where: { id: { in: setIds } },
+    select: {
+      id: true,
+      name: true,
+      ownedName: true,
+      ownerId: true,
+      routerAgent: { select: { name: true } },
+      workIssueLinks: { where: { detachedAt: null, pending: true }, select: { id: true } },
+      stage: {
+        select: {
+          id: true,
+          label: true,
+          shape: true,
+          outcome: true,
+          currentDocumentId: true,
+          chosenDocumentId: true,
+          nextStage: { select: { label: true } },
+          project: {
+            select: {
+              id: true,
+              ownerId: true,
+              state: true,
+              parkedUntil: true,
+              parkedById: true,
+              endedById: true,
+              endKind: true,
+              endReason: true,
+              routerAgent: { select: { name: true } },
+              children: { select: { state: true } },
+            },
+          },
+        },
+      },
+      documents: {
+        select: {
+          id: true,
+          title: true,
+          reviewState: true,
+          agentId: true,
+          updatedAt: true,
+          partOfId: true,
+          removedFromPlan: true,
+          currentVersion: { select: { number: true } },
+          reviewers: { select: { principalId: true, guestId: true, verdict: true, versionNumber: true } },
+        },
+        orderBy: { createdAt: "asc" },
+      },
+    },
+  });
+
+  const docIds = sets.flatMap((s) => s.documents.map((d) => d.id));
+  const runsOfDoc = await writerRuns(db, docIds, setIds);
+  const people = new Set<string>();
+  for (const s of sets) {
+    const ownerId = s.stage?.project.ownerId ?? s.ownerId;
+    if (ownerId) people.add(ownerId);
+    if (s.stage?.project.parkedById) people.add(s.stage.project.parkedById);
+    if (s.stage?.project.endedById) people.add(s.stage.project.endedById);
+    for (const d of s.documents) for (const r of d.reviewers) if (r.principalId) people.add(r.principalId);
+  }
+  const names = await principalNames(db, [...people]);
+  const nameOf = (id: string | null | undefined) => (id ? (names.get(id) ?? "someone") : "someone");
+
+  for (const s of sets) {
+    const docs = s.documents.map((d) => ({
+      ...documentFacts(d, runsOfDoc, nameOf),
+      partOfId: d.partOfId,
+      removedFromPlan: d.removedFromPlan,
+    }));
+    const stage = s.stage;
+    const shape: StageShape = (stage?.shape as StageShape | undefined) ?? "bundle";
+    const live = docs.filter((d) => d.reviewState !== "archived");
+    let counted: DocumentFacts[];
+    let options: DocumentFacts[] = [];
+    if (shape === "single") {
+      const current =
+        docs.find((d) => d.id === stage?.currentDocumentId) ?? [...live].reverse().find((d) => d.partOfId === null);
+      counted = current ? [current] : [];
+    } else if (shape === "options") {
+      const overview =
+        docs.find((d) => d.id === stage?.currentDocumentId) ??
+        live.find((d) => live.some((o) => o.partOfId === d.id)) ??
+        live.find((d) => d.partOfId === null);
+      counted = overview ? [overview] : [];
+      options = overview ? live.filter((d) => d.partOfId === overview.id) : [];
+    } else if (shape === "bundle") {
+      counted = live.filter((d) => !d.removedFromPlan);
+    } else {
+      counted = [];
+    }
+    const project = stage?.project;
+    const ownerId = project?.ownerId ?? s.ownerId;
+    const facts: StageFacts = {
+      shape,
+      started: true,
+      outcome: (stage?.outcome as StageFacts["outcome"]) ?? null,
+      nextStageLabel: stage?.nextStage?.label ?? null,
+      chosenDocumentId: stage?.chosenDocumentId ?? null,
+      counted,
+      options,
+      children: (project?.children ?? []).map((c) => c.state as ProjectState),
+      owner: { id: ownerId ?? "", name: nameOf(ownerId) },
+      router: project ? (project.routerAgent?.name ?? null) : (s.routerAgent?.name ?? null),
+      markers: {
+        update: null,
+        parked:
+          project?.state === "parked" ? { until: project.parkedUntil ?? null, by: nameOf(project.parkedById) } : null,
+        issueToConfirm: s.workIssueLinks.length > 0,
+      },
+      loose: !stage,
+      ended:
+        stage?.outcome === "ended" && project
+          ? {
+              by: nameOf(project.endedById),
+              kind: project.endKind === "marked_done" ? "marked_done" : "stopped",
+              // Text a person wrote: redacted by exact value before it was stored (projects/actions.ts), and shown
+              // only where the stage is (people who can read it).
+              reason: project.endReason,
+            }
+          : null,
+    };
+    out.set(s.id, {
+      setId: s.id,
+      stageId: stage?.id ?? null,
+      projectId: project?.id ?? null,
+      label: stage?.label ?? s.name ?? s.ownedName ?? "Untitled",
+      facts,
+    });
+  }
+  return out;
+}
+
+interface DocumentRow {
+  id: string;
+  reviewState: string;
+  currentVersion: { number: number } | null;
+  reviewers: { principalId: string | null; guestId: string | null; verdict: string; versionNumber: number | null }[];
+}
+
+/** A document's facts: its state, version, newest writing run and its reviewers' verdicts on the current version. */
+function documentFacts(
+  d: DocumentRow,
+  runsOfDoc: Map<string, NonNullable<DocumentFacts["run"]>>,
+  nameOf: (id: string | null | undefined) => string,
+): DocumentFacts {
+  const version = d.currentVersion?.number ?? 1;
+  return {
+    id: d.id,
+    reviewState: d.reviewState,
+    version,
+    run: runsOfDoc.get(d.id) ?? null,
+    reviewers: d.reviewers.map((r) => ({
+      id: r.principalId ?? r.guestId ?? "",
+      name: r.principalId ? nameOf(r.principalId) : "a guest",
+      verdict:
+        r.versionNumber === version && (r.verdict === "approved" || r.verdict === "changes_requested")
+          ? r.verdict
+          : null,
+    })),
+  };
+}
+
+/**
+ * The stage facts for each document in no set, keyed by document id: a loose single stage counting just that document,
+ * done once approved. Documents that do not exist, or that are in a set (loadSetStages reads those), are absent.
+ */
+export async function loadDocumentStages(db: StateDb, documentIds: string[]): Promise<Map<string, LoadedStage>> {
+  const out = new Map<string, LoadedStage>();
+  if (documentIds.length === 0) return out;
+  const docs = await db.document.findMany({
+    where: { id: { in: documentIds }, setId: null },
+    select: {
+      id: true,
+      title: true,
+      ownerId: true,
+      reviewState: true,
+      currentVersion: { select: { number: true } },
+      reviewers: { select: { principalId: true, guestId: true, verdict: true, versionNumber: true } },
+      workIssueLinks: { where: { detachedAt: null, pending: true }, select: { id: true } },
+    },
+  });
+  const runsOfDoc = await writerRuns(
+    db,
+    docs.map((d) => d.id),
+    [],
+  );
+  const people = new Set<string>();
+  for (const d of docs) {
+    people.add(d.ownerId);
+    for (const r of d.reviewers) if (r.principalId) people.add(r.principalId);
+  }
+  const names = await principalNames(db, [...people]);
+  const nameOf = (id: string | null | undefined) => (id ? (names.get(id) ?? "someone") : "someone");
+  for (const d of docs) {
+    const facts: StageFacts = {
+      shape: "single",
+      started: true,
+      outcome: null,
+      nextStageLabel: null,
+      chosenDocumentId: null,
+      counted: [documentFacts(d, runsOfDoc, nameOf)],
+      options: [],
+      children: [],
+      owner: { id: d.ownerId, name: nameOf(d.ownerId) },
+      router: null,
+      markers: { update: null, parked: null, issueToConfirm: d.workIssueLinks.length > 0 },
+      loose: true,
+      ended: null,
+    };
+    out.set(d.id, { setId: d.id, stageId: null, projectId: null, label: d.title, facts });
+  }
+  return out;
+}
+
+/**
+ * The newest run writing each document: the runs that wrote its versions, and a live run of the document's own agent
+ * started under one of its set's router runs after the document last changed (a revision that has not published its
+ * next version yet). Runs of soft-deleted agents count for nothing.
+ */
+async function writerRuns(
+  db: StateDb,
+  docIds: string[],
+  setIds: string[],
+): Promise<Map<string, NonNullable<DocumentFacts["run"]>>> {
+  const out = new Map<string, NonNullable<DocumentFacts["run"]>>();
+  if (docIds.length === 0) return out;
+  const [versions, docs, jobs] = await Promise.all([
+    db.documentVersion.findMany({
+      where: { documentId: { in: docIds }, runId: { not: null } },
+      select: { documentId: true, runId: true },
+    }),
+    db.document.findMany({
+      where: { id: { in: docIds } },
+      select: {
+        id: true,
+        setId: true,
+        agentId: true,
+        updatedAt: true,
+        currentVersion: { select: { createdAt: true } },
+      },
+    }),
+    db.reviewJob.findMany({
+      where: { setId: { in: setIds }, routerRunId: { not: null } },
+      select: { setId: true, routerRunId: true },
+    }),
+  ]);
+  const routerRuns = [...new Set(jobs.map((j) => j.routerRunId as string))];
+  const runSelect = {
+    id: true,
+    status: true,
+    startedAt: true,
+    agentId: true,
+    parentRunId: true,
+    agent: { select: { name: true } },
+  } as const;
+  const [wrote, revising] = await Promise.all([
+    db.run.findMany({
+      where: { id: { in: [...new Set(versions.map((v) => v.runId as string))] }, agent: LIVE_AGENT },
+      select: runSelect,
+    }),
+    routerRuns.length
+      ? db.run.findMany({
+          where: { parentRunId: { in: routerRuns }, agent: LIVE_AGENT },
+          select: runSelect,
+        })
+      : [],
+  ]);
+  const runById = new Map(wrote.map((r) => [r.id, r]));
+  // A run that wrote a document of its own (the next stage's, say) is that document's writer, never a revision here.
+  const wroteOther = new Map<string, Set<string>>();
+  if (revising.length) {
+    for (const w of await db.documentVersion.findMany({
+      where: { runId: { in: revising.map((r) => r.id) } },
+      select: { documentId: true, runId: true },
+      distinct: ["documentId", "runId"],
+    })) {
+      const ids = wroteOther.get(w.runId as string) ?? new Set<string>();
+      ids.add(w.documentId);
+      wroteOther.set(w.runId as string, ids);
+    }
+  }
+  const versionsOf = new Map<string, string[]>();
+  for (const v of versions) versionsOf.set(v.documentId, [...(versionsOf.get(v.documentId) ?? []), v.runId as string]);
+  const routerRunsOfSet = new Map<string, Set<string>>();
+  for (const j of jobs) {
+    if (!j.setId) continue;
+    const set = routerRunsOfSet.get(j.setId) ?? new Set<string>();
+    set.add(j.routerRunId as string);
+    routerRunsOfSet.set(j.setId, set);
+  }
+  for (const d of docs) {
+    const candidates: RunRow[] = (versionsOf.get(d.id) ?? []).flatMap((id) =>
+      runById.has(id) ? [runById.get(id) as RunRow] : [],
+    );
+    const ofSet = d.setId ? routerRunsOfSet.get(d.setId) : undefined;
+    for (const r of revising) {
+      // Started after the current version was written (not after any edit of the document's settings): a revision,
+      // live or failed, of this document by its own agent under one of its set's router runs.
+      const since = d.currentVersion?.createdAt ?? d.updatedAt;
+      const other = [...(wroteOther.get(r.id) ?? [])].some((id) => id !== d.id);
+      if (ofSet?.has(r.parentRunId as string) && r.agentId === d.agentId && r.startedAt > since && !other) {
+        candidates.push(r);
+      }
+    }
+    const pick = newest(candidates.filter((r) => LIVE.has(r.status))) ?? newest(candidates);
+    if (pick) out.set(d.id, { agent: pick.agent.name, status: asStatus(pick.status) });
+  }
+  return out;
+}
+
+/**
+ * The stage facts as one viewer may know them: only the documents they can read are counted or offered, so no name,
+ * verdict or count comes from a document they cannot open. The stage's stored facts (outcome, choice, markers) stay.
+ */
+export function readableFacts(facts: StageFacts, readable: (documentId: string) => boolean): StageFacts {
+  return {
+    ...facts,
+    counted: facts.counted.filter((d) => readable(d.id)),
+    options: facts.options.filter((d) => readable(d.id)),
+  };
+}

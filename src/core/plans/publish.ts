@@ -20,10 +20,14 @@ import { atLeast, accessFor } from "../grants.js";
 import { TERMINAL_RUN_STATUSES } from "../host-status.js";
 import type { loadAgentSecretValues } from "../secret-guard.js";
 import { createPlanDocumentSet } from "../documents/sets.js";
-import { joinInputsOfDocument, linkPlanSet } from "../work/issue-links.js";
+import { ensureStageForRunSet } from "../projects/create.js";
+import { logger } from "../logger.js";
+import { linkPlanSet } from "../work/issue-links.js";
 import { planSetChanged } from "./approval.js";
 import { parsePlanLayout, type PlanLayoutDocument } from "./layout.js";
 import { liveAgentWhere } from "../live-agent.js";
+
+const log = logger.child({ module: "plan-publish" });
 
 export type SecretCipher = Parameters<typeof loadAgentSecretValues>[1];
 
@@ -373,7 +377,7 @@ async function findOrCreateSet(db: PrismaClient, runId: string, planner: Planner
     // The plan's shared set (documents/sets.ts) is made with it: it records the router of the run's tree.
     const created = await db.$transaction(async (tx) => {
       const setId = await createPlanDocumentSet(tx, { agentId, ownerId: planner.ownerId, runId });
-      return tx.planSet.create({
+      const plan = await tx.planSet.create({
         data: {
           setId,
           agentId,
@@ -388,10 +392,13 @@ async function findOrCreateSet(db: PrismaClient, runId: string, planner: Planner
         },
         select,
       });
+      return plan;
     });
     // After the commit: the shared set takes the plan's issue (work/issue-links.ts rule 1); never fails the publish.
     if (created.setId) {
       await linkPlanSet(db, created.setId, runId, { provider: coding.issueProvider, key: coding.issueKey });
+      // A plan written inside a project is that project's next stage; never fails the publish.
+      await ensureStageForRunSet(db, { runId, setId: created.setId }, (f, m) => log.warn(f, m));
     }
     return created;
   } catch (err) {
@@ -561,8 +568,6 @@ async function publishSet(
         // Version 1 records the run that wrote it, like every later version (R11, planSummaryForRun).
         db.documentVersion.update({ where: { id: created.versionId }, data: { runId } }),
       ]);
-      // Now in the plan's shared set: what it links to may join the set's issue (work/issue-links.ts rule 3).
-      await joinInputsOfDocument(db, created.id);
       await submit(created.id);
       await report(created.id, doc, "created");
       return;

@@ -1,192 +1,96 @@
 import { describe, expect, it } from "vitest";
-import { buildStrip, coarseStrip, type StripChild } from "./strip.js";
-import type { SetState } from "./state.js";
+import { stageView, type DocumentFacts, type StageFacts } from "../states/model.js";
+import { buildStrip, projectLine, type StripInputStage } from "./strip.js";
 
-const st = (kind: "done" | "review" | "partial" | "draft" | "choose"): SetState => {
-  switch (kind) {
-    case "done":
-      return {
-        summary: "Approved",
-        tone: "approved",
-        done: true,
-        archived: false,
-        progress: { approved: 2, total: 2 },
-      };
-    case "review":
-      return {
-        summary: "In review 0 of 2",
-        tone: "review",
-        done: false,
-        archived: false,
-        progress: { approved: 0, total: 2 },
-      };
-    case "partial":
-      return {
-        summary: "Approved 1 of 2",
-        tone: "approved",
-        done: false,
-        archived: false,
-        progress: { approved: 1, total: 2 },
-      };
-    case "choose":
-      return {
-        summary: "Choosing A · B",
-        tone: "choose",
-        done: false,
-        archived: false,
-        progress: { approved: 0, total: 1 },
-      };
-    default:
-      return { summary: "Draft", tone: "draft", done: false, archived: false, progress: { approved: 0, total: 2 } };
-  }
-};
-const stage = (
-  setId: string,
-  name: string,
-  state: SetState,
-  createdAt: number,
-  inputs: string[] = [],
-  readable = true,
-) => ({
-  setId,
-  name,
+const doc = (reviewState: string, reviewers: DocumentFacts["reviewers"] = []): DocumentFacts => ({
+  id: `d-${reviewState}`,
+  reviewState,
+  version: 1,
+  run: reviewState === "draft" ? { agent: "feature-writer", status: "running" } : null,
+  reviewers,
+});
+const facts = (over: Partial<StageFacts>): StageFacts => ({
+  shape: "single",
+  started: true,
+  outcome: null,
+  nextStageLabel: null,
+  chosenDocumentId: null,
+  counted: [],
+  options: [],
+  children: [],
+  owner: { id: "dana", name: "Dana" },
+  router: "feature-router",
+  markers: { update: null, parked: null, issueToConfirm: false },
+  ...over,
+});
+const stage = (position: number, label: string, f: StageFacts, readable = true): StripInputStage => ({
+  stageId: `st-${position}`,
+  setId: `set-${position}`,
+  position,
+  label,
   readable,
-  state,
-  createdAt: new Date(createdAt),
-  inputs,
-  href: `/h/${setId}`,
+  view: stageView(f),
+  href: `/p#stage-set-${position}`,
 });
-const child = (key: string, coarse: StripChild["coarse"]): StripChild => ({
-  key,
-  title: key,
-  coarse,
-  href: null,
-  working: null,
-});
+
+const movedOn = facts({ outcome: "moved_on", nextStageLabel: "Critique", counted: [doc("approved")] });
+const inReview = facts({ counted: [doc("in_review", [{ id: "lee", name: "Lee", verdict: null }])] });
 
 describe("buildStrip", () => {
-  it("linear concepts, epic, stories", () => {
-    const r = buildStrip({
-      stages: [
-        stage("c", "Concepts", st("done"), 1),
-        stage("e", "Epic", st("review"), 2, ["c"]),
-        stage("s", "Stories", st("draft"), 3, ["e"]),
-      ],
-      children: [],
+  it("one chip per stored stage, in position order, with the state model's words and codes", () => {
+    const strip = buildStrip({
+      state: "open",
+      stages: [stage(1, "Critique", inReview), stage(0, "Directions", movedOn)],
     });
-    expect(r.stages.map((s) => [s.label, s.mark])).toEqual([
-      ["Concepts", "done"],
-      ["Epic", "progress"],
-      ["Stories", "todo"],
-    ]);
-    expect(r.here).toBe("e");
-    expect(r.stages.map((s) => s.here)).toEqual([false, true, false]);
-    expect(r.done).toBe(false);
+    expect(strip.stages.map((s) => s.chip)).toEqual(["Directions ✓ → Critique", "Critique · in review"]);
+    expect(strip.stages.map((s) => s.code)).toEqual(["moved_on", "in_review"]);
+    expect(strip.stages.map((s) => s.mark)).toEqual(["done", "progress"]);
+    expect(strip.stages[1].facts).toMatchObject({ done: false, holder: ["Lee"], working: false });
+    expect(strip.stages.map((s) => s.here)).toEqual([false, true]);
+    expect(strip.here).toBe("st-1");
+    expect(strip.done).toBe(false);
   });
-  it("Inputs order beats creation order", () => {
-    const r = buildStrip({
-      stages: [stage("b", "B", st("draft"), 1, ["a"]), stage("a", "A", st("draft"), 2)],
-      children: [],
+
+  it("an unreadable stage keeps its mark and codes, not its name, words, holder or link", () => {
+    const [hidden] = buildStrip({ state: "open", stages: [stage(0, "Secret plan", inReview, false)] }).stages;
+    expect(hidden).toMatchObject({ label: null, chip: null, href: null, code: "in_review", mark: "progress" });
+    expect(hidden.facts.holder).toEqual([]);
+    expect(JSON.stringify(hidden)).not.toContain("Secret");
+  });
+
+  it("holder ids never leave the server, readable stage or not", () => {
+    const strip = buildStrip({
+      state: "open",
+      stages: [stage(0, "Open", inReview), stage(1, "Hidden", inReview, false)],
+    }).stages;
+    for (const st of strip) expect(st.facts).not.toHaveProperty("holderIds");
+    expect(strip[0].facts.holder).toEqual(["Lee"]);
+  });
+
+  it("a parked project's stages read Parked with the parked marker", () => {
+    const parked = facts({
+      counted: inReview.counted,
+      markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: false },
     });
-    expect(r.stages.map((s) => s.setId)).toEqual(["a", "b"]);
+    const strip = buildStrip({ state: "parked", stages: [stage(0, "Directions", parked)] });
+    expect(strip.stages[0]).toMatchObject({ chip: "Parked", markers: ["parked"], here: true });
+    expect(strip.stages[0].facts).toMatchObject({ holder: [], working: false });
+    expect(strip.done).toBe(false);
   });
-  it("ties by creation time", () => {
-    const r = buildStrip({ stages: [stage("b", "B", st("draft"), 5), stage("a", "A", st("draft"), 1)], children: [] });
-    expect(r.stages.map((s) => s.setId)).toEqual(["a", "b"]);
-  });
-  it("a partly approved set is partial", () => {
-    const r = buildStrip({ stages: [stage("a", "A", st("partial"), 1)], children: [] });
-    expect(r.stages[0].mark).toBe("partial");
-  });
-  it("one approved plus one in review is partial", () => {
-    const mixed: SetState = {
-      summary: "In review 1 of 2",
-      tone: "review",
-      done: false,
-      archived: false,
-      progress: { approved: 1, total: 2 },
-    };
-    expect(buildStrip({ stages: [stage("a", "A", mixed, 1)], children: [] }).stages[0].mark).toBe("partial");
-  });
-  it("uses the caller's href, null when unreadable", () => {
-    const r = buildStrip({
-      stages: [stage("a", "A", st("draft"), 1), stage("b", "B", st("draft"), 2, [], false)],
-      children: [],
-    });
-    expect(r.stages.map((s) => s.href)).toEqual(["/h/a", null]);
-  });
-  it("alternatives chosen counts done", () => {
-    const chosen: SetState = {
-      summary: "Approved · chose B",
-      tone: "approved",
-      done: true,
-      archived: false,
-      progress: { approved: 1, total: 1 },
-    };
-    const r = buildStrip({ stages: [stage("a", "Layouts", chosen, 1)], children: [] });
-    expect(r.stages[0].mark).toBe("done");
-    expect(r.done).toBe(true);
-    expect(r.here).toBeNull();
-  });
-  it("split work: 1 merged, 3 story is a partial Children stage and not done", () => {
-    const r = buildStrip({
-      stages: [stage("e", "Epic", st("done"), 1)],
-      children: [child("1", "merged"), child("2", "story"), child("3", "story"), child("4", "story")],
-    });
-    const last = r.stages[r.stages.length - 1];
-    expect(last).toMatchObject({ label: "Children", mark: "partial", setId: null, href: null, here: true });
-    expect(r.here).toBe("children");
-    expect(r.done).toBe(false);
-    expect(r.children).toHaveLength(4);
-  });
-  it("all children merged is done", () => {
-    const r = buildStrip({
-      stages: [stage("e", "Epic", st("done"), 1)],
-      children: [child("1", "merged"), child("2", "merged")],
-    });
-    expect(r.stages[1].mark).toBe("done");
-    expect(r.done).toBe(true);
-  });
-  it("children in flight but none merged is progress", () => {
-    const r = buildStrip({ stages: [], children: [child("1", "building"), child("2", "story")] });
-    expect(r.stages[0].mark).toBe("progress");
-  });
-  it("an unreadable middle stage keeps its mark with no label", () => {
-    const r = buildStrip({
-      stages: [
-        stage("a", "A", st("done"), 1),
-        stage("b", "Secret name", st("review"), 2, ["a"], false),
-        stage("c", "C", st("draft"), 3, ["b"]),
-      ],
-      children: [],
-    });
-    expect(r.stages[1]).toMatchObject({ label: null, href: null, mark: "progress", sub: "", here: true });
-  });
-  it("empty strip is not done", () => {
-    expect(buildStrip({ stages: [], children: [] })).toMatchObject({ done: false, here: null });
-  });
-  it("a cycle still yields every stage", () => {
-    const r = buildStrip({
-      stages: [stage("a", "A", st("draft"), 1, ["b"]), stage("b", "B", st("draft"), 2, ["a"])],
-      children: [],
-    });
-    expect(r.stages).toHaveLength(2);
+
+  it("a done or ended project has no current stage", () => {
+    const ended = facts({ outcome: "ended", ended: { by: "Frank", kind: "stopped", reason: null } });
+    const strip = buildStrip({ state: "ended", stages: [stage(0, "Critique", ended)] });
+    expect(strip.stages[0]).toMatchObject({ chip: "Ended", code: "ended", here: false, mark: "done" });
+    expect(strip).toMatchObject({ done: true, here: null });
   });
 });
 
-describe("coarseStrip", () => {
-  it("marks the coarse states before the ticket's done, its own in progress and here, the rest not started", () => {
-    const working = { agentName: "builder", startedAt: new Date(0), status: "working" as const };
-    const plan = coarseStrip("plan", working);
-    expect(plan.map((s) => [s.label, s.mark, s.here])).toEqual([
-      ["Story", "done", false],
-      ["Plan", "progress", true],
-      ["Building", "todo", false],
-      ["PR open", "todo", false],
-      ["Merged", "todo", false],
-    ]);
-    expect(plan.map((s) => s.working)).toEqual([null, working, null, null, null]);
-    const merged = coarseStrip("merged", null);
-    expect(merged.every((s) => s.mark === "done" && !s.here)).toBe(true);
+describe("projectLine", () => {
+  it("reads the stored project state (spec section 12)", () => {
+    expect(projectLine("open", null)).toBe("Open");
+    expect(projectLine("parked", "Dana")).toBe("Parked");
+    expect(projectLine("done", null)).toBe("Done");
+    expect(projectLine("ended", "Frank")).toBe("Ended · by Frank");
   });
 });

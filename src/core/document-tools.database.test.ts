@@ -590,6 +590,27 @@ describe.skipIf(!process.env.DATABASE_URL)("doc_* write tools (database)", () =>
     }
   });
 
+  it("doc_create partOf points an option at its overview in the same set, and refuses anything else", async () => {
+    const overview = await call("doc_create", { title: "Dirs", markdown: "# D", set: "dirs" }, "run-part");
+    const option = await call(
+      "doc_create",
+      { title: "Dir A", markdown: "# A", set: "dirs", option: "dir-a", partOf: overview.id },
+      "run-part",
+    );
+    expect((await db.document.findUniqueOrThrow({ where: { id: option.id } })).partOfId).toBe(overview.id);
+    const before = await db.document.count({ where: { agentId: W } });
+    for (const args of [
+      { set: "dirs", partOf: option.id },
+      { set: "elsewhere", partOf: overview.id },
+      { partOf: overview.id },
+    ]) {
+      expect(await call("doc_create", { title: "No", markdown: "# N", ...args }, "run-part-2")).toMatchObject({
+        error: "document_part_of_invalid",
+      });
+    }
+    expect(await db.document.count({ where: { agentId: W } })).toBe(before);
+  });
+
   it("doc_create with set and option: one set per run and name; a person's choice approves one and rejects the rest", async () => {
     const a = await call(
       "doc_create",

@@ -124,6 +124,27 @@ export interface ReviewEventPayload {
   createdAt: string;
 }
 
+/** The server's stage part (core/documents/review-stage.ts), as plain data. */
+export interface ReviewStagePayload {
+  of: "stage" | "document";
+  label: string;
+  /** A state code (core/states/model.ts); the page shows `headline`, never the code. */
+  state: string;
+  headline: string;
+  line: string | null;
+  markers: string[];
+  facts: { done: boolean; holder: string[]; working: boolean };
+  /** Every action offered, by code, including ones the page has no button for yet. */
+  actions: string[];
+  /** An issue to confirm, for the project's owner: the project's issue and the set's, as `provider:key` refs. */
+  issueChoice?: { project: string | null; set: string };
+  /** The project's own actions, for its owner only: its id, state, the actions offered and its park date (ISO). */
+  project?: { id: string; state: string; actions: ProjectActionCode[]; parkedUntil: string | null };
+}
+
+/** The project actions the page can send (core/projects/actions.ts). */
+export type ProjectActionCode = "stop" | "mark_done" | "park" | "change_date" | "unpark" | "reopen";
+
 export interface ReviewPayload {
   state: ReviewState;
   /** People may not edit it on the page (agents and MCP still publish). Older servers leave it out. */
@@ -145,6 +166,12 @@ export interface ReviewPayload {
       started: { agentName: string; task: string | null }[];
     }[];
   } | null;
+  /**
+   * A document in a set: the words, facts and actions its stage (or, for an option, a not-chosen or an archived
+   * document, its own state) gives this viewer. The page shows these words as they are. Null in no set; older servers
+   * leave it out.
+   */
+  stage?: ReviewStagePayload | null;
   can: {
     submit: boolean;
     review: boolean;
@@ -155,6 +182,11 @@ export interface ReviewPayload {
     /** Older servers leave it out: no "Choose this option". */
     choose?: boolean;
     archive: boolean;
+    /**
+     * Why Archive is not offered to the owner (a project's stage keeps this document): the page shows a disabled
+     * Archive button with `reason`. Older servers leave it out.
+     */
+    archiveBlocked?: { rule: "current" | "chosen" | "choosing"; reason: string } | null;
     unarchive: boolean;
     /** Switch read only on or off. Older servers leave it out: no switch. */
     setReadOnly?: boolean;
@@ -170,7 +202,9 @@ export type ReviewAction =
   | { action: "choose"; versionNumber: number; reject: string[]; note?: string }
   | { action: "reopen" }
   | { action: "archive"; archived: boolean }
-  | { action: "read_only"; readOnly: boolean };
+  | { action: "read_only"; readOnly: boolean }
+  | { action: "project_issue"; use: "project" | "set" }
+  | { action: "project"; projectAction: ProjectActionCode; reason?: string; until?: string };
 
 /** The current version: a document's Markdown, or a design's board files, by `format`. */
 export type PayloadVersion = { number: number; createdAt: string; warnings?: VersionWarning[] } & (
@@ -476,7 +510,15 @@ const MESSAGES: Record<string, string> = {
   document_choice_not_alternative:
     "A choice is between alternatives of one group: only those documents can be rejected by it.",
   document_review_state_invalid: "That can't be done in the document's current review state. Reload to see it.",
+  document_archive_blocked:
+    "Its project still needs it: the stage's current document, the chosen option, or an option while choosing can't be archived.",
   network_error: "Can't reach the server. Check your connection.",
+  project_owner_only: "Only the project's owner can change the project or its issue.",
+  project_action_invalid: "That can't be done in the project's current state. Reload to see it.",
+  project_not_open: "The project is parked, done or ended, so nothing starts on it. Unpark or reopen it first.",
+  project_issue_taken:
+    "That issue already belongs to another project. A project has one issue, and an issue one project.",
+  project_issue_not_pending: "There is no issue to confirm here any more. Reload to see the project's issue.",
 };
 
 export function errorMessage(err: unknown): string {

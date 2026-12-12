@@ -9,7 +9,7 @@
  *   quiet, Done) and scroll, restored on every arrival at that page. Least recently written first out, at most
  *   MAX_PAGES pages.
  */
-import type { Tab, WorkQuery } from "./work-api.js";
+import type { ProjectRef, Tab, WorkQuery } from "./work-api.js";
 
 export const VIEW_KEY = "wardby.work.view";
 /** At most this many expanded row ids are kept. */
@@ -106,12 +106,11 @@ export interface PageState {
   scrollY: number;
 }
 
-/** The page a route shows: `index:<tab>`, `issue:<provider>:<key>` or `work:<setId>`. */
-export function pageKey(
-  page: { kind: "index"; tab: Tab } | { kind: "project"; ref: { issue: string } | { work: string } },
-): string {
+/** The page a route shows: `index:<tab>`, `issue:<provider>:<key>`, `work:<setId>` or `project:<id>`. */
+export function pageKey(page: { kind: "index"; tab: Tab } | { kind: "project"; ref: ProjectRef }): string {
   if (page.kind === "index") return `index:${page.tab}`;
-  return "issue" in page.ref ? `issue:${page.ref.issue}` : `work:${page.ref.work}`;
+  if ("issue" in page.ref) return `issue:${page.ref.issue}`;
+  return "work" in page.ref ? `work:${page.ref.work}` : `project:${page.ref.project}`;
 }
 
 function parsePage(v: unknown): PageState | null {

@@ -5,7 +5,7 @@
  *
  * The shapes mirror src/core/work (rows.ts, projects.ts, strip.ts, visits.ts) as JSON: dates are ISO strings.
  */
-import type { CoarseChild, DocState, SetState } from "../../core/work/state.js";
+import type { DocState, RowState } from "../../core/work/state.js";
 import type { StageMark } from "../../core/work/strip.js";
 import { ApiError, errorMessage, type Viewer } from "./api.js";
 
@@ -37,8 +37,8 @@ export interface WorkRowView {
   agentId: string | null;
   agentName: string | null;
   repository: string | null;
-  state: SetState;
-  waitingOn: string;
+  /** From the state model: `line` is the words to show; `code` and `markers` are codes, never shown. */
+  state: RowState;
   updatedAt: string;
   approvedAt: string | null;
   documents: {
@@ -62,7 +62,6 @@ export interface WorkRowView {
   /** The documents Archive archives: every member not archived yet, rejected ones included. */
   archiveIds: string[];
   working: WorkingView | null;
-  ask: "review" | "choose" | null;
   askedAt: string | null;
 }
 
@@ -89,40 +88,56 @@ export interface WorkQuery {
   repo: string;
 }
 
+/** One stage's chip on a project's strip; `label` and `chip` are null when the viewer cannot read it. */
 export interface StageView {
+  /** Null for a router stage list entry the project has not run (no stored stage). */
+  stageId: string | null;
+  setId: string | null;
   label: string | null;
+  chip: string | null;
   mark: StageMark;
-  sub: string;
+  code: string;
+  markers: string[];
+  facts: { done: boolean; holder: string[]; working: boolean };
   here: boolean;
   href: string | null;
-  setId: string | null;
-  working: WorkingView | null;
-}
-
-export interface ChildView {
-  key: string;
-  title: string | null;
-  coarse: CoarseChild;
-  href: string | null;
-  working: WorkingView | null;
 }
 
 export interface StripView {
   stages: StageView[];
-  children: ChildView[];
   done: boolean;
   here: string | null;
 }
 
+export type ProjectStateCode = "open" | "parked" | "done" | "ended";
+
 export interface ProjectRowView {
   id: string;
   name: string;
+  state: ProjectStateCode;
+  /** Open, Parked, Done, or Ended · by X. */
+  line: string;
   issue: IssueView | null;
+  /** Its child projects: "2 of 3 child projects done", and a hint once all are; null with none. */
+  childProjects: { done: number; total: number; line: string; hint: string | null } | null;
   strip: StripView;
-  waitingOn: string;
+  holder: string[];
+  working: boolean;
   updatedAt: string;
   href: string;
 }
+
+/** A child project the viewer can see. */
+export interface ChildView {
+  id: string;
+  name: string;
+  state: ProjectStateCode;
+  line: string;
+  href: string;
+}
+
+/** How a project view is addressed: `?issue=`, `?work=<setId>` or `?project=<id>`. */
+export type ProjectRef = { issue: string } | { work: string } | { project: string };
 
 /** The issue documents block's state on the issue view; `lastError` is a code and HTTP status only. */
 export interface BlockView {
@@ -134,9 +149,16 @@ export interface BlockView {
 }
 
 export interface ProjectDetailView extends ProjectRowView {
-  block: BlockView | null;
   sets: WorkRowView[];
-  children: (ChildView & { strip: StageView[] })[];
+  children: ChildView[];
+}
+
+/** A project's view or an issue's: the stored project (null when there is none) and the issue's loose sets. */
+export interface ProjectPageView {
+  issue: IssueView | null;
+  project: ProjectDetailView | null;
+  loose: WorkRowView[];
+  block: BlockView | null;
 }
 
 export interface RecentView {
@@ -153,10 +175,10 @@ export interface WorkBootstrap {
   viewer: Viewer;
   loginUrl: string;
   logoutUrl: string;
-  view: { kind: "index" } | { kind: "project"; issue?: string; work?: string };
+  view: { kind: "index" } | { kind: "project"; issue?: string; work?: string; project?: string };
   initial?:
     | { tab: "waiting" | "active"; work: WorkListView | { redirect: string }; recent: { rows: RecentView[] } }
-    | { project: ProjectDetailView | null };
+    | { project: ProjectPageView | null };
 }
 
 /** Reads the bootstrap the page wrote; throws when it is missing or malformed. */
@@ -243,8 +265,10 @@ export class WorkApi {
     return this.request("GET", `${API}/counts?projects=1`);
   }
 
-  project(ref: { issue: string } | { work: string }): Promise<ProjectDetailView> {
-    const p = new URLSearchParams("issue" in ref ? { issue: ref.issue } : { work: ref.work });
+  project(ref: ProjectRef): Promise<ProjectPageView> {
+    const p = new URLSearchParams(
+      "issue" in ref ? { issue: ref.issue } : "work" in ref ? { work: ref.work } : { project: ref.project },
+    );
     return this.request("GET", `${API}/project?${p.toString()}`);
   }
 

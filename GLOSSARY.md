@@ -21,6 +21,20 @@ _Avoid_: Group (that means an identity-provider group)
 The Team every User has, whose backing Principal is the User's own Principal.
 _Avoid_: Default team
 
+## Work
+
+**Project**:
+One run of a loop, from the hand-off to a router until it is done or ended; stored, with its stages in order and at most one issue.
+_Avoid_: Loop (the router's plan), chain
+
+**Stage**:
+One step of a project (e.g. Directions), with a shape (single, options, bundle, children) and a state computed from what it counts.
+_Avoid_: Step, phase
+
+**Loose set**:
+A document set that is no project's stage; its documents are reviewed one by one.
+_Avoid_: Orphan set
+
 ## Access
 
 **Scope**:

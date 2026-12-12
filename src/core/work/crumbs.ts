@@ -1,13 +1,17 @@
 /**
  * The breadcrumb trail of a document or design page (spec §2b), worked out on the server from the same project and
- * set rules as the index: Work / project / set (or child ticket) / title. A share-link guest gets the plain title.
+ * set rules as the index: Work / project / set / title, the project read from the stored Project and Stage rows (a
+ * loose set sits under its own issue, if any). A share-link guest gets the plain title.
  * Each crumb shows only what the viewer may see: the project when they can read the document, the set when they can
  * read one of its documents.
  */
 import type { PrismaClient } from "#prisma";
 import { documentAccess, type Viewer } from "../documents/access.js";
-import { rootPaths, walkChains, workHref } from "./chains.js";
 import { issueHref, setLabel, type LoadedIssue } from "./loader.js";
+import { projectHref } from "./projects.js";
+
+/** A loose set's own view. */
+const workHref = (setId: string) => `/d/?work=${encodeURIComponent(setId)}`;
 
 export interface Crumb {
   label: string;
@@ -91,45 +95,56 @@ export async function crumbsFor(
   let set = contextSetId && contextSetId !== doc.setId ? await readableSet(db, contextSetId, viewer) : null;
   const fromContext = set !== null;
   if (!set && doc.setId) set = await readableSet(db, doc.setId, viewer);
-  const ownIssue = doc.workIssueLinks[0] ? toIssue(doc.workIssueLinks[0].workItem) : null;
+  // A document in no set that is a project's stage carries the project's issue (its own link was settled into it).
+  const stagedIssue = !doc.setId
+    ? (
+        await db.stage.findUnique({
+          where: { currentDocumentId: documentId },
+          select: { project: { select: { workItem: { select: ISSUE_SELECT } } } },
+        })
+      )?.project.workItem
+    : null;
+  const ownIssue = stagedIssue
+    ? toIssue(stagedIssue)
+    : doc.workIssueLinks[0]
+      ? toIssue(doc.workIssueLinks[0].workItem)
+      : null;
 
-  // The project: the set's issue, or its chain's (the chain's issue once it has one), or the document's own issue.
-  let issue: LoadedIssue | null = set ? set.issue : ownIssue;
-  let firstSetId: string | null = null;
-  if (set && !issue) {
-    const chain = (await walkChains(db, [set.id])).get(set.id);
-    issue = chain?.issue ?? null;
-    if (!issue) firstSetId = chain?.firstSetId ?? set.id;
-  }
-  // A document with its own issue in a set that has none (nor its chain): its own issue's trail.
-  const ownTrail = !issue && !fromContext && ownIssue !== null;
-  if (ownTrail) {
-    issue = ownIssue;
-    firstSetId = null;
-  }
-
-  if (issue) {
-    const path = (await rootPaths(db, [issue])).get(issue.workItemId) ?? [issue];
-    const root = path[path.length - 1];
-    trail.push({ label: issueLabel(root), href: issueHref(root) });
-    // The child ticket: the document's own when it has one (and the trail is its own set's), else the set's issue
-    // when that is not the root.
-    const child =
-      !fromContext && ownIssue && ownIssue.workItemId !== root.workItemId
-        ? ownIssue
-        : issue.workItemId !== root.workItemId
-          ? issue
-          : null;
-    if (child) trail.push({ label: issueLabel(child), href: issueHref(child) });
-    // The set is a stage of the project only when the project is the set's (not the document's own issue).
-    else if (set && !ownTrail) trail.push({ label: set.label, href: `${issueHref(root)}#stage-${set.id}` });
-  } else if (set && firstSetId) {
-    const projectHref = workHref(firstSetId);
-    if (firstSetId !== set.id) {
-      const first = await readableSet(db, firstSetId, viewer);
-      if (first) trail.push({ label: first.label, href: projectHref });
+  // The project (spec section 9): set -> stage -> stored project. A loose set is its own crumb, under its issue when it
+  // has one; otherwise a document's own issue gives the trail. Nothing is inferred from links or issue parents.
+  const stage = set
+    ? await db.stage.findUnique({
+        where: { setId: set.id },
+        select: {
+          project: {
+            select: {
+              id: true,
+              workItem: { select: ISSUE_SELECT },
+              stages: { orderBy: { position: "asc" }, take: 1, select: { label: true, setId: true } },
+            },
+          },
+        },
+      })
+    : null;
+  if (set && stage) {
+    const p = stage.project;
+    const first = p.stages[0];
+    const issue = p.workItem ? toIssue(p.workItem) : null;
+    const projectUrl = issue ? issueHref(issue) : projectHref(p.id);
+    // A project with no issue is named after its first stage's set, which shows once when it is this set.
+    if (issue) trail.push({ label: issueLabel(issue), href: projectUrl });
+    else if (first && first.setId !== set.id) {
+      // A first stage the viewer cannot read keeps its name to itself: the crumb then just says "Project".
+      const firstSet = first.setId ? await readableSet(db, first.setId, viewer) : null;
+      trail.push({ label: firstSet?.label ?? "Project", href: projectUrl });
     }
-    trail.push({ label: set.label, href: `${projectHref}#stage-${set.id}` });
+    trail.push({ label: set.label, href: `${projectUrl}#stage-${set.id}` });
+  } else if (set && (set.issue || fromContext || !ownIssue)) {
+    const base = set.issue ? issueHref(set.issue) : workHref(set.id);
+    if (set.issue) trail.push({ label: issueLabel(set.issue), href: base });
+    trail.push({ label: set.label, href: `${base}#stage-${set.id}` });
+  } else if (ownIssue) {
+    trail.push({ label: issueLabel(ownIssue), href: issueHref(ownIssue) });
   }
   trail.push(title);
   return trail;

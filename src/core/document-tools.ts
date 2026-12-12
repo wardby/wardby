@@ -109,6 +109,8 @@ const MESSAGES: Record<string, string> = {
   edit_ambiguous:
     "An edit's find text occurs more than once in its file; make find longer so it matches once, or set all: true. Nothing was stored.",
   document_tool_failed: "The document tool failed; try again or tell the operator.",
+  document_part_of_invalid:
+    "partOf must be the id of a document in the same set (the overview), not itself an option and not archived.",
 };
 const KNOWN = new Set(Object.keys(MESSAGES));
 
@@ -157,6 +159,7 @@ const CreateArgs = z
     files: Files.optional(),
     set: z.string().trim().min(1).max(100).optional(),
     option: z.string().trim().min(1).max(100).optional(),
+    partOf: Id.optional(),
     readOnly: z.boolean().optional(),
   })
   .strict()
@@ -352,6 +355,11 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
           maxLength: 100,
           description:
             "Makes this document one of a group of alternatives a person chooses between: documents of the set whose labels share a family (wireframes-a, wireframes-b) are one group, and choosing one rejects the others of that group only. Only with set.",
+        },
+        partOf: {
+          type: "string",
+          description:
+            "On an options stage: the id of the overview this document is an option of (a document in the same set, not itself an option). The overview is what reviewers approve; the person then chooses one option. Refused with document_part_of_invalid otherwise.",
         },
         readOnly: {
           type: "boolean",
@@ -695,6 +703,7 @@ async function handleWrite(
         via: "agent",
         runId: ctx.runId,
         ...(setId ? { setId, option: a.option } : {}),
+        ...(a.partOf !== undefined ? { partOfId: a.partOf } : {}),
         readOnly: a.readOnly ?? setting.readOnly,
       });
       return JSON.stringify({
