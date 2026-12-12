@@ -267,7 +267,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "list_projects",
     permission: "documents:read",
-    description: `The work index's Projects: projects started by handing work to a router, open and parked ones (done: true lists the done and ended ones), newest change first. Each has its state (open, parked, done, ended), its issue ref, and its stages in order, each with its state code (e.g. in_review, moved_on), its marker codes (run_failed, update, parked, issue_conflict) and its facts (done, holder, working); plus openCount (how many open or parked projects you can see). Sets in no project are not listed: list_work has them. Paged: pass next as cursor. ${UNTRUSTED_NOTE}`,
+    description: `The work index's Projects: projects started by handing work to a router, open and parked ones (done: true lists the done and ended ones), newest change first. Each has its state (open, parked, done, ended), its issue ref, and its stages in order, each with its state code (e.g. in_review, moved_on), its marker codes (run_failed, update, parked, issue_conflict), its facts (done, holder, working) and optional (the router may skip it); plus openCount (how many open or parked projects you can see). Sets in no project are not listed: list_work has them. Paged: pass next as cursor. ${UNTRUSTED_NOTE}`,
     inputSchema: { type: "object", properties: { done: { type: "boolean" }, cursor: { type: "string" } } },
     handler: async (args: unknown, ctx) => {
       const input = listProjectsArgs.parse(args ?? {});

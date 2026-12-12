@@ -100,6 +100,8 @@ export interface StageView {
   markers: string[];
   facts: { done: boolean; holder: string[]; working: boolean };
   here: boolean;
+  /** Its router stage list entry is optional: the router may skip it. */
+  optional: boolean;
   href: string | null;
 }
 

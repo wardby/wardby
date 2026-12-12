@@ -26,6 +26,8 @@ export interface StripStage {
   facts: ShownFacts;
   /** The project's current open stage. */
   here: boolean;
+  /** Its router stage list entry is optional: the router may skip it. */
+  optional: boolean;
   href: string | null;
 }
 
@@ -39,6 +41,8 @@ export interface StripInputStage {
   view: StageView;
   /** Supplied by the caller (this module builds no URLs); ignored for an unreadable stage. */
   href: string | null;
+  /** Its router stage list entry is optional (from the caller's stage list); false when unknown. */
+  optional?: boolean;
 }
 
 export interface Strip {
@@ -75,6 +79,7 @@ export function buildStrip(input: { state: ProjectState; stages: StripInputStage
       markers: words.mcp.markers,
       facts: s.readable ? shownFacts(s.view.facts) : { ...shownFacts(s.view.facts), holder: [] },
       here: i === hereIdx,
+      optional: s.optional ?? false,
       href: s.readable ? s.href : null,
     };
   });

@@ -406,8 +406,10 @@ sends a notice works inside existing work and makes no project. Each project has
 a state: **Open**, **Parked**, **Done**, or **Ended · by** the person who
 stopped it or marked it done. Its strip shows one chip per stage, in order,
 with that stage's state (`Directions ✓ → Critique`, `Critique · in review`, `○
-Plan` for a stage not run yet) and **You are here** on the current stage. A
-viewer sees a project they own, or whose stage documents they can read; a stage
+Plan` for a stage not run yet) and **You are here** on the current stage. The
+Projects list shows the strip compactly: each stage's mark (✓ done, ● current,
+○ not run) and label, with **(optional)** on a stage the router's stage list
+marks optional; the stage's words show on hover. A viewer sees a project they own, or whose stage documents they can read; a stage
 they cannot read keeps its mark and loses its name.
 
 **Project actions.** The project's owner (or anyone acting for the Team that

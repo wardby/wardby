@@ -240,11 +240,15 @@ export function rowTime(row: WorkRowView, lane?: Lane): HTMLTimeElement {
 
 /**
  * The lead button: Choose… where the viewer may make an open choice (an options stage's options can also be open to
- * review, but the choice is the ask), else Open to review where they have review work, else none.
+ * review, but the choice is the ask), else Open to review where they have review work, else none. Review work is a
+ * verdict the viewer may still give (canApprove), or another review action while the work waits on them; finished
+ * work and work waiting on others have none, though an owner may still reject there (from the page itself).
  */
 export function leadAction(row: WorkRowView): HTMLElement | null {
   const choice = row.documents.find((d) => d.canChoose);
-  const review = choice ? undefined : row.documents.find((d) => d.canOpenReview || d.canApprove);
+  const reviewWork = (d: WorkRowView["documents"][number]) =>
+    !row.state.done && (d.canApprove || (d.canOpenReview && row.state.tab === "waiting"));
+  const review = choice ? undefined : row.documents.find(reviewWork);
   if (review)
     return h(
       "a",

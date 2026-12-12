@@ -354,7 +354,11 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
         href: !readableSet ? null : s.setId ? `${href}#stage-${s.setId}` : `/d/${docId}`,
       };
     });
-    const allInputs = [...inputs, ...notRunInputs(p, nameOf)];
+    const stageList = storedStageList(p.routerAgent?.stages);
+    const allInputs = [...inputs, ...notRunInputs(p, nameOf)].map((s) => {
+      const at = stageList ? entryIndex(stageList, s.label) : -1;
+      return { ...s, optional: stageList !== null && at >= 0 && stageList[at].optional };
+    });
     const strip = buildStrip({ state, stages: allInputs });
     const here = strip.stages.find((s) => s.here);
     const sets = p.stages.flatMap((s) => {

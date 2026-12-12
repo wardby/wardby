@@ -1336,9 +1336,26 @@ a.key-chip:hover {
   gap: 2px;
 }
 .strip-compact .stage {
-  padding: 0 4px;
-  border: 0;
+  padding: 0 7px;
+  min-height: 22px;
+  font-size: 12px;
+  color: var(--mu);
+  border-color: var(--line);
   background: transparent;
+}
+.strip-compact .stage-done {
+  border-color: transparent;
+}
+.strip-compact .stage-done .stage-name {
+  color: var(--ok);
+}
+.strip-compact .stage.here {
+  border-color: var(--ac);
+  background: var(--acbg);
+  font-weight: 600;
+}
+.strip-compact .stage-todo .stage-name {
+  color: var(--mu);
 }
 .p-cell-now .st-chip {
   display: inline-block;

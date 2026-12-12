@@ -70,7 +70,10 @@ export function stripLabel(stages: readonly StageView[]): string {
 export function renderStrip(
   stages: readonly StageView[],
   onNavigate?: (href: string, e: MouseEvent) => void,
-  /** Marks only (the Projects list): each stage's words are its title and spoken, not shown. */
+  /**
+   * The Projects list: each stage as a small chip of its mark and label ("(optional)" when the router may skip it);
+   * the stage's words are its title and spoken, not shown.
+   */
   opts: { compact?: boolean } = {},
 ): HTMLOListElement {
   return h(
@@ -78,19 +81,21 @@ export function renderStrip(
     { class: `strip${opts.compact ? " strip-compact" : ""}`, aria: { label: stripLabel(stages) } },
     ...stages.map((s) => {
       const name =
-        s.chip === null || opts.compact
+        s.chip === null
           ? null
-          : s.href
-            ? h(
-                "a",
-                {
-                  class: "stage-name",
-                  attrs: { href: s.href },
-                  ...(onNavigate ? { onClick: (e: MouseEvent) => onNavigate(s.href as string, e) } : {}),
-                },
-                s.chip,
-              )
-            : h("span", { class: "stage-name" }, s.chip);
+          : opts.compact
+            ? h("span", { class: "stage-name" }, s.optional ? `${s.label ?? ""} (optional)` : (s.label ?? ""))
+            : s.href
+              ? h(
+                  "a",
+                  {
+                    class: "stage-name",
+                    attrs: { href: s.href },
+                    ...(onNavigate ? { onClick: (e: MouseEvent) => onNavigate(s.href as string, e) } : {}),
+                  },
+                  s.chip,
+                )
+              : h("span", { class: "stage-name" }, s.chip);
       return h(
         "li",
         {
