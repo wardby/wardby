@@ -15,7 +15,8 @@ const top3 = (query: string) =>
     .map((r) => r.page.id);
 
 describe("run pane help article", () => {
-  it.each(["switch server", "wardby-stage", "stage", "wardby-runs"])("finds it for %s", (query) => {
+  // A bare "stage" now finds the projects and router stage list articles (a stage of a project) first.
+  it.each(["switch server", "wardby-stage", "stage server", "wardby-runs"])("finds it for %s", (query) => {
     expect(top3(query)).toContain("claude-code-run-pane");
   });
 });

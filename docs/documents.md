@@ -1365,7 +1365,8 @@ A person groups documents into a set from an MCP client, as a native agent does
 with `doc_create` `set` (see [Documents from native agents](#documents-from-native-agents)):
 
 - `create_document` `set` creates the document in a set, with `option` for an
-  alternative. `add_to_set { documentIds, set }` adds 1 to 50 existing
+  alternative and `partOf` for an option of an options stage's overview (see
+  [Review routing](#review-routing)). `add_to_set { documentIds, set }` adds 1 to 50 existing
   documents, or starts a set from them, in one transaction: every document
   joins or nothing changes. `remove_from_set { documentId }` takes one out.
 - `set` is a set id, or a name. A name finds the set of that name the
@@ -1497,8 +1498,10 @@ start nothing. The short guide is the help article
 | `description`                               | Anyone who can edit the agent | What work the router takes; `request_work` ranks routers by it.                                                                                                                                 |
 | `reviewRouter`                              | Agent owner                   | On a writer or planner: the router that gets reviews of its documents when no router started the work. A router the owner can run.                                                              |
 | `maxStartsPerDecision` (1 to 100)           | Agent owner                   | The most agents one person decision may start (default 20).                                                                                                                                     |
+| `stages` on `create_agent` / `update_agent` | Agent owner                   | On a router: an ordered list of 1 to 20 `{ label, shape, optional? }` (below). `null` clears it; turning `router` off clears it. Refused with `agent_stages_invalid`.                           |
 | `link_document` `routerAgentId`             | Document owner                | Change or clear (`null`) the router of a document not in a set; a router the caller can run.                                                                                                    |
 | `request_work`                              | Anyone with `runs:trigger`    | Without `router`, ranks up to 5 routers you can run by their descriptions, plus up to 5 exposed tools you can call (`tools`), and starts nothing; with `router`, starts it with your `request`. |
+| `request_work` `startAt`                    | Anyone with `runs:trigger`    | With `router`: a label on that router's stage list to start the work at; refused with `project_stage_unknown` otherwise.                                                                        |
 
 **Which router.** The router whose work produced the document, found up the run
 tree when the document is created (router, then lead, then writer, at any
@@ -1620,6 +1623,52 @@ means people who can run it may send requests. Assistants are told to start the
 router when one clearly fits and to ask when several do. Documents the work
 produces route back to it. A Jira project, repository, schedule or webhook can
 be linked to a router like to any agent.
+
+**Stage list.** A router may have an ordered stage list (`stages`), each entry
+a `label` (1 to 60 characters, unique ignoring case), a `shape` (`single`: one
+current document is reviewed; `options`: an overview is reviewed, then one
+option is chosen; `bundle`: every document of the set; `children`: the
+project's child projects) and `optional` (added only when the router chooses
+it). With a list:
+
+- the router's task (and a `request_work` task, after the request) lists the
+  stages in order with which are started, the current one and which were not
+  run, and tells it to name a stage's set after its label and add no stage that
+  is not on the list;
+- a set the work makes becomes the entry whose label equals its name (ignoring
+  case), else the next entry after the project's last stage that is not
+  optional; the stage takes the entry's label and shape, a plan set included.
+  A set naming an entry already started, or coming past the end of the list,
+  gets no stage and stays loose;
+- `request_work` `startAt` stores the project's start stage
+  (`Project.startStage`): the first set becomes that entry;
+- the Projects strip shows list entries with no stage as Not run (`○ Label`,
+  code `not_run`, `stageId` null): before the start stage, passed over, and
+  after the last stage while the project is open or parked; optional entries
+  only once started, nothing past the list, and nothing when no stage of the
+  project is on the list.
+
+Without a list the router decides freely, each set is a `bundle` stage named
+after the set, and only started stages are shown. There is no web form for the
+list yet. Help: `router-stage-list`, `errors/agent-stages-invalid`,
+`errors/project-stage-unknown`.
+
+**Options stages.** On an `options` stage, the overview is the counted
+document and its options point at it with `create_document` `partOf` or
+`doc_create` `partOf` (`Document.partOfId`: a document of the same set, not
+itself an option, not archived; else `document_part_of_invalid` and nothing is
+created). Once the overview is approved the stage is Choosing, and the
+project's owner chooses with `choose_plan_option` (or the web review API's
+`choose` action): `Stage.chosenDocumentId` is stored with one `chosen` review
+event on the overview (the option's label in its note, redacted as any review
+note), the other options read Not chosen, nothing is rejected and `reject` is
+ignored. It is refused with `document_review_state_invalid` unless the stage
+offers Choose an option (Choosing, and the viewer owns the project; an archived
+option is never chosen), and with `document_choice_not_alternative` for a
+document that is not a live option of the overview. The router is told
+`option chosen`. Changing the pick after the stage moved on is Reopen, then
+choose. Loose sets and other shapes keep the choice that rejects the other
+alternatives. Help: `errors/document-part-of-invalid`.
 
 **Visibility.** `trigger_agent` on a writer with a `reviewRouter` adds
 `reviewsGoTo` (only while it is `router: true` and you can run it).

@@ -45,6 +45,8 @@ Native agents make sets with `doc_create` `set` (see [Documents from native agen
 
 `option` (only with `set`, on `create_document`) makes the document one of a group of alternatives a person chooses between, as for a native agent's set.
 
+`partOf` (with `set`, on `create_document`) makes the document an option of an overview in the same set, for a router's options stage: reviewers approve the overview, and the project's owner then chooses one option, which is stored on the stage without rejecting the others (see [A router's stage list](router-stage-list.md#options-stages)). An overview in another set, one that is itself an option, or an archived one is refused with [document_part_of_invalid](errors/document-part-of-invalid.md).
+
 The documents and the set must have the **same owner**, and you need write access to every document and to the set. `add_to_set` is all or nothing: every document joins, or the call is refused and nothing changes.
 
 ## Routers
