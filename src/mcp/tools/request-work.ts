@@ -141,6 +141,8 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
       });
       const selfDefects = { db: ctx.db, issueTrackers: ctx.providers.issueTrackers };
       // The shared router-start path: the job keeps its outcome (started, a refusal code, route_failed).
+      // A start that is refused or throws hands nothing over: this request's project (new, and its own) goes with it.
+      const dropProject = () => ctx.db.project.delete({ where: { id: projectId } }).catch(() => undefined);
       const started = await startRouterRun(
         { db: ctx.db, executor: ctx.providers.executor, cipher: ctx.providers.secrets, selfDefects },
         {
@@ -156,9 +158,11 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
             await requireTriggerable(ctx, current, agent.id, {}, tx);
           },
         },
-      );
-      // A start that was refused handed nothing over: its new project goes with it.
-      if ("refused" in started && created) await ctx.db.project.delete({ where: { id: projectId } });
+      ).catch(async (err: unknown) => {
+        if (created) await dropProject();
+        throw err;
+      });
+      if ("refused" in started && created) await dropProject();
       const router = { id: agent.id, name: agent.name };
       if ("runId" in started) return textResult({ runId: started.runId, router });
       if (started.refused === "review_router_invalid") throw new McpError(400, INVALID_ROUTER);

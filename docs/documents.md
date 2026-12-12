@@ -383,8 +383,12 @@ a router's own run, or the first routed review action); a person creating a
 document or set, or an agent run with no router, makes no project. A routed
 review action makes the set (or the document in no set) the project's first
 stage; work already in a project keeps it. Each set a run inside the project
-writes is added as the next stage, and the stage before it records the move. A
-router start that is refused leaves no project behind. Each project has a state: **Open**, **Parked**, **Done**, or **Ended · by** the person who
+writes is added as the next stage, and the stage the router acted on records
+the move. A `request_work` start that is refused leaves no project behind, and a
+project with no stage yet (a request or a router's own run that has written
+nothing) is not listed. A router run that answers comments, continues a run or
+sends a notice works inside existing work and makes no project. Each project has
+a state: **Open**, **Parked**, **Done**, or **Ended · by** the person who
 stopped it or marked it done. Its strip shows one chip per stage, in order,
 with that stage's state (`Directions ✓ → Critique`, `Critique · in review`, `○
 Plan` for a stage not run yet) and **You are here** on the current stage. A

@@ -161,10 +161,10 @@ export async function projectForRun(db: Pick<Db, "run">, runId: string | null): 
 }
 
 /**
- * A set a run inside a project made becomes the project's next stage: the router picked the next step. The stage
- * before it records `nextStageId` and `moved_on` (the model shows Moved on only while that stage is still approved).
- * Nothing happens when the run works for no project or the set is already a stage. Pass `db` a transaction to commit
- * the stage with the set.
+ * A set a run inside a project made becomes the project's next stage: the router picked the next step. The stage the
+ * router was acting on (its job's set or document) records `nextStageId` and `moved_on` (the model shows Moved on only
+ * while that stage is still approved); with no such stage, the project's last one. Nothing happens when the run works
+ * for no project or the set is already a stage.
  */
 export async function addStageForRunSet(db: Db, input: { runId: string; setId: string }): Promise<string | null> {
   const projectId = await projectForRun(db, input.runId);
@@ -174,19 +174,79 @@ export async function addStageForRunSet(db: Db, input: { runId: string; setId: s
   const last = await db.stage.findFirst({
     where: { projectId },
     orderBy: { position: "desc" },
-    select: { id: true, position: true, nextStageId: true, outcome: true },
+    select: { position: true },
   });
   const stage = await db.stage.create({
     data: { projectId, position: last ? last.position + 1 : 0, label, shape, setId: input.setId },
     select: { id: true },
   });
-  if (last && last.nextStageId === null) {
+  const from = (await actedOnStage(db, projectId, input.runId)) ?? (await previousStage(db, projectId, stage.id));
+  if (from && from.nextStageId === null) {
     await db.stage.update({
-      where: { id: last.id },
-      data: { nextStageId: stage.id, outcome: last.outcome ?? "moved_on" },
+      where: { id: from.id },
+      data: { nextStageId: stage.id, outcome: from.outcome ?? "moved_on" },
     });
   }
   return stage.id;
+}
+
+type StageLink = { id: string; nextStageId: string | null; outcome: string | null };
+const LINK = { id: true, nextStageId: true, outcome: true } as const;
+
+/** The stage of the work the nearest router job above this run acted on, when it is in this project. */
+async function actedOnStage(db: Db, projectId: string, runId: string): Promise<StageLink | null> {
+  let id: string | null = runId;
+  for (let i = 0; id && i < MAX_DEPTH; i++) {
+    const job = await db.reviewJob.findFirst({
+      where: { routerRunId: id },
+      orderBy: { createdAt: "desc" },
+      select: { setId: true, documentId: true },
+    });
+    if (job) {
+      const where = job.setId ? { setId: job.setId } : job.documentId ? { currentDocumentId: job.documentId } : null;
+      if (!where) return null;
+      const stage = await db.stage.findFirst({ where: { ...where, projectId }, select: LINK });
+      return stage;
+    }
+    const row: { parentRunId: string | null } | null = await db.run.findUnique({
+      where: { id },
+      select: { parentRunId: true },
+    });
+    id = row?.parentRunId ?? null;
+  }
+  return null;
+}
+
+/** The project's stage just before `stageId`. */
+async function previousStage(db: Db, projectId: string, stageId: string): Promise<StageLink | null> {
+  return db.stage.findFirst({
+    where: { projectId, id: { not: stageId } },
+    orderBy: { position: "desc" },
+    select: LINK,
+  });
+}
+
+/**
+ * `addStageForRunSet` after the set is committed, never failing the caller's write: two sets made at once in one
+ * project race for a position and the loser takes the next one; anything else is logged (ids only) and the next write
+ * to the set tries again.
+ */
+export async function ensureStageForRunSet(
+  db: PrismaClient,
+  input: { runId: string; setId: string },
+  warn: (fields: Record<string, unknown>, msg: string) => void,
+): Promise<void> {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      await addStageForRunSet(db, input);
+      return;
+    } catch (err) {
+      const race = err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
+      if (race && attempt < 3) continue;
+      warn({ ...input, errorName: err instanceof Error ? err.name : typeof err }, "project stage not added");
+      return;
+    }
+  }
 }
 
 /** The project a piece of work (a set, or a document in no set) is a stage of, if any. */

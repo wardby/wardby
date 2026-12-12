@@ -20,11 +20,14 @@ import { atLeast, accessFor } from "../grants.js";
 import { TERMINAL_RUN_STATUSES } from "../host-status.js";
 import type { loadAgentSecretValues } from "../secret-guard.js";
 import { createPlanDocumentSet } from "../documents/sets.js";
-import { addStageForRunSet } from "../projects/create.js";
+import { ensureStageForRunSet } from "../projects/create.js";
+import { logger } from "../logger.js";
 import { joinInputsOfDocument, linkPlanSet } from "../work/issue-links.js";
 import { planSetChanged } from "./approval.js";
 import { parsePlanLayout, type PlanLayoutDocument } from "./layout.js";
 import { liveAgentWhere } from "../live-agent.js";
+
+const log = logger.child({ module: "plan-publish" });
 
 export type SecretCipher = Parameters<typeof loadAgentSecretValues>[1];
 
@@ -389,13 +392,13 @@ async function findOrCreateSet(db: PrismaClient, runId: string, planner: Planner
         },
         select,
       });
-      // A plan written inside a project is that project's next stage (a bundle), committed with the plan.
-      await addStageForRunSet(tx, { runId, setId });
       return plan;
     });
     // After the commit: the shared set takes the plan's issue (work/issue-links.ts rule 1); never fails the publish.
     if (created.setId) {
       await linkPlanSet(db, created.setId, runId, { provider: coding.issueProvider, key: coding.issueKey });
+      // A plan written inside a project is that project's next stage; never fails the publish.
+      await ensureStageForRunSet(db, { runId, setId: created.setId }, (f, m) => log.warn(f, m));
     }
     return created;
   } catch (err) {

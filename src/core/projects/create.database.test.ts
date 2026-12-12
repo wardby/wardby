@@ -7,6 +7,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createPrismaClient } from "../db.js";
 import { dispatchRun } from "../dispatch.js";
 import { ensureNamedSet } from "../documents/sets.js";
+import { createDocument } from "../documents/service.js";
+import { submitForReview } from "../documents/review.js";
+import { getProject } from "../work/projects.js";
 import type { Executor } from "../../providers/executor/types.js";
 import { addStageForRunSet, createProject, projectForRun } from "./create.js";
 
@@ -40,14 +43,87 @@ describe.skipIf(!process.env.DATABASE_URL)("createProject (database)", { timeout
     (await db.run.create({ data: { agentId, status: "running", parentRunId } })).id;
 
   it("a router's own run makes its project before it starts; a plain agent's run makes none", async () => {
-    const started = await dispatchRun({ db, executor, agentId: router, taskOverride: "weekly sweep" });
+    const started = await dispatchRun({
+      db,
+      executor,
+      agentId: router,
+      taskOverride: "weekly sweep",
+      newProject: true,
+    });
     const routerRun = await db.run.findUniqueOrThrow({ where: { id: started!.run.id } });
     expect(routerRun.projectId).not.toBeNull();
     const project = await db.project.findUniqueOrThrow({ where: { id: routerRun.projectId! } });
     expect(project).toMatchObject({ ownerId, routerAgentId: router, triggerKind: "brief", state: "open" });
 
-    const plain = await dispatchRun({ db, executor, agentId: writer, taskOverride: "write" });
+    const plain = await dispatchRun({ db, executor, agentId: writer, taskOverride: "write", newProject: true });
     expect((await db.run.findUniqueOrThrow({ where: { id: plain!.run.id } })).projectId).toBeNull();
+    // A router run that is no hand-off (a reply to comments, a continuation, a notice) makes none either.
+    const reply = await dispatchRun({ db, executor, agentId: router, taskOverride: "answer the thread" });
+    expect((await db.run.findUniqueOrThrow({ where: { id: reply!.run.id } })).projectId).toBeNull();
+    // A project with no stage yet is not listed.
+    expect(await getProject(db, ownerId, { project: routerRun.projectId! })).toBeNull();
+  });
+
+  it("the stage the router acted on records the move, not just the last one", async () => {
+    const a = (await db.documentSet.create({ data: { ownerId, name: `Acted A ${s}` } })).id;
+    const { projectId } = await createProject(db, {
+      ownerId,
+      routerAgentId: router,
+      triggerKind: "document",
+      setId: a,
+    });
+    const lone = await run(writer);
+    await db.run.update({ where: { id: lone }, data: { projectId } });
+    const b = await ensureNamedSet(db, { agentId: writer, ownerId, runId: lone, name: `Acted B ${s}` });
+    // A router run acting on A (its job's set) starts a writer that makes C: A moves on to C; B stays as it was.
+    const routerRun = await run(router);
+    await db.run.update({ where: { id: routerRun }, data: { projectId } });
+    await db.reviewJob.create({
+      data: { reviewEventId: `ev-${s}-acted`, setId: a, routerAgentId: router, routerRunId: routerRun },
+    });
+    const c = await ensureNamedSet(db, {
+      agentId: writer,
+      ownerId,
+      runId: await run(writer, routerRun),
+      name: `Acted C ${s}`,
+    });
+    const byId = new Map((await db.stage.findMany({ where: { projectId } })).map((x) => [x.setId, x]));
+    expect(byId.get(a)?.nextStageId).toBe(byId.get(b)?.id);
+    expect(byId.get(b)?.nextStageId).toBeNull();
+    expect(byId.get(c)?.position).toBe(2);
+    await db.reviewJob.deleteMany({ where: { reviewEventId: `ev-${s}-acted` } });
+  });
+
+  it("a document in no set handed to a router is a stage that reads its own review state", async () => {
+    const doc = await createDocument(
+      db,
+      { keyId: () => "t", encrypt: async (x: string) => x, decrypt: async (x: string) => x },
+      {
+        ownerId,
+        title: `Lone doc ${s}`,
+        markdown: "# Lone\n",
+      },
+    );
+    const { projectId } = await createProject(db, {
+      ownerId,
+      routerAgentId: router,
+      triggerKind: "document",
+      documentId: doc.id,
+    });
+    const reviewer = (await db.principal.create({ data: { subject: `cp-rev-${s}` } })).id;
+    await submitForReview(
+      db,
+      { keyId: () => "t", encrypt: async (x: string) => x, decrypt: async (x: string) => x },
+      {
+        documentId: doc.id,
+        viewer: { kind: "principal", principalId: ownerId },
+        reviewers: [reviewer],
+      },
+    );
+    const view = await getProject(db, ownerId, { project: projectId });
+    expect(view?.project?.strip.stages[0]).toMatchObject({ code: "in_review", href: `/d/${doc.id}` });
+    await db.document.deleteMany({ where: { id: doc.id } });
+    await db.principal.deleteMany({ where: { id: reviewer } });
   });
 
   it("sets the project's runs make become its stages, in order; the stage before records the move", async () => {

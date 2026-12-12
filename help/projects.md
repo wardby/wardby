@@ -34,13 +34,13 @@ A project is created when work is handed to a router, before the router's first 
 - a router agent's own run (schedule, webhook, `trigger_agent`);
 - the first routed review action on work that has no project yet.
 
-A routed review action makes the set (or the document in no set) the project's first stage; work already in a project keeps its project. A router start that is refused (a budget, a switched-off router) leaves no project behind.
+A routed review action makes the set (or the document in no set) the project's first stage; work already in a project keeps its project. A `request_work` start that is refused (a budget, a switched-off router) leaves no project behind. A project with no stage yet (a request or a router's own run that has written nothing) is not listed. A router run that answers comments, continues a run or sends a notice works inside existing work and makes no project.
 
 A person creating a document or a set, or an agent run with no router, does not start a project. A set in no project is a **loose set**: it shows on Waiting for me, Active and Approved in the [work index](work-index.md), and is reviewed document by document, but it is not listed under Projects.
 
 ## How stages are added
 
-Each set that a run inside the project writes (the router's own run, or an agent it started) becomes the project's next stage, named after the set; a plan set's stage is named **Plan**. The stage before it then reads **Approved · moved on to** the new stage once it is approved. A stage's documents are reviewed one by one, as in a loose set; a set already in a project never starts another.
+Each set that a run inside the project writes (the router's own run, or an agent it started) becomes the project's next stage, named after the set; a plan set's stage is named **Plan**. The stage the router acted on then reads **Approved · moved on to** the new stage once it is approved. A stage's documents are reviewed one by one, as in a loose set; a set already in a project never starts another.
 
 ## After an upgrade
 

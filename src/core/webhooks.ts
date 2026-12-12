@@ -176,6 +176,7 @@ export async function resolveWebhookRun(
       selfDefects: { db, issueTrackers: opts.issueTrackers },
       agentId: agent.id,
       trigger: "webhook",
+      newProject: true,
       attribution,
       // Coding agents keep the existing per-agent opt-in (allowWebhookTaskOverride);
       // a native agent's system prompt has no per-run input at all otherwise, so

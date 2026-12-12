@@ -203,12 +203,14 @@ export interface DispatchRunOptions {
   triggeredById?: string | null;
   /** Sub-agent dispatch (see AgentSubAgent): links this run into a run tree. */
   parentRunId?: string;
-  /**
-   * The project a router run works for (projects/create.ts). Omitted for a router's own top-level run (schedule,
-   * webhook, trigger_agent): dispatch makes its project in the persist transaction, before the run starts. Null:
-   * the caller records it (a hand-off that made its project first).
-   */
+  /** The project a router run works for (projects/create.ts), made by the hand-off that starts it. */
   projectId?: string | null;
+  /**
+   * A hand-off to a router of its own (a schedule, a webhook, an issue event, a fresh trigger_agent call): when the
+   * agent is a router and the run is top-level, dispatch makes its project in the persist transaction, before the
+   * run starts. Never set for a reply, a continuation, a fix or a notice: those work inside existing work.
+   */
+  newProject?: boolean;
   /**
    * The parent's delegation call (the model's tool-call id) that dispatches this sub-agent run.
    * Unique per parent, so a re-executed delegate step finds the child its call created
@@ -1478,9 +1480,9 @@ export async function dispatchRun(options: DispatchRunOptions): Promise<Dispatch
         // the sets its runs make become that project's stages. A refused or failed run starts nothing.
         const ownProjectOwner = options.triggeredById ?? agent.ownerId;
         const projectId =
-          options.projectId !== undefined
+          options.projectId != null
             ? options.projectId
-            : agent.router && !options.parentRunId && !modelFailure && !refusal && ownProjectOwner
+            : options.newProject && agent.router && !options.parentRunId && !modelFailure && !refusal && ownProjectOwner
               ? await createEmptyProjectIn(tx, {
                   ownerId: ownProjectOwner,
                   routerAgentId: agent.id,

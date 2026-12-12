@@ -297,7 +297,7 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     });
     // The hand-off makes the project (spec section 6) in the step that queues the router's first job, before any
     // run starts: the set (or the document in no set) is its first stage. Work already in a project keeps it.
-    const { projectId, created } = await createProject(db, {
+    const { projectId } = await createProject(db, {
       ownerId: set?.ownerId ?? doc.ownerId,
       routerAgentId,
       triggerKind: "document",
@@ -329,11 +329,8 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       where: { id: job.id },
       data: "runId" in started ? { routerRunId: started.runId, outcome: "started" } : { outcome: started.refused },
     });
-    if ("refused" in started) {
-      log.info({ jobId: job.id, routerAgentId, code: started.refused }, "router not started");
-      // Nothing was handed over: a project this action made goes with it (the next routed action makes it again).
-      if (created) await db.project.delete({ where: { id: projectId } });
-    }
+    // A refused start keeps the project: other actions on the same work may already be queued in it.
+    if ("refused" in started) log.info({ jobId: job.id, routerAgentId, code: started.refused }, "router not started");
   } catch (err) {
     // A claimed job never stays without an outcome.
     await db.reviewJob.update({ where: { id: job.id }, data: { outcome: "route_failed" } }).catch(() => undefined);

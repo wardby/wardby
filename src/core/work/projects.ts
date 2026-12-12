@@ -10,7 +10,7 @@
  */
 import type { PrismaClient } from "#prisma";
 import { principalNames } from "../documents/comments.js";
-import { loadSetStages, readableFacts } from "../states/load.js";
+import { loadDocumentStages, loadSetStages, readableFacts } from "../states/load.js";
 import { stageView, type ProjectState, type StageFacts, type StageOutcome, type StageShape } from "../states/model.js";
 import { showOnIssueAccess } from "./block-access.js";
 import { issueHref, loadWork, pageByTime, workViewer, type LoadedRow, type WorkRow, type WorkWho } from "./loader.js";
@@ -114,6 +114,7 @@ const PROJECT_SELECT = {
       label: true,
       shape: true,
       setId: true,
+      currentDocumentId: true,
       outcome: true,
       chosenDocumentId: true,
       updatedAt: true,
@@ -125,6 +126,8 @@ const PROJECT_SELECT = {
 interface Visible {
   rows: LoadedRow[];
   rowBySet: Map<string, LoadedRow>;
+  /** A lone document's row (a document in no set), by its id: a project's stage can be one. */
+  rowByDoc: Map<string, LoadedRow>;
   actsFor: readonly string[];
 }
 
@@ -132,7 +135,8 @@ async function visibleRows(db: PrismaClient, who: WorkWho): Promise<Visible> {
   const viewer = workViewer(who);
   const { rows } = await loadWork(db, viewer);
   const rowBySet = new Map(rows.filter((r) => r.setId).map((r) => [r.setId as string, r]));
-  return { rows, rowBySet, actsFor: viewer.actsFor };
+  const rowByDoc = new Map(rows.filter((r) => !r.setId && r.docs[0]).map((r) => [r.docs[0].id, r]));
+  return { rows, rowBySet, rowByDoc, actsFor: viewer.actsFor };
 }
 
 /** The projects the viewer may see, optionally narrowed. */
@@ -142,8 +146,14 @@ async function visibleProjects(db: PrismaClient, v: Visible, where: Record<strin
       AND: [
         where,
         {
-          OR: [{ ownerId: { in: [...v.actsFor] } }, { stages: { some: { setId: { in: [...v.rowBySet.keys()] } } } }],
+          OR: [
+            { ownerId: { in: [...v.actsFor] } },
+            { stages: { some: { setId: { in: [...v.rowBySet.keys()] } } } },
+            { stages: { some: { currentDocumentId: { in: [...v.rowByDoc.keys()] } } } },
+          ],
         },
+        // A project with no stage yet (a request or a router's own run that has written nothing) is not listed.
+        { stages: { some: {} } },
       ],
     },
     select: PROJECT_SELECT,
@@ -194,7 +204,14 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
     if (p.parkedById) people.add(p.parkedById);
     if (p.endedById) people.add(p.endedById);
   }
-  const [loaded, names] = await Promise.all([loadSetStages(db, setIds), principalNames(db, [...people])]);
+  const lone = projects.flatMap((p) =>
+    p.stages.flatMap((s) => (!s.setId && s.currentDocumentId ? [s.currentDocumentId] : [])),
+  );
+  const [loaded, loadedDocs, names] = await Promise.all([
+    loadSetStages(db, setIds),
+    loadDocumentStages(db, lone),
+    principalNames(db, [...people]),
+  ]);
   const nameOf = (id: string | null) => (id ? (names.get(id) ?? "someone") : "someone");
 
   const details: ProjectDetail[] = projects.map((p) => {
@@ -210,9 +227,11 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
       : null;
     const href = issue ? issueHref(issue) : projectHref(p.id);
     const inputs: StripInputStage[] = p.stages.map((s) => {
-      const row = s.setId ? v.rowBySet.get(s.setId) : undefined;
+      // A stage is a set, or a document in no set.
+      const docId = !s.setId ? s.currentDocumentId : null;
+      const row = s.setId ? v.rowBySet.get(s.setId) : docId ? v.rowByDoc.get(docId) : undefined;
       const readableSet = row !== undefined;
-      const stored = s.setId ? loaded.get(s.setId)?.facts : undefined;
+      const stored = s.setId ? loaded.get(s.setId)?.facts : docId ? loadedDocs.get(docId)?.facts : undefined;
       // Only the documents the viewer can read feed a readable stage; an unreadable one shows no names (strip.ts).
       const ids = new Set(row?.row.documents.map((d) => d.id) ?? []);
       const facts =
@@ -224,13 +243,17 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
         label: s.label,
         readable: readableSet,
         view: stageView(facts),
-        href: readableSet ? `${href}#stage-${s.setId}` : null,
+        href: !readableSet ? null : s.setId ? `${href}#stage-${s.setId}` : `/d/${docId}`,
       };
     });
     const strip = buildStrip({ state, stages: inputs });
     const here = strip.stages.find((s) => s.here);
     const sets = p.stages.flatMap((s) => {
-      const row = s.setId ? v.rowBySet.get(s.setId) : undefined;
+      const row = s.setId
+        ? v.rowBySet.get(s.setId)
+        : s.currentDocumentId
+          ? v.rowByDoc.get(s.currentDocumentId)
+          : undefined;
       return row ? [row.row] : [];
     });
     const firstReadable = p.stages.find((s) => s.setId && v.rowBySet.has(s.setId));

@@ -76,6 +76,7 @@ export async function claimDueRun(
     agentId,
     selfDefects,
     trigger: "scheduled",
+    newProject: true,
     now,
     lockAgent: true,
     beforePersist: async (tx, agent) => {

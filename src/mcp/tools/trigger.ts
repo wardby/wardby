@@ -500,6 +500,8 @@ export function registerTriggerTool(mcp: WardbyMcpServer): void {
           codingRepository: args.repository,
           codingRepositories: args.repositories,
           continuesCodingRunId: args.continuePriorRun,
+          // A fresh call hands work to a router; a continuation works inside the run it continues.
+          newProject: args.continuePriorRun === undefined,
           attribution,
           task: ctx.clientSupportsTasks ? { principalId: ctx.principal.id, ttlMs: DEFAULT_TASK_TTL_MS } : undefined,
           triggeredById: ctx.principal.id,
