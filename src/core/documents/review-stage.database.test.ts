@@ -1,0 +1,180 @@
+/**
+ * The document page's stage part against real PostgreSQL (review-stage.ts, spec sections 12 and 13): the words the
+ * page shows, the actions it offers each viewer, and the review flags and actions narrowed to them. Driven through the
+ * state scenarios' world. Skipped without DATABASE_URL.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createPrismaClient } from "../db.js";
+import { World, type Person, type Stage } from "../states/world.test-support.js";
+import { createDocument } from "./service.js";
+import { forceApprove, getReviewView, reopenDocument, reviewDocument, submitForReview } from "./review.js";
+
+const cipher = { keyId: () => "test", encrypt: async (s: string) => s, decrypt: async (s: string) => s };
+
+describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { timeout: 60_000 }, () => {
+  const db = createPrismaClient();
+  const world = new World(db);
+  const as = (p: Person) => ({ kind: "principal" as const, principalId: p.id });
+  const view = (s: Stage | string, p: Person) => getReviewView(db, typeof s === "string" ? s : s.documentId, as(p));
+
+  /** A project with the stage's set as its first stage, routed by the world's router. */
+  const inProject = async (s: Stage) => {
+    const project = await db.project.create({
+      data: { ownerId: world.owner.id, routerAgentId: world.router, triggerKind: "request" },
+    });
+    const stage = await db.stage.create({
+      data: { projectId: project.id, position: 0, label: s.label, setId: s.setId, currentDocumentId: s.documentId },
+    });
+    return { project, stage };
+  };
+
+  beforeAll(async () => {
+    await world.setUp();
+  }, 60_000);
+
+  afterAll(async () => {
+    await db.project.deleteMany({ where: { ownerId: world.owner.id } });
+    await world.tearDown();
+    await db.$disconnect();
+  }, 60_000);
+
+  it("an approved, routed document shows Approved · picking next step; a reviewer who approved is offered only Change my verdict", async () => {
+    const s = await world.startStage("Directions");
+    await inProject(s);
+    await world.submit(s, [world.lee, world.priya]);
+    await world.approve(s, world.lee);
+    await world.approve(s, world.priya);
+    await world.routerStarts(s);
+
+    const owner = await view(s, world.owner);
+    expect(owner.stage).toMatchObject({
+      of: "stage",
+      state: "approved",
+      headline: "Approved · picking next step",
+      line: `${world.router} is choosing what comes next`,
+      markers: [],
+      actions: [],
+    });
+    expect(owner.stage?.facts).toMatchObject({ done: false, holder: [world.router], working: true });
+    // The router is choosing: nobody reopens it now (M5).
+    expect(owner.can).toMatchObject({ review: false, force: false, reopen: false });
+    await expect(reopenDocument(db, cipher, { documentId: s.documentId, viewer: as(world.owner) })).rejects.toThrow(
+      "document_review_state_invalid",
+    );
+
+    const lee = await view(s, world.lee);
+    expect(lee.stage?.actions).toEqual(["change_my_verdict"]);
+    expect(lee.can).toMatchObject({ review: true, force: false, reopen: false });
+  });
+
+  it("the final approver is offered Approve without waiting while others owe; the owner is not", async () => {
+    const s = await world.startStage("Critique");
+    await inProject(s);
+    await submitForReview(db, cipher, {
+      documentId: s.documentId,
+      viewer: as(world.owner),
+      reviewers: [world.lee.id, world.priya.id],
+      finalApproverId: world.priya.id,
+    });
+    await world.approve(s, world.lee);
+
+    const priya = await view(s, world.priya);
+    expect(priya.stage?.actions).toEqual(["approve", "request_changes", "approve_without_waiting"]);
+    expect(priya.can.force).toBe(true);
+    const lee = await view(s, world.lee);
+    expect(lee.stage?.actions).toEqual(["change_my_verdict"]);
+    expect(lee.can.force).toBe(false);
+    const owner = await view(s, world.owner);
+    expect(owner.stage?.actions).toEqual(["change_reviewers", "end_stage"]);
+    expect(owner.can.force).toBe(false);
+    await expect(
+      forceApprove(db, cipher, { documentId: s.documentId, viewer: as(world.owner), note: "go" }),
+    ).rejects.toThrow("document_review_state_invalid");
+
+    const { view: after } = await forceApprove(db, cipher, {
+      documentId: s.documentId,
+      viewer: as(world.priya),
+      note: "go",
+    });
+    expect(after.state).toBe("approved");
+  });
+
+  it("a stage that has moved on shows Approved · moved on to its next stage; its owner may reopen it", async () => {
+    const s = await world.startStage("Ideas");
+    const { project } = await inProject(s);
+    await world.submit(s, [world.lee]);
+    await world.approve(s, world.lee);
+    const next = await db.stage.create({ data: { projectId: project.id, position: 1, label: "Outline" } });
+    await db.stage.update({ where: { setId: s.setId }, data: { outcome: "moved_on", nextStageId: next.id } });
+
+    const owner = await view(s, world.owner);
+    expect(owner.stage).toMatchObject({ state: "moved_on", headline: "Approved · moved on to Outline →", line: null });
+    expect(owner.stage?.facts).toMatchObject({ done: true, holder: [], working: false });
+    expect(owner.stage?.actions).toEqual(["reopen"]);
+    expect(owner.can.reopen).toBe(true);
+    const lee = await view(s, world.lee);
+    expect(lee.stage?.actions).toEqual(["change_my_verdict"]);
+    // Change my verdict is the other verdict: the late change moves it to changes asked.
+    const changed = await reviewDocument(db, cipher, {
+      documentId: s.documentId,
+      viewer: as(world.lee),
+      verdict: "request_changes",
+      versionNumber: 1,
+    });
+    expect(changed.state).toBe("changes_requested");
+  });
+
+  it("an ended stage offers no review action, and refuses a verdict", async () => {
+    const s = await world.startStage("Spike");
+    await inProject(s);
+    await world.submit(s, [world.lee, world.priya]);
+    await db.stage.update({ where: { setId: s.setId }, data: { outcome: "ended" } });
+    const lee = await view(s, world.lee);
+    expect(lee.stage?.actions).toEqual([]);
+    expect(lee.can.review).toBe(false);
+    await expect(
+      reviewDocument(db, cipher, {
+        documentId: s.documentId,
+        viewer: as(world.lee),
+        verdict: "approve",
+        versionNumber: 1,
+      }),
+    ).rejects.toThrow("document_review_state_invalid");
+  });
+
+  it("a loose set ends at Approved, and its owner may reopen it; a document in no set has no stage part", async () => {
+    const s = await world.startStage("Loose");
+    await world.submit(s, [world.lee]);
+    await world.approve(s, world.lee);
+    const owner = await view(s, world.owner);
+    expect(owner.stage).toMatchObject({ state: "approved", headline: "Approved", line: null });
+    expect(owner.stage?.facts.done).toBe(true);
+    expect(owner.stage?.actions).toEqual(["reopen"]);
+    expect(owner.can.reopen).toBe(true);
+
+    const lone = await createDocument(db, cipher, { ownerId: world.owner.id, title: "Lone", markdown: "# Lone\n" });
+    expect((await view(lone.id, world.owner)).stage).toBeNull();
+  });
+
+  it("a share-link guest's stage words carry no agent names", async () => {
+    const s = await world.startStage("Guest view");
+    const link = await db.documentShareLink.create({
+      data: {
+        documentId: s.documentId,
+        permission: "view",
+        createdById: world.owner.id,
+        tokenHash: `t-${s.setId}`,
+        expiresAt: new Date(Date.now() + 86_400_000),
+      },
+    });
+    const guest = await db.documentGuest.create({ data: { shareLinkId: link.id, name: "Gus" } });
+    const v = await getReviewView(db, s.documentId, {
+      kind: "guest",
+      guestId: guest.id,
+      shareLinkId: link.id,
+      permission: "view",
+    });
+    expect(JSON.stringify(v.stage)).not.toContain(world.writer);
+    expect(v.stage?.line).toBe("the writer is writing v1");
+  });
+});

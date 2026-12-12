@@ -228,7 +228,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     });
     await verdict(approvedByMe, "approve");
     await verdict(changesByMe, "request_changes");
-    await forceApprove(db, cipher, { documentId: forced, viewer: as(ownerId), note: "ship it" });
+    await forceApprove(db, cipher, { documentId: forced, viewer: as(approverId), note: "ship it" });
 
     // What the document page offers each viewer (review-ui.ts): Approve, Request changes or Reject, Choose, Archive.
     const pageFlags = async (documentId: string, principalId: string) => {
