@@ -647,6 +647,46 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       expect((await rowIn(named.Lee, setId))?.tab).toBe("active");
     });
 
+    it("Coming to you: a reviewer of a document being revised sees it coming, not waiting; nobody else does", async () => {
+      const setId = await newSet("Revise me");
+      const wrote = await run(writer, "succeeded");
+      const id = (
+        await createDocument(db, cipher, {
+          ownerId,
+          title: "Revise me",
+          markdown: "# Revise me\n",
+          agentId: writer,
+          runId: wrote,
+          setId,
+        })
+      ).id;
+      await submitForReview(db, cipher, { documentId: id, viewer: as(ownerId), reviewers: [named.Priya] });
+      expect((await rowIn(named.Priya, setId))?.row.state).toMatchObject({ tab: "waiting", comingToYou: false });
+      await reviewDocument(db, cipher, {
+        documentId: id,
+        viewer: as(named.Priya),
+        verdict: "request_changes",
+        versionNumber: 1,
+      });
+      // Changes asked, no run yet: the owner has it; it is not coming to Priya (nothing is being written).
+      expect((await rowIn(named.Priya, setId))?.row.state).toMatchObject({
+        code: "changes_asked",
+        tab: "active",
+        comingToYou: false,
+      });
+      // The writer's run is live again: being revised. Priya (a reviewer) sees it coming; the owner and Lee do not.
+      await db.run.update({ where: { id: wrote }, data: { status: "running", finishedAt: null } });
+      const priya = await rowIn(named.Priya, setId);
+      expect(priya?.row.state).toMatchObject({
+        code: "being_revised",
+        tab: "active",
+        comingToYou: true,
+        blocking: false,
+      });
+      expect((await rowIn(ownerId, setId))?.row.state.comingToYou).toBe(false);
+      expect((await rowIn(named.Lee, setId))?.row.state.comingToYou ?? false).toBe(false);
+    });
+
     it("an approved set in a project stage with no outcome is not done: the router has it until the outcome is stored", async () => {
       const setId = await newSet("Directions");
       const id = await doc("Directions", { setId });

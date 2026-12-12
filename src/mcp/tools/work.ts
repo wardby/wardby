@@ -267,7 +267,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "list_projects",
     permission: "documents:read",
-    description: `The work index's Projects: projects started by handing work to a router, open and parked ones (done: true lists the done and ended ones), newest change first. Each has its state (open, parked, done, ended), its issue ref, and its stages in order, each with its state code (e.g. in_review, moved_on), its marker codes (run_failed, update, parked, issue_conflict), its facts (done, holder, working) and optional (the router may skip it); plus openCount (how many open or parked projects you can see). Sets in no project are not listed: list_work has them. Paged: pass next as cursor. ${UNTRUSTED_NOTE}`,
+    description: `The work index's Projects: projects started by handing work to a router, open and parked ones (done: true lists the done and ended ones), newest change first. Each has its state (open, parked, done, ended), its issue ref, and its stages in order, each with its state code (e.g. in_review, moved_on), its marker codes (run_failed, update, parked, issue_conflict), its facts (done, holder, working) and optional (the router may skip it); each project also has owner (name in titlesText), router (the router agent's name, in titlesText, or null), canAct (you may park, stop, mark done or reopen it) and parentId (its parent project's id, or null); plus openCount (how many open or parked projects you can see). Sets in no project are not listed: list_work has them. Paged: pass next as cursor. ${UNTRUSTED_NOTE}`,
     inputSchema: { type: "object", properties: { done: { type: "boolean" }, cursor: { type: "string" } } },
     handler: async (args: unknown, ctx) => {
       const input = listProjectsArgs.parse(args ?? {});
@@ -284,7 +284,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "get_project",
     permission: "documents:read",
-    description: `One project: its state, its stages (state code, marker codes, facts), its sets (rows as in list_work) and its child projects. Give exactly one of issue (a ref: the issue's project, plus the loose sets on that issue), work (a set id: its project, or the set alone when it is in none) or project (a project id). project is null when there is no project; loose has the loose sets. work_not_found when you can see none of it. ${UNTRUSTED_NOTE}`,
+    description: `One project: its state, owner, router, canAct and parentId (as in list_projects), its stages (state code, marker codes, facts, optional), its sets (rows as in list_work) and its child projects. Give exactly one of issue (a ref: the issue's project, plus the loose sets on that issue), work (a set id: its project, or the set alone when it is in none) or project (a project id). project is null when there is no project; loose has the loose sets. work_not_found when you can see none of it. ${UNTRUSTED_NOTE}`,
     inputSchema: {
       type: "object",
       properties: { issue: ISSUE_PROP, work: { type: "string" }, project: { type: "string" } },

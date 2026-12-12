@@ -103,9 +103,9 @@ export interface PartsStage {
  * the documents of its set the viewer reads. Null when the document is in no project's stage, or the viewer sees
  * none of the project.
  *
- * Output: display names inside the state model's words, document titles the viewer reads, the project's issue key
- * and its in-app link (never the tracker's own URL or title), and ids. No notes, reasons, run output or secret values
- * reach it; nothing here logs.
+ * Output: display names inside the state model's words, document titles the viewer reads, the project's name (as the
+ * project view shows it to the same viewer: its issue's title, else its key), its issue key and in-app link (never
+ * the tracker's own URL), and ids. No notes, reasons, run output or secret values reach it; nothing here logs.
  */
 export interface ProjectParts {
   name: string;
