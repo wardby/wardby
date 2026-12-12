@@ -200,6 +200,34 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(calls).toHaveLength(2);
   });
 
+  it("with a stage list on the router, the task carries it and the set becomes its entry", async () => {
+    install();
+    const staged = await agent({
+      router: true,
+      description: "routes staged work",
+      stages: [
+        { label: "Critique", shape: "single", optional: false },
+        { label: "Plan", shape: "bundle", optional: false },
+      ],
+    });
+    const setId = (
+      await db.documentSet.create({
+        data: { agentId: writer, ownerId: owner.id, name: "Critique", routerAgentId: staged },
+      })
+    ).id;
+    const id = await doc({ setId, option: null, title: "Critique" });
+    await submit(id);
+    await settle();
+    expect(calls).toHaveLength(1);
+    const lines = calls[0].task.split("\n");
+    expect(lines).toContain("Stages (your stage list, in order): Critique (single, current), Plan (bundle).");
+    expect(lines.at(-1)).toContain("decide who gets the work next");
+    expect(await db.stage.findUniqueOrThrow({ where: { setId } })).toMatchObject({
+      label: "Critique",
+      shape: "single",
+    });
+  });
+
   it("falls back to the writer's reviewRouter, read at action time", async () => {
     install();
     const fallbackWriter = await agent({ reviewRouterId: router2 });

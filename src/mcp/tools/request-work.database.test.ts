@@ -147,6 +147,52 @@ describe("request_work", () => {
     expect(project.stages).toEqual([]);
   });
 
+  it("startAt stores the project's start stage and the task carries the router's stage list", async () => {
+    const me = await principal();
+    const router = await agent(me.id, "staged", {
+      router: true,
+      description: "anything",
+      stages: [
+        { label: "Directions", shape: "options", optional: false },
+        { label: "Critique", shape: "single", optional: false },
+      ],
+    });
+    const call = await connect(me);
+    const out = await call({ request: "critique the checkout", router: router.id, startAt: "critique" });
+    expect(out.isError).toBe(false);
+    const run = await db.run.findUniqueOrThrow({ where: { id: JSON.parse(out.text).runId } });
+    const project = await db.project.findUniqueOrThrow({ where: { id: run.projectId! } });
+    expect(project.startStage).toBe("Critique");
+    expect(run.taskOverride).toBe(
+      [
+        "critique the checkout",
+        "",
+        "Stages (your stage list, in order): Directions (options, not run), Critique (single).",
+        "Name a stage's set after its label (a set named Critique becomes the Critique stage); you cannot add a stage that is not on the list.",
+      ].join("\n"),
+    );
+  });
+
+  it("refuses a startAt that is not on the router's list, or a router with no list, with project_stage_unknown", async () => {
+    const me = await principal();
+    const staged = await agent(me.id, "staged-refuse", {
+      router: true,
+      description: "anything",
+      stages: [{ label: "Directions", shape: "options", optional: false }],
+    });
+    const plain = await agent(me.id, "unstaged", { router: true, description: "anything" });
+    const call = await connect(me);
+    for (const router of [staged.id, plain.id]) {
+      const out = await call({ request: "go", router, startAt: "Critique" });
+      expect(out.isError).toBe(true);
+      expect(out.text).toMatch(/^project_stage_unknown: /);
+      expect(await db.reviewJob.count({ where: { routerAgentId: router } })).toBe(0);
+    }
+    const noRouter = await call({ request: "go", startAt: "Directions" });
+    expect(noRouter.isError).toBe(true);
+    expect(noRouter.text).toContain("startAt");
+  });
+
   it("refuses an agent that is not a router, without echoing the request", async () => {
     const me = await principal();
     const plain = await agent(me.id, "plain");

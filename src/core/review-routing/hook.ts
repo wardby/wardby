@@ -29,6 +29,7 @@ import { claimJob, continuedJob, countJobStart, routedIssue } from "./jobs.js";
 import { routerTask } from "./task.js";
 import { drainQueuedReviewJobs, reserveRouterSlot } from "./queue.js";
 import { createProject } from "../projects/create.js";
+import { projectStageLines } from "../projects/stage-brief.js";
 
 const log = logger.child({ module: "review-routing" });
 
@@ -278,6 +279,15 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       rejectedEvents.find((e) => e.note)?.note ??
       null;
     const note = chose ? choiceWords(chosenNote, chosenOption ?? "") : (events.find((e) => e.note)?.note ?? null);
+    // The hand-off makes the project (spec section 6) in the step that queues the router's first job, before any
+    // run starts: the set (or the document in no set) is its first stage. Work already in a project keeps it.
+    const { projectId } = await createProject(db, {
+      ownerId: set?.ownerId ?? doc.ownerId,
+      routerAgentId,
+      triggerKind: "document",
+      triggerRef: doc.id,
+      ...(set ? { setId: set.id } : { documentId: doc.id }),
+    });
     const task = routerTask({
       action: chose ? "option_chosen" : events[events.length - 1].kind,
       // A plan, and a native set's group of alternatives, act as the set; a native set's other documents act on their
@@ -294,15 +304,8 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       byName,
       note,
       builderStarted,
-    });
-    // The hand-off makes the project (spec section 6) in the step that queues the router's first job, before any
-    // run starts: the set (or the document in no set) is its first stage. Work already in a project keeps it.
-    const { projectId } = await createProject(db, {
-      ownerId: set?.ownerId ?? doc.ownerId,
-      routerAgentId,
-      triggerKind: "document",
-      triggerRef: doc.id,
-      ...(set ? { setId: set.id } : { documentId: doc.id }),
+      // With a stage list on the router, the task carries it (spec section 2).
+      stages: await projectStageLines(db, projectId),
     });
     // One router decision at a time per piece of work (queue.ts): while its router run is running, this action
     // waits, and the next router run takes every action that waited.

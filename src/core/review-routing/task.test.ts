@@ -1,7 +1,39 @@
 import { describe, expect, it } from "vitest";
-import { routerTask } from "./task.js";
+import { routerTask, stageListText } from "./task.js";
 
 describe("routerTask", () => {
+  it("carries the router's stage list: in order, which are started, the current one, and the naming rule", () => {
+    const text = routerTask({
+      action: "approved",
+      subject: { kind: "set", title: "Critique" },
+      versions: [1],
+      documents: [{ id: "doc-1", label: null }],
+      byName: "Ann",
+      note: null,
+      builderStarted: false,
+      stages: [
+        { label: "Directions", shape: "options", optional: false, status: "not_run" },
+        { label: "Critique", shape: "single", optional: false, status: "current" },
+        { label: "Plan", shape: "bundle", optional: false, status: "next" },
+        { label: "Wait\nfor tickets", shape: "children", optional: true, status: "next" },
+      ],
+    });
+    const lines = text.split("\n");
+    const at = lines.findIndex((l) => l.startsWith("Stages"));
+    expect(lines[at]).toBe(
+      "Stages (your stage list, in order): Directions (options, not run), Critique (single, current), Plan (bundle), Wait for tickets (children, optional).",
+    );
+    expect(lines[at + 1]).toBe(
+      "Name a stage's set after its label (a set named Plan becomes the Plan stage); you cannot add a stage that is not on the list.",
+    );
+    // The instruction stays last.
+    expect(lines.at(-1)).toContain("decide who gets the work next");
+  });
+  it("says nothing about stages without a list", () => {
+    expect(stageListText(null)).toEqual([]);
+    expect(stageListText([])).toEqual([]);
+  });
+
   it("states the action, the choice, the person and their note", () => {
     const text = routerTask({
       action: "option_chosen",
