@@ -642,6 +642,35 @@ const STOP: Scenario = {
   ],
 };
 
+/** Stop is offered on every open stage, Approved included (the router is choosing). */
+const STOP_WHILE_APPROVED: Scenario = {
+  name: "stop while approved",
+  steps: [
+    WRITE_DIRECTIONS,
+    ASK_LEE_AND_PRIYA,
+    {
+      name: "Lee and Priya approve",
+      act: async (w, s) => {
+        await w.approve(stage(s, "Directions"), w.lee);
+        await w.approve(stage(s, "Directions"), w.priya);
+      },
+      expect: [{ stage: "Directions", row: "Approved", context: (w) => awaiting(w, [], 2) }],
+    },
+    {
+      name: "Dana stops it while the router is choosing",
+      act: (w, s) => w.stop(stage(s, "Directions"), "Not now"),
+      expect: [
+        {
+          stage: "Directions",
+          row: "Ended by a person, stopped",
+          context: (w) => ({ ...awaiting(w, [], 2), ...ended(w, "Not now") }),
+        },
+      ],
+      project: { row: "Ended" },
+    },
+  ],
+};
+
 const MARK_DONE: Scenario = {
   name: "mark project done",
   steps: [
@@ -776,6 +805,7 @@ const SCENARIOS: Scenario[] = [
   revision(0),
   REVISION_STOPS,
   STOP,
+  STOP_WHILE_APPROVED,
   MARK_DONE,
   PARK,
   START_AT,
