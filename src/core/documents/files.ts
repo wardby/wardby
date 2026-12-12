@@ -16,7 +16,7 @@ const entriesOf = (files: Record<string, string>) =>
 
 /**
  * Writes the text of `files` to the document's content store, skipping text already there (same
- * hash). Idempotent and safe outside a transaction: a publish writes it before its Serializable
+ * hash). Idempotent and safe outside a transaction: a publish writes it before its
  * transaction, so that transaction only adds file rows. Text left unreferenced (a publish that then
  * lost a version conflict) is harmless and goes with the document (cascade).
  */
