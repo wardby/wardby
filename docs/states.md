@@ -347,13 +347,14 @@ The Being revised label, by who asked and the open comment threads on the previo
 
 Markers, added to the label and the strip of the state they sit on:
 
-| Marker           | Code             | Has it          | Working         | Adds to the label                      | Detail line (document page only)     | Projects strip adds |
-| ---------------- | ---------------- | --------------- | --------------- | -------------------------------------- | ------------------------------------ | ------------------- |
-| Run failed       | `run_failed`     | owner           | no              | · run failed                           | The last run failed. Retry, or stop. | · Run failed        |
-| Update incoming  | `update`         | the state's own | the state's own | · Update incoming from Directions v2   | —                                    | · Update            |
-| Being updated    | `update`         | agent           | yes             | · Being updated from Directions v2     | —                                    | · Update            |
-| Parked           | `parked`         | nobody          | no              | · Parked by Dana until Mon             | —                                    | · Parked            |
-| Issue to confirm | `issue_conflict` | owner           | —               | · Issue to confirm: JIRA-9 or JIRA-123 | —                                    | · Issue to confirm  |
+| Marker              | Code             | Has it          | Working         | Adds to the label                      | Detail line (document page only)     | Projects strip adds |
+| ------------------- | ---------------- | --------------- | --------------- | -------------------------------------- | ------------------------------------ | ------------------- |
+| Run failed          | `run_failed`     | owner           | no              | · run failed                           | The last run failed. Retry, or stop. | · Run failed        |
+| Update incoming     | `update`         | the state's own | the state's own | · Update incoming from Directions v2   | —                                    | · Update            |
+| Being updated       | `update`         | agent           | yes             | · Being updated from Directions v2     | —                                    | · Update            |
+| Parked              | `parked`         | nobody          | no              | · Parked by Dana until Mon             | —                                    | · Parked            |
+| Parked, date passed | `parked`         | owner           | no              | · Parked by Dana · was due Mon         | —                                    | · Parked            |
+| Issue to confirm    | `issue_conflict` | owner           | —               | · Issue to confirm: JIRA-9 or JIRA-123 | —                                    | · Issue to confirm  |
 
 Project states:
 
