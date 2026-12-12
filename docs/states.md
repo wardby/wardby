@@ -278,15 +278,15 @@ feature-router the router, Dana the owner, and Lee and Priya reviewers. "Has it"
 
 Not chosen shows under its overview; Archived is not on the Work board.
 
-Markers add to the label, and to the strip, of the state they sit on:
+Markers add to the label, and to the strip, of the state they sit on. Update incoming keeps the state's own Has it and Working: an agent that is still writing still shows as writing.
 
-| Marker           | Code             | Has it | Working | Adds to the label                      | Detail line (document page only)     | Projects strip adds |
-| ---------------- | ---------------- | ------ | ------- | -------------------------------------- | ------------------------------------ | ------------------- |
-| Run failed       | `run_failed`     | owner  | no      | · run failed                           | The last run failed. Retry, or stop. | · Run failed        |
-| Update incoming  | `update`         | agent  | no      | · Update incoming from Directions v2   | —                                    | · Update            |
-| Being updated    | `update`         | agent  | yes     | · Being updated from Directions v2     | —                                    | · Update            |
-| Parked           | `parked`         | nobody | no      | · Parked by Dana until Mon             | —                                    | · Parked            |
-| Issue to confirm | `issue_conflict` | owner  | —       | · Issue to confirm: JIRA-9 or JIRA-123 | —                                    | · Issue to confirm  |
+| Marker           | Code             | Has it          | Working         | Adds to the label                      | Detail line (document page only)     | Projects strip adds |
+| ---------------- | ---------------- | --------------- | --------------- | -------------------------------------- | ------------------------------------ | ------------------- |
+| Run failed       | `run_failed`     | owner           | no              | · run failed                           | The last run failed. Retry, or stop. | · Run failed        |
+| Update incoming  | `update`         | the state's own | the state's own | · Update incoming from Directions v2   | —                                    | · Update            |
+| Being updated    | `update`         | agent           | yes             | · Being updated from Directions v2     | —                                    | · Update            |
+| Parked           | `parked`         | nobody          | no              | · Parked by Dana until Mon             | —                                    | · Parked            |
+| Issue to confirm | `issue_conflict` | owner           | —               | · Issue to confirm: JIRA-9 or JIRA-123 | —                                    | · Issue to confirm  |
 
 Project states:
 
