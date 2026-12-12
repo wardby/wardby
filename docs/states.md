@@ -111,7 +111,7 @@ stateDiagram-v2
   Update marker.
 - A document can be archived from any state. Archived is off the board: it is not an outcome.
 - There is no separate rejected state. A rejected document goes back for a redo (Changes asked); to drop the work,
-  the owner ends the stage.
+  the owner stops it.
 
 ## Stage states
 
@@ -269,13 +269,13 @@ owner, and Lee and Priya reviewers. "Has it" names whoever the work is waiting o
 
 Markers add to the words of the state they sit on:
 
-| Marker           | Code             | Has it | Working | Document page                                                | Work card                                    | Projects strip    |
-| ---------------- | ---------------- | ------ | ------- | ------------------------------------------------------------ | -------------------------------------------- | ----------------- |
-| Run failed       | `run_failed`     | owner  | no      | + run failed / The last run failed. Retry, or end the stage. | … · run failed                               | … · failed        |
-| Update incoming  | `update`         | agent  | no      | + Update incoming from Directions v2                         | … · update incoming                          | … · update        |
-| Being updated    | `update`         | agent  | yes     | + Being updated from Directions v2                           | … · being updated                            | … · update        |
-| Parked           | `parked`         | nobody | no      | + Parked by Dana · until Mon                                 | … · parked until Mon (out of Waiting for me) | Parked            |
-| Issue to confirm | `issue_conflict` | owner  | —       | + Issue to confirm: JIRA-9 or JIRA-123                       | … · issue to confirm                         | … · confirm issue |
+| Marker           | Code             | Has it | Working | Document page                                       | Work card                                    | Projects strip    |
+| ---------------- | ---------------- | ------ | ------- | --------------------------------------------------- | -------------------------------------------- | ----------------- |
+| Run failed       | `run_failed`     | owner  | no      | + run failed / The last run failed. Retry, or stop. | … · run failed                               | … · failed        |
+| Update incoming  | `update`         | agent  | no      | + Update incoming from Directions v2                | … · update incoming                          | … · update        |
+| Being updated    | `update`         | agent  | yes     | + Being updated from Directions v2                  | … · being updated                            | … · update        |
+| Parked           | `parked`         | nobody | no      | + Parked by Dana · until Mon                        | … · parked until Mon (out of Waiting for me) | Parked            |
+| Issue to confirm | `issue_conflict` | owner  | —       | + Issue to confirm: JIRA-9 or JIRA-123              | … · issue to confirm                         | … · confirm issue |
 
 Project states:
 
@@ -290,27 +290,27 @@ Project states:
 
 Only the actions a viewer may use are offered.
 
-| State               | Reviewer is offered                                                                                    | Owner is offered                                   | Never offered                               |
-| ------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------- | ------------------------------------------- |
-| Not run             | —                                                                                                      | Run now                                            | anything about reviews                      |
-| Being written       | —                                                                                                      | End stage                                          | Approve, Request changes                    |
-| In review           | Approve · Request changes; the final approver: Approve without waiting                                 | Change reviewers · End stage                       | Reopen                                      |
-| Changes asked       | Reviewers left: Approve · Request changes; the asker: Change my verdict, until the next version starts | End stage                                          | Approve for the asker                       |
-| Being revised       | —                                                                                                      | End stage                                          | Approve, Request changes on the old version |
-| Choosing            | —                                                                                                      | Choose an option · Ask for new options · End stage | Archive any option                          |
-| Waiting on children | —                                                                                                      | End stage                                          | anything about reviews                      |
-| Approved            | Change my verdict                                                                                      | — (the router is choosing)                         | Request changes, "ask someone to reopen"    |
-| Moved on            | Change my verdict (the next stage gets an update)                                                      | Reopen                                             | Request changes                             |
-| Last stage done     | —                                                                                                      | Reopen                                             | Change my verdict                           |
-| Ended by a person   | —                                                                                                      | Reopen                                             | any review action                           |
-| Not chosen          | —                                                                                                      | Choose this instead                                | any review action                           |
-| Archived            | —                                                                                                      | Unarchive                                          | Make current, Choose                        |
-| + Run failed        | —                                                                                                      | Retry · End stage                                  | —                                           |
-| + Update incoming   | —                                                                                                      | Not needed                                         | —                                           |
-| + Parked            | — (out of Waiting for me)                                                                              | Unpark · Change date                               | Run now, Retry                              |
-| + Issue to confirm  | —                                                                                                      | Use JIRA-123 · Switch project to JIRA-9            | —                                           |
-| Project open        | —                                                                                                      | Park · Stop · Mark done · Attach issue             | Reopen                                      |
-| Project parked      | —                                                                                                      | Unpark · Stop · Mark done                          | Park                                        |
-| Project done, ended | —                                                                                                      | Reopen                                             | Park, Stop, Mark done                       |
+| State               | Reviewer is offered                                                                                    | Owner is offered                              | Never offered                               |
+| ------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------- | ------------------------------------------- |
+| Not run             | —                                                                                                      | Run now                                       | anything about reviews                      |
+| Being written       | —                                                                                                      | Stop                                          | Approve, Request changes                    |
+| In review           | Approve · Request changes; the final approver: Approve without waiting                                 | Change reviewers · Stop                       | Reopen                                      |
+| Changes asked       | Reviewers left: Approve · Request changes; the asker: Change my verdict, until the next version starts | Stop                                          | Approve for the asker                       |
+| Being revised       | —                                                                                                      | Stop                                          | Approve, Request changes on the old version |
+| Choosing            | —                                                                                                      | Choose an option · Ask for new options · Stop | Archive any option                          |
+| Waiting on children | —                                                                                                      | Stop                                          | anything about reviews                      |
+| Approved            | Change my verdict                                                                                      | — (the router is choosing)                    | Request changes, "ask someone to reopen"    |
+| Moved on            | Change my verdict (the next stage gets an update)                                                      | Reopen                                        | Request changes                             |
+| Last stage done     | —                                                                                                      | Reopen                                        | Change my verdict                           |
+| Ended by a person   | —                                                                                                      | Reopen                                        | any review action                           |
+| Not chosen          | —                                                                                                      | Choose this instead                           | any review action                           |
+| Archived            | —                                                                                                      | Unarchive                                     | Make current, Choose                        |
+| + Run failed        | —                                                                                                      | Retry · Stop                                  | —                                           |
+| + Update incoming   | —                                                                                                      | Not needed                                    | —                                           |
+| + Parked            | — (out of Waiting for me)                                                                              | Unpark · Change date                          | Run now, Retry                              |
+| + Issue to confirm  | —                                                                                                      | Use JIRA-123 · Switch project to JIRA-9       | —                                           |
+| Project open        | —                                                                                                      | Park · Stop · Mark done · Attach issue        | Reopen                                      |
+| Project parked      | —                                                                                                      | Unpark · Stop · Mark done                     | Park                                        |
+| Project done, ended | —                                                                                                      | Reopen                                        | Park, Stop, Mark done                       |
 
 Always available where allowed: comment, read history, and archive a document that no stage counts.

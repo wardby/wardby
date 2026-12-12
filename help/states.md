@@ -60,14 +60,13 @@ full model, with diagrams, the words on every surface and the actions offered in
 When Being written or Being revised has no live run (the run ended, or a person is drafting), the page says "Nobody is
 writing it now", and the work is with the owner: send it for review, or start a run.
 
-There is no rejected state. A rejected document goes back for a redo and reads Changes asked; to drop the work, end the
-stage.
+There is no rejected state. A rejected document goes back for a redo and reads Changes asked; to drop the work, **Stop**.
 
 ## Markers
 
 Markers sit on an open state; they are not states of their own.
 
-- **Run failed:** the newest run failed. **Retry**, or end the stage.
+- **Run failed:** the newest run failed. **Retry**, or **Stop**.
 - **Update:** an earlier stage changed. "Update incoming from …", then "Being updated from …" while the agent applies
   it, or **Not needed**.
 - **Parked:** the owner parked the project until a date. It leaves Waiting for me and starts nothing.
