@@ -247,6 +247,27 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     expect(await getProject(db, outsider, { project: p.id })).toBeNull();
   });
 
+  it("a stage whose set was deleted keeps its title from viewers; a children stage still shows", async () => {
+    const owner = await fresh("gone-owner");
+    const reader = await fresh("gone-reader");
+    const gone = await newSet(owner, "Gone set");
+    const goneDoc = await doc(owner, "Gone set", gone);
+    const shared = await newSet(owner, "Shared plan");
+    const sharedDoc = await doc(owner, "Shared plan", shared);
+    await grantRead(sharedDoc, reader);
+    const p = await newProject(owner, [
+      ["Secret gone stage", gone, goneDoc],
+      ["Plan", shared, sharedDoc],
+    ]);
+    await db.stage.create({ data: { projectId: p.id, position: 2, label: "Wait for tickets", shape: "children" } });
+    // Deleting the set and its document leaves the stage with no set and no document (onDelete: SetNull).
+    await db.document.delete({ where: { id: goneDoc } });
+    await db.documentSet.delete({ where: { id: gone } });
+    const row = (await listProjects(db, reader, { done: false })).rows.find((r) => r.id === p.id);
+    expect(row?.strip.stages.map((st) => st.label)).toEqual([null, "Plan", "Wait for tickets"]);
+    expect(JSON.stringify(row)).not.toContain("Secret gone stage");
+  });
+
   it("a parked project shows Parked, stays in the open list, and its stage reads Parked", async () => {
     const owner = await fresh("Priya");
     const setId = await newSet(owner, "Parked work");

@@ -254,6 +254,11 @@ describe.skipIf(!process.env.DATABASE_URL)("parent and child projects (database)
     expect(await codeOf(setProjectParent(db, { projectId: b.projectId, parent: theirs, who: ownerId }))).toBe(
       "project_parent_not_found",
     );
+    // Same owner only: a caller acting for both owners still cannot put one owner's project under the other's.
+    const both = { principalId: ownerId, actsFor: [ownerId, otherId] };
+    expect(await codeOf(setProjectParent(db, { projectId: b.projectId, parent: theirs, who: both }))).toBe(
+      "project_parent_not_found",
+    );
     // Only the child's owner: someone who cannot see it gets work_not_found.
     expect(await codeOf(setProjectParent(db, { projectId: b.projectId, parent: theirs, who: otherId }))).toBe(
       "work_not_found",

@@ -17,7 +17,7 @@ import { readPlanDocument } from "../../coding/profile.js";
 import { logger } from "../logger.js";
 import { documentAccess } from "../documents/access.js";
 import { principalNames } from "../documents/comments.js";
-import type { ReviewAction, ReviewActionHook } from "../documents/review-hooks.js";
+import { runReviewActionHook, type ReviewAction, type ReviewActionHook } from "../documents/review-hooks.js";
 import { choiceNote } from "../documents/review.js";
 import { READ_ONLY_EVENT_KINDS } from "../documents/review-state.js";
 import { optionGroup } from "../documents/option-family.js";
@@ -64,6 +64,44 @@ let queuedStarter: StartRouter | null = null;
  */
 export async function drainQueuedRouting(db: PrismaClient): Promise<number> {
   return queuedStarter ? drainQueuedReviewJobs(db, queuedStarter) : 0;
+}
+
+/**
+ * Routes the review actions held while the project was parked, done or ended, oldest first, now that it is open
+ * (projects/actions.ts on Unpark and Reopen). Each held row is deleted before its action runs, so a concurrent replay
+ * routes it once.
+ */
+export async function replayHeldActions(db: PrismaClient, projectId: string): Promise<void> {
+  const held = await db.reviewJob.findMany({
+    where: { heldProjectId: projectId, outcome: "held" },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, heldAction: true },
+  });
+  for (const job of held) {
+    const taken = await db.reviewJob.deleteMany({ where: { id: job.id, outcome: "held" } });
+    const action = job.heldAction as HeldAction | null;
+    if (taken.count === 0 || !action || !Array.isArray(action.eventIds) || action.eventIds.length === 0) continue;
+    await runReviewActionHook(db, action);
+  }
+  await drainQueuedRouting(db);
+}
+
+/**
+ * The scheduler leader's sweep: held actions whose project is open again but were never replayed (a hold that raced
+ * an Unpark and found the project closed both times it looked) are routed now. A no-op when nothing is held.
+ */
+export async function replayHeldOnOpenProjects(db: PrismaClient): Promise<number> {
+  const rows = await db.reviewJob.findMany({
+    where: { outcome: "held", heldProjectId: { not: null } },
+    distinct: ["heldProjectId"],
+    select: { heldProjectId: true },
+  });
+  const heldIds = rows.flatMap((r) => (r.heldProjectId ? [r.heldProjectId] : []));
+  if (heldIds.length === 0) return 0;
+  const open = await db.project.findMany({ where: { id: { in: heldIds }, state: "open" }, select: { id: true } });
+  const ids = open.map((p) => p.id);
+  for (const id of ids) await replayHeldActions(db, id);
+  return ids.length;
 }
 
 export function createReviewRouterHook(deps: {
@@ -217,6 +255,11 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       { documentId: doc.id, setId: set?.id ?? null, projectId: owning.id, routerAgentId },
       "review routing held: the project is not open",
     );
+    // An Unpark or Reopen that committed after the read above has already replayed what was held then, not this row:
+    // read the project again and replay now if it is open (the replay takes each held row once).
+    if ((await db.project.findUnique({ where: { id: owning.id }, select: { state: true } }))?.state === "open") {
+      await replayHeldActions(db, owning.id);
+    }
     return;
   }
 

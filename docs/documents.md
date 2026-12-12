@@ -442,7 +442,7 @@ Jira epic or parent issue; GitHub issues carry none today) when a project holds 
 project with the same owner becomes a parent this way. A
 project is never its own parent or a parent of a project above it, and a parent
 once set is not changed by a later issue change. The project's owner sets or
-clears it with `update_project` `parent` (a project they own, or `null`);
+clears it with `update_project` `parent` (a project with the same owner, or `null`);
 `project_parent_cycle` (409) refuses the project itself or one below it, and
 `project_parent_not_found` (404) a project that does not exist or is not
 theirs. A parent's Projects row and view show `2 of 3 child projects done`

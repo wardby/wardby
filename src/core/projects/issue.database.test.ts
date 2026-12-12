@@ -5,6 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Prisma } from "#prisma";
 import { createPrismaClient } from "../db.js";
 import { createDocument } from "../documents/service.js";
 import { loadSetStages } from "../states/load.js";
@@ -249,6 +250,41 @@ describe.skipIf(!process.env.DATABASE_URL)("project issue (database)", { timeout
     expect(await issueOf(st.projectId)).toBe(projectIssue);
     expect((await pendingOf(st.setId))?.workItemId).toBe(theirs);
     expect(await db.workIssueLink.count({ where: { setId: st.setId, detachedAt: null, pending: false } })).toBe(0);
+  });
+
+  it("a join that loses the race for an issue runs again and finds it held by the other project", async () => {
+    const st = await stage(null, null);
+    const lone = (await createDocument(db, cipher, { ownerId, title: SECRET, markdown: "# x\n" })).id;
+    const contested = await item(912);
+    await db.workIssueLink.create({ data: { workItemId: contested, documentId: lone, source: "person" } });
+    const rival = (await db.project.create({ data: { ownerId, routerAgentId: writer, triggerKind: "request" } })).id;
+    // The first try loses: the rival project takes the issue, and the join fails on the unique key as it would.
+    let tries = 0;
+    const racing = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop !== "$transaction") return Reflect.get(target, prop, receiver);
+        return async (...args: unknown[]) => {
+          if (tries++ === 0) {
+            await db.project.update({ where: { id: rival }, data: { workItemId: contested } });
+            throw new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+              code: "P2002",
+              clientVersion: "test",
+            });
+          }
+          return (target.$transaction as (...a: unknown[]) => unknown)(...args);
+        };
+      },
+    });
+    const result = await addToSet(racing, {
+      documentIds: [lone],
+      set: st.setId,
+      viewer: { kind: "principal", principalId: ownerId },
+    });
+    expect(tries).toBe(2);
+    expect(result.joined).toEqual([lone]);
+    // Held elsewhere: this project does not take it.
+    expect(await issueOf(st.projectId)).toBeNull();
+    expect(await issueOf(rival)).toBe(contested);
   });
 
   it("a document in no set that is a stage shows its project's issue in the breadcrumb", async () => {

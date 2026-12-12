@@ -10,7 +10,12 @@ import type { Principal } from "#prisma";
 import { createPrismaClient } from "../db.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import type { Viewer } from "../documents/access.js";
-import { runReviewHooks, setReviewActionHook } from "../documents/review-hooks.js";
+import {
+  runReviewActionHook,
+  runReviewHooks,
+  setReviewActionHook,
+  type ReviewAction,
+} from "../documents/review-hooks.js";
 import {
   chooseOption,
   forceApprove,
@@ -26,7 +31,7 @@ import { createPlanReviewHook, setPlanReviewHook } from "../plans/approval.js";
 import { createPlanSetFixture } from "../plans/build.test-support.js";
 import { publishPlanFromRun } from "../plans/publish.js";
 import { reviewRouterStarter } from "../../providers/executor/composition.js";
-import { createReviewRouterHook, drainQueuedRouting, type StartRouter } from "./hook.js";
+import { createReviewRouterHook, drainQueuedRouting, replayHeldOnOpenProjects, type StartRouter } from "./hook.js";
 import { routeHeldActions, updateProject } from "../projects/actions.js";
 import { addMember, createTeam, removeMember } from "../teams/teams.js";
 
@@ -314,6 +319,61 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await routeHeldActions(db, projectId);
     await settle();
     expect(calls).toHaveLength(2);
+  });
+
+  it("a hold that races an Unpark is routed at once; one the replay missed is routed by the leader's sweep", async () => {
+    install();
+    const id = await doc({ title: "Raced spec" });
+    await routed(id);
+    await submit(id);
+    await settle();
+    expect(calls).toHaveLength(1);
+    const { projectId } = await db.stage.findUniqueOrThrow({ where: { currentDocumentId: id } });
+    await updateProject(db, cipher, { projectId, action: "park", who: owner.id });
+    await approve(id, 1);
+    await settle();
+    const heldRow = await db.reviewJob.findFirstOrThrow({ where: { heldProjectId: projectId, outcome: "held" } });
+    const action = heldRow.heldAction as unknown as ReviewAction;
+    await db.reviewJob.delete({ where: { id: heldRow.id } });
+
+    // The project is parked when the hook reads it, and an Unpark commits just as the action is held: the hook reads
+    // the project again and routes it, once.
+    const racing = new Proxy(db, {
+      get(target, prop) {
+        const value: unknown = Reflect.get(target, prop);
+        if (prop !== "reviewJob") {
+          return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+        }
+        return new Proxy(target.reviewJob, {
+          get(jobs, key) {
+            const fn: unknown = Reflect.get(jobs, key);
+            if (key !== "create" || typeof fn !== "function") return typeof fn === "function" ? fn.bind(jobs) : fn;
+            return async (...args: unknown[]) => {
+              const made = await (fn as (...a: unknown[]) => Promise<unknown>).apply(jobs, args);
+              await target.project.update({ where: { id: projectId }, data: { state: "open" } });
+              return made;
+            };
+          },
+        });
+      },
+    });
+    await runReviewActionHook(racing, action);
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(await db.reviewJob.count({ where: { heldProjectId: projectId, outcome: "held" } })).toBe(0);
+
+    // A held row left on a project that is open (the replay missed it) is routed by the sweep, and only once.
+    await updateProject(db, cipher, { projectId, action: "park", who: owner.id });
+    await reopenDocument(db, cipher, { documentId: id, viewer: as(owner) });
+    await settle();
+    expect(await db.reviewJob.count({ where: { heldProjectId: projectId, outcome: "held" } })).toBe(1);
+    await db.project.update({ where: { id: projectId }, data: { state: "open" } });
+    expect(await replayHeldOnOpenProjects(db)).toBeGreaterThanOrEqual(1);
+    await settle();
+    expect(calls).toHaveLength(3);
+    expect(await replayHeldOnOpenProjects(db)).toBe(0);
+    await settle();
+    expect(calls).toHaveLength(3);
   });
 
   it("falls back to the writer's reviewRouter, read at action time", async () => {

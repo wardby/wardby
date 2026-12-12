@@ -156,99 +156,103 @@ export async function addToSet(
   const existing = await findSet(db, input.set, ownerId);
   if (existing) await requireSetWrite(db, existing.id, person);
 
-  const outcome = await db.$transaction(async (tx) => {
-    const ensured = existing
-      ? { id: existing.id, created: false }
-      : await ensureOwnedSetIn(tx, { ownerId, name: input.set, routerAgentId: input.routerAgentId ?? null });
-    await tx.$queryRaw`SELECT "id" FROM "DocumentSet" WHERE "id" = ${ensured.id} FOR UPDATE`;
-    const set = await tx.documentSet.findUnique({
-      where: { id: ensured.id },
-      select: { id: true, name: true, ownerId: true, routerAgentId: true, approvedAt: true, planSet: true },
-    });
-    if (!set) throw new Error("document_set_not_found");
-    if (set.planSet) throw new Error("document_set_plan");
-    if (set.ownerId !== ownerId) throw new Error("document_set_owner_mismatch");
-    const locked = await lockDocuments(tx, documentIds);
-    if (locked.length !== documentIds.length) throw new Error("document_not_found");
-    for (const d of locked) {
-      if (d.planSetId) throw new Error("document_set_plan");
-      if (d.setId !== null && d.setId !== set.id) throw new Error("document_in_other_set");
-      if (d.ownerId !== set.ownerId) throw new Error("document_set_owner_mismatch");
-    }
-    const joining = locked.filter((d) => d.setId !== set.id);
-    const joiningIds = joining.map((d) => d.id);
-    for (const d of joining) if (LOCKED_STATES.has(d.reviewState)) throw new Error("document_locked");
-    if (joining.length > 0 && set.approvedAt) throw new Error("document_set_approved");
+  // Two joins can claim one issue for their projects at once (Project.workItemId is unique): the loser's transaction
+  // fails with P2002 and runs again, and then sees the issue held elsewhere (settleJoinedIssue), as createProject does.
+  const join = () =>
+    db.$transaction(async (tx) => {
+      const ensured = existing
+        ? { id: existing.id, created: false }
+        : await ensureOwnedSetIn(tx, { ownerId, name: input.set, routerAgentId: input.routerAgentId ?? null });
+      await tx.$queryRaw`SELECT "id" FROM "DocumentSet" WHERE "id" = ${ensured.id} FOR UPDATE`;
+      const set = await tx.documentSet.findUnique({
+        where: { id: ensured.id },
+        select: { id: true, name: true, ownerId: true, routerAgentId: true, approvedAt: true, planSet: true },
+      });
+      if (!set) throw new Error("document_set_not_found");
+      if (set.planSet) throw new Error("document_set_plan");
+      if (set.ownerId !== ownerId) throw new Error("document_set_owner_mismatch");
+      const locked = await lockDocuments(tx, documentIds);
+      if (locked.length !== documentIds.length) throw new Error("document_not_found");
+      for (const d of locked) {
+        if (d.planSetId) throw new Error("document_set_plan");
+        if (d.setId !== null && d.setId !== set.id) throw new Error("document_in_other_set");
+        if (d.ownerId !== set.ownerId) throw new Error("document_set_owner_mismatch");
+      }
+      const joining = locked.filter((d) => d.setId !== set.id);
+      const joiningIds = joining.map((d) => d.id);
+      for (const d of joining) if (LOCKED_STATES.has(d.reviewState)) throw new Error("document_locked");
+      if (joining.length > 0 && set.approvedAt) throw new Error("document_set_approved");
 
-    // The set's router: its own, else the one the caller chose now. A different router on a document is never
-    // dropped silently.
-    if (input.routerAgentId && set.routerAgentId && set.routerAgentId !== input.routerAgentId) {
-      throw new Error("document_set_router_conflict");
-    }
-    const setRouter = set.routerAgentId ?? input.routerAgentId ?? null;
-    const conflicting = joining.filter((d) => d.routerAgentId && d.routerAgentId !== setRouter);
-    if (conflicting.length > 0 && !input.clearRouter) throw new Error("document_set_router_conflict");
-    if (setRouter !== set.routerAgentId) {
-      await tx.documentSet.update({ where: { id: set.id }, data: { routerAgentId: setRouter } });
-    }
+      // The set's router: its own, else the one the caller chose now. A different router on a document is never
+      // dropped silently.
+      if (input.routerAgentId && set.routerAgentId && set.routerAgentId !== input.routerAgentId) {
+        throw new Error("document_set_router_conflict");
+      }
+      const setRouter = set.routerAgentId ?? input.routerAgentId ?? null;
+      const conflicting = joining.filter((d) => d.routerAgentId && d.routerAgentId !== setRouter);
+      if (conflicting.length > 0 && !input.clearRouter) throw new Error("document_set_router_conflict");
+      if (setRouter !== set.routerAgentId) {
+        await tx.documentSet.update({ where: { id: set.id }, data: { routerAgentId: setRouter } });
+      }
 
-    // Issue links: each joining document's live links move onto the set, merged by issue. A link a person detached
-    // from the set comes back with the document that brings it.
-    const docLinks = await tx.workIssueLink.findMany({
-      where: { documentId: { in: joiningIds }, detachedAt: null },
-      orderBy: { createdAt: "asc" },
-    });
-    const setLinks = await tx.workIssueLink.findMany({ where: { setId: set.id } });
-    const liveOnSet = new Set(setLinks.filter((l) => !l.detachedAt).map((l) => l.workItemId));
-    const moved: string[] = [];
-    for (const link of docLinks) {
-      if (liveOnSet.has(link.workItemId)) continue;
-      liveOnSet.add(link.workItemId);
-      moved.push(link.workItemId);
-      await tx.workIssueLink.upsert({
-        where: { workItemId_setId: { workItemId: link.workItemId, setId: set.id } },
-        create: {
-          workItemId: link.workItemId,
+      // Issue links: each joining document's live links move onto the set, merged by issue. A link a person detached
+      // from the set comes back with the document that brings it.
+      const docLinks = await tx.workIssueLink.findMany({
+        where: { documentId: { in: joiningIds }, detachedAt: null },
+        orderBy: { createdAt: "asc" },
+      });
+      const setLinks = await tx.workIssueLink.findMany({ where: { setId: set.id } });
+      const liveOnSet = new Set(setLinks.filter((l) => !l.detachedAt).map((l) => l.workItemId));
+      const moved: string[] = [];
+      for (const link of docLinks) {
+        if (liveOnSet.has(link.workItemId)) continue;
+        liveOnSet.add(link.workItemId);
+        moved.push(link.workItemId);
+        await tx.workIssueLink.upsert({
+          where: { workItemId_setId: { workItemId: link.workItemId, setId: set.id } },
+          create: {
+            workItemId: link.workItemId,
+            setId: set.id,
+            source: link.source,
+            createdByRunId: link.createdByRunId,
+            createdById: person.principalId,
+          },
+          update: { detachedAt: null, pending: false, source: link.source, createdById: person.principalId },
+        });
+      }
+      // A set that is a project's stage carries the project's one issue (spec section 9): the links the documents
+      // brought settle against it as a joining set's do (same: dropped; none: moved up; different: the owner confirms).
+      if (moved.length > 0) {
+        const stage = await tx.stage.findUnique({ where: { setId: set.id }, select: { projectId: true } });
+        if (stage) await settleJoinedIssue(tx, stage.projectId, { setId: set.id });
+      }
+      // The set carries them now; a document in a set shows its set's issues (issuesOfDocument).
+      if (docLinks.length > 0) {
+        await tx.workIssueLink.deleteMany({ where: { id: { in: docLinks.map((l) => l.id) } } });
+      }
+
+      if (joining.length > 0) {
+        await tx.document.updateMany({
+          where: { id: { in: joiningIds } },
+          // The set's router applies to its documents: a document keeps none of its own.
+          data: { setId: set.id, routerAgentId: null, ...(input.option !== undefined ? { option: input.option } : {}) },
+        });
+      }
+      return {
+        result: {
           setId: set.id,
-          source: link.source,
-          createdByRunId: link.createdByRunId,
-          createdById: person.principalId,
-        },
-        update: { detachedAt: null, pending: false, source: link.source, createdById: person.principalId },
-      });
-    }
-    // A set that is a project's stage carries the project's one issue (spec section 9): the links the documents
-    // brought settle against it as a joining set's do (same: dropped; none: moved up; different: the owner confirms).
-    if (moved.length > 0) {
-      const stage = await tx.stage.findUnique({ where: { setId: set.id }, select: { projectId: true } });
-      if (stage) await settleJoinedIssue(tx, stage.projectId, { setId: set.id });
-    }
-    // The set carries them now; a document in a set shows its set's issues (issuesOfDocument).
-    if (docLinks.length > 0) {
-      await tx.workIssueLink.deleteMany({ where: { id: { in: docLinks.map((l) => l.id) } } });
-    }
-
-    if (joining.length > 0) {
-      await tx.document.updateMany({
-        where: { id: { in: joiningIds } },
-        // The set's router applies to its documents: a document keeps none of its own.
-        data: { setId: set.id, routerAgentId: null, ...(input.option !== undefined ? { option: input.option } : {}) },
-      });
-    }
-    return {
-      result: {
-        setId: set.id,
-        name: set.name,
-        created: ensured.created,
-        joined: joiningIds,
-        routerAgentId: setRouter,
-        clearedRouters: conflicting.map((d) => d.id),
-        issuesMoved: moved.length,
-      } satisfies AddToSetResult,
-      moved,
-      issues: [...liveOnSet],
-    };
-  }, SET_TX);
+          name: set.name,
+          created: ensured.created,
+          joined: joiningIds,
+          routerAgentId: setRouter,
+          clearedRouters: conflicting.map((d) => d.id),
+          issuesMoved: moved.length,
+        } satisfies AddToSetResult,
+        moved,
+        issues: [...liveOnSet],
+      };
+    }, SET_TX);
+  const outcome = await retryOnUniqueRace(join);
 
   // After the commit: open pages and each issue's documents block.
   const { result } = outcome;
@@ -257,6 +261,18 @@ export async function addToSet(
     for (const workItemId of outcome.issues) await requestBlockWrite(db, workItemId);
   }
   return result;
+}
+
+/** Runs `fn` again (up to three tries in all) when it loses a unique-key race (P2002). */
+async function retryOnUniqueRace<T>(fn: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (attempt < 3 && err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") continue;
+      throw err;
+    }
+  }
 }
 
 export interface RemoveFromSetResult {

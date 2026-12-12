@@ -26,7 +26,7 @@ import { logger } from "./core/logger.js";
 import { DISABLED_POWER } from "./core/power.js";
 import { runFollowUpHandlersFor } from "./core/run-follow-up-handlers.js";
 import { drainRunFollowUps, type RunFollowUpObserver } from "./core/run-follow-ups.js";
-import { drainQueuedRouting } from "./core/review-routing/hook.js";
+import { drainQueuedRouting, replayHeldOnOpenProjects } from "./core/review-routing/hook.js";
 import { drainNotifierBatches } from "./core/notifier/batches.js";
 import { startNotifications } from "./core/notifications.js";
 import { httpOrigin } from "./mcp/tools/document-context.js";
@@ -205,6 +205,8 @@ export async function startServe(options: ServeOptions = {}): Promise<ServeHandl
         }),
         observer: codingMetrics?.followUps,
       });
+      // Review actions held on a project that is open again but were never replayed (a hold that raced an Unpark).
+      await replayHeldOnOpenProjects(prisma);
       // Review actions that waited for their work's router run to end: one router run for each such piece of work.
       await drainQueuedRouting(prisma);
       // Notifier agents' due batches: one run per agent with waiting events (core/notifier/batches.ts).

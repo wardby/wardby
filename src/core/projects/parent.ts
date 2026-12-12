@@ -109,10 +109,11 @@ export async function assignParentFromIssue(tx: Tx, projectId: string): Promise<
 }
 
 /**
- * update_project's `parent`: the owner sets the project's parent to another project they own, or clears it (null).
+ * update_project's `parent`: the owner sets the project's parent to another project with the same owner, or clears it
+ * (null).
  * work_not_found / project_owner_only for the project itself (requireProjectOwnerById); project_parent_not_found when
- * the parent does not exist or the caller does not own it (one code, so whether someone else's project exists is not
- * told); project_parent_cycle for the project itself or a project below it.
+ * the parent does not exist, the caller does not own it, or it has another owner than the project (one code, so
+ * whether someone else's project exists is not told); project_parent_cycle for the project itself or one below it.
  */
 export async function setProjectParent(
   db: PrismaClient,
@@ -128,7 +129,11 @@ export async function setProjectParent(
   await db.$transaction(async (tx) => {
     await lockParents(tx);
     const parent = await tx.project.findUnique({ where: { id: parentId }, select: { ownerId: true } });
-    if (!parent || !actsForOwner(viewer.actsFor, parent.ownerId)) throw new Error("project_parent_not_found");
+    // Same owner as the child, like a parent found from an issue: a parent's page counts its children's states for
+    // everyone who sees it, so a Team's project the caller acts for is not enough when the child is someone else's.
+    if (!parent || !actsForOwner(viewer.actsFor, parent.ownerId) || parent.ownerId !== project.ownerId) {
+      throw new Error("project_parent_not_found");
+    }
     if (!(await canBeParent(tx, project.id, parentId))) throw new Error("project_parent_cycle");
     await tx.project.update({ where: { id: project.id }, data: { parentProjectId: parentId } });
     await addChildrenStageIfNext(tx, parentId);

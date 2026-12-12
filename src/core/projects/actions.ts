@@ -27,8 +27,7 @@ import { documentSecretValues } from "../documents/redact.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import type { ProjectState } from "../states/model.js";
 import { workViewer, type WorkWho } from "../work/loader.js";
-import { runReviewActionHook } from "../documents/review-hooks.js";
-import { drainQueuedRouting, type HeldAction } from "../review-routing/hook.js";
+import { replayHeldActions } from "../review-routing/hook.js";
 import { requireProjectOwnerById } from "./issue.js";
 
 export const PROJECT_ACTION_KINDS = ["stop", "mark_done", "park", "change_date", "unpark", "reopen"] as const;
@@ -214,18 +213,7 @@ export async function updateProject(
  * that waited in the queue start. A held job is taken by deleting it, so a concurrent unpark routes it once.
  */
 export async function routeHeldActions(db: PrismaClient, projectId: string): Promise<void> {
-  const held = await db.reviewJob.findMany({
-    where: { heldProjectId: projectId, outcome: "held" },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, heldAction: true },
-  });
-  for (const job of held) {
-    const taken = await db.reviewJob.deleteMany({ where: { id: job.id, outcome: "held" } });
-    const action = job.heldAction as HeldAction | null;
-    if (taken.count === 0 || !action || !Array.isArray(action.eventIds) || action.eventIds.length === 0) continue;
-    await runReviewActionHook(db, action);
-  }
-  await drainQueuedRouting(db);
+  await replayHeldActions(db, projectId);
 }
 
 /**

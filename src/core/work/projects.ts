@@ -322,9 +322,10 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
       // A stage is a set, or a document in no set.
       const docId = !s.setId ? s.currentDocumentId : null;
       const row = s.setId ? v.rowBySet.get(s.setId) : docId ? v.rowByDoc.get(docId) : undefined;
-      // A stage with neither a set nor a document (a children stage) has nothing of its own to hide: whoever sees the
-      // project reads it (its label is the router owner's config, its count the project's children).
-      const readableSet = row !== undefined || (!s.setId && !docId);
+      // A children stage has no set or document of its own and nothing to hide: whoever sees the project reads it (its
+      // label is the router owner's config, its count the project's children). Any other stage with neither lost its
+      // set or document (deleted), and its label may be that set's or document's title, so it stays unreadable.
+      const readableSet = row !== undefined || (!s.setId && !docId && s.shape === "children");
       const stored = s.setId ? loaded.get(s.setId)?.facts : docId ? loadedDocs.get(docId)?.facts : undefined;
       // Only the documents the viewer can read feed a readable stage; an unreadable one shows no names (strip.ts).
       const ids = new Set(row?.row.documents.map((d) => d.id) ?? []);
