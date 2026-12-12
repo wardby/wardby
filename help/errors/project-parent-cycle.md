@@ -3,7 +3,7 @@ id: errors/project-parent-cycle
 title: A project cannot be its own ancestor (project_parent_cycle)
 summary: update_project was given a parent that is the project itself or one of its own child projects (at any depth). Nothing changed.
 audience: operator
-tags: [error, projects, parent project, child projects, update_project, project_parent_cycle]
+tags: [error, projects, parent project, child projects, project_parent_cycle]
 appliesTo: ">=0.12.0"
 ---
 

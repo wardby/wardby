@@ -3,7 +3,7 @@ id: errors/project-parent-not-found
 title: Parent project not found (project_parent_not_found)
 summary: update_project was given a parent project that does not exist or that you do not own. Nothing changed.
 audience: operator
-tags: [error, projects, parent project, child projects, update_project, project_parent_not_found]
+tags: [error, projects, parent project, child projects, project_parent_not_found]
 appliesTo: ">=0.12.0"
 ---
 

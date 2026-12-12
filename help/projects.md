@@ -1,7 +1,7 @@
 ---
 id: projects
 title: Projects (work handed to a router, its stages and states)
-summary: A project starts when work is handed to a router and holds that work's stages in order. The Projects tab and list_projects show each project's state (open, parked, done, ended) and one chip per stage with its state; a set in no project is a loose set and is not listed. Its owner can stop, mark done, park, change the date, unpark or reopen it (the Project buttons, or update_project). A project has one issue; an issue to confirm is settled with Use KEY or Switch project to KEY, or resolve_project_issue. Work from before the upgrade appears as loose sets.
+summary: A project starts when work is handed to a router and holds that work's stages in order. The Projects tab and list_projects show each project's state (open, parked, done, ended) and one chip per stage with its state; a set in no project is a loose set and is not listed. Its owner can stop, mark done, park, change the date, unpark or reopen it (the Project buttons, or update_project). A project has one issue; an issue to confirm is settled with Use KEY or Switch project to KEY, or resolve_project_issue. A project whose ticket another project's work created is that project's child; update_project parent sets or clears it. Work from before the upgrade appears as loose sets.
 audience: operator
 tags:
   [
@@ -38,6 +38,15 @@ tags:
     end reason,
     project_action_invalid,
     project_not_open,
+    parent project,
+    child projects,
+    update_project parent,
+    childProjects,
+    children stage,
+    wait for tickets,
+    waiting_on_children,
+    project_parent_cycle,
+    project_parent_not_found,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -113,6 +122,7 @@ Each project row shows one chip per stage, in order, with **You are here** on th
 | `Directions · choosing`   | The owner picks one of the options            |
 | `Directions ✓ · next…`    | Approved; the router is picking the next step |
 | `Directions ✓ → Critique` | Approved and moved on to Critique             |
+| `Waiting on 1 ticket`     | A children stage: a child project is open     |
 | `Done`                    | The last stage finished                       |
 | `Ended`                   | A person ended it                             |
 | `Parked`                  | The project is parked                         |
@@ -143,6 +153,21 @@ Over MCP: `resolve_project_issue` (`documents:write`) with exactly one of `stage
 
 After an upgrade, links that earlier versions made along a set's Inputs or from routing stay as they are; no new ones are made.
 
+## Parent and child projects
+
+A project can have a **parent**: the project whose work created its ticket. Child projects are listed under their parent, and the parent's Projects row and view count them: `2 of 3 child projects done` (done or ended, out of all of them). Once all are done, a parent with no children stage shows a hint to mark it done when its own work is finished.
+
+**How the parent is found.** When a project gets its issue (it is made with one, a joining set's issue becomes the project's, you switch its issue, or you attach one), Wardby looks for a parent:
+
+1. The ticket's **created_ticket** link: the project of the set or document that created the ticket (its stage's project, or the project of the run that made it).
+2. Else the tracker's parent issue (a Jira epic or parent, a GitHub parent issue), when a project holds that issue.
+
+A project is never its own parent, never the parent of a project above it, and a parent once set is not changed by a later issue change.
+
+**By hand.** The project's owner sets or clears the parent with `update_project` `parent`: a project id you own, or `null` to clear it. A project that is the project itself or one below it is refused with [`project_parent_cycle`](errors/project-parent-cycle.md); a project that does not exist or is not yours with [`project_parent_not_found`](errors/project-parent-not-found.md). There is no web form for it yet.
+
+**A parent's state does not depend on its children**, unless its router's [stage list](router-stage-list.md#children-stages) has a `children` stage: a loop that must wait for its tickets. That stage reads `Waiting on 1 ticket` until every child project is done or ended, then approved. A stuck child is ended, or the parent is marked done.
+
 ## Opening a project
 
 - `/d/?issue=jira:PROJ-123` (or `github:owner/repo#12`): the issue's project and any loose sets on that issue.
@@ -163,7 +188,7 @@ A stage keeps the documents it needs: its current document, its chosen option, a
 
 `resolve_project_issue` (`documents:write`) settles an issue to confirm, as above.
 
-`update_project` (`documents:write`) takes `projectId`, `action` (`stop`, `mark_done`, `park`, `change_date`, `unpark`, `reopen`), `reason` (stop only) and `until` (an ISO date-time: optional for `park`, needed for `change_date`; in the future, at most a year away). Arguments that do not fit the action are `invalid_request`. It returns `projectId`, `state`, `parkedUntil`, `endKind` (`stopped` or `marked_done`) and `endedAt`. In `list_projects` and `get_project` a project carries `parked` (`until`, and who parked it) and `ended` (`kind`, who, `at`, and the reason); names and the reason arrive in `titlesText`.
+`update_project` (`documents:write`) takes `projectId`, `action` (`stop`, `mark_done`, `park`, `change_date`, `unpark`, `reopen`), `reason` (stop only) and `until` (an ISO date-time: optional for `park`, needed for `change_date`; in the future, at most a year away). Arguments that do not fit the action are `invalid_request`. It returns `projectId`, `state`, `parkedUntil`, `endKind` (`stopped` or `marked_done`) and `endedAt`. Instead of `action` it takes `parent` (a project id, or `null` to clear it) and returns `projectId` and `parentProjectId`; giving both or neither is `invalid_request`. In `list_projects` and `get_project` a project carries `parked` (`until`, and who parked it), `ended` (`kind`, who, `at`, and the reason) and `childProjects` (`done` and `total`, or null with no children); names, the reason and the count's words arrive in `titlesText`. A children stage has code `waiting_on_children` while the project's `state` stays `open`.
 
 ## Related
 

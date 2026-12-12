@@ -47,6 +47,11 @@ describe("work index help articles", () => {
     ["reopen project", "projects"],
     ["project_action_invalid", "errors/project-action-invalid"],
     ["project_not_open", "errors/project-not-open"],
+    ["parent project", "projects"],
+    ["child projects", "projects"],
+    ["update_project parent", "projects"],
+    ["project_parent_cycle", "errors/project-parent-cycle"],
+    ["project_parent_not_found", "errors/project-parent-not-found"],
   ])("finds %s", (query, id) => {
     expect(top3(query)).toContain(id);
   });

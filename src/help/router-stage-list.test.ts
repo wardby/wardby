@@ -15,12 +15,18 @@ const top3 = (query: string) =>
     .map((r) => r.page.id);
 
 describe("router stage list help", () => {
-  it.each(["router stage list", "stages", "startAt", "start at a stage", "options stage", "partOf"])(
-    "finds the stage list article for %s",
-    (query) => {
-      expect(top3(query)).toContain("router-stage-list");
-    },
-  );
+  it.each([
+    "router stage list",
+    "stages",
+    "startAt",
+    "start at a stage",
+    "options stage",
+    "partOf",
+    "children stage",
+    "wait for tickets",
+  ])("finds the stage list article for %s", (query) => {
+    expect(top3(query)).toContain("router-stage-list");
+  });
 
   it.each([
     ["agent_stages_invalid", "errors/agent-stages-invalid"],
