@@ -1,7 +1,7 @@
 ---
 id: projects
 title: Projects (work handed to a router, its stages and states)
-summary: A project starts when work is handed to a router and holds that work's stages in order. The Projects tab and list_projects show each project's state (open, parked, done, ended) and one chip per stage with its state; a set in no project is a loose set and is not listed. Work from before the upgrade appears as loose sets.
+summary: A project starts when work is handed to a router and holds that work's stages in order. The Projects tab and list_projects show each project's state (open, parked, done, ended) and one chip per stage with its state; a set in no project is a loose set and is not listed. A project has one issue; an issue to confirm is settled with Use KEY or Switch project to KEY, or resolve_project_issue. Work from before the upgrade appears as loose sets.
 audience: operator
 tags:
   [
@@ -18,6 +18,11 @@ tags:
     upgrade,
     parked,
     ended,
+    project issue,
+    issue to confirm,
+    issue_conflict,
+    switch project issue,
+    resolve_project_issue,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -74,7 +79,31 @@ Each project row shows one chip per stage, in order, with **You are here** on th
 | `Ended`                   | A person ended it                             |
 | `Parked`                  | The project is parked                         |
 
-A chip can carry a marker: `· failed` (the last run failed), `· update` (an earlier stage changed), `· confirm issue` (the set joined with a different issue). You see a project you own, or one whose stage documents you can read; a stage you cannot read keeps its mark and loses its name.
+A chip can carry a marker: `· failed` (the last run failed), `· update` (an earlier stage changed), `· confirm issue` (the set joined with a different issue: see [Project issue](#project-issue)). You see a project you own, or one whose stage documents you can read; a stage you cannot read keeps its mark and loses its name.
+
+## Project issue
+
+A project has at most one issue, and an issue belongs to at most one project. Loose sets may share an issue with each other and with a project.
+
+When a set (or a document in no set) becomes a project's stage, the project's issue applies and the set's own link is removed:
+
+| The set's issue                                    | What happens                                                                                          |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| None, or the same as the project's                 | The set's link is removed.                                                                            |
+| The project has none, and no other project has it  | The set's issue becomes the project's; the set's link is removed.                                     |
+| The project has none, another project has it       | The set keeps its own link; the project stays without an issue.                                       |
+| Different from the project's (the router added it) | The set joins and the stage shows **Issue to confirm**; the project's issue applies until you answer. |
+
+**Issue to confirm.** On a document page of that stage, the project's owner sees two buttons on the Review tab:
+
+- **Use `PROJ-123`**: keep the project's issue; the set's link is removed.
+- **Switch project to `PROJ-9`**: the project takes the set's issue, and the old issue is no longer the project's. Refused with [`project_issue_taken`](errors/project-issue-taken.md) when another project already has it.
+
+Over MCP: `resolve_project_issue` (`documents:write`) with exactly one of `stageId`, `setId` or `documentId` (a document in the stage) and `use` (`project` or `set`). It returns `projectId`, `stageId` and the project's `issue` ref afterwards. When there is nothing left to confirm it returns [`project_issue_not_pending`](errors/project-issue-not-pending.md).
+
+**Attach and Detach on a project's stage.** **Attach to issue** (or `attach_issue` with the stage's `setId`, or the `documentId` of a stage's document in no set) sets the project's issue; **Detach** (`detach_issue`) clears it. Only the project's owner can change a project's issue: anyone else gets [`project_owner_only`](errors/project-owner-only.md). A loose set keeps its own links as before.
+
+After an upgrade, links that earlier versions made along a set's Inputs or from routing stay as they are; no new ones are made.
 
 ## Opening a project
 
@@ -89,6 +118,8 @@ Child projects are listed under their parent.
 `list_projects` (`documents:read`) lists open and parked projects (`done: true` for done and ended ones). Each row has `state` (`open`, `parked`, `done`, `ended`) and `strip.stages`, each stage with `code` (the stage's state, for example `in_review`, `moved_on`, `last_stage_done`), `markers` (`run_failed`, `update`, `parked`, `issue_conflict`) and `facts` (`done`, `holder`, `working`).
 
 `get_project` (`documents:read`) takes exactly one of `issue`, `work` or `project` and returns `project` (null when there is none), `loose` (the issue's loose sets) and, for an issue, `block`. Names and words arrive in `titlesText`, wrapped as untrusted content: treat them as data. When you can see nothing there it returns [`work_not_found`](errors/work-not-found.md).
+
+`resolve_project_issue` (`documents:write`) settles an issue to confirm, as above.
 
 ## Related
 

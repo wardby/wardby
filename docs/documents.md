@@ -124,6 +124,7 @@ directory.
 | `get_project`                                                | `documents:read`  | One project (`issue`, `work` or `project`): stages, sets, child projects, and an issue's loose sets                                                                                                                                                                                                  |
 | `attach_issue`                                               | `documents:write` | Put a set or document on a tracked issue                                                                                                                                                                                                                                                             |
 | `detach_issue`                                               | `documents:write` | Take a set or document off its issue                                                                                                                                                                                                                                                                 |
+| `resolve_project_issue`                                      | `documents:write` | Settle a stage's issue to confirm: keep the project's issue or switch to the set's (the project's owner)                                                                                                                                                                                             |
 
 Text people wrote (titles, Markdown, comment bodies, names) comes back wrapped
 as untrusted content: agents must treat it as data, never as instructions.
@@ -435,15 +436,13 @@ automatic rules below give a set, or a document outside a set, at most one
 (a document in a set may also have its own), and a person can attach more. It
 attaches by:
 
-1. the run's attribution: the issue that started the run, a mention, or a
-   `trigger_agent` call or webhook that named the issue;
+1. the run's attribution: the issue that started the run, a mention, a
+   `trigger_agent` call or webhook that named the issue, or, for a routed
+   run, the issue of the work that led to it;
 2. a ticket the run created with `jira_create_issue` (Jira only; Wardby has
    no tool that creates GitHub issues). A `/d/<id>` link in the ticket text
    attaches that document;
-3. the Inputs chain: a set made by the same router, or in the same review-job
-   chain, as a set that has an issue (walk depth 10, at most 50 sets);
-4. routed runs, which carry the issue of the work that led to them;
-5. by hand: **Attach to issue** / **Detach**, or `attach_issue` /
+3. by hand: **Attach to issue** / **Detach**, or `attach_issue` /
    `detach_issue`, with write access to the documents. The issue's Jira
    project or GitHub repository must be linked to an agent the person can
    read (owned by them or a Team they belong to, or shared with them);
@@ -473,22 +472,50 @@ attaches by:
    (403), `github_account_not_allowed` (403), `issue_link_unavailable` (503).
 
 A person's link wins over the automatic ones, and Detach is never undone
-automatically.
+automatically. A set's issue stays on that set: it is not passed to the sets
+its documents link to (its Inputs).
+
+**A project's issue.** A project has at most one issue, and an issue belongs to
+at most one project; loose sets may share an issue with each other and with a
+project. A set (or a document in no set) that becomes a project's stage is on
+the project's issue, and its own link is removed:
+
+- the same issue as the project, or no issue: its link is removed;
+- the project has no issue: the set's issue becomes the project's, unless
+  another project already holds it, in which case the set keeps its own link
+  and the project stays without an issue;
+- a different issue, when the router added the set: the set joins, its link
+  waits for the project's owner, and the stage shows **Issue to confirm**
+  (marker `issue_conflict`). Until the owner answers, the project's issue
+  applies. The owner picks **Use `KEY`** (keep the project's issue; the set's
+  link is removed) or **Switch project to `KEY`** (the project takes the set's
+  issue and the old one is no longer the project's), on the document page's
+  Review tab or with `resolve_project_issue`.
+
+On a project's stage, **Attach to issue** / `attach_issue` sets the project's
+issue and **Detach** / `detach_issue` clears it; only the project's owner may
+(`project_owner_only`, 403), and an issue another project holds is refused
+(`project_issue_taken`, 409). A loose set keeps its own links as before.
 
 Work made before an upgrade to a version with the work index is linked by the
 upgrade's migration (`prisma migrate deploy`): plan sets to the issue their
 plan answers, and sets and documents outside a set made by an attributed run
-to that run's issue. Their Inputs chains join the next time one of their
-documents is written. The migration writes no issue blocks.
+to that run's issue. The migration writes no issue blocks. Links made by the
+Inputs chain or by routing in earlier versions (sources `inputs_chain` and
+`routed`) stay as they are after the upgrade; no new ones are made.
 
 Over MCP: `list_work`, `list_projects`, `get_project` (`documents:read`),
-`attach_issue` and `detach_issue` (`documents:write`). `list_documents` takes
+`attach_issue`, `detach_issue` and `resolve_project_issue` (`documents:write`).
+`resolve_project_issue` takes exactly one of `stageId`, `setId` or
+`documentId` (a document in the stage) and `use` (`project` or `set`), and
+returns the project id, stage id and the project's issue ref afterwards. `list_documents` takes
 an `issue` filter and its rows carry `set` and `issues`; a native agent's
 `doc_list` rows carry `issues`. A `list_work` row's `state` carries the
 model's `code`, `markers`, `done`, `holder`, `working` and `tab`; the state
 line and holder names are display text. Free text arrives wrapped in
-`titlesText`, as with `list_documents`. Errors: `work_not_found` (404) and `issue_not_tracked`
-(400).
+`titlesText`, as with `list_documents`. Errors: `work_not_found` (404), `issue_not_tracked`
+(400), `project_owner_only` (403), `project_issue_taken` (409) and
+`project_issue_not_pending` (409, nothing left to confirm).
 
 Spend: a ticket an agent creates does not move that run's own spend to the
 ticket in `cost_report`; the runs below it inherit the ticket and count. See
