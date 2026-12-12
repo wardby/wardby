@@ -290,7 +290,7 @@ function renderProjectTableRow(p: ProjectRowView, depth: number, ctx: ProjectLis
 }
 
 /** The Projects table, children nested under their parents. */
-export function renderProjectTable(rows: readonly ProjectRowView[], ctx: ProjectListContext): HTMLTableElement {
+export function renderProjectTable(rows: readonly ProjectRowView[], ctx: ProjectListContext): HTMLElement {
   const table = h(
     "table",
     { class: "pj-table" },
@@ -306,7 +306,7 @@ export function renderProjectTable(rows: readonly ProjectRowView[], ctx: Project
     ),
   );
   append(table, h("tbody", {}, ...nestProjects(rows).map(({ row, depth }) => renderProjectTableRow(row, depth, ctx))));
-  return table;
+  return h("div", { class: "wl-wrap" }, table);
 }
 
 /** One project as a card: name and meta, its state line, the stage strip, the current stage, the time and actions. */

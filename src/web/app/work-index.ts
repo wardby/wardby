@@ -173,12 +173,9 @@ export class WorkIndex {
   private projectFilter: ProjectFilter = "open";
   private readonly switchHost = h("div", { class: "p-switch-host", hidden: true });
   /** Cards or List, per view, remembered in this browser (work-layout.ts). */
-  private readonly layouts: Record<LayoutView, WorkLayout> = {
-    waiting: readLayout("waiting"),
-    active: readLayout("active"),
-    approved: readLayout("approved"),
-    projects: readLayout("projects"),
-  };
+  private readonly layouts = new Map<LayoutView, WorkLayout>(
+    (["waiting", "active", "approved", "projects"] as const).map((v) => [v, readLayout(v)]),
+  );
   private readonly layoutHost = h("div", { class: "layout-host" });
 
   constructor(
@@ -689,7 +686,7 @@ export class WorkIndex {
     );
     this.drawSwitch(tab === "projects");
     this.drawLayoutSwitch(tab);
-    const layout = this.layouts[tab];
+    const layout = this.layoutOf(tab);
     if (!loaded) {
       append(this.content, h("p", { class: "muted loading" }, "Loading…"));
       return;
@@ -764,13 +761,18 @@ export class WorkIndex {
     if (paged.next) append(this.content, this.sentinel(filter === "done" ? "done" : "projects"));
   }
 
+  /** The view's layout (a Map, so a view name from the address never names an object property). */
+  private layoutOf(tab: LayoutView): WorkLayout {
+    return this.layouts.get(tab) ?? readLayout(tab);
+  }
+
   /** Cards or List for the view; picking one redraws and is remembered for that view. */
   private drawLayoutSwitch(tab: LayoutView): void {
     clear(this.layoutHost);
     append(
       this.layoutHost,
-      renderLayoutSwitch(this.layouts[tab], (layout) => {
-        this.layouts[tab] = layout;
+      renderLayoutSwitch(this.layoutOf(tab), (layout) => {
+        this.layouts.set(tab, layout);
         writeLayout(tab, layout);
         this.redraw();
       }),

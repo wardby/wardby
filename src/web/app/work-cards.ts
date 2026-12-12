@@ -487,7 +487,7 @@ export function renderRowTable(
     for (const r of g.rows) append(body, listRow(r, ctx, g));
     append(table, body);
   }
-  return table;
+  return h("div", { class: "wl-wrap" }, table);
 }
 
 /** Rows as cards in a grid, one section per group with its name and note. */

@@ -1156,6 +1156,46 @@ a.key-chip:hover {
   color: var(--tx2);
 }
 
+/* A list table stacks each row as a card when its own space is narrow (a phone, or a narrow pane or window):
+   its five columns need about 900px. */
+.wl-wrap {
+  container: wl / inline-size;
+}
+@container wl (max-width: 899px) {
+  .wl-table,
+  .wl-table tbody,
+  .wl-table tr,
+  .wl-table td,
+  .wl-table th {
+    display: block;
+    width: auto;
+  }
+  .wl-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .wl-table td {
+    border-bottom: 0;
+    padding: 2px 0;
+  }
+  .wl-table tr.wl-row {
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--panel);
+    padding: 8px 9px;
+    margin-bottom: 6px;
+  }
+  .wl-group-head th {
+    padding: 12px 0 4px;
+  }
+  .wl-act .card-actions {
+    justify-content: flex-end;
+  }
+}
+
 /* ---- narrower: fewer lanes; on a phone the sidebar becomes a bar above the page ---- */
 @media (max-width: 1180px) {
   .board {
@@ -1216,39 +1256,6 @@ a.key-chip:hover {
   }
   .board {
     grid-template-columns: minmax(0, 1fr);
-  }
-  /* Waiting for me: each row a stacked card. */
-  .wl-table,
-  .wl-table tbody,
-  .wl-table tr,
-  .wl-table td,
-  .wl-table th {
-    display: block;
-    width: auto;
-  }
-  .wl-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-  }
-  .wl-table td {
-    border-bottom: 0;
-    padding: 2px 0;
-  }
-  .wl-table tr.wl-row {
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    background: var(--panel);
-    padding: 8px 9px;
-    margin-bottom: 6px;
-  }
-  .wl-group-head th {
-    padding: 12px 0 4px;
-  }
-  .wl-act .card-actions {
-    justify-content: flex-end;
   }
 }
 
@@ -1531,7 +1538,8 @@ a.key-chip:hover {
   font-size: 13px;
 }
 
-@media (max-width: 767px) {
+/* Like the list table: stacked rows when its own space is narrow (it sits in a .wl-wrap). */
+@container wl (max-width: 899px) {
   .pj-table thead {
     position: absolute;
     width: 1px;
