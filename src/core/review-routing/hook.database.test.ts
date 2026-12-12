@@ -781,6 +781,8 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     installPlanHook();
     const build = await planFixture("build");
     await approve(build.c);
+    // In a set, approving without waiting is the final approver's (the owner here).
+    await db.document.update({ where: { id: build.d }, data: { finalApproverId: owner.id } });
     await forceApprove(db, cipher, { documentId: build.d, viewer: as(owner), note: "go" });
     await settle();
     expect(calls).toHaveLength(1);

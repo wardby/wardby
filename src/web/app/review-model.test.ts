@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { ReviewPayload, ReviewerPayload } from "./api.js";
 import {
   bannerText,
+  bannerTitle,
+  changeOnly,
+  forceLabel,
+  stageLines,
   isReopenCopy,
   myCurrentVerdict,
   myVerdictVersion,
@@ -470,5 +474,54 @@ describe("lockBannerText", () => {
     expect(say(lockBannerText({ state: "archived", version: 4, canAct: false, agentName: null }))).toBe(
       "Archived (v4) and locked. To change it, ask its owner to unarchive it.",
     );
+  });
+});
+
+describe("a document in a set: the server's stage words", () => {
+  const stage = (over: Partial<NonNullable<ReviewPayload["stage"]>>): ReviewPayload["stage"] => ({
+    of: "stage",
+    label: "Directions",
+    state: "approved",
+    headline: "Approved · picking next step",
+    line: "feature-router is choosing what comes next",
+    markers: [],
+    facts: { done: false, holder: ["feature-router"], working: true },
+    actions: ["change_my_verdict"],
+    ...over,
+  });
+
+  it("shows the headline, line and marker lines as written, never the document's own words", () => {
+    const r = review({ state: "approved", stage: stage({ markers: ["Parked by Dana · until Mon"] }) });
+    expect(bannerText(r)).toBe("Approved · picking next step");
+    expect(stageLines(r)).toEqual(["feature-router is choosing what comes next", "Parked by Dana · until Mon"]);
+    expect(bannerTitle(r)).toBe(
+      "Approved · picking next step · feature-router is choosing what comes next · Parked by Dana · until Mon",
+    );
+    expect(stageLines(review({}))).toEqual([]);
+  });
+
+  it("an approved document never tells a reviewer to ask someone to reopen it (M5)", () => {
+    const b = lockBannerText({ state: "approved", version: 2, canAct: false, agentName: null, inStage: true });
+    expect(b?.text).toBe("Approved (v2) and locked.");
+    expect(b?.text).not.toContain("reopen");
+  });
+
+  it("Change my verdict maps to the verdict the reviewer has not given, and offers no fresh Request changes", () => {
+    expect(changeOnly(review({ state: "approved", stage: stage({}) }))).toBe(true);
+    const base = { read: 2, current: 2, raced: false, changeOnly: true };
+    expect(verdictControls({ ...base, state: "approved", mine: "approved" })).toMatchObject({
+      approve: null,
+      changes: "Change my verdict: request changes on v2",
+    });
+    expect(verdictControls({ ...base, state: "changes_requested", mine: "changes_requested" })).toMatchObject({
+      approve: "Change my verdict: approve v2",
+      changes: null,
+    });
+    expect(changeOnly(review({ stage: stage({ actions: ["approve", "request_changes"] }) }))).toBe(false);
+  });
+
+  it("names force approve Approve without waiting in a set", () => {
+    expect(forceLabel(review({ stage: stage({}) }))).toBe("Approve without waiting");
+    expect(forceLabel(review({}))).toBe("Force approve");
   });
 });

@@ -52,6 +52,14 @@ import {
   type Verdict,
 } from "./review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
+import {
+  reopenOffered,
+  reviewOffered,
+  reviewStage,
+  verdictOffered,
+  type ReviewStage,
+  type ReviewStageView,
+} from "./review-stage.js";
 
 export type Cipher = Parameters<typeof loadAgentSecretValues>[1];
 type Tx = Prisma.TransactionClient;
@@ -121,6 +129,12 @@ export interface ReviewView {
   /** Where review actions go now and where the newest went (names are stored, redacted text). */
   /** Null for a share-link guest (named or anonymous): the page shows them no Routing section. */
   routing: ReviewRoutingView | null;
+  /**
+   * For a document in a set: its stage's (or, for an option or a not-chosen or archived document, its own) words,
+   * facts and the actions offered to this viewer (review-stage.ts). Null for a document in no set.
+   */
+  stage: ReviewStageView | null;
+  /** In a set, narrowed to what `stage.actions` offers: the server never allows what the page does not offer. */
   can: ReviewCan;
 }
 
@@ -340,6 +354,21 @@ async function ensureCommentAccess(tx: Tx, doc: { id: string; ownerId: string },
 }
 
 /**
+ * Refuses an action the document's stage does not offer the viewer (spec section 13), as an action that does not fit
+ * the state. A document in no set has no stage: nothing more is checked. Runs after the action's own access checks,
+ * so a viewer without the right is still told so first.
+ */
+async function requireOffered(
+  db: PrismaClient | Tx,
+  documentId: string,
+  viewer: Viewer,
+  offered: (stage: ReviewStage) => boolean,
+): Promise<void> {
+  const stage = await reviewStage(db, documentId, viewer);
+  if (stage && !offered(stage)) invalid();
+}
+
+/**
  * An agent never approves, force-approves, reopens or archives. The document check runs first, so an agent
  * with no access to the document sees document_not_found, not a refusal that confirms it exists.
  */
@@ -466,7 +495,15 @@ export async function submitForReview(
  */
 async function applyVerdict(
   tx: Tx,
-  input: { documentId: string; viewer: Viewer; verdict: Verdict; versionNumber: number; note: string | null },
+  input: {
+    documentId: string;
+    viewer: Viewer;
+    verdict: Verdict;
+    versionNumber: number;
+    note: string | null;
+    /** Refuse a verdict the document's stage does not offer this viewer (review-stage.ts). */
+    byStage?: boolean;
+  },
 ): Promise<string | null> {
   // Live access decides inside the transaction: a grant or link revoked since the early check is seen here.
   await requireDocumentAccess(tx, input.documentId, input.viewer, "comment");
@@ -481,6 +518,10 @@ async function applyVerdict(
   // A force approval is final: only a writer's reopen takes the document back to review.
   if (row.reviewState === "approved" && forceCounts(rule)) invalid();
   if (input.versionNumber !== rule.currentVersion) throw new ReviewVersionConflictError(rule.currentVersion);
+  if (input.byStage)
+    await requireOffered(tx, row.id, viewer, (s) =>
+      verdictOffered(s, verdict === "approved" ? "approved" : "changes_requested"),
+    );
   // A repeat of the verdict that counts now changes nothing: no row update, no event (a new note is dropped).
   const counted = rule.reviewers.find((r) => r.id === mine.id);
   if (counted && counted.verdict === verdict && reviewerCounts(counted, rule)) return null;
@@ -564,6 +605,7 @@ export async function reviewDocument(
         verdict,
         versionNumber: input.versionNumber,
         note,
+        byStage: true,
       });
       if (id === null) return false;
       eventIds.push(id);
@@ -615,6 +657,7 @@ export async function forceApprove(
       const approverNow = doc.finalApproverId === principalId && atLeast("document", accessNow, "comment");
       if (accessNow !== "owner" && !approverNow) throw new Error("document_review_forbidden");
       if (!FORCEABLE.has(doc.reviewState)) invalid();
+      await requireOffered(tx, doc.id, viewer, (s) => s.view.actions.includes("approve_without_waiting"));
       const ids = overriddenReviewerIds(rule);
       const eventId = await record(tx, {
         documentId: doc.id,
@@ -797,6 +840,7 @@ export async function reopenDocument(
     if (!row?.currentVersion) throw new Error("document_not_found");
     // Early refusal (the transaction decides): nothing is staged for a document that is not approved or rejected.
     if (!REOPENABLE.has(row.reviewState)) invalid();
+    await requireOffered(db, input.documentId, input.viewer, (s) => reopenOffered(s, row.reviewState));
     const approved = row.currentVersion;
     const fmt = formatFor(row.kind);
     const secrets = await documentSecretValues(db, cipher, row.agentId);
@@ -807,6 +851,7 @@ export async function reopenDocument(
         await requireDocumentAccess(tx, input.documentId, input.viewer, "write");
         const { doc, lastEventAt } = await readReview(tx, input.documentId);
         if (!REOPENABLE.has(doc.reviewState)) invalid();
+        await requireOffered(tx, doc.id, input.viewer, (s) => reopenOffered(s, doc.reviewState));
         // A conflict means another reopen, publish and approval happened since the copy was staged.
         const written = await writeVersion(tx, doc.id, staged, {
           via: "review",
@@ -1228,6 +1273,9 @@ export async function getReviewView(
     (owner ||
       (((listed && viewer.kind === "principal") || doc.finalApproverId === principalId) &&
         atLeast("document", access, "comment")));
+  // In a set, each flag is also narrowed to what the stage offers (review-stage.ts); in no set, nothing changes.
+  const stage = await reviewStage(db, documentId, viewer);
+  const offers = (ok: (s: ReviewStage) => boolean) => stage === null || ok(stage);
   return {
     documentId,
     state,
@@ -1256,14 +1304,20 @@ export async function getReviewView(
       createdAt: e.createdAt,
     })),
     routing: await routingView(db, documentId, viewer, owner, cipher),
+    stage: stage?.view ?? null,
     can: {
       submit: (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) && SUBMITTABLE.has(state),
-      review: canReview,
+      review: canReview && offers(reviewOffered),
       force:
         FORCEABLE.has(state) &&
         (owner ||
-          (principalId !== null && principalId === doc.finalApproverId && atLeast("document", access, "comment"))),
-      reopen: principalId !== null && REOPENABLE.has(state) && atLeast("document", access, "write"),
+          (principalId !== null && principalId === doc.finalApproverId && atLeast("document", access, "comment"))) &&
+        offers((s) => s.view.actions.includes("approve_without_waiting")),
+      reopen:
+        principalId !== null &&
+        REOPENABLE.has(state) &&
+        atLeast("document", access, "write") &&
+        offers((s) => reopenOffered(s, state)),
       reject: canReject,
       choose: canReject && (state === "approved" || canReview),
       archive: owner && state !== "archived",

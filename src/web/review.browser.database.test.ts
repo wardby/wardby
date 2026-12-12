@@ -40,7 +40,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.addCookies([cookie]);
       const page = await context.newPage();
       await page.goto(`${server.origin}/d/${documentId}`);
-      await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+      await expect.poll(() => page.locator(".review-banner .rb-text").textContent(), { timeout: 20_000 }).toMatch(/\w/);
       return page;
     };
     const banner = (p: Page) => p.locator(".review-banner").textContent();
@@ -1276,7 +1276,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await context.addCookies([d.cookie]);
         const page = await context.newPage();
         await page.goto(`${server.origin}/d/${d.documentId}`);
-        await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+        await expect
+          .poll(() => page.locator(".review-banner .rb-text").textContent(), { timeout: 20_000 })
+          .toMatch(/\w/);
         await page.locator(".topbar").getByRole("button", { name: "Share" }).click();
         await expect.poll(() => page.locator(".share-note").textContent()).toBe(COPIED);
         const copied = await page.evaluate<string>("navigator.clipboard.readText()");
@@ -1317,7 +1319,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.addCookies([d.cookie]);
       const page = await context.newPage();
       await page.goto(`${server.origin}/d/${d.documentId}`);
-      await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+      await expect.poll(() => page.locator(".review-banner .rb-text").textContent(), { timeout: 20_000 }).toMatch(/\w/);
       expect(await page.locator(".editor .ProseMirror").getAttribute("contenteditable")).toBe("true");
       const local = page.locator(".editor .ProseMirror a", { hasText: "the wireframes" });
       const site = page.locator(".editor .ProseMirror a", { hasText: "the site" });
@@ -1357,7 +1359,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.addCookies([d.cookie]);
       const page = await context.newPage();
       await page.goto(`${server.origin}/d/${d.documentId}`);
-      await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+      await expect.poll(() => page.locator(".review-banner .rb-text").textContent(), { timeout: 20_000 }).toMatch(/\w/);
       await page.locator(".topbar").getByRole("button", { name: "Share" }).click();
       const field = page.getByRole("textbox", { name: "Comment link" });
       await expect.poll(() => field.inputValue()).toMatch(/\/s\/[A-Za-z0-9_-]{43}$/);

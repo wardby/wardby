@@ -977,6 +977,31 @@ nothing and records no event.
   and a writer reopens it for review.
 - **Archive**: the owner archives and unarchives; unarchive returns the state it
   had before.
+- **Documents in a set follow their stage.** For a document in a set (a plan, an
+  option set, or a stage of a project), the page's banner shows the stage's
+  state, not the document's alone: for example "In review · 1 of 2 approved"
+  with "Waiting for Lee", "Approved · picking next step" while the router
+  chooses what comes next, or "Approved · moved on to Critique →". Markers such
+  as a failed run or a parked project add a line each. The review actions
+  follow the stage too, and the server refuses any action the page does not
+  offer, with `document_review_state_invalid`:
+  - A reviewer who already gave a verdict is offered **Change my verdict**
+    (one button that gives the other verdict), never a fresh Request changes.
+    Once the stage has moved on, changing an approval puts the document back to
+    changes requested. Nobody is told to ask someone to reopen it.
+  - **Approve without waiting** (force approve in a set) is the final
+    approver's, while the document is in review; the owner does not force
+    approve a document in a set. Name the owner as final approver if they
+    should be able to.
+  - **Reopen for review** is the owner's, once the stage is done (moved on,
+    the project's last stage, or ended by a person), or once a set outside any
+    project is approved. A rejected document is brought back the same way, by
+    its owner.
+  - While a new version is being written, and after a stage was ended by a
+    person, reviewers are offered no verdict.
+
+  A document in no set keeps the rules above.
+
 - **Read only** is separate from the review lock: see [Read only](#read-only).
 - **The lock**: an approved, rejected or archived document takes no new version by any
   route (editor, board saves, `publish_version`, restore, agent edits), and its
