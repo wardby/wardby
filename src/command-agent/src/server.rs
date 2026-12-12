@@ -88,7 +88,11 @@ pub fn serve(cfg: ServeConfig) -> i32 {
             return AGENT_FAILURE;
         }
     };
-    eprintln!("wardby-cmd: listening");
+    // The bound address, so `--listen 127.0.0.1:0` (an OS-assigned port) is usable.
+    match listener.local_addr() {
+        Ok(addr) => eprintln!("wardby-cmd: listening on {addr}"),
+        Err(_) => eprintln!("wardby-cmd: listening"),
+    }
     // Orphans reparent to the agent even when it is not PID 1 (tests, some runtimes).
     let _ = sys::become_subreaper();
     let reaper = Reaper::start();
