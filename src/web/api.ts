@@ -69,6 +69,7 @@ export type { PlanLinksPayload, PlanSetPayload } from "../core/plans/page-payloa
 import type { PageViewer } from "./page.js";
 import { GUEST_RATE_LIMITS, WEB_RATE_BUCKETS, webRateLimiter } from "./rate-limits.js";
 import { liveAgentWhere } from "../core/live-agent.js";
+import { shownFacts } from "../core/states/model.js";
 
 const invalid = (): never => {
   throw new WebError("invalid_request");
@@ -403,7 +404,8 @@ export function reviewJson(view: ReviewView) {
           headline: view.stage.headline,
           line: view.stage.line,
           markers: view.stage.markers,
-          facts: view.stage.facts,
+          // Holder ids stay on the server (shownFacts).
+          facts: shownFacts(view.stage.facts),
           actions: view.stage.actions,
         }
       : null,

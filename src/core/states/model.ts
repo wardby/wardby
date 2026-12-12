@@ -85,6 +85,11 @@ export interface Facts {
   working: boolean;
 }
 
+/** The facts as they leave the server: holder ids are for matching on the server only, never sent. */
+export type ShownFacts = Omit<Facts, "holderIds">;
+
+export const shownFacts = (f: Facts): ShownFacts => ({ done: f.done, holder: f.holder, working: f.working });
+
 export interface StageView {
   state: StageState;
   facts: Facts;

@@ -3,7 +3,7 @@
  * words from the state model (states/words.ts stageWords().projects), its MCP code and marker codes, and its three
  * facts. The project-level line comes from the project's stored state. Nothing here is inferred from set links.
  */
-import type { Facts, ProjectState, StageView } from "../states/model.js";
+import { shownFacts, type ProjectState, type ShownFacts, type StageView } from "../states/model.js";
 import { stageWords, type McpCode, type McpMarker } from "../states/words.js";
 
 /** The strip symbol: ✓ done, ● open, ○ not run. `partial` is kept for older block text and is not produced here. */
@@ -20,8 +20,8 @@ export interface StripStage {
   mark: StageMark;
   code: McpCode;
   markers: McpMarker[];
-  /** Done, who has it, is someone working. `holder` and `holderIds` are empty when the viewer cannot read the stage. */
-  facts: Facts;
+  /** Done, who has it, is someone working. `holder` is empty when the viewer cannot read the stage. */
+  facts: ShownFacts;
   /** The project's current open stage. */
   here: boolean;
   href: string | null;
@@ -70,7 +70,7 @@ export function buildStrip(input: { state: ProjectState; stages: StripInputStage
       mark: markOf(s.view),
       code: words.mcp.code,
       markers: words.mcp.markers,
-      facts: s.readable ? s.view.facts : { ...s.view.facts, holder: [], holderIds: [] },
+      facts: s.readable ? shownFacts(s.view.facts) : { ...shownFacts(s.view.facts), holder: [] },
       here: i === hereIdx,
       href: s.readable ? s.href : null,
     };
