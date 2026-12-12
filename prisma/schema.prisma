@@ -3089,6 +3089,12 @@ model Document {
   readOnly                 Boolean                    @default(false)
   /// a principal id (plain text, like DocumentVersion.createdById): may force approve
   finalApproverId          String?
+  /// The newest review event's time and the newest force approval (version, time), kept with each event
+  /// (documents/review.ts record) so a review action reads them from this row, not the event index every
+  /// review action inserts into (Serializable predicate locks on that index made unrelated actions conflict).
+  lastReviewEventAt        DateTime?
+  forceApprovedVersion     Int?
+  forceApprovedAt          DateTime?
   currentVersionId         String?                    @unique
   createdAt                DateTime                   @default(now())
   updatedAt                DateTime                   @updatedAt

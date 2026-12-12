@@ -243,14 +243,14 @@ const LONE_PARKED: Scenario = {
     ASK_ON_BRIEF,
     {
       name: "Dana parks the brief's project until Monday",
-      act: (w) => w.park(PARK_UNTIL_LONE),
+      act: (w) => w.park(PARK_UNTIL),
       expect: [
         {
           stage: "Brief",
           code: "in_review",
           context: (w) => ({
             ...awaiting(w, ["lee", "priya"], 0),
-            parked: { by: w.owner.name, until: PARK_UNTIL_LONE },
+            parked: { by: w.owner.name, until: PARK_UNTIL },
           }),
         },
       ],
@@ -351,7 +351,6 @@ const MARK_DONE: Scenario = {
 
 /** Parking keeps the stage's state and adds the Parked marker: out of everyone's Waiting for me until its date. */
 const PARK_UNTIL = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
-const PARK_UNTIL_LONE = PARK_UNTIL;
 const PARK: Scenario = {
   name: "park",
   steps: [

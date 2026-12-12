@@ -41,9 +41,10 @@ FROM "Stage" s
 JOIN "DocumentSet" ds ON ds."id" = 'stageset_' || s."id"
 WHERE w."documentId" = s."currentDocumentId" AND s."setId" IS NULL;
 
--- 5. The router jobs on the document are the set's too (the state loader finds a revision through its set's jobs).
+-- 5. The router jobs on the document are the set's too (the state loader finds a revision through its set's jobs),
+-- keyed by the set alone, as the router hook keys a job once its document is in a set.
 UPDATE "ReviewJob" j
-SET "setId" = ds."id"
+SET "setId" = ds."id", "documentId" = NULL
 FROM "Stage" s
 JOIN "DocumentSet" ds ON ds."id" = 'stageset_' || s."id"
 WHERE j."documentId" = s."currentDocumentId" AND j."setId" IS NULL AND s."setId" IS NULL;

@@ -92,8 +92,9 @@ async function finishOne(db: PrismaClient, c: Candidate, now: Date): Promise<boo
 
 /**
  * Finishes the open projects whose last stage is approved and whose router started nothing more (all of them, or
- * only `projectIds`). Returns the ids finished. A failure on one project is logged (ids and the error name) and the
- * others go on.
+ * only `projectIds`). Returns the ids finished. Never throws: the leader tick goes on to its other chores. A failure
+ * reading the candidates is logged and finishes nothing; a failure on one project is logged (ids and the error name)
+ * and the others go on; a failed issue-block request after a finish is logged as that, the finish stands.
  */
 export async function finishIdleProjects(
   db: PrismaClient,
@@ -101,19 +102,29 @@ export async function finishIdleProjects(
 ): Promise<string[]> {
   if (options.projectIds && options.projectIds.length === 0) return [];
   const now = options.now ?? new Date();
+  const errorName = (err: unknown) => (err instanceof Error ? err.name : typeof err);
+  let found: Candidate[];
+  try {
+    found = await candidates(db, options.projectIds ?? null);
+  } catch (err) {
+    log.warn({ errorName: errorName(err) }, "finished projects not read");
+    return [];
+  }
   const finished: string[] = [];
-  for (const c of await candidates(db, options.projectIds ?? null)) {
+  for (const c of found) {
     try {
       if (!(await finishOne(db, c, now))) continue;
-      finished.push(c.projectId);
+    } catch (err) {
+      log.warn({ projectId: c.projectId, errorName: errorName(err) }, "project not finished");
+      continue;
+    }
+    finished.push(c.projectId);
+    try {
       // The issue's documents block shows the project's state.
       const issue = await db.project.findUnique({ where: { id: c.projectId }, select: { workItemId: true } });
       if (issue?.workItemId) await requestBlockWrite(db, issue.workItemId);
     } catch (err) {
-      log.warn(
-        { projectId: c.projectId, errorName: err instanceof Error ? err.name : typeof err },
-        "project not finished",
-      );
+      log.warn({ projectId: c.projectId, errorName: errorName(err) }, "finished project's issue block not requested");
     }
   }
   return finished;

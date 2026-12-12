@@ -402,7 +402,8 @@ Until then the stage reads **Approved · picking next step**. When an earlier
 stage changes after a later one started (a change of mind or a reopen on an
 approved document, or a new version of one), every later stage carries the
 **Update** marker (`· update` on its chip, **Update incoming from** the earlier
-stage on its page) until the owner says **Not needed**. Its strip shows one chip per stage, in order,
+stage on its page) until the owner says **Not needed** (over MCP only:
+`update_project` `not_needed`; the page has no button for it yet). Its strip shows one chip per stage, in order,
 with that stage's state (`Directions ✓ → Critique`, `Critique · in review`, `○
 Plan` for a stage not run yet) and **You are here** on the current stage. A
 viewer sees a project they own, or whose stage documents they can read; a stage

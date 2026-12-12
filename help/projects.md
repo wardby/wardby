@@ -150,7 +150,7 @@ When an earlier stage changes after a later one has started, every later stage i
 - a reopen: its owner reopens an approved document of the earlier stage for review;
 - a brief change: the earlier stage's document gets a new version (a revision).
 
-The router hears of the change as of any review action. The marker shows while the later stage is open and stays until the project's owner says the update is **Not needed** (on the stage's page, or `update_project` with `action: "not_needed"` and the stage's `stageId`). A stage with no marker answers [`project_action_invalid`](errors/project-action-invalid.md).
+The router hears of the change as of any review action. The marker shows while the later stage is open and stays until the project's owner says the update is **Not needed**, over MCP: `update_project` with `action: "not_needed"` and the stage's `stageId`. The stage's page has no Not needed button yet. A stage with no marker answers [`project_action_invalid`](errors/project-action-invalid.md).
 
 ## Project issue
 
