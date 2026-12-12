@@ -73,7 +73,9 @@ Each set the router's work makes (or the set handed to it) becomes a stage of th
 2. Otherwise the next entry after the last stage the project has, skipping optional entries.
 3. A set whose name is an entry already started, or that comes past the end of the list, gets no stage: it stays a loose set (still reviewed, not on the project).
 
-The stage takes the entry's label and shape; a plan set matched to an entry takes that entry's shape too.
+The stage takes the entry's label and shape. A plan set takes the entry's label but is always a bundle, since plan documents are never an overview and options.
+
+A set or document that a project's run makes and that becomes no stage (for example a second set named after an entry already started) is still part of that project: its review actions route to the project's router, never to a new project.
 
 ## What the router is told
 

@@ -92,7 +92,7 @@ describe.skipIf(!process.env.DATABASE_URL)("router stage list (database)", { tim
     expect(await stages(projectId)).toEqual([{ label: "Directions", shape: "options" }]);
   });
 
-  it("a plan set matched to an entry takes the entry's shape (the list wins)", async () => {
+  it("a plan set matched to an entry takes its label, and is always a bundle", async () => {
     const { projectId } = await createProject(db, {
       ownerId,
       routerAgentId: listed,
@@ -113,7 +113,7 @@ describe.skipIf(!process.env.DATABASE_URL)("router stage list (database)", { tim
     });
     // The project's first stage is Directions (first entry); the plan set names Plan.
     expect(await addStageForRunSet(db, { runId: await projectRun(projectId), setId: planSet })).not.toBeNull();
-    expect((await stages(projectId)).at(-1)).toEqual({ label: "Plan", shape: "single" });
+    expect((await stages(projectId)).at(-1)).toEqual({ label: "Plan", shape: "bundle" });
   });
 
   it("a project with a start stage stores it, and its first set becomes that entry", async () => {

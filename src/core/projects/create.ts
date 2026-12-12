@@ -9,6 +9,7 @@
  *
  * Output: ids only. Labels are set names and document titles the owner already sees; no document text reaches here.
  */
+import { liveAgentWhere } from "../live-agent.js";
 import { Prisma, type PrismaClient } from "#prisma";
 import { logger } from "../logger.js";
 import type { StageShape } from "../states/model.js";
@@ -221,7 +222,7 @@ interface StagePlan {
  * Without a list: its name (a plan set's is "Plan"), else its first document's title, and the bundle shape, as a
  * loose set reads (every live document counted, each reviewed on its own), so handing a set to a router changes
  * nothing in how it is reviewed. With a list, the entry the set becomes (stage-list.ts entryForSet) gives the label
- * and the shape; the entry's shape wins for a plan set too.
+ * and the shape. A plan set is always a bundle (its documents are plan documents, never an overview and options).
  */
 async function stageFor(db: Db, setId: string, plan: StagePlan): Promise<{ label: string; shape: StageShape } | null> {
   const set = await db.documentSet.findUnique({
@@ -237,7 +238,7 @@ async function stageFor(db: Db, setId: string, plan: StagePlan): Promise<{ label
   const label = set?.name ?? set?.ownedName ?? (isPlan ? "Plan" : set?.documents[0]?.title) ?? "Untitled";
   const listed = await listedStage(db, label, plan);
   if (!listed) return null;
-  return { label: listed.label, shape: listed.shape ?? "bundle" };
+  return { label: listed.label, shape: isPlan ? "bundle" : (listed.shape ?? "bundle") };
 }
 
 /**
@@ -250,7 +251,7 @@ async function listedStage(
   plan: StagePlan,
 ): Promise<{ label: string; shape: StageShape | null } | null> {
   const router = plan.routerAgentId
-    ? await db.agent.findUnique({ where: { id: plan.routerAgentId }, select: { stages: true } })
+    ? await db.agent.findFirst({ where: liveAgentWhere({ id: plan.routerAgentId }), select: { stages: true } })
     : null;
   const list = storedStageList(router?.stages);
   if (!list) return { label: name, shape: null };
@@ -397,6 +398,30 @@ export async function ensureStageForRunSet(
       return;
     }
   }
+}
+
+/**
+ * The project a piece of work belongs to: the one it is a stage of, else the project of the run that made it (a set
+ * or document a project's run made that is no stage). Null for loose work.
+ */
+export async function owningProjectOfWork(
+  db: Pick<Db, "stage" | "documentSet" | "documentVersion" | "run">,
+  work: { setId: string | null; documentId: string | null },
+): Promise<string | null> {
+  const staged = await projectOfWork(db, work);
+  if (staged) return staged;
+  const madeBy = work.setId
+    ? (await db.documentSet.findUnique({ where: { id: work.setId }, select: { createdByRunId: true } }))?.createdByRunId
+    : work.documentId
+      ? (
+          await db.documentVersion.findFirst({
+            where: { documentId: work.documentId },
+            orderBy: { number: "asc" },
+            select: { runId: true },
+          })
+        )?.runId
+      : null;
+  return projectForRun(db, madeBy ?? null);
 }
 
 /** The project a piece of work (a set, or a document in no set) is a stage of, if any. */

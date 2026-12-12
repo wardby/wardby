@@ -420,9 +420,11 @@ Runs already going are not stopped. A parked project leaves everyone's Waiting
 for me; on or after its park date it comes back to the owner's Waiting for me
 ("pick it up or extend") and stays parked until the owner unparks, re-dates or
 ends it: it never restarts by itself. Reviewers can still give their verdicts
-on a parked project's documents; once the project is open again, the newest
-review action made meanwhile is routed, so the router picks up where the work
-stands.
+on a parked project's documents; each such action (and one on a set the
+project's runs made) is held, and once the project is open again every held
+action is routed in the order it was made and queued router jobs start. A plan
+approval on a closed project does not start the builder; continuation and
+fix-round runs of a closed project's runs are refused too.
 
 The reason given with Stop is shown on the stage's document page and in
 `get_project` / `list_projects`, to people who can see the project (never to a
@@ -1680,7 +1682,8 @@ it). With a list:
   is not on the list;
 - a set the work makes becomes the entry whose label equals its name (ignoring
   case), else the next entry after the project's last stage that is not
-  optional; the stage takes the entry's label and shape, a plan set included.
+  optional; the stage takes the entry's label and shape (a plan set is always a
+  bundle, whatever the entry's shape).
   A set naming an entry already started, or coming past the end of the list,
   gets no stage and stays loose;
 - `request_work` `startAt` stores the project's start stage

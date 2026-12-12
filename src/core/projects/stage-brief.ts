@@ -3,6 +3,7 @@
  * (review-routing/task.ts stageListText), and the check of a request's Start at against the router's list.
  * Labels only: the router owner's config and the project's stored stage labels.
  */
+import { liveAgentWhere } from "../live-agent.js";
 import type { Prisma, PrismaClient } from "#prisma";
 import { entryIndex, stageListLines, storedStageList, type StageListLine } from "./stage-list.js";
 
@@ -33,7 +34,7 @@ export async function projectStageLines(db: Db, projectId: string | null): Promi
  * the router has no list or no entry has that label (ignoring case).
  */
 export async function resolveStartStage(db: Db, routerAgentId: string, label: string): Promise<string> {
-  const router = await db.agent.findUnique({ where: { id: routerAgentId }, select: { stages: true } });
+  const router = await db.agent.findFirst({ where: liveAgentWhere({ id: routerAgentId }), select: { stages: true } });
   const list = storedStageList(router?.stages);
   const at = list ? entryIndex(list, label) : -1;
   if (!list || at < 0) throw new Error("project_stage_unknown");

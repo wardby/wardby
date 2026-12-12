@@ -854,14 +854,24 @@ async function chooseOnOptionsStage(
   await requireDocumentAccess(db, input.documentId, viewer, "comment");
   const chosen = await db.document.findUniqueOrThrow({
     where: { id: input.documentId },
-    select: { option: true, title: true, partOfId: true },
+    select: { option: true, title: true, partOfId: true, agentId: true },
   });
   const overview = chosen.partOfId
     ? await db.document.findUnique({ where: { id: chosen.partOfId }, select: { id: true, agentId: true } })
     : null;
   if (!overview) throw new Error("document_choice_not_alternative");
   const userNote = input.note === undefined || input.note.trim() === "" ? null : input.note.trim();
-  const note = await storedNote(db, cipher, overview.agentId, choiceNote(chosen.option ?? chosen.title, userNote));
+  // The note names the option and lands on the overview: redacted against both writers' secret values.
+  const overviewNote = await storedNote(
+    db,
+    cipher,
+    overview.agentId,
+    choiceNote(chosen.option ?? chosen.title, userNote),
+  );
+  const note =
+    overviewNote !== null && chosen.agentId !== overview.agentId
+      ? await redactForDocumentAgent(db, cipher, chosen.agentId, overviewNote)
+      : overviewNote;
   const eventIds: string[] = [];
   await inReviewTx(
     db,

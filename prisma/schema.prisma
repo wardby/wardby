@@ -3687,10 +3687,15 @@ model ReviewJob {
   queuedDocumentIds String[] @default([])
   /// The queued job whose one router run this job's action was combined into.
   combinedIntoId    String?
+  /// Set while outcome is "held": the parked, done or ended project the action waits for, and the action as the
+  /// review hook got it (document, event and actor ids, the plan approval claim), routed when the project reopens.
+  heldProjectId     String?
+  heldAction        Json?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
   @@index([routerRunId])
+  @@index([heldProjectId])
   @@index([rootJobId])
   @@index([documentId, createdAt])
   @@index([setId, createdAt])

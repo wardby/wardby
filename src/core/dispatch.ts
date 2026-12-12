@@ -1403,8 +1403,11 @@ export async function dispatchRun(options: DispatchRunOptions): Promise<Dispatch
         // No router or agent run starts for a parked, done or ended project (spec section 5): neither a run given
         // the project nor a sub-agent of a run that works for it. Read FOR SHARE, so a Stop or Park that commits
         // first is seen and one that comes later waits for this run.
+        // A continuation (a review fix round, a resumed coding run) works for its original run's project.
         const workingFor =
-          options.projectId ?? (options.parentRunId ? await projectForRun(tx, options.parentRunId) : null);
+          options.projectId ??
+          (options.parentRunId ? await projectForRun(tx, options.parentRunId) : null) ??
+          (options.continuesCodingRunId ? await projectForRun(tx, options.continuesCodingRunId) : null);
         if (workingFor) {
           const rows = await tx.$queryRaw<{ state: string }[]>`
             SELECT "state" FROM "Project" WHERE "id" = ${workingFor} FOR SHARE`;

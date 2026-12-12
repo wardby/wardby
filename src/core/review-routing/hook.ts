@@ -12,7 +12,7 @@
  * An action that continues a job (an agent's own, or a plan publish's submits for the planner run) is one more start
  * of that job, counted against the router's limit.
  */
-import type { PrismaClient } from "#prisma";
+import { Prisma, type PrismaClient } from "#prisma";
 import { readPlanDocument } from "../../coding/profile.js";
 import { logger } from "../logger.js";
 import { documentAccess } from "../documents/access.js";
@@ -28,7 +28,7 @@ import { resolveRouter } from "./lineage.js";
 import { claimJob, continuedJob, countJobStart, routedIssue } from "./jobs.js";
 import { routerTask } from "./task.js";
 import { drainQueuedReviewJobs, reserveRouterSlot } from "./queue.js";
-import { createProject } from "../projects/create.js";
+import { createProject, owningProjectOfWork } from "../projects/create.js";
 import { projectStageLines } from "../projects/stage-brief.js";
 
 const log = logger.child({ module: "review-routing" });
@@ -194,16 +194,27 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
   );
   if (!routerAgentId) return;
 
-  // No router starts on a parked, done or ended project (spec section 5): its work routes nothing, and no job is
-  // claimed, so nothing is queued to start later. Ids only.
-  const inProject = await db.stage.findFirst({
-    where: set ? { setId: set.id } : { currentDocumentId: doc.id },
-    select: { project: { select: { id: true, state: true } } },
-  });
-  if (inProject && inProject.project.state !== "open") {
+  // The project the work belongs to: its stage's, else (a set or document a project's run made that is no stage,
+  // e.g. a second set for a list entry already started) the project of the run that made it. Such work routes in
+  // that project and never starts a second one.
+  const owningId = await owningProjectOfWork(db, { setId: set?.id ?? null, documentId: set ? null : doc.id });
+  const owning = owningId
+    ? await db.project.findUnique({ where: { id: owningId }, select: { id: true, state: true } })
+    : null;
+  // No router starts on a parked, done or ended project (spec section 5): the action is held, as it was, and routed
+  // when the project is open again (projects/actions.ts). Ids only.
+  if (owning && owning.state !== "open") {
+    await holdAction(db, {
+      reviewEventId: firstEventId,
+      documentId: set ? null : doc.id,
+      setId: set?.id ?? null,
+      routerAgentId,
+      projectId: owning.id,
+      action,
+    });
     log.info(
-      { documentId: doc.id, setId: set?.id ?? null, projectId: inProject.project.id, routerAgentId },
-      "review routing skipped: the project is not open",
+      { documentId: doc.id, setId: set?.id ?? null, projectId: owning.id, routerAgentId },
+      "review routing held: the project is not open",
     );
     return;
   }
@@ -298,13 +309,17 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     const note = chose ? choiceWords(chosenNote, chosenOption ?? "") : (events.find((e) => e.note)?.note ?? null);
     // The hand-off makes the project (spec section 6) in the step that queues the router's first job, before any
     // run starts: the set (or the document in no set) is its first stage. Work already in a project keeps it.
-    const { projectId } = await createProject(db, {
-      ownerId: set?.ownerId ?? doc.ownerId,
-      routerAgentId,
-      triggerKind: "document",
-      triggerRef: doc.id,
-      ...(set ? { setId: set.id } : { documentId: doc.id }),
-    });
+    const projectId =
+      owning?.id ??
+      (
+        await createProject(db, {
+          ownerId: set?.ownerId ?? doc.ownerId,
+          routerAgentId,
+          triggerKind: "document",
+          triggerRef: doc.id,
+          ...(set ? { setId: set.id } : { documentId: doc.id }),
+        })
+      ).projectId;
     const task = routerTask({
       action: chose ? "option_chosen" : events[events.length - 1].kind,
       // A plan, and a native set's group of alternatives, act as the set; a native set's other documents act on their
@@ -495,4 +510,50 @@ async function agentActionStarter(db: PrismaClient, eventId: string, rootJobId: 
   if (!event?.actorRunId) return null;
   const run = await db.run.findUnique({ where: { id: event.actorRunId }, select: { triggeredById: true } });
   return run?.triggeredById ?? null;
+}
+
+/** The action as a held job keeps it: ids and the plan approval claim only (no text, so no secret value). */
+export interface HeldAction {
+  documentId: string;
+  eventIds: string[];
+  actorId: string | null;
+  actorRunId?: string;
+  planApprovalClaimed?: boolean;
+}
+
+/** Keeps an action for a closed project as a "held" job on its first event; a retry of the same action keeps one. */
+async function holdAction(
+  db: PrismaClient,
+  input: {
+    reviewEventId: string;
+    documentId: string | null;
+    setId: string | null;
+    routerAgentId: string;
+    projectId: string;
+    action: ReviewAction;
+  },
+): Promise<void> {
+  const held: HeldAction = {
+    documentId: input.action.documentId,
+    eventIds: input.action.eventIds,
+    actorId: input.action.actorId,
+    ...(input.action.actorRunId ? { actorRunId: input.action.actorRunId } : {}),
+    ...(input.action.planApprovalClaimed ? { planApprovalClaimed: true } : {}),
+  };
+  try {
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: input.reviewEventId,
+        documentId: input.documentId,
+        setId: input.setId,
+        routerAgentId: input.routerAgentId,
+        outcome: "held",
+        heldProjectId: input.projectId,
+        heldAction: held as unknown as Prisma.InputJsonValue,
+      },
+    });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return;
+    throw err;
+  }
 }
