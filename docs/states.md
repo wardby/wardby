@@ -1,0 +1,231 @@
+# States
+
+This is the state model for work handed to a router: the states a document, a stage and a project can be in, the
+words every surface shows for each state, and the actions offered in it. Every surface (the document page, the Work
+board, Projects, Done and MCP) reads these states from one place, so they always agree.
+
+How a review is started, and how verdicts are counted, is in [Documents: Review states](documents.md#review-states).
+How a project starts and what its stages are is in the [Projects help article](../help/projects.md) and the
+[router stage list](../help/router-stage-list.md).
+
+## Three facts
+
+Every state answers three questions, and every surface gives the same answers:
+
+- **Done:** is this finished?
+- **Has it:** who is the work waiting on: an agent, the reviewers, the router, the owner, or nobody?
+- **Working:** is a run writing something right now?
+
+## Document states
+
+A document's own review lifecycle. How its stage or project ended is not a document state.
+
+```mermaid
+stateDiagram-v2
+    [*] --> BeingWritten: a loop starts (brief, document or request)
+    BeingWritten --> InReview: the writer sends it
+    InReview --> ChangesAsked: a reviewer asks for changes
+    ChangesAsked --> BeingRevised: a run starts the next version
+    BeingRevised --> InReview: the writer sends it
+    InReview --> Approved: every reviewer approves
+    Approved --> ChangesAsked: a reviewer changes their mind
+    InReview --> NotChosen: another option is chosen
+    BeingWritten: Being written
+    InReview: In review
+    ChangesAsked: Changes asked
+    BeingRevised: Being revised
+    NotChosen: Not chosen
+```
+
+| State         | Stored as                                                                            |
+| ------------- | ------------------------------------------------------------------------------------ |
+| Being written | `draft` at version 1                                                                 |
+| In review     | `in_review`                                                                          |
+| Changes asked | `changes_requested` with no live run; also a stored `rejected` that is not an option |
+| Being revised | `draft` at version 2 or later, or `changes_requested` with a live run                |
+| Approved      | `approved`                                                                           |
+| Not chosen    | an option of an options stage whose stage chose another option                       |
+| Archived      | `archived`; Unarchive returns the document to the state it was in                    |
+
+- Being written and Being revised say someone is writing only while a run is live. With no live run (the run ended,
+  or a person is drafting), the work is with the owner, and the page says so.
+- A revision is a new version of the same document, never a new document.
+- When a reviewer asks for changes while others still owe a verdict, the round stays open: the document goes back for
+  the next version once every reviewer has answered, so the next version gets all the notes.
+- A reviewer who changes their mind on an approved document moves it to Changes asked, and later stages get the
+  Update marker.
+- A document can be archived from any state. Archived is off the board: it is not an outcome.
+- There is no separate rejected state. A rejected document goes back for a redo (Changes asked); to drop the work,
+  the owner ends the stage.
+
+## Stage states
+
+A stage's state is its current document's state, with three states only a stage has: **Not run**, **Choosing** and
+**Waiting on children**, and three endings.
+
+```mermaid
+stateDiagram-v2
+    [*] --> NotRun: before the start stage
+    [*] --> BeingWritten
+    NotRun --> BeingWritten: Run now, or the loop reaches it
+    BeingWritten --> InReview
+    InReview --> ChangesAsked
+    ChangesAsked --> BeingRevised
+    BeingRevised --> InReview
+    InReview --> Choosing: options stage, overview approved
+    Choosing --> Approved: an option is chosen
+    InReview --> Approved
+    Approved --> ChangesAsked: a reviewer changes their mind
+    [*] --> WaitingOnChildren: children stage
+    WaitingOnChildren --> MovedOn: every child project done or ended
+    WaitingOnChildren --> LastStageDone: every child project done or ended
+    Approved --> MovedOn: the router starts the next stage
+    Approved --> LastStageDone: the router starts nothing more
+    BeingWritten --> Ended: Stop or Mark done
+    InReview --> Ended: Stop or Mark done
+    ChangesAsked --> Ended: Stop or Mark done
+    BeingRevised --> Ended: Stop or Mark done
+    Choosing --> Ended: Stop or Mark done
+    WaitingOnChildren --> Ended: Stop or Mark done
+    MovedOn --> InReview: Reopen
+    LastStageDone --> InReview: Reopen
+    Ended --> InReview: Reopen
+    NotRun: Not run
+    BeingWritten: Being written
+    InReview: In review
+    ChangesAsked: Changes asked
+    BeingRevised: Being revised
+    WaitingOnChildren: Waiting on children
+    MovedOn: Moved on
+    LastStageDone: Last stage done
+    Ended: Ended by a person
+```
+
+### Shapes and what counts
+
+| Shape    | Example          | Counted                      | Approved when                          |
+| -------- | ---------------- | ---------------------------- | -------------------------------------- |
+| single   | Critique         | the current document         | it is approved                         |
+| options  | Directions       | the overview only            | it is approved and an option is chosen |
+| bundle   | Plan             | every document in the plan   | all are approved                       |
+| children | Wait for tickets | the project's child projects | all are done or ended                  |
+
+Never counted: options, documents that are no longer current, notes and side drafts, archived documents, and plan
+documents removed from the plan. Only an options stage's overview is reviewed; the options are read and compared.
+
+A stage with several counted documents takes the worst of them: Being written, then Changes asked, then In review,
+then Approved. Then the stage's own facts win, in this order: Not run (the stage has not started), its ending (Moved
+on, Last stage done, Ended by a person), Choosing (an options stage whose overview is approved and no option is
+chosen yet), and Waiting on children (a children stage whose child projects are not all done or ended).
+
+- **Not run.** A stage in the router's list that has not started, or was skipped. Run now, or the loop reaching it,
+  starts it. Running a skipped earlier stage puts the Update marker on the later stages already running.
+- **Choosing.** The owner picks one option; the others read as Not chosen. If none is good, Ask for new options
+  sends the overview back (Changes asked). Changing the pick reopens the choice, and later stages get the Update
+  marker.
+- **Waiting on children.** A children stage waits for the project's child projects, one per ticket. Nobody has it and
+  nothing is being written. It ends when every child project is done or ended. A stuck child is ended, or the owner
+  marks the parent project done. The project stays open while it waits.
+- **Approved.** Shows "picking next step" until the router has chosen the next stage.
+
+## Markers
+
+Markers sit on open states. They are not states of their own.
+
+| Marker           | On                           | Means                                                                        |
+| ---------------- | ---------------------------- | ---------------------------------------------------------------------------- |
+| Run failed       | Being written, Being revised | the newest run on the current document failed                                |
+| Update           | later stages                 | an earlier stage changed: incoming, then being updated, or marked Not needed |
+| Parked           | the project and its stages   | the owner parked the project, until a date                                   |
+| Issue to confirm | a set that joined a project  | the set's issue and the project's issue differ                               |
+
+Update is the one mechanism for a change of mind, a Reopen, a re-chosen option, running a skipped stage, and a
+changed trigger. If the text did not change, there is no update.
+
+Parked work keeps its state, leaves Waiting for me, and no agent or router starts on it. On its date it returns to the
+owner's Waiting for me ("pick it up or extend"); it never restarts by itself.
+
+## Project states
+
+| State  | When                                                     |
+| ------ | -------------------------------------------------------- |
+| Open   | any stage is open, including a stage waiting on children |
+| Parked | the owner parked it, until a date                        |
+| Done   | the last stage is Last stage done                        |
+| Ended  | a person stopped it or marked it done                    |
+
+Reopen returns a done or ended project to open, with its history kept. Issue status in Jira or Linear never changes a
+project's state. A parent project's state does not depend on its child projects, except through a children stage; its
+page shows how many child projects are done.
+
+## Words per state
+
+What each surface shows. Names are examples: feature-writer is the writing agent, feature-router the router, Dana the
+owner, and Lee and Priya reviewers. "Has it" names whoever the work is waiting on.
+
+| State                      | Code                  | Done | Has it                      | Working | Document page                                                                                      | Work card                                       | Projects strip          |
+| -------------------------- | --------------------- | ---- | --------------------------- | ------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ----------------------- |
+| Not run                    | `not_run`             | no   | nobody                      | no      | (no document yet)                                                                                  | Critique · not run                              | ○ Critique              |
+| Being written              | `being_written`       | no   | agent                       | yes     | Being written / feature-writer is writing v1                                                       | Directions · being written · feature-writer     | Directions · writing    |
+| Being written, no live run | `being_written`       | no   | owner                       | no      | Being written / Nobody is writing it now. Send it for review, or start a run.                      | Directions · being written · nobody writing     | Directions · not sent   |
+| In review                  | `in_review`           | no   | reviewers                   | no      | In review · 1 of 3 approved / Waiting for Lee and Priya                                            | Directions · in review · waiting for Lee, Priya | Directions · in review  |
+| Changes asked              | `changes_asked`       | no   | reviewers left, then router | no      | Changes asked / Priya asked for changes. Goes back for v2 once Lee answers.                        | Directions · changes asked · waiting for Lee    | Directions · changes    |
+| Being revised              | `being_revised`       | no   | agent                       | yes     | Being revised · v2 / feature-writer is writing v2 from 3 comments                                  | Directions · being revised · feature-writer     | Directions · revising   |
+| Being revised, no live run | `being_revised`       | no   | owner                       | no      | Being revised · v2 / Nobody is writing it now. Send it for review, or start a run.                 | Directions · being revised · nobody writing     | Directions · not sent   |
+| Choosing                   | `choosing`            | no   | owner                       | no      | Choosing / Pick one of 3 directions                                                                | Directions · choosing · waiting for Dana        | Directions · choosing   |
+| Waiting on children        | `waiting_on_children` | no   | nobody                      | no      | Waiting on children · 2 of 3 done                                                                  | Wait for tickets · 2 of 3 done                  | Waiting on 1 ticket     |
+| Approved                   | `approved`            | no   | router                      | yes     | Approved · picking next step / feature-router is choosing what comes next                          | Directions · approved · feature-router choosing | Directions ✓ · next…    |
+| Approved without waiting   | `approved`            | no   | router                      | yes     | Approved without waiting by Dana (Lee, Priya skipped) / feature-router is choosing what comes next | Directions · approved · feature-router choosing | Directions ✓ · next…    |
+| Moved on                   | `moved_on`            | yes  | nobody                      | no      | Approved · moved on to Critique →                                                                  | Done: Directions · moved on to Critique         | Directions ✓ → Critique |
+| Last stage done            | `last_stage_done`     | yes  | nobody                      | no      | Approved · project done                                                                            | Done: Plan · project done                       | Done                    |
+| Ended by a person          | `ended`               | yes  | nobody                      | no      | Ended · stopped by Dana / reason, or: project marked done by Dana                                  | Done: Critique · stopped by Dana                | Ended                   |
+| Not chosen                 | `not_chosen`          | yes  | nobody                      | no      | Not chosen · B was picked                                                                          | (under its overview)                            | —                       |
+| Archived                   | `archived`            | —    | nobody                      | no      | Archived / Unarchive to bring it back                                                              | (hidden)                                        | —                       |
+
+Markers add to the words of the state they sit on:
+
+| Marker           | Code             | Has it | Working | Document page                                                | Work card                                    | Projects strip    |
+| ---------------- | ---------------- | ------ | ------- | ------------------------------------------------------------ | -------------------------------------------- | ----------------- |
+| Run failed       | `run_failed`     | owner  | no      | + run failed / The last run failed. Retry, or end the stage. | … · run failed                               | … · failed        |
+| Update incoming  | `update`         | agent  | no      | + Update incoming from Directions v2                         | … · update incoming                          | … · update        |
+| Being updated    | `update`         | agent  | yes     | + Being updated from Directions v2                           | … · being updated                            | … · update        |
+| Parked           | `parked`         | nobody | no      | + Parked by Dana · until Mon                                 | … · parked until Mon (out of Waiting for me) | Parked            |
+| Issue to confirm | `issue_conflict` | owner  | —       | + Issue to confirm: JIRA-9 or JIRA-123                       | … · issue to confirm                         | … · confirm issue |
+
+Project states:
+
+| State  | Code     | Projects strip  |
+| ------ | -------- | --------------- |
+| Open   | `open`   | stage chips     |
+| Parked | `parked` | Parked          |
+| Done   | `done`   | Done            |
+| Ended  | `ended`  | Ended · by Dana |
+
+## Actions per state
+
+Only the actions a viewer may use are offered.
+
+| State               | Reviewer is offered                                                                                    | Owner is offered                                   | Never offered                               |
+| ------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------- | ------------------------------------------- |
+| Not run             | —                                                                                                      | Run now                                            | anything about reviews                      |
+| Being written       | —                                                                                                      | End stage                                          | Approve, Request changes                    |
+| In review           | Approve · Request changes; the final approver: Approve without waiting                                 | Change reviewers · End stage                       | Reopen                                      |
+| Changes asked       | Reviewers left: Approve · Request changes; the asker: Change my verdict, until the next version starts | End stage                                          | Approve for the asker                       |
+| Being revised       | —                                                                                                      | End stage                                          | Approve, Request changes on the old version |
+| Choosing            | —                                                                                                      | Choose an option · Ask for new options · End stage | Archive any option                          |
+| Waiting on children | —                                                                                                      | End stage                                          | anything about reviews                      |
+| Approved            | Change my verdict                                                                                      | — (the router is choosing)                         | Request changes, "ask someone to reopen"    |
+| Moved on            | Change my verdict (the next stage gets an update)                                                      | Reopen                                             | Request changes                             |
+| Last stage done     | —                                                                                                      | Reopen                                             | Change my verdict                           |
+| Ended by a person   | —                                                                                                      | Reopen                                             | any review action                           |
+| Not chosen          | —                                                                                                      | Choose this instead                                | any review action                           |
+| Archived            | —                                                                                                      | Unarchive                                          | Make current, Choose                        |
+| + Run failed        | —                                                                                                      | Retry · End stage                                  | —                                           |
+| + Update incoming   | —                                                                                                      | Not needed                                         | —                                           |
+| + Parked            | — (out of Waiting for me)                                                                              | Unpark · Change date                               | Run now, Retry                              |
+| + Issue to confirm  | —                                                                                                      | Use JIRA-123 · Switch project to JIRA-9            | —                                           |
+| Project open        | —                                                                                                      | Park · Stop · Mark done · Attach issue             | Reopen                                      |
+| Project parked      | —                                                                                                      | Unpark · Stop · Mark done                          | Park                                        |
+| Project done, ended | —                                                                                                      | Reopen                                             | Park, Stop, Mark done                       |
+
+Always available where allowed: comment, read history, and archive a document that no stage counts.

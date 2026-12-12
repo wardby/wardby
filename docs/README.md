@@ -67,6 +67,8 @@
 - [Documents](documents.md) (0.10.0+) covers Markdown documents with anchored
   comments, share links for guests, browser sign-in and sending comment threads
   to a coding agent or a native agent (`documentTools`).
+- [States](states.md) covers the states a document, a stage and a project can be
+  in, the words every surface shows for each, and the actions offered.
 - [Observability](observability.md) covers Prometheus metrics, Grafana, cloud
   collectors, retention, and production ownership.
 - [Release verification](release-verification.md) lists the automated and live

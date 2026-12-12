@@ -95,7 +95,7 @@ Projects are stored records. Work made before the upgrade to a version with stor
 | Done   | The last stage was approved and the router started nothing more. |
 | Ended  | A person stopped it or marked it done (**Ended · by** …).        |
 
-Open and parked projects are on the Projects tab; done and ended ones are under **Done**.
+Open and parked projects are on the Projects tab; done and ended ones are under **Done**. What every stage and document state means, and the words each surface shows, is in [What each state means](states.md).
 
 ## Project actions
 

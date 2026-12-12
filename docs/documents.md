@@ -1042,6 +1042,9 @@ with `{"baseNumber": <n>}` (CSRF and `Origin` as for every change).
 
 ## Review states
 
+These are the stored review states. What each state shows on the page, the Work board, Projects and MCP, including
+work handed to a router, is in [States](states.md).
+
 A whole document or design has a review state, separate from its comment
 threads: **draft** (the default), **in review**, **changes requested**,
 **approved**, **rejected** (plan documents only) and **archived**. The owner submits it for review (`submit_for_review`,

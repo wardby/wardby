@@ -193,6 +193,22 @@ Plans and specs must include this as a task, not an afterthought. The PR
 description states what was added to each surface, or why a surface needs
 nothing. Both surfaces follow "Public docs are for operators" above.
 
+## State model — STRICT
+
+`docs/states.md` is the agreed state model: the document, stage and project
+states, the markers, the words every surface shows (its "Words per state"
+tables) and the actions offered ("Actions per state"). The owner agrees it.
+
+- **Change `docs/states.md` first, with the owner's OK; the code follows.**
+  Never change a state, a word or an action in code alone.
+- **State words are written only in `src/core/states/words.ts`.** Surfaces
+  (pages, cards, MCP results) read them from there and never write their own.
+- **The state scenario test reads its expected words and actions from
+  `docs/states.md` itself**, and fails if any row of those tables is not
+  reached by a scenario. Do not keep a second copy of the tables in a test.
+- Briefs, plans and reviews that touch states name `docs/states.md` as the
+  source of truth.
+
 ## Common interfaces for like systems — STRICT
 
 When wardby supports several systems that play the same role — issue sources
