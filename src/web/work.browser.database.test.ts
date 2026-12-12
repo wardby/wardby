@@ -416,7 +416,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await grant(d, other.principalId, "comment");
     const p = await open(me.cookie, "/d/?tab=active");
     const row = p.locator(".w-row", { hasText: "Live stories" });
-    expect(await row.locator(".w-state").textContent()).toBe(`Live stories · being written · pm-live-${run}`);
+    expect(await row.locator(".w-state").textContent()).toBe(`Being written · pm-live-${run} is writing v1`);
     expect(await row.locator(".working").count()).toBe(0);
     await p.locator(".live-state.live").waitFor({ timeout: 10_000 });
 
@@ -436,7 +436,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     });
     await expect
       .poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 })
-      .toBe("Live stories · in review · waiting for Ota Other");
+      .toBe("In review · 0 of 1 approved · waiting for Ota Other");
     expect(await row.locator(".working").count()).toBe(0);
     await p.context().close();
   }, 90_000);
@@ -633,7 +633,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const row = p.locator(".w-row", { hasText: "Focus set" });
     await expect
       .poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 })
-      .toBe("Focus set · in review · waiting for Kip Other");
+      .toBe("In review · 0 of 1 approved · waiting for Kip Other");
     expect(await focusKey(p)).toBe(`row:${s}:toggle`);
     expect(await row.locator(".w-toggle").getAttribute("aria-expanded")).toBe("true");
 

@@ -185,7 +185,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     const row = waiting.rows.find((r) => r.id === setId);
     expect(row).toBeDefined();
     expect(row?.state).toMatchObject({ code: "in_review", done: false, tab: "waiting" });
-    expect(row?.state.line).toMatch(/^Reopened choice · in review · waiting for /);
+    expect(row?.state.line).toMatch(/^In review · \d of \d approved · waiting for /);
     // A loose option set keeps main's Choose… until it is an options stage in a project.
     expect(row?.documents.find((d) => d.id === optA)).toMatchObject({ canChoose: true });
 
@@ -605,7 +605,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
         working: false,
         tab: "approved",
       });
-      expect(done?.row.state.line).toBe("Done: Finished brief · approved");
+      expect(done?.row.state.line).toBe("Approved");
       expect(done?.row.working).toBeNull();
     });
 
@@ -629,7 +629,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       expect(owner?.tab).toBe("active");
       expect(owner?.row.state).toMatchObject({ code: "in_review", holder: ["Priya"], working: false });
       expect(owner?.row.state.holder).not.toContain(writer);
-      expect(owner?.row.state.line).toBe("Critique · in review · waiting for Priya");
+      expect(owner?.row.state.line).toMatch(/^In review · \d of \d approved · waiting for Priya$/);
       expect(owner?.row.working).toBeNull();
       // Waiting for me is the holder's tab: Priya's, not Lee's (who has answered).
       expect((await rowIn(named.Priya, setId))?.tab).toBe("waiting");
@@ -648,7 +648,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       const choosing = await rowIn(ownerId, setId);
       expect(choosing?.tab).toBe("active");
       expect(choosing?.row.state).toMatchObject({ code: "approved", done: false, holder: [router], working: true });
-      expect(choosing?.row.state.line).toBe(`Directions · approved · ${router} choosing`);
+      expect(choosing?.row.state.line).toBe(`Approved · ${router} is choosing what comes next`);
       expect(choosing?.row.approvedAt).toBeNull();
 
       const next = await db.stage.create({ data: { projectId: project.id, position: 1, label: "Critique" } });
@@ -656,7 +656,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       const moved = await rowIn(ownerId, setId);
       expect(moved?.tab).toBe("approved");
       expect(moved?.row.state).toMatchObject({ code: "moved_on", done: true, holder: [], working: false });
-      expect(moved?.row.state.line).toBe("Done: Directions · moved on to Critique");
+      expect(moved?.row.state.line).toBe("Moved on · to Critique");
     });
 
     it("a choosing stage waits on its owner, who alone is offered Choose on the options", async () => {
@@ -682,7 +682,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       const owner = await rowIn(ownerId, setId);
       expect(owner?.tab).toBe("waiting");
       expect(owner?.row.state).toMatchObject({ code: "choosing", working: false });
-      expect(owner?.row.state.line).toMatch(/^Layouts · choosing · waiting for /);
+      expect(owner?.row.state.line).toMatch(/^Choosing · pick one of \d+ directions · waiting for /);
       expect(
         owner?.row.documents
           .filter((d) => d.canChoose)

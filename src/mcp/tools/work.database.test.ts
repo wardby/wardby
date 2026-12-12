@@ -502,7 +502,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expect(Array.isArray(row.state.markers)).toBe(true);
     // The Work card line is display words: in the wrapped block, never beside the code in the structure.
     expect(row.state).not.toHaveProperty("line");
-    expect(mine.json.titlesText).toContain(`${setId}.state.line: "Wm set · `);
+    expect(mine.json.titlesText).toMatch(new RegExp(`${setId}\\.state\\.line: "(Being written|In review) · `));
     expect(mine.json.counts).toBeDefined();
     // The Projects count is not computed for list_work: list_projects carries it (openCount).
     expect(mine.json.counts.projects).toBeNull();

@@ -221,7 +221,7 @@ describe.skipIf(!process.env.DATABASE_URL)("project actions (database)", { timeo
     expect(await waiting()).toContain(p.current.setId);
     const list = await listWork(db, ownerId, { tab: "waiting" });
     const card = "rows" in list ? list.rows.find((r) => r.id === p.current.setId) : undefined;
-    expect(card?.state.line).toContain("pick it up or extend");
+    expect(card?.state.line).toContain("· Parked by ");
     expect(card?.state.markers).toEqual(["parked"]);
     // It never restarts by itself: still parked.
     expect((await row(p.projectId)).state).toBe("parked");
