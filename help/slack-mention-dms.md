@@ -34,6 +34,11 @@ comment.
    are. You come back to the page you were on.
 3. The menu now shows **Slack: @your name**.
 
+The Account page (**Account and appearance** in the same menu) has the same
+controls under **Notifications**: **Connect Slack**, or once connected, who you
+are connected as, the **Slack message when mentioned** switch and **Disconnect
+Slack**.
+
 Sign in to the same Slack workspace your wardby bot is in. A Slack account can
 be connected to one wardby person only.
 
@@ -44,7 +49,8 @@ Guests who opened a share link don't get it.
 
 ## Turn messages off or disconnect
 
-In the account menu, **Slack message when mentioned** turns the messages off
+In the account menu or under **Notifications** on the Account page, **Slack
+message when mentioned** turns the messages off
 (choose it again to turn them back on). **Disconnect Slack** removes the link.
 Either way, nothing is sent for mentions while it is off.
 

@@ -56,6 +56,7 @@ import type { VersionWarning } from "../core/documents/warnings.js";
 import { getVersion, listVersions, MAX_VERSIONS_PAGE, restoreVersion } from "../core/documents/versions.js";
 import { resolvePlanLinks } from "../core/plans/links.js";
 import { crumbsFor } from "../core/work/crumbs.js";
+import { projectParts } from "../core/work/projects.js";
 import { workViewerOf } from "../core/work/loader.js";
 import { requireProjectOwner, resolveProjectIssue } from "../core/projects/issue.js";
 import { isProjectActionKind, projectActionArgsProblem, updateProject } from "../core/projects/actions.js";
@@ -74,6 +75,13 @@ import type { PageViewer } from "./page.js";
 import { GUEST_RATE_LIMITS, WEB_RATE_BUCKETS, webRateLimiter } from "./rate-limits.js";
 import { liveAgentWhere } from "../core/live-agent.js";
 import { shownFacts } from "../core/states/model.js";
+import {
+  approvedCount,
+  documentListWords,
+  ownReviewHeadline,
+  waitingForLine,
+  RUN_FAILED_LINE,
+} from "../core/states/words.js";
 
 const invalid = (): never => {
   throw new WebError("invalid_request");
@@ -170,11 +178,16 @@ export async function documentPayload(
       : contextSetId
         ? await inputContext(deps, contextSetId, documentId, viewer)
         : null;
-  // The breadcrumb trail (crumbsFor gives a guest the plain title), and the agent working on the document's set:
-  // members only, as the lock banner withholds agent names from guests.
+  // The breadcrumb trail (crumbsFor gives a guest the plain title), and the working bar: members only, as the lock
+  // banner withholds agent names from guests.
   const crumbs = await crumbsFor(deps.db, documentId, viewer, contextSetId);
-  const working =
-    member && document.setId ? ((await workingOnSets(deps.db, [document.setId])).get(document.setId) ?? null) : null;
+  const working = member ? await workingBar(deps, document.setId, review.stage) : null;
+  // "Parts of this feature": the project the document's stage is in, members only (a guest's view of a set is
+  // partial, and the project view is a member's). Titles, state words and ids only (projects.ts projectParts).
+  const parts =
+    viewer.kind === "principal"
+      ? await projectParts(deps.db, workViewerOf(viewer.principalId, viewer.actsFor), documentId)
+      : null;
   return {
     document: {
       id: document.id,
@@ -201,6 +214,7 @@ export async function documentPayload(
     review: reviewJson(review),
     crumbs,
     working,
+    ...(parts ? { parts } : {}),
     ...(plan ? plan : {}),
   };
 }
@@ -332,6 +346,7 @@ function setBar(
       title: d.title,
       kind: d.kind,
       reviewState: d.reviewState,
+      stateWords: documentListWords({ reviewState: d.reviewState, version: d.versionNumber, removed: d.removed }),
       path: d.path,
       removed: d.removed,
       current: d.id === documentId,
@@ -339,12 +354,36 @@ function setBar(
       ...(d.option ? { option: d.option } : {}),
       pagePath: guest ? "" : `/d/${d.id}`,
     }));
+  const approved = counted.filter((d) => d.reviewState === "approved").length;
   return {
-    approved: counted.filter((d) => d.reviewState === "approved").length,
+    approved,
     counted: counted.length,
     documents,
-    ...(guest ? { partial: true } : {}),
+    ...(guest ? { partial: true } : { summary: approvedCount(approved, counted.length) }),
   };
+}
+
+/**
+ * The working bar: the page's own stage, as the state model has it (its `working` fact and its words), never a run
+ * below it (a child's writer working is the child's, not this page's). Shown while the stage's holder is working, with
+ * the stage's line ("<writer> is writing v2") and when its run started, while a run for it is live; or, after a
+ * failed run, the model's marker. Null otherwise, and for a document in no set.
+ */
+async function workingBar(
+  deps: WebDeps,
+  setId: string | null,
+  stage: ReviewView["stage"],
+): Promise<{ text: string; startedAt: string | null; status: "working" | "failed" } | null> {
+  if (!stage || !setId) return null;
+  if (stage.facts.working) {
+    // The model says this stage is working; a run is what does the work, so the bar shows while one is live (a stage
+    // still "being written" after its run ended shows no bar).
+    const mark = (await workingOnSets(deps.db, [setId])).get(setId);
+    if (!mark || mark.status === "failed") return null;
+    return { text: stage.line ?? stage.headline, startedAt: mark.startedAt.toISOString(), status: "working" };
+  }
+  if (stage.markers.includes(RUN_FAILED_LINE)) return { text: RUN_FAILED_LINE, startedAt: null, status: "failed" };
+  return null;
 }
 
 /** The `review` payload of the page API. */
@@ -355,6 +394,31 @@ export function reviewJson(view: ReviewView) {
   const owner = ownerCan(view.can);
   return {
     state: view.state,
+    // The words for the review's headline and the document's own state, from the state model (states/words.ts): the
+    // stage's headline in a set, the document's own in none.
+    headline: view.stage
+      ? view.stage.headline
+      : ownReviewHeadline({
+          reviewState: view.state,
+          version: view.currentVersion,
+          approved: view.progress.approved,
+          total: view.progress.total,
+          forced: view.forced,
+        }),
+    stateWords: documentListWords({ reviewState: view.state, version: view.currentVersion }),
+    // In no set: the headline and who it still waits for (reviewers without a current approval), states/words.ts.
+    waitingLine: view.stage
+      ? null
+      : waitingForLine(
+          ownReviewHeadline({
+            reviewState: view.state,
+            version: view.currentVersion,
+            approved: view.progress.approved,
+            total: view.progress.total,
+            forced: view.forced,
+          }),
+          view.reviewers.filter((x) => !(x.verdict === "approved" && x.current)).map((x) => x.name),
+        ),
     readOnly: view.readOnly,
     currentVersion: view.currentVersion,
     progress: view.progress,

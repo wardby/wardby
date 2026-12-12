@@ -20,8 +20,10 @@ import { workViewerOf, type WorkViewer } from "../../core/work/loader.js";
 import { getProject, listProjects } from "../../core/work/projects.js";
 import { resolveProjectIssue } from "../../core/projects/issue.js";
 import { setProjectParent } from "../../core/projects/parent.js";
+import { MAX_PIN_NOTE_CHARS, MAX_PINS_PER_PROJECT, pinDocument } from "../../core/projects/pins.js";
 import { PROJECT_ACTION_KINDS, projectActionArgsProblem, updateProject } from "../../core/projects/actions.js";
 import { listWork, type WorkRow } from "../../core/work/rows.js";
+import type { RowState } from "../../core/work/state.js";
 import { mapped } from "./documents.js";
 import { textResult } from "./text-result.js";
 import { DOCUMENT_CARD_URI } from "../apps/document-card.js";
@@ -54,6 +56,7 @@ const SAFE_KEYS = new Set([
   "repository",
   "next",
   "parentKey",
+  "parentId",
   "reviewState",
   "access",
   "here",
@@ -63,6 +66,8 @@ const SAFE_KEYS = new Set([
   "code",
   "markers",
   "tab",
+  // The documents a viewer may pin on a project (get_project): ids.
+  "canPin",
 ]);
 
 /** The id a row is known by in titlesText: its id, setId, workItemId or provider:key; else its place under the parent. */
@@ -183,17 +188,29 @@ const UNTRUSTED_NOTE =
  * `state` is the state model's: `code` and `markers` (codes), `done`, `holder` and `working` (the three facts) and
  * `tab`; `line`, the Work card words, is display text and goes to titlesText with the names in `holder`.
  */
-export function mcpRow(row: WorkRow): Omit<WorkRow, "canArchive" | "archiveIds"> {
-  const { canArchive: _a, archiveIds: _ids, documents, ...rest } = row;
+export function mcpRow(row: WorkRow): Omit<WorkRow, "canArchive" | "archiveIds" | "project"> {
+  const { canArchive: _a, archiveIds: _ids, project: _p, documents, state, ...rest } = row;
+  // The web page's words and grouping facts (state.ts RowState words, blocking, comingToYou) are not the tools'.
+  const { words: _w, blocking: _b, comingToYou: _c, ...mcpState } = state;
   return {
     ...rest,
+    state: mcpState as RowState,
     documents: documents.map(
-      ({ canApprove: _ap, canOpenReview: _or, canChoose: _ch, ...d }) => d,
+      ({ canApprove: _ap, canOpenReview: _or, canChoose: _ch, words: _dw, ...d }) => d,
     ) as WorkRow["documents"],
   };
 }
 
 /** The caller as the index reads them: the person and every principal they act for (as list_documents does). */
+const pinDocumentArgs = z
+  .object({
+    projectId: z.string().min(1).max(64),
+    documentId: z.string().min(1).max(64),
+    pinned: z.boolean().optional(),
+    note: z.string().max(MAX_PIN_NOTE_CHARS).optional(),
+  })
+  .strict();
+
 const viewerOf = (ctx: Pick<McpRequestContext, "principal" | "actsFor">): WorkViewer =>
   workViewerOf(ctx.principal.id, ctx.actsFor);
 
@@ -262,7 +279,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "list_projects",
     permission: "documents:read",
-    description: `The work index's Projects: projects started by handing work to a router, open and parked ones (done: true lists the done and ended ones), newest change first. Each has its state (open, parked, done, ended), its issue ref, and its stages in order, each with its state code (e.g. in_review, moved_on), its marker codes (run_failed, update, parked, issue_conflict) and its facts (done, holder, working); plus openCount (how many open or parked projects you can see). Sets in no project are not listed: list_work has them. Paged: pass next as cursor. ${UNTRUSTED_NOTE}`,
+    description: `The work index's Projects: projects started by handing work to a router, open and parked ones (done: true lists the done and ended ones), newest change first. Each has its state (open, parked, done, ended), its issue ref, and its stages in order, each with its state code (e.g. in_review, moved_on), its marker codes (run_failed, update, parked, issue_conflict), its facts (done, holder, working) and optional (the router may skip it); each project also has owner (name in titlesText), router (the router agent's name, in titlesText, or null), canAct (you may park, stop, mark done or reopen it) and parentId (its parent project's id, or null); plus openCount (how many open or parked projects you can see). Sets in no project are not listed: list_work has them. Paged: pass next as cursor. ${UNTRUSTED_NOTE}`,
     inputSchema: { type: "object", properties: { done: { type: "boolean" }, cursor: { type: "string" } } },
     handler: async (args: unknown, ctx) => {
       const input = listProjectsArgs.parse(args ?? {});
@@ -279,7 +296,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "get_project",
     permission: "documents:read",
-    description: `One project: its state, its stages (state code, marker codes, facts), its sets (rows as in list_work) and its child projects. Give exactly one of issue (a ref: the issue's project, plus the loose sets on that issue), work (a set id: its project, or the set alone when it is in none) or project (a project id). project is null when there is no project; loose has the loose sets. work_not_found when you can see none of it. ${UNTRUSTED_NOTE}`,
+    description: `One project: its state, owner, router, canAct and parentId (as in list_projects), its stages (state code, marker codes, facts, optional), its sets (rows as in list_work) and its child projects. Give exactly one of issue (a ref: the issue's project, plus the loose sets on that issue), work (a set id: its project, or the set alone when it is in none) or project (a project id). project is null when there is no project; loose has the loose sets. work_not_found when you can see none of it. ${UNTRUSTED_NOTE}`,
     inputSchema: {
       type: "object",
       properties: { issue: ISSUE_PROP, work: { type: "string" }, project: { type: "string" } },
@@ -366,6 +383,35 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
         stageId: result.stageId,
         issue: item ? issueRef(item) : null,
       });
+    },
+  });
+
+  mcp.registerTool({
+    name: "pin_document",
+    permission: "documents:write",
+    description: `Pins a document at the top of a project's page and card (or, with pinned false, unpins it): the chosen proposal, a product decision, a status page people keep coming back to. Display only: it changes no state and starts nothing. The document must be in one of the project's stages, or a child project's (project_pin_not_linked), and you need write access to it. At most ${MAX_PINS_PER_PROJECT} pins per project (project_pin_limit, 409), shown in the order pinned. Unpinning a document that is not pinned succeeds. note (optional, at most ${MAX_PIN_NOTE_CHARS} characters) says why; it is stored redacted. list_projects and get_project show each project's pinned documents (titles, who pinned them and the note in titlesText). Returns projectId, documentId and pinned.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string", description: "The project (from list_projects or get_project)." },
+        documentId: { type: "string", description: "The document to pin or unpin." },
+        pinned: { type: "boolean", description: "true to pin (the default), false to unpin." },
+        note: { type: "string", description: `Why it is pinned, at most ${MAX_PIN_NOTE_CHARS} characters.` },
+      },
+      required: ["projectId", "documentId"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = pinDocumentArgs.parse(args);
+      const result = await mapped(() =>
+        pinDocument(ctx.db, ctx.providers.secrets, {
+          projectId: input.projectId,
+          documentId: input.documentId,
+          pinned: input.pinned ?? true,
+          ...(input.note !== undefined ? { note: input.note } : {}),
+          viewer: { kind: "principal", principalId: ctx.principal.id, actsFor: ctx.actsFor },
+        }),
+      );
+      return textResult(result);
     },
   });
 

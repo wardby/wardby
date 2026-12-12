@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import type { WorkApi, WorkListView } from "./work-api.js";
-import { NO_QUERY, throttle, WorkIndex } from "./work-index.js";
+import type { WorkApi, WorkCounts, WorkListView } from "./work-api.js";
+import { NO_QUERY, throttle, WorkIndex, type IndexSide } from "./work-index.js";
 
-const list = (title: string, waiting: number): WorkListView => ({
+const list = (title: string, waiting: number, tab: "waiting" | "active" = "active"): WorkListView => ({
   rows: [
     {
       id: title,
@@ -21,7 +21,10 @@ const list = (title: string, waiting: number): WorkListView => ({
         holder: [],
         working: true,
         archived: false,
-        tab: "active",
+        tab,
+        words: { stage: "Stage", headline: "Headline", sentence: null, markers: [] },
+        blocking: false,
+        comingToYou: false,
       },
       updatedAt: "2026-11-29T11:00:00Z",
       approvedAt: null,
@@ -51,43 +54,71 @@ function deferredApi() {
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
+/** The sidebar's last counts, as the index hands them over (work.ts passes them to work-sidebar.ts). */
+function sideSpy() {
+  const side: { counts: WorkCounts | null } = { counts: null };
+  const onSide = (s: IndexSide) => {
+    if (s.counts) side.counts = s.counts;
+  };
+  return { side, onSide };
+}
+const nav = (go: (href: string) => void = () => undefined) => ({ go, refresh: () => undefined, now: () => Date.now() });
+const memory = (): Storage => {
+  const m = new Map<string, string>();
+  return {
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, v),
+    removeItem: (k: string) => void m.delete(k),
+    clear: () => m.clear(),
+    key: () => null,
+    get length() {
+      return m.size;
+    },
+  };
+};
+const titles = (el: HTMLElement) => [...el.querySelectorAll(".card-feature")].map((t) => t.textContent);
+
 describe("WorkIndex loads", () => {
   it("drops a late response from an older load: no stale rows, counts, error or redirect", async () => {
     const { api, pending } = deferredApi();
     const go = vi.fn();
-    const index = new WorkIndex(api, { go, refresh: () => undefined, now: () => Date.now() });
+    const { side, onSide } = sideSpy();
+    const index = new WorkIndex(api, nav(go), undefined, undefined, onSide, memory);
     document.body.append(index.el);
-    const first = index.show("active", NO_QUERY);
+    const first = index.show("approved", NO_QUERY);
     await flush();
     const second = index.show("waiting", NO_QUERY);
     await flush();
-    expect(pending.map((p) => p.tab)).toEqual(["active", "waiting"]);
-    // The newer load (Waiting for me) answers first; then the older one (Active) answers late.
-    pending[1].resolve(list("Waiting row", 1));
+    expect(pending.map((p) => p.tab)).toEqual(["approved", "waiting", "active"]);
+    // The newer load (Waiting for me) answers first; then the older one (Done) answers late.
+    pending[1].resolve(list("Waiting row", 1, "waiting"));
+    pending[2].resolve(list("Active row", 1));
     await second;
     pending[0].resolve({ redirect: "/d/?issue=jira:OLD-1" });
     await first;
     expect(go).not.toHaveBeenCalled();
-    expect([...index.el.querySelectorAll(".w-title")].map((t) => t.textContent)).toEqual(["Waiting row"]);
-    expect(index.el.querySelector("#tab-waiting .count")?.textContent).toBe("1");
+    expect(titles(index.el)).toEqual(["Waiting row"]);
+    expect(side.counts?.waiting).toBe(1);
   });
 
   it("a late older failure leaves no error line", async () => {
     const { api, pending } = deferredApi();
-    const index = new WorkIndex(api, { go: () => undefined, refresh: () => undefined, now: () => Date.now() });
-    const first = index.show("active", NO_QUERY);
+    const { side, onSide } = sideSpy();
+    const index = new WorkIndex(api, nav(), undefined, undefined, onSide, memory);
+    const first = index.show("approved", NO_QUERY);
     await flush();
     const second = index.show("waiting", NO_QUERY);
     await flush();
-    pending[1].resolve(list("Fresh", 2));
+    pending[1].resolve(list("Fresh", 2, "waiting"));
+    pending[2].resolve(list("Other", 2));
     await second;
     pending[0].reject(new Error("boom"));
     await first;
     expect(index.el.querySelector(".w-error[role=alert]")).toBeNull();
-    expect(index.el.querySelector("#tab-waiting .count")?.textContent).toBe("2");
+    expect(side.counts?.waiting).toBe(2);
   });
 
-  it("fills the Projects count on other tabs with its own request; on Projects the list's count, no extra request", async () => {
+  it("fills the Projects count on other views with its own request; on Projects the list's count, no extra request", async () => {
     const projectCount = vi.fn(() => Promise.resolve({ projects: 4 }));
     const api = {
       list: () => Promise.resolve(list("Row", 0)),
@@ -95,18 +126,17 @@ describe("WorkIndex loads", () => {
       projects: () => Promise.resolve({ rows: [], next: null, openCount: 3 }),
       projectCount,
     } as unknown as WorkApi;
-    const index = new WorkIndex(api, { go: () => undefined, refresh: () => undefined, now: () => Date.now() });
+    const { side, onSide } = sideSpy();
+    const index = new WorkIndex(api, nav(), undefined, undefined, onSide, memory);
     document.body.append(index.el);
     await index.show("active", NO_QUERY);
     await flush();
-    const count = () => index.el.querySelector<HTMLElement>("#tab-projects .count");
     expect(projectCount).toHaveBeenCalledTimes(1);
-    expect(count()?.hidden).toBe(false);
-    expect(count()?.textContent).toBe("4");
-    expect(index.el.querySelector("#tab-active .count")?.textContent).toBe("1");
+    expect(side.counts?.projects).toBe(4);
+    expect(side.counts?.active).toBe(1);
     await index.show("projects", NO_QUERY);
     await flush();
-    expect(count()?.textContent).toBe("3");
+    expect(side.counts?.projects).toBe(3);
     expect(projectCount).toHaveBeenCalledTimes(1);
   });
 
@@ -116,10 +146,11 @@ describe("WorkIndex loads", () => {
       recent: () => Promise.resolve({ rows: [] }),
       projectCount: () => Promise.reject(new Error("boom")),
     } as unknown as WorkApi;
-    const index = new WorkIndex(api, { go: () => undefined, refresh: () => undefined, now: () => Date.now() });
+    const { side, onSide } = sideSpy();
+    const index = new WorkIndex(api, nav(), undefined, undefined, onSide, memory);
     await index.show("active", NO_QUERY);
     await flush();
-    expect(index.el.querySelector<HTMLElement>("#tab-projects .count")?.hidden).toBe(true);
+    expect(side.counts?.projects).toBeNull();
     expect(index.el.querySelector(".w-error[role=alert]")).toBeNull();
   });
 });
@@ -153,79 +184,37 @@ describe("throttle (the Projects count's refetch)", () => {
   });
 });
 
-describe("the tab row", () => {
-  it("is one tablist in two captioned groups: Documents (Waiting for me, Active, Approved), then Projects", () => {
+describe("the views", () => {
+  it("each view has its heading; Active is a board of five lanes; Waiting for me has an Order that is remembered", async () => {
     const api = {
-      list: () => Promise.resolve(list("Row", 0)),
+      list: (tab: string) =>
+        Promise.resolve(list(tab === "waiting" ? "Mine" : "Row", 1, tab === "waiting" ? "waiting" : "active")),
       recent: () => Promise.resolve({ rows: [] }),
+      projectCount: () => Promise.resolve({ projects: 0 }),
     } as unknown as WorkApi;
-    const go = vi.fn();
-    const index = new WorkIndex(api, { go, refresh: () => undefined, now: () => Date.now() });
+    const storage = memory();
+    const index = new WorkIndex(api, nav(), undefined, undefined, undefined, () => storage);
     document.body.append(index.el);
-    const tablist = index.el.querySelector('[role="tablist"]')!;
-    expect(index.el.querySelectorAll('[role="tablist"]')).toHaveLength(1);
-    const tabs = [...tablist.querySelectorAll<HTMLElement>('[role="tab"]')];
-    expect(tabs.map((t) => t.id)).toEqual(["tab-waiting", "tab-active", "tab-approved", "tab-projects"]);
-    // The captions are not tabs and not focusable; each tab is described by its group's caption.
-    const groups = [...tablist.querySelectorAll<HTMLElement>(".work-tab-group")];
-    expect(groups.map((g) => g.getAttribute("role"))).toEqual(["presentation", "presentation"]);
-    const captions = [...tablist.querySelectorAll<HTMLElement>(".work-tab-caption")];
-    expect(captions.map((c) => c.textContent)).toEqual(["Documents", "Projects"]);
-    for (const c of captions) {
-      expect(c.getAttribute("aria-hidden")).toBe("true");
-      expect(c.tabIndex).toBe(-1);
-    }
-    const describedBy = (t: HTMLElement) => document.getElementById(t.getAttribute("aria-describedby")!)?.textContent;
-    expect(tabs.map(describedBy)).toEqual(["Documents", "Documents", "Documents", "Projects"]);
-    // Arrow keys move across all four tabs, in the new order (from Active, the first tab shown here).
-    const key = (k: string) => tablist.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
-    key("ArrowRight");
-    expect(go).toHaveBeenLastCalledWith("/d/?tab=approved");
-    key("End");
-    expect(go).toHaveBeenLastCalledWith("/d/?tab=projects");
-  });
-});
-
-describe("the search box", () => {
-  it("emptied while a search is applied (✕, Escape or deleting the text) drops q at once; typing waits for Search", async () => {
-    const api = {
-      list: () => Promise.resolve(list("Row", 0)),
-      recent: () => Promise.resolve({ rows: [] }),
-    } as unknown as WorkApi;
-    const go = vi.fn();
-    const index = new WorkIndex(api, { go, refresh: () => undefined, now: () => Date.now() });
-    document.body.append(index.el);
-    await index.show("active", { q: "wire", agent: "a1", repo: "" });
-    const input = index.el.querySelector<HTMLInputElement>('input[type="search"]')!;
-    expect(input.value).toBe("wire");
-    input.value = "wires";
-    input.dispatchEvent(new Event("input"));
-    expect(go).not.toHaveBeenCalled();
-    input.value = "";
-    input.dispatchEvent(new Event("search"));
-    expect(go).toHaveBeenCalledTimes(1);
-    expect(go).toHaveBeenLastCalledWith("/d/?tab=active&agent=a1");
-    // Deleting the text (an input event) does the same.
-    input.value = "";
-    input.dispatchEvent(new Event("input"));
-    expect(go).toHaveBeenCalledTimes(2);
-
-    // Escape in the box empties it and clears the search, in every browser (Firefox has no search event).
-    go.mockClear();
-    input.value = "wire";
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    expect(input.value).toBe("");
-    expect(go).toHaveBeenCalledTimes(1);
-    expect(go).toHaveBeenLastCalledWith("/d/?tab=active&agent=a1");
-
-    // With no search applied, an empty box changes nothing.
-    const quiet = vi.fn();
-    const other = new WorkIndex(api, { go: quiet, refresh: () => undefined, now: () => Date.now() });
-    await other.show("active", NO_QUERY);
-    const box = other.el.querySelector<HTMLInputElement>('input[type="search"]')!;
-    box.dispatchEvent(new Event("search"));
-    box.dispatchEvent(new Event("input"));
-    box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    expect(quiet).not.toHaveBeenCalled();
+    await index.show("active", NO_QUERY);
+    expect(index.el.querySelector("h1")?.textContent).toBe("Active");
+    expect([...index.el.querySelectorAll(".lane-name")].map((l) => l.textContent)).toEqual([
+      "Your turn",
+      "Waiting for others",
+      "Working",
+      "Parked",
+      "Done",
+    ]);
+    const order = index.el.querySelector<HTMLSelectElement>("#waiting-order")!;
+    expect(order.closest("label")?.hidden).toBe(true);
+    await index.show("waiting", NO_QUERY);
+    expect(index.el.querySelector("h1")?.textContent).toBe("Waiting for me");
+    expect(order.closest("label")?.hidden).toBe(false);
+    expect(order.value).toBe("oldest");
+    order.value = "newest";
+    order.dispatchEvent(new Event("change"));
+    expect(storage.getItem("wardby.work.waitingOrder")).toBe("newest");
+    // A new page in the same browser starts on the remembered order.
+    const again = new WorkIndex(api, nav(), undefined, undefined, undefined, () => storage);
+    expect(again.el.querySelector<HTMLSelectElement>("#waiting-order")?.value).toBe("newest");
   });
 });

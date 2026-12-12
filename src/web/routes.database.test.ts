@@ -1761,6 +1761,9 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect(subbed.state).toBe("in_review");
       expect(((await (await call(`/d/api/${id}`, { jar: o.jar })).json()) as any).document.canSend).toBe(true);
       expect(subbed.reviewers[0]).toMatchObject({ ref: member.id, verdict: "none" });
+      // In no set: the headline and who it waits for, both from the state model's words (states/words.ts).
+      expect(subbed.headline).toBe("In review · v1 · 0 of 1 approved");
+      expect(subbed.waitingLine).toMatch(/^In review · v1 · 0 of 1 approved\. Waiting for .+\.$/);
       // The member was granted comment access by being named; their view hides refs and offers the verdict.
       const asMember = ((await (await call(`/d/api/${id}`, { jar: m.jar })).json()) as any).review;
       expect(asMember.can.review).toBe(true);

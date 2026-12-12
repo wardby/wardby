@@ -434,10 +434,15 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     for (const r of rows) {
       expect(r).not.toHaveProperty("canArchive");
       expect(r).not.toHaveProperty("archiveIds");
+      // The web page's words and grouping facts stay on the page.
+      expect(r.state).not.toHaveProperty("words");
+      expect(r.state).not.toHaveProperty("blocking");
+      expect(r.state).not.toHaveProperty("comingToYou");
       for (const d of r.documents) {
         expect(d).not.toHaveProperty("canApprove");
         expect(d).not.toHaveProperty("canOpenReview");
         expect(d).not.toHaveProperty("canChoose");
+        expect(d).not.toHaveProperty("words");
       }
     }
   };
@@ -590,8 +595,36 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       expect(projects.json.titlesText).toContain(`${stored.id}.line: "Open"`);
       expect(projects.json.titlesText).toContain("Directions · in review");
       expect(projects.json.openCount).toBeGreaterThanOrEqual(1);
+      // Owner, router, canAct and parentId: ids and flags in the structure, names in titlesText.
+      expect(p).toMatchObject({ canAct: true, parentId: null, router: null });
+      expect(p.strip.stages[0].optional).toBe(false);
+      expect(p.owner).not.toHaveProperty("name");
+      expect(projects.json.titlesText).toContain(`${stored.id}.owner.name:`);
       expectWrapped(projects.json.titlesText);
       expect((await asOwner("list_projects", { done: true })).json.rows.some((r: any) => r.id === p.id)).toBe(false);
+
+      // pin_document: the owner pins the stage's document; list_projects and get_project carry it, its title in
+      // titlesText; a reader may not pin; unpin clears it.
+      expect(
+        await asOwner("pin_document", { projectId: stored.id, documentId: projDoc, note: "The pick" }),
+      ).toMatchObject({
+        json: { projectId: stored.id, documentId: projDoc, pinned: true },
+      });
+      const withPin = await asOwner("list_projects", {});
+      const pinnedRow = withPin.json.rows.find((r: any) => r.id === stored.id);
+      expect(pinnedRow.pinned).toEqual([
+        expect.objectContaining({ documentId: projDoc, kind: "document", pagePath: `/d/${projDoc}` }),
+      ]);
+      expect(pinnedRow.pinned[0]).not.toHaveProperty("title");
+      expect(withPin.json.titlesText).toContain('"Wm stage doc"');
+      expect(withPin.json.titlesText).toContain('"The pick"');
+      const pinView = await asOwner("get_project", { project: stored.id });
+      expect(pinView.json.project.canPin).toEqual([projDoc]);
+      const readerPin = await (await connect(reader))("pin_document", { projectId: stored.id, documentId: projDoc });
+      expect(readerPin.isError).toBe(true);
+      expect(readerPin.text).toContain("document_access_denied");
+      await asOwner("pin_document", { projectId: stored.id, documentId: projDoc, pinned: false });
+      expect((await asOwner("get_project", { project: stored.id })).json.project.pinned).toEqual([]);
 
       const got = await asOwner("get_project", { issue: ref(1) });
       expect(got.isError).toBe(false);
@@ -602,6 +635,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       expect(byWork.json.project.id).toBe(stored.id);
       const byId = await asOwner("get_project", { project: stored.id });
       expect(byId.json.project.id).toBe(stored.id);
+      expect(byId.json.project).toMatchObject({ canAct: true, parentId: null, router: null });
+      expect(byId.json.titlesText).toContain(`${stored.id}.owner.name:`);
       const looseByWork = await asOwner("get_project", { work: setId });
       expect(looseByWork.json.project).toBeNull();
       expectNoRowActions(got.json.project.sets);
@@ -610,6 +645,9 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
 
       const theirs = await (await connect(reader))("get_project", { issue: ref(1) });
       expect(theirs.json.project.sets[0].documents.map((d: any) => d.id)).toEqual([projDoc]);
+      // A reader who owns nothing in it may not act on the project.
+      expect(theirs.json.project.canAct).toBe(false);
+      expectNoRowActions(theirs.json.project.sets);
       expect(theirs.json.loose[0].documents.map((d: any) => d.id)).toEqual([docId]);
       const denied = await (await connect(stranger))("get_project", { issue: ref(1) });
       expect(denied.isError).toBe(true);

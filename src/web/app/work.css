@@ -3,6 +3,11 @@
 .work-page {
   min-height: 100%;
   display: flex;
+}
+.work-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
   flex-direction: column;
 }
 .work-page .topbar {
@@ -31,10 +36,14 @@
 }
 .work-main {
   width: 100%;
-  max-width: 980px;
+  max-width: 1440px;
   margin: 0 auto;
   padding: 1rem 16px 3rem;
   min-width: 0;
+}
+.project-view,
+.account-page {
+  max-width: 980px;
 }
 .work-main h1 {
   font-size: 1.3rem;
@@ -46,108 +55,6 @@
   margin: 1.4rem 0 0.5rem;
 }
 
-/* ---- Recently opened ---- */
-.recent h2 {
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-  margin: 0 0 0.4rem;
-}
-.recent ul {
-  list-style: none;
-  margin: 0 0 1rem;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-.recent-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  max-width: 100%;
-  padding: 0.3rem 0.6rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text);
-  text-decoration: none;
-}
-.recent-item:hover {
-  border-color: var(--accent);
-}
-.recent-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-/* ---- search and tabs ---- */
-.work-search {
-  display: flex;
-  gap: 0.4rem;
-  margin-bottom: 0.8rem;
-}
-.work-search input {
-  flex: 1;
-  min-width: 0;
-  font: inherit;
-  color: inherit;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.35rem 0.6rem;
-}
-.work-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 0 0.8rem;
-  border-bottom: 1px solid var(--border);
-}
-/* Two groups in one tablist: Documents, a divider, then Projects. */
-.work-tab-group {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.work-tab-group.group-projects {
-  border-left: 1px solid var(--border);
-  padding-left: 0.8rem;
-}
-.work-tab-caption {
-  font-size: 0.66rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-  padding: 0.2rem 0.7rem 0;
-  user-select: none;
-}
-.work-tab-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.2rem;
-}
-.work-tab {
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  padding: 0.5rem 0.7rem;
-  color: var(--muted);
-  white-space: nowrap;
-  display: inline-flex;
-  gap: 0.4rem;
-  align-items: center;
-}
-.work-tab[aria-selected="true"] {
-  color: var(--text);
-  border-bottom-color: var(--accent);
-  font-weight: 600;
-}
 .count {
   font-size: 0.72rem;
   font-weight: 500;
@@ -617,19 +524,6 @@ a.c-link:hover .c-title {
 }
 
 @media (max-width: 600px) {
-  /* The groups stack: Documents' tabs on one line, Projects on the next. */
-  .work-tabs {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .work-tab-group.group-projects {
-    border-left: 0;
-    border-top: 1px solid var(--border);
-    padding-left: 0;
-  }
-  .work-tab {
-    padding: 0.45rem 0.5rem;
-  }
   .w-line {
     padding-left: 0;
   }
@@ -686,4 +580,1165 @@ a.c-link:hover .c-title {
 .p-block-show {
   font-size: 0.8rem;
   padding: 0.15rem 0.5rem;
+}
+
+/* ---- the Account page (account-page.ts) ---- */
+.account-page {
+  max-width: 860px;
+  padding: 20px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.account-page h1 {
+  margin: 0;
+  font-size: 20px;
+}
+.set-box {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.set-row {
+  display: grid;
+  grid-template-columns: minmax(0, 240px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.set-row:last-child {
+  border-bottom: 0;
+}
+.set-info {
+  font-size: 12px;
+  color: var(--mu);
+}
+.appearance {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.seg-group {
+  display: inline-flex;
+  width: max-content;
+  max-width: 100%;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.seg-group .seg {
+  height: 30px;
+  border: 0;
+  border-radius: 0;
+  padding: 0 14px;
+  background: transparent;
+  color: var(--tx2);
+}
+.seg-group .seg + .seg {
+  border-left: 1px solid var(--line2);
+}
+.seg-group .seg[aria-checked="true"],
+.seg-group .seg[aria-pressed="true"] {
+  background: var(--acbg);
+  color: var(--tx);
+  font-weight: 600;
+}
+.theme-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 160px));
+  gap: 10px;
+}
+.theme-tile {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--panel);
+  text-align: left;
+}
+.theme-tile.on {
+  border: 2px solid var(--ac);
+}
+.theme-tile-art {
+  height: 64px;
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+}
+.theme-tile-art .a {
+  width: 30px;
+  border-radius: 3px;
+}
+.theme-tile-art .b {
+  flex: 1;
+  border-radius: 3px;
+}
+/* The previews show each theme's own colours, whichever theme the page is in. */
+.theme-tile-light .theme-tile-art {
+  background: #f7f8fa;
+}
+.theme-tile-light .a {
+  background: #eef0f4;
+}
+.theme-tile-light .b {
+  background: #ffffff;
+  border: 1px solid #d8dce3;
+}
+.theme-tile-dark .theme-tile-art {
+  background: #14171c;
+}
+.theme-tile-dark .a {
+  background: #171a20;
+}
+.theme-tile-dark .b {
+  background: #1c2027;
+  border: 1px solid #2f3541;
+}
+.theme-tile-system .theme-tile-art {
+  padding: 0;
+  gap: 0;
+}
+.theme-tile-system .a,
+.theme-tile-system .b {
+  width: auto;
+  flex: 1;
+  border-radius: 0;
+}
+.theme-tile-system .a {
+  background: #f7f8fa;
+}
+.theme-tile-system .b {
+  background: #14171c;
+}
+.theme-tile-note {
+  font-size: 12px;
+  color: var(--mu);
+  padding: 6px 8px;
+}
+@media (max-width: 640px) {
+  .account-page {
+    padding: 14px;
+  }
+  .set-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- the sidebar (work-sidebar.ts) ---- */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.work-side {
+  flex: none;
+  width: 230px;
+  box-sizing: border-box;
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--side);
+  border-right: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  font-size: 13px;
+}
+.side-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 10px;
+}
+.side-brand {
+  font-size: 14px;
+  color: var(--tx);
+}
+.side-top .account {
+  margin-left: auto;
+}
+.side-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 6px 0 10px;
+  margin: 2px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--mu);
+}
+.side-search:focus-within {
+  border-color: var(--ac);
+  box-shadow: 0 0 0 1px var(--ac);
+}
+.side-search .icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.side-search-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--tx);
+  font: inherit;
+  padding: 0;
+  outline: none;
+}
+.side-search-input::placeholder {
+  color: var(--mu);
+}
+.side-kbd {
+  flex: none;
+  font:
+    11px/1 system-ui,
+    sans-serif;
+  color: var(--mu);
+  background: var(--hover);
+  border-radius: 4px;
+  padding: 4px 6px;
+}
+.side-nav-list,
+.side-recent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.side-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  min-height: 30px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  color: var(--tx2);
+  text-decoration: none;
+}
+.side-link .icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.side-link:hover {
+  background: var(--hover);
+}
+.side-link[aria-current="page"] {
+  background: var(--hover);
+  color: var(--tx);
+  font-weight: 600;
+}
+.side-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-count {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--mu);
+  border-radius: 999px;
+  padding: 0 6px;
+}
+.side-count.strong {
+  background: var(--ac);
+  color: var(--acink);
+  font-weight: 600;
+}
+.side-recent {
+  margin-top: auto;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  min-width: 0;
+}
+.side-heading {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--mu);
+  padding: 4px 10px;
+  margin: 0;
+}
+.recent-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  color: var(--tx2);
+  text-decoration: none;
+  font-size: 12.5px;
+  min-width: 0;
+}
+.recent-item:hover {
+  background: var(--hover);
+}
+.recent-item .icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+/* The stage is never cut; the feature is, with an ellipsis. */
+.recent-stage {
+  flex: none;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.recent-feature {
+  min-width: 24px;
+  color: var(--mu);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- the main area's heading ---- */
+.view-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 10px;
+}
+.view-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.work-main h1.view-title {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.view-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-left: auto;
+}
+.view-tools .work-filters {
+  margin: 0;
+}
+.view-tools [hidden] {
+  display: none;
+}
+
+/* ---- the Active board and cards (work-cards.ts) ---- */
+.board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+.lane {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.work-main h2.lane-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 26px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--mu);
+}
+.lane-name {
+  color: var(--tx);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+.lane-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid var(--mu);
+  box-sizing: border-box;
+  flex: none;
+}
+.lane-turn .lane-dot {
+  border-color: var(--ac);
+  background: var(--ac);
+}
+.lane-others .lane-dot {
+  border-color: var(--tx2);
+}
+.lane-parked .lane-dot {
+  background: var(--mu);
+}
+.lane-done .lane-dot {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+.lane-empty {
+  font-size: 12px;
+  margin: 0;
+  padding: 6px 2px;
+}
+.card-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fold-body .card-list,
+.work-panel > .panel-content > .card-list {
+  max-width: 720px;
+}
+.w-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.card-link {
+  display: inline;
+  color: var(--tx);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.card-link:hover .card-feature {
+  text-decoration: underline;
+}
+.card-link .icon {
+  width: 13px;
+  height: 13px;
+  margin-right: 5px;
+  vertical-align: -1px;
+  color: var(--mu);
+}
+.card-stage {
+  color: var(--mu);
+  margin-left: 4px;
+}
+.card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--mu);
+  min-height: 28px;
+}
+a.key-chip {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+  color: var(--tx2);
+  text-decoration: none;
+  font-size: 11px;
+  white-space: nowrap;
+}
+a.key-chip:hover {
+  border-color: var(--ac);
+}
+/* The lead and ⋯ sit at the end of the last line, in that order, whatever the text beside them. */
+.card-actions {
+  margin-left: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.card-actions .pill {
+  font-size: 12px;
+  min-height: 26px;
+  padding: 0 9px;
+  white-space: nowrap;
+}
+.card-actions .w-overflow {
+  position: relative;
+  display: inline-flex;
+}
+.w-more-slot {
+  display: inline-block;
+  width: 26px;
+}
+.card-actions button.w-more {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-color: transparent;
+  background: transparent;
+  color: var(--mu);
+}
+
+/* ---- Waiting for me (work-cards.ts renderWaitingList) ---- */
+.wl-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.wl-table th,
+.wl-table td {
+  text-align: left;
+  vertical-align: middle;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wl-table thead th {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--mu);
+  border-bottom-color: var(--line2);
+}
+.wl-table thead th:nth-child(1) {
+  width: 24%;
+}
+.wl-table thead th:nth-child(3) {
+  width: 14%;
+}
+.wl-table thead th:nth-child(4) {
+  width: 120px;
+}
+.wl-table thead th:nth-child(5) {
+  width: 300px;
+  text-align: right;
+}
+.wl-time {
+  font-size: 12px;
+}
+.wl-group-head th {
+  border-bottom: 0;
+  padding-top: 14px;
+  font-weight: 400;
+  font-size: 12.5px;
+}
+.wl-group-name {
+  font-weight: 600;
+  margin-right: 8px;
+}
+.wl-ask {
+  display: table-cell;
+  color: var(--tx2);
+}
+.wl-ask > * {
+  display: block;
+}
+.wl-work .key-chip {
+  margin-left: 6px;
+}
+.wl-act .card-actions {
+  justify-content: flex-end;
+  width: 100%;
+}
+.wl-coming {
+  color: var(--tx2);
+}
+
+/* A list table stacks each row as a card when its own space is narrow (a phone, or a narrow pane or window):
+   its five columns need about 900px. */
+.wl-wrap {
+  container: wl / inline-size;
+}
+@container wl (max-width: 899px) {
+  .wl-table,
+  .wl-table tbody,
+  .wl-table tr,
+  .wl-table td,
+  .wl-table th {
+    display: block;
+    width: auto;
+  }
+  .wl-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .wl-table td {
+    border-bottom: 0;
+    padding: 2px 0;
+  }
+  .wl-table tr.wl-row {
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--panel);
+    padding: 8px 9px;
+    margin-bottom: 6px;
+  }
+  .wl-group-head th {
+    padding: 12px 0 4px;
+  }
+  .wl-act .card-actions {
+    justify-content: flex-end;
+  }
+}
+
+/* ---- narrower: fewer lanes; on a phone the sidebar becomes a bar above the page ---- */
+@media (max-width: 1180px) {
+  .board {
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  }
+}
+@media (max-width: 767px) {
+  .work-page {
+    flex-direction: column;
+  }
+  .work-side {
+    width: auto;
+    height: auto;
+    position: static;
+    overflow: visible;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 8px 12px;
+  }
+  .side-top {
+    padding: 0 0 6px;
+  }
+  .side-search {
+    margin: 0 0 6px;
+  }
+  .side-kbd {
+    display: none;
+  }
+  .side-nav-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .side-link {
+    white-space: nowrap;
+    padding: 6px 8px;
+  }
+  .side-recent {
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+  /* Recently opened: one row that scrolls inside its own box, never the page. */
+  .side-recent-list {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .side-recent-list li {
+    flex: none;
+  }
+  .recent-item {
+    border: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .recent-feature {
+    max-width: 10em;
+  }
+  .board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- Projects (work-projects.ts) ---- */
+.p-switch {
+  display: inline-flex;
+  border: 1px solid var(--line2);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.p-switch-btn {
+  border: 0;
+  border-radius: 0;
+  background: var(--panel);
+  color: var(--tx2);
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+.p-switch-btn + .p-switch-btn {
+  border-left: 1px solid var(--line2);
+}
+.p-switch-btn.on {
+  background: var(--acbg);
+  color: var(--tx);
+  font-weight: 600;
+}
+/* ---- Cards or List, per view (work-layout.ts) ---- */
+.layout-switch {
+  display: inline-flex;
+  border: 1px solid var(--line2);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.layout-btn {
+  border: 0;
+  border-radius: 0;
+  background: var(--panel);
+  color: var(--tx2);
+  padding: 4px 10px;
+  font-size: 12.5px;
+  gap: 5px;
+}
+.layout-btn + .layout-btn {
+  border-left: 1px solid var(--line2);
+}
+.layout-btn.on {
+  background: var(--acbg);
+  color: var(--tx);
+  font-weight: 600;
+}
+.card-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.work-main h2.card-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--tx);
+}
+.card-group-note {
+  font-weight: 400;
+  font-size: 12px;
+}
+/* Waiting for me as a board (work-cards.ts renderWaitingBoard): columns by what you are asked, groups as rows. */
+.wb-wrap {
+  container: wb / inline-size;
+}
+.wb {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.wb-cols,
+.wb-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+.wb-cols {
+  border-bottom: 1px solid var(--line2);
+  padding-bottom: 6px;
+}
+.wb-col-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--mu);
+}
+.wb-review .lane-dot {
+  border-color: var(--ac);
+  background: var(--ac);
+}
+.wb-choose .lane-dot {
+  border-color: var(--vio);
+  background: var(--vio);
+}
+.wb-decide .lane-dot {
+  border-color: var(--warn);
+  background: var(--warn);
+}
+.wb-group {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.wb-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.wb-cell-name {
+  display: none;
+  font-size: 12px;
+}
+@container wb (max-width: 899px) {
+  .wb-cols {
+    display: none;
+  }
+  .wb-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wb-cell:empty {
+    display: none;
+  }
+  .wb-cell-name {
+    display: block;
+  }
+}
+.card-list.card-grid,
+.work-panel > .panel-content > .card-list.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+  max-width: none;
+}
+.p-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+.p-card.p-child {
+  border-left: 3px solid var(--line2);
+}
+.p-card .p-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.p-card .card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  margin-top: 2px;
+}
+@media (max-width: 767px) {
+  .card-list.card-grid,
+  .work-panel > .panel-content > .card-list.card-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.pj-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.pj-table th,
+.pj-table td {
+  text-align: left;
+  vertical-align: middle;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pj-table thead th {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--mu);
+  border-bottom-color: var(--line2);
+}
+.pj-table thead th:nth-child(1) {
+  width: 32%;
+}
+.pj-table thead th:nth-child(3) {
+  width: 18%;
+}
+.pj-table thead th:nth-child(4) {
+  width: 110px;
+}
+.pj-table thead th:nth-child(5) {
+  width: 230px;
+  text-align: right;
+}
+.pj-table .p-row {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+.pj-table .p-row .w-meta,
+.p-meta {
+  font-size: 12px;
+  margin-top: 2px;
+}
+.p-child .p-cell-name {
+  padding-left: 28px;
+}
+.p-depth-2 .p-cell-name {
+  padding-left: 46px;
+}
+.p-depth-3 .p-cell-name {
+  padding-left: 64px;
+}
+.p-child-mark {
+  color: var(--mu);
+}
+.strip-compact {
+  margin: 0;
+  gap: 2px;
+}
+.strip-compact .stage {
+  padding: 0 7px;
+  min-height: 22px;
+  font-size: 12px;
+  color: var(--mu);
+  border-color: var(--line);
+  background: transparent;
+}
+.strip-compact .stage-done {
+  border-color: transparent;
+}
+.strip-compact .stage-done .stage-name {
+  color: var(--ok);
+}
+.strip-compact .stage.here {
+  border-color: var(--ac);
+  background: var(--acbg);
+  font-weight: 600;
+}
+.strip-compact .stage-todo .stage-name {
+  color: var(--mu);
+}
+.p-cell-now .st-chip {
+  display: inline-block;
+}
+.p-holder {
+  display: block;
+  font-size: 12px;
+}
+.p-cell-time {
+  font-size: 12px;
+  color: var(--tx2);
+}
+.p-cell-act .card-actions {
+  justify-content: flex-end;
+}
+
+/* ---- the project page (work-project.ts) ---- */
+.p-line {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.p-line .p-state {
+  font-size: 13px;
+}
+.p-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+.p-needs {
+  border: 1px solid var(--ac);
+  background: var(--acbg);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 0 0 12px;
+}
+.project-view .p-needs-title {
+  font-size: 13px;
+  margin: 0 0 4px;
+  color: var(--tx);
+}
+.p-needs-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.p-needs-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.p-needs-sentence {
+  font-size: 13px;
+  color: var(--tx);
+}
+.p-stages {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+.p-stage-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 8px 10px;
+  min-width: 0;
+}
+.p-stage-card.here {
+  border-color: var(--ac);
+}
+.p-stage-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+}
+.p-stage-name {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.dlg-warn {
+  color: var(--warn);
+  font-size: 13px;
+}
+
+/* Like the list table: stacked rows when its own space is narrow (it sits in a .wl-wrap). */
+@container wl (max-width: 899px) {
+  .pj-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .pj-table,
+  .pj-table tbody,
+  .pj-table tr,
+  .pj-table td {
+    display: block;
+    width: auto;
+  }
+  .pj-table td {
+    border-bottom: 0;
+    padding: 2px 0;
+  }
+  .pj-table tr.p-row {
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--panel);
+    padding: 8px 9px;
+    margin-bottom: 6px;
+  }
+  .pj-table tr.p-child {
+    margin-left: 16px;
+  }
+  .p-child .p-cell-name,
+  .p-depth-2 .p-cell-name,
+  .p-depth-3 .p-cell-name {
+    padding-left: 0;
+  }
+}
+
+/* ---- Pinned documents (work-project.ts pinnedSection, work-projects.ts pinnedLine, work-rows.ts pin toggle) ---- */
+.p-pinned-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  margin-top: 4px;
+  min-width: 0;
+}
+.p-pinned-line a {
+  color: var(--tx);
+  overflow-wrap: anywhere;
+}
+.p-pinned-line svg,
+.p-pin-head svg,
+.w-pin svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--mu);
+}
+.p-pins {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.p-pin {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  padding: 8px 10px;
+}
+.p-pin-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.p-pin-title {
+  font-weight: 600;
+  color: var(--tx);
+  overflow-wrap: anywhere;
+}
+.p-pin-head .w-pin {
+  margin-left: auto;
+}
+.p-pin-meta {
+  margin: 2px 0 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.w-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--tx2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.w-pin.on {
+  color: var(--tx);
+  background: var(--acbg);
+}
+.w-pin.on svg {
+  color: var(--ac);
+}
+
+/* ---- Account page: Notifications (account-page.ts notificationsSetting) ---- */
+.account-notify h2 {
+  font-size: 15px;
+  margin: 20px 0 8px;
+}
+.notify-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.notify-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.notify-problem {
+  color: var(--bad);
+  padding: 8px 14px;
+  margin: 0;
 }

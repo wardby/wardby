@@ -1,4 +1,5 @@
 /** Review wording for the page (spec "Page"): pure, so it is unit-tested without a DOM. */
+import { lockedLine } from "../../core/states/words.js";
 import { optionFamily, optionGroup } from "../../core/documents/option-family.js";
 import type { SetKind } from "../../core/documents/choose-candidates.js";
 
@@ -10,14 +11,6 @@ export {
 } from "../../core/documents/choose-candidates.js";
 import type { ProjectActionCode, ReviewPayload, ReviewerPayload, ReviewState } from "./api.js";
 
-export const STATE_LABEL: Record<ReviewState, string> = {
-  draft: "Draft",
-  in_review: "In review",
-  changes_requested: "Changes requested",
-  approved: "Approved",
-  rejected: "Rejected",
-  archived: "Archived",
-};
 export const isLockedState = (s: ReviewState) => s === "approved" || s === "rejected" || s === "archived";
 
 export const EVENT_LABEL: Record<string, string> = {
@@ -37,20 +30,12 @@ export const EVENT_LABEL: Record<string, string> = {
   chosen: "chose an option",
 };
 
-/** Who forced an approval and over whom (the notes are the server's). */
-export const forcedText = (r: ReviewPayload): string =>
-  r.forced ? `Approved (forced by ${r.forced.byName}) · ${r.forced.notes.join(" · ")}` : "";
-
 /**
- * The review headline. A document in a set shows its stage's headline exactly as the server wrote it
- * (core/states/words.ts); the page never builds state words of its own for it.
+ * The review headline, exactly as the server wrote it from the state model (core/states/words.ts): the stage's in a
+ * set, the document's own in none. The page never builds state words of its own.
  */
 export function bannerText(r: ReviewPayload): string {
-  if (r.stage) return r.stage.headline;
-  if (r.state === "approved" && r.forced) return forcedText(r);
-  const head = `${STATE_LABEL[r.state]} · v${r.currentVersion}`;
-  if (r.state === "draft" || r.state === "archived" || r.state === "rejected" || r.progress.total === 0) return head;
-  return `${head} · ${r.progress.approved} of ${r.progress.total} approved`;
+  return r.headline;
 }
 
 /**
@@ -89,14 +74,35 @@ export function projectButtons(r: ReviewPayload): { action: ProjectActionCode; l
   return (r.stage?.project?.actions ?? []).map((action) => ({ action, label: PROJECT_ACTION_LABEL[action] }));
 }
 
+/** The project actions' buttons: "…" on those that open a step first (Park, Change date, Mark project done, Stop). */
 export const PROJECT_ACTION_LABEL: Record<ProjectActionCode, string> = {
-  park: "Park",
-  stop: "Stop",
-  mark_done: "Mark done",
+  park: "Park…",
+  stop: "Stop…",
+  mark_done: "Mark project done…",
   unpark: "Unpark",
-  change_date: "Change date",
+  change_date: "Change date…",
   reopen: "Reopen project",
 };
+
+/** The longest reason Stop takes (core/projects/actions.ts MAX_END_REASON_CHARS). */
+export const MAX_STOP_REASON = 500;
+
+/** "YYYY-MM-DD" for a date input, `days` from today (local). */
+export function dateInputValue(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** What the project's own actions do, in the same words wherever they are offered (Review tab, work page). */
+export const PROJECT_ACTION_TEXT = {
+  park: "It leaves everyone's Waiting for me and nothing starts on it. On the date you pick it comes back to your Waiting for me, to pick up or extend. With no date it waits until you unpark it.",
+  changeDate: "On this date it comes back to your Waiting for me, to pick up or extend.",
+  stop: "The project ends, with its current stage. No router or agent starts on it. You can reopen it later; its history stays.",
+  markDone:
+    "The project ends as done, with its current stage. No router or agent starts on it. You can reopen it later; its history stays.",
+} as const;
 
 /** Force approve's name: in a set it is the final approver's "Approve without waiting" (spec section 7). */
 export const forceLabel = (r: ReviewPayload): string => (r.stage ? "Approve without waiting" : "Force approve");
@@ -218,7 +224,14 @@ export function choiceResult(input: {
  * out (choosing settles those). Null when every other document is approved, or outside a native set.
  */
 export function approveAloneNote(
-  documents: Array<{ title: string; reviewState: string; removed: boolean; current: boolean; option?: string }>,
+  documents: Array<{
+    title: string;
+    reviewState: string;
+    stateWords: string;
+    removed: boolean;
+    current: boolean;
+    option?: string;
+  }>,
   kind: SetKind,
 ): string | null {
   if (kind !== "options") return null;
@@ -233,13 +246,12 @@ export function approveAloneNote(
       !(group !== null && d.option !== undefined && optionGroup(d.option) === group),
   );
   if (open.length === 0) return null;
-  const named = open.map((d) => `${d.title} (${STATE_LABEL[d.reviewState as ReviewState] ?? d.reviewState})`);
+  const named = open.map((d) => `${d.title} (${d.stateWords})`);
   return `Not approved yet in this set: ${listOf(named)}. Approving approves only this document.`;
 }
 
 /** Shown on an approved document to anyone who can't reopen it (a guest, or a member without write access). */
-const ASK_TO_REOPEN_TAIL = "To change it, ask someone who can edit it to reopen it.";
-export const ASK_TO_REOPEN = `Approved and locked. ${ASK_TO_REOPEN_TAIL}`;
+export { ASK_TO_REOPEN } from "../../core/states/words.js";
 
 /**
  * The banner at the top of a locked page (approved, rejected or archived): why it can't be edited and what to do.
@@ -250,6 +262,8 @@ export const ASK_TO_REOPEN = `Approved and locked. ${ASK_TO_REOPEN_TAIL}`;
  */
 export function lockBannerText(i: {
   state: ReviewState;
+  /** The document's own state words (the server's, states/words.ts). */
+  stateWords: string;
   version: number;
   canAct: boolean;
   agentName: string | null;
@@ -267,17 +281,21 @@ export function lockBannerText(i: {
   action: { kind: "reopen" | "unarchive" | "editable"; label: string; after: string } | null;
 } | null {
   if (!isLockedState(i.state)) return i.readOnly ? readOnlyBannerText(i.agentName, i.canSetReadOnly === true) : null;
-  const head = `${STATE_LABEL[i.state]} (v${i.version})`;
   const archived = i.state === "archived";
-  if (!i.canAct) {
-    const tail = archived ? " To change it, ask its owner to unarchive it." : i.inStage ? "" : ` ${ASK_TO_REOPEN_TAIL}`;
-    return { text: `${head} and locked.${tail}`, action: null };
-  }
+  const line = lockedLine({
+    stateWords: i.stateWords,
+    version: i.version,
+    archived,
+    canAct: i.canAct,
+    inStage: i.inStage === true,
+    agentName: i.agentName,
+  });
+  if (line.after === null) return { text: line.text, action: null };
   return {
-    text: `${head}. It's locked, so it can't be edited${i.agentName ? ` or sent to ${i.agentName}` : ""}.`,
+    text: line.text,
     action: archived
-      ? { kind: "unarchive", label: "Unarchive", after: " to make changes." }
-      : { kind: "reopen", label: "Reopen for review", after: " to make changes." },
+      ? { kind: "unarchive", label: "Unarchive", after: line.after }
+      : { kind: "reopen", label: "Reopen for review", after: line.after },
   };
 }
 
@@ -437,4 +455,23 @@ export function pendingLines(r: ReviewPayload): string[] {
         ? `${x.name} has requested changes on v${r.currentVersion}`
         : `${x.name} has not reviewed v${r.currentVersion}`,
     );
+}
+
+/**
+ * The side-panel tab a page opens on when its address names none ("Open to review" lands on Review): Review when the
+ * viewer owes a verdict on the current version, or is the owner and the work came back to them (changes asked, or the
+ * writer's run failed). Null: the page's usual default. Read from the review view alone.
+ */
+export function defaultSideTab(r: ReviewPayload): "review" | null {
+  const inReview = r.state === "in_review" || r.state === "changes_requested";
+  const me = r.reviewers.find((x) => x.me);
+  // A reviewer asked on this version who has not given it a verdict (an older verdict does not count).
+  const owes = inReview && r.can.review && me !== undefined && (!me.current || me.verdict === "none");
+  if (owes) return "review";
+  const actions = r.stage?.actions ?? [];
+  // The stage's owner actions are offered to its owner only: Retry after a failed run, End stage while changes are asked.
+  if (actions.includes("retry")) return "review";
+  const sentBack = r.stage ? r.stage.state === "changes_asked" : r.state === "changes_requested";
+  const owner = r.stage ? actions.includes("end_stage") : r.can.submit;
+  return sentBack && owner ? "review" : null;
 }

@@ -34,6 +34,9 @@ const row = (over: Partial<WorkRowView> = {}): WorkRowView => ({
     working: true,
     archived: false,
     tab: "active",
+    words: { stage: "Stage", headline: "Headline", sentence: null, markers: [] },
+    blocking: false,
+    comingToYou: false,
   },
   updatedAt: "2026-11-29T11:00:00Z",
   approvedAt: null,
@@ -114,6 +117,7 @@ const docView = (id: string, over: Partial<DocView> = {}): DocView => ({
   title: `Doc ${id}`,
   kind: "document",
   state: "in_review",
+  words: "In review",
   option: null,
   version: 3,
   pagePath: `/d/${id}`,
@@ -208,6 +212,9 @@ describe("row actions: Choose…", () => {
     working: false,
     archived: false,
     tab: "waiting",
+    words: { stage: "Stage", headline: "Headline", sentence: null, markers: [] },
+    blocking: false,
+    comingToYou: false,
   };
   it("links the first option the viewer may choose, with the choice step asked for", () => {
     const { host } = mount(
@@ -346,6 +353,9 @@ describe("row looks", () => {
       working: false,
       archived: false,
       tab: "waiting",
+      words: { stage: "Stage", headline: "Headline", sentence: null, markers: [] },
+      blocking: false,
+      comingToYou: false,
     };
     const { host } = mount(
       row({
@@ -383,6 +393,9 @@ describe("row state line", () => {
           working: false,
           archived: false,
           tab: "active",
+          words: { stage: "Stage", headline: "Headline", sentence: null, markers: [] },
+          blocking: false,
+          comingToYou: false,
         },
       }),
     );
@@ -449,5 +462,35 @@ describe("row status lines", () => {
     expect(st.setAt).toBeGreaterThanOrEqual(started);
     settleStatuses(m.ctx.status!, [row({ documents: [docView("a")] })], started);
     expect(m.ctx.status!.has("s1")).toBe(true);
+  });
+});
+
+describe("the project view's pin toggle", () => {
+  it("shows Pin or Pinned on each document the viewer may pin, and toggles it", () => {
+    const toggles: [string, boolean][] = [];
+    const el = renderRow(row({ documents: [docView("a"), docView("b"), docView("c")] }), {
+      api: {} as never,
+      nav,
+      expanded: new Set(["s1"]),
+      pin: {
+        pinned: new Set(["b"]),
+        canPin: new Set(["a", "b"]),
+        toggle: (id, on) => toggles.push([id, on]),
+      },
+    });
+    const items = el.querySelectorAll(".w-docs li");
+    const pinOf = (i: number) => items[i].querySelector<HTMLButtonElement>("button.w-pin");
+    expect(pinOf(0)?.textContent).toBe("Pin");
+    expect(pinOf(0)?.getAttribute("aria-pressed")).toBe("false");
+    expect(pinOf(1)?.textContent).toBe("Pinned");
+    expect(pinOf(1)?.getAttribute("aria-pressed")).toBe("true");
+    // No write access: no toggle.
+    expect(pinOf(2)).toBeNull();
+    pinOf(0)!.click();
+    pinOf(1)!.click();
+    expect(toggles).toEqual([
+      ["a", true],
+      ["b", false],
+    ]);
   });
 });

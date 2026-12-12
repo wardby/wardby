@@ -411,6 +411,157 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
       expect(await unknown.json()).toEqual({ error: "work_not_found" });
     });
 
+    it("project-action: the owner parks and unparks, stops with a reason that is never echoed; others are refused", async () => {
+      const actSet = (await db.documentSet.create({ data: { agentId, ownerId: owner, name: "Acting" } })).id;
+      const actDoc = (
+        await createDocument(db, cipher, {
+          ownerId: owner,
+          title: "Acting doc",
+          markdown: "# A\n",
+          agentId,
+          setId: actSet,
+        })
+      ).id;
+      await grant(actDoc, member, "comment");
+      const pid = (await db.project.create({ data: { ownerId: owner, triggerKind: "request" }, select: { id: true } }))
+        .id;
+      await db.stage.create({
+        data: { projectId: pid, position: 0, label: "Acting", setId: actSet, currentDocumentId: actDoc },
+      });
+      const act = (who: { jar: Jar; csrf: string }, body: unknown, init: Partial<Init> = {}) =>
+        call("/web/api/work/project-action", { method: "POST", jar: who.jar, csrf: who.csrf, body, ...init });
+      const o = await session(owner);
+      // Same origin and CSRF, as every write.
+      expect(
+        await (
+          await call("/web/api/work/project-action", {
+            method: "POST",
+            jar: o.jar,
+            body: { projectId: pid, action: "park" },
+          })
+        ).json(),
+      ).toEqual({ error: "web_csrf_failed" });
+      expect(await (await act(o, { projectId: pid, action: "park" }, { origin: null })).json()).toEqual({
+        error: "web_origin_rejected",
+      });
+      // Arguments that do not fit: invalid_request, nothing echoed.
+      for (const body of [
+        { projectId: pid, action: "explode" },
+        { action: "park" },
+        { projectId: pid, action: "change_date" },
+        { projectId: pid, action: "park", until: "not a date" },
+        { projectId: pid, action: "stop", reason: 7 },
+        { projectId: pid, action: "stop", reason: "x".repeat(501) },
+      ]) {
+        const res = await act(o, body);
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error: "invalid_request" });
+      }
+      // A reader who does not own it, and someone who cannot see it.
+      const m = await session(member);
+      const reader = await act(m, { projectId: pid, action: "park" });
+      expect(reader.status).toBe(403);
+      expect(await reader.json()).toEqual({ error: "project_owner_only" });
+      const out = await act(await session(outsider), { projectId: pid, action: "park" });
+      expect(out.status).toBe(404);
+      expect(await out.json()).toEqual({ error: "work_not_found" });
+      // The owner parks; parking again is not offered.
+      const parked = await act(o, { projectId: pid, action: "park" });
+      expect(parked.status).toBe(200);
+      expect(await parked.json()).toEqual({ projectId: pid, state: "parked", parkedUntil: null });
+      const again = await act(o, { projectId: pid, action: "park" });
+      expect(again.status).toBe(409);
+      expect(await again.json()).toEqual({ error: "project_action_invalid" });
+      expect(await (await act(o, { projectId: pid, action: "unpark" })).json()).toMatchObject({ state: "open" });
+      // The list says who may act, and the owner by name.
+      const rowOf = async (who: { jar: Jar }) =>
+        (
+          (await (await call("/web/api/work/projects", { jar: who.jar })).json()) as {
+            rows: { id: string; canAct: boolean; owner: { name: string }; parentId: string | null }[];
+          }
+        ).rows.find((r) => r.id === pid);
+      expect(await rowOf(o)).toMatchObject({ canAct: true, parentId: null });
+      expect(await rowOf(m)).toMatchObject({ canAct: false });
+      // Stop with a reason: the answer carries no reason, and a secret value in it is not stored.
+      const reason = `Out of scope ${SECRET}`;
+      const stopped = await act(o, { projectId: pid, action: "stop", reason });
+      expect(stopped.status).toBe(200);
+      const text = await stopped.text();
+      expect(text).not.toContain("Out of scope");
+      expect(text).not.toContain(SECRET);
+      expect(JSON.parse(text)).toEqual({ projectId: pid, state: "ended", parkedUntil: null });
+      const stored = await db.project.findUniqueOrThrow({ where: { id: pid } });
+      expect(stored.endReason ?? "").not.toContain(SECRET);
+      expect(await (await act(o, { projectId: pid, action: "reopen" })).json()).toMatchObject({ state: "open" });
+    });
+
+    it("pin: the owner pins and unpins a stage's document; the note is never echoed; others are refused", async () => {
+      const pinSet = (await db.documentSet.create({ data: { agentId, ownerId: owner, name: "Pinning" } })).id;
+      const pinDoc = (
+        await createDocument(db, cipher, {
+          ownerId: owner,
+          title: "Pin doc",
+          markdown: "# P\n",
+          agentId,
+          setId: pinSet,
+        })
+      ).id;
+      await grant(pinDoc, member, "comment");
+      const pid = (await db.project.create({ data: { ownerId: owner, triggerKind: "request" }, select: { id: true } }))
+        .id;
+      await db.stage.create({
+        data: { projectId: pid, position: 0, label: "Pinning", setId: pinSet, currentDocumentId: pinDoc },
+      });
+      const pin = (who: { jar: Jar; csrf: string }, body: unknown, init: Partial<Init> = {}) =>
+        call("/web/api/work/pin", { method: "POST", jar: who.jar, csrf: who.csrf, body, ...init });
+      const o = await session(owner);
+      expect(
+        await (await call("/web/api/work/pin", { method: "POST", jar: o.jar, body: { projectId: pid } })).json(),
+      ).toEqual({ error: "web_csrf_failed" });
+      for (const body of [
+        { projectId: pid, documentId: pinDoc },
+        { projectId: pid, pinned: true },
+        { documentId: pinDoc, pinned: true },
+        { projectId: pid, documentId: pinDoc, pinned: true, note: 7 },
+        { projectId: pid, documentId: pinDoc, pinned: true, note: "x".repeat(501) },
+      ]) {
+        const res = await pin(o, body);
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error: "invalid_request" });
+      }
+      // A commenter may not pin; someone who cannot see it gets not found.
+      const reader = await pin(await session(member), { projectId: pid, documentId: pinDoc, pinned: true });
+      expect(reader.status).toBe(403);
+      expect(await reader.json()).toEqual({ error: "document_access_denied" });
+      const out = await pin(await session(outsider), { projectId: pid, documentId: pinDoc, pinned: true });
+      expect(out.status).toBe(404);
+      // The owner pins with a note: the answer carries ids and the flag only, and no secret value is stored.
+      const pinned = await pin(o, { projectId: pid, documentId: pinDoc, pinned: true, note: `Chosen ${SECRET}` });
+      expect(pinned.status).toBe(200);
+      const text = await pinned.text();
+      expect(text).not.toContain("Chosen");
+      expect(JSON.parse(text)).toEqual({ projectId: pid, documentId: pinDoc, pinned: true });
+      expect((await db.projectPin.findFirstOrThrow({ where: { projectId: pid } })).note ?? "").not.toContain(SECRET);
+      // The Projects list and the project carry it; the project says the owner may pin it.
+      const list = (await (await call("/web/api/work/projects", { jar: o.jar })).json()) as {
+        rows: { id: string; pinned: { documentId: string; title: string }[] }[];
+      };
+      expect(list.rows.find((r) => r.id === pid)?.pinned).toEqual([
+        expect.objectContaining({ documentId: pinDoc, title: "Pin doc" }),
+      ]);
+      const view = (await (await call(`/web/api/work/project?project=${pid}`, { jar: o.jar })).json()) as {
+        project: { canPin: string[] };
+      };
+      expect(view.project.canPin).toEqual([pinDoc]);
+      expect(await (await pin(o, { projectId: pid, documentId: pinDoc, pinned: false })).json()).toEqual({
+        projectId: pid,
+        documentId: pinDoc,
+        pinned: false,
+      });
+      const notLinked = await pin(o, { projectId: pid, documentId: readable, pinned: true });
+      expect([notLinked.status, await notLinked.json()]).toEqual([409, { error: "project_pin_not_linked" }]);
+    });
+
     it("never carries a secret value attached to the agent", async () => {
       const stored = await db.document.findUniqueOrThrow({ where: { id: readable }, select: { title: true } });
       expect(stored.title).not.toContain(SECRET);
@@ -536,11 +687,13 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
       const { jar } = await session(member);
       const doc = (await (await call(`/d/api/${readable}`, { jar })).json()) as {
         crumbs: { label: string; href: string | null }[];
-        working: { agentName: string; status: string; startedAt: string } | null;
+        working: { text: string; status: string; startedAt: string | null } | null;
       };
       expect(doc.crumbs[0]).toEqual({ label: "Work", href: "/d/" });
       expect(doc.crumbs[doc.crumbs.length - 1].href).toBe(null);
-      expect(doc.working).toMatchObject({ agentName: agentId, status: "working" });
+      // The stage's own words from the state model: its writer is writing v1, with when the run started.
+      expect(doc.working).toMatchObject({ status: "working", text: expect.stringContaining("is writing v1") });
+      expect(doc.working?.startedAt).toEqual(expect.any(String));
       const guest = await guestSession(readable);
       const asGuest = (await (await call(`/d/api/${readable}`, { jar: guest.jar })).json()) as {
         crumbs: { label: string; href: string | null }[];

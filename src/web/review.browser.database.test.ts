@@ -57,7 +57,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         access: "comment",
       });
       const o = await open(d.ownerCookie, d.documentId);
-      expect(await banner(o)).toContain("Draft · v1");
+      expect(await banner(o)).toContain("Being written · v1");
       await o.getByRole("tab", { name: "Review" }).click();
       await o.getByRole("button", { name: "Start review" }).click();
       await o.getByRole("checkbox", { name: "Ada Member" }).check();
@@ -194,7 +194,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await verdicts.getByRole("button").allTextContents()).toEqual(["Request changes on v1"]);
       expect(await verdicts.textContent()).toContain("You approved v1");
       await verdicts.getByRole("button", { name: "Request changes on v1" }).click();
-      await expect.poll(() => banner(a)).toContain("Changes requested · v1");
+      await expect.poll(() => banner(a)).toContain("Changes asked · v1");
       await expect.poll(() => verdicts.getByRole("button").allTextContents()).toEqual(["Approve v1"]);
       expect(await verdicts.textContent()).toContain("You requested changes on v1");
     }, 90_000);
@@ -312,16 +312,17 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
         // concept-a's page: the set bar lists both options by label.
         const a = await open(d.ownerCookie, d.documentId);
-        const barA = a.getByRole("navigation", { name: "Set" });
-        await expect.poll(() => barA.locator(".plan-count").textContent()).toBe("landing · 0 of 2 approved");
+        const barA = a.getByRole("navigation", { name: "Documents in this set" });
+        await expect.poll(() => barA.locator(".parts-summary").textContent()).toBe("0 of 2 approved");
+        expect(await barA.locator(".parts-name").textContent()).toBe("landing");
         expect(await barA.locator(".plan-title").allTextContents()).toEqual(["concept-a", "concept-b"]);
         expect(await barA.locator('[aria-current="page"] .plan-title').textContent()).toBe("concept-a");
         await a.context().close();
 
         // concept-b's page: Choose this option, with a note; concept-a is rejected.
         const p = await open(d.ownerCookie, b);
-        const bar = p.getByRole("navigation", { name: "Set" });
-        await expect.poll(() => bar.locator(".plan-count").textContent()).toBe("landing · 0 of 2 approved");
+        const bar = p.getByRole("navigation", { name: "Documents in this set" });
+        await expect.poll(() => bar.locator(".parts-summary").textContent()).toBe("0 of 2 approved");
         await p.getByRole("tab", { name: "Review" }).click();
         await p.locator(".rv-panel").getByRole("button", { name: "Choose this option" }).click();
         const step = p.locator(".rv-form");
@@ -335,9 +336,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           .toContain("You chose concept-b. Rejected: concept-a.");
         expect(await p.locator(".rv-card").first().textContent()).not.toContain("plan");
         // The bar follows: concept-b approved, concept-a out of the set.
-        await expect.poll(() => bar.locator(".plan-count").textContent()).toBe("landing · 1 of 1 approved");
-        expect(await bar.locator(".plan-out summary").textContent()).toBe("Out of the set (1)");
-        expect(await bar.locator(".plan-out .plan-state").textContent()).toBe("Rejected");
+        await expect.poll(() => bar.locator(".parts-summary").textContent()).toBe("1 of 1 approved");
+        // Out of the set: struck through, last, marked rejected.
+        expect(await bar.locator(".parts-doc.removed .plan-title").textContent()).toBe("concept-a");
+        expect(await bar.locator(".parts-doc.removed .plan-state").textContent()).toBe("Not chosen");
+        expect(await bar.locator(".parts-doc").last().getAttribute("class")).toContain("removed");
         const rejected = await server.db.document.findUniqueOrThrow({ where: { id: d.documentId } });
         expect(rejected).toMatchObject({ reviewState: "rejected", removedFromPlan: true });
         const ev = await server.db.documentReviewEvent.findFirstOrThrow({
@@ -386,15 +389,15 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           reviewers: [ownerId],
         });
         const p = await open(d.ownerCookie, d.documentId);
-        const bar = p.getByRole("navigation", { name: "Set" });
-        await expect.poll(() => bar.locator(".plan-count").textContent()).toBe("Coffee Shop Loyalty · 0 of 3 approved");
+        const bar = p.getByRole("navigation", { name: "Documents in this set" });
+        await expect.poll(() => bar.locator(".parts-summary").textContent()).toBe("0 of 3 approved");
         expect(await bar.locator(".plan-group-head h3").allTextContents()).toEqual([
           "Wireframes options",
           "Other documents",
-          "Inputs",
+          "Inputs · not counted",
         ]);
         // The input is listed, uncounted (0 of 3 above), and links to its page.
-        const input = bar.locator(".plan-group").filter({ has: p.locator("h3", { hasText: "Inputs" }) });
+        const input = bar.locator(".parts-inputs");
         expect(await input.locator(".plan-title").allTextContents()).toEqual(["Feature brief"]);
         expect(await input.locator("a.plan-chip").getAttribute("href")).toMatch(new RegExp(`^/d/${brief}`));
         expect(await bar.getByRole("button", { name: "Pick wireframes" }).count()).toBe(0); // drafts: not open yet
@@ -402,16 +405,16 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         const panel = p.locator(".rv-panel");
         await expect
           .poll(() => panel.locator(".rv-set-note").textContent())
-          .toBe("Not approved yet in this set: Cards (Draft) and List (Draft). Approving approves only this document.");
+          .toBe(
+            "Not approved yet in this set: Cards (Being written) and List (Being written). Approving approves only this document.",
+          );
         // The epic is no one's alternative: no Choose.
         expect(await panel.getByRole("button", { name: "Choose this option" }).count()).toBe(0);
         // Opening the input from the rail keeps the set's rail, read-only, with the input marked.
         await input.locator("a.plan-chip").click();
         await p.waitForURL(new RegExp(`/d/${brief}\\?set=`));
-        const kept = p.getByRole("navigation", { name: "Set" });
-        await expect
-          .poll(() => kept.locator(".plan-count").textContent())
-          .toBe("Coffee Shop Loyalty · 0 of 3 approved");
+        const kept = p.getByRole("navigation", { name: "Documents in this set" });
+        await expect.poll(() => kept.locator(".parts-summary").textContent()).toBe("0 of 3 approved");
         expect(await kept.locator('[aria-current="page"] .plan-title').textContent()).toBe("Feature brief");
         expect(await kept.locator(".plan-pick-open").count()).toBe(0);
         // Anything that is not a set linking this page gives no rail.
@@ -577,7 +580,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await a.getByRole("tab", { name: "Review" }).click();
       const verdicts = a.locator(".rv-panel .rv-verdict");
       await verdicts.getByRole("button", { name: "Request changes on v1" }).click();
-      await expect.poll(() => banner(a)).toContain("Changes requested · v1");
+      await expect.poll(() => banner(a)).toContain("Changes asked · v1");
       await publishVersion(server.db, TEST_CIPHER, {
         documentId: d.documentId,
         markdown: "# N\n\nsecond\n",
@@ -1442,8 +1445,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           ["Stories", `/d/?issue=jira:${x.key}-1#stage-${x.setId}`],
         ]);
         expect(await p.locator(".topbar .crumbs .title").textContent()).toBe("Story: quote");
-        const bar = p.getByRole("status").filter({ hasText: "working on this set" });
-        expect(await bar.textContent()).toMatch(/^pm-\w+ is working on this set · started [34] min ago$/);
+        // The stage's own words from the state model, then when its run started.
+        const bar = p.getByRole("status").filter({ hasText: "is writing" });
+        expect(await bar.textContent()).toMatch(/^pm-\w+ is writing v1 · started [34] min ago$/);
         await p.locator(".topbar .crumbs a", { hasText: "Work" }).click();
         await p.waitForURL(/\/d\/$/);
         await p.context().close();
@@ -1704,12 +1708,12 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         const o = await open(d.ownerCookie, d.documentId);
         await o.getByRole("tab", { name: "Review" }).click();
         const panel = o.locator(".rv-panel");
-        await panel.getByRole("button", { name: "Park", exact: true }).click();
+        await panel.getByRole("button", { name: "Park…", exact: true }).click();
         await o.locator(".rv-form").getByRole("button", { name: "Park", exact: true }).click();
         await expect.poll(() => panel.textContent()).toContain("Parked by");
         expect(await panel.getByRole("button", { name: "Unpark" }).isVisible()).toBe(true);
 
-        await panel.getByRole("button", { name: "Stop", exact: true }).click();
+        await panel.getByRole("button", { name: "Stop…", exact: true }).click();
         await o.getByRole("textbox", { name: "Reason for stopping" }).fill("Out of scope");
         await o.getByRole("button", { name: "Stop project" }).click();
         await expect.poll(() => panel.textContent()).toContain("Out of scope");
@@ -1717,7 +1721,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         expect((await server.db.project.findUniqueOrThrow({ where: { id: project.id } })).state).toBe("ended");
 
         await panel.getByRole("button", { name: "Reopen project" }).click();
-        await expect.poll(() => panel.getByRole("button", { name: "Park", exact: true }).count()).toBe(1);
+        await expect.poll(() => panel.getByRole("button", { name: "Park…", exact: true }).count()).toBe(1);
         expect((await server.db.project.findUniqueOrThrow({ where: { id: project.id } })).state).toBe("open");
         await o.context().close();
       } finally {

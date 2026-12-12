@@ -46,6 +46,8 @@ export interface WorkRowView {
     title: string;
     kind: "document" | "design";
     state: DocState;
+    /** Its state words, from the state model (states/words.ts). */
+    words: string;
     option: string | null;
     version: number;
     pagePath: string;
@@ -63,6 +65,8 @@ export interface WorkRowView {
   archiveIds: string[];
   working: WorkingView | null;
   askedAt: string | null;
+  /** The project the row's stage is in, while open or parked: Park…, Unpark and Stop… in ⋯ when `canAct`. */
+  project?: { id: string; parked: boolean; canAct: boolean } | null;
 }
 
 export type WorkCounts = Record<Exclude<Tab, "projects">, number> & { projects: number | null };
@@ -100,6 +104,8 @@ export interface StageView {
   markers: string[];
   facts: { done: boolean; holder: string[]; working: boolean };
   here: boolean;
+  /** Its router stage list entry is optional: the router may skip it. */
+  optional: boolean;
   href: string | null;
 }
 
@@ -123,9 +129,24 @@ export interface ProjectRowView {
   strip: StripView;
   holder: string[];
   working: boolean;
+  /** Its pinned documents in pin order: title, state words, who pinned it and why. */
+  pinned?: PinnedView[];
   updatedAt: string;
   href: string;
+  /** Who owns it, by display name. */
+  owner: { name: string };
+  /** The router it was handed to, by name, or null. */
+  router: string | null;
+  /** The viewer may Park, Stop, Mark done or Reopen it (the server checks again). */
+  canAct: boolean;
+  /** Its parent project's id, or null: a child is nested under its parent when both are listed. */
+  parentId: string | null;
+  /** Until when (null: no date) and by whom, while parked. */
+  parked: { until: string | null; by: string } | null;
 }
+
+/** A project's own actions, as projects/actions.ts names them. */
+export type ProjectActionKind = "park" | "unpark" | "change_date" | "stop" | "mark_done" | "reopen";
 
 /** A child project the viewer can see. */
 export interface ChildView {
@@ -151,6 +172,19 @@ export interface BlockView {
 export interface ProjectDetailView extends ProjectRowView {
   sets: WorkRowView[];
   children: ChildView[];
+  /** The documents of its sets the viewer may pin or unpin. */
+  canPin?: string[];
+}
+
+/** A document pinned on a project (projects/pins.ts PinnedDocument). */
+export interface PinnedView {
+  documentId: string;
+  title: string;
+  kind: "document" | "design";
+  words: string;
+  pinnedBy: string;
+  note: string | null;
+  pagePath: string;
 }
 
 /** A project's view or an issue's: the stored project (null when there is none) and the issue's loose sets. */
@@ -165,6 +199,8 @@ export interface RecentView {
   documentId: string;
   setId: string | null;
   title: string;
+  /** The set's name (the feature the document is part of), or null outside a set. */
+  feature?: string | null;
   kind: string;
   issueKey: string | null;
   visitedAt: string;
@@ -291,6 +327,23 @@ export class WorkApi {
     return this.request("POST", `${API}/link-project`, { issue, agentId });
   }
 
+  /**
+   * A project's own action, by its owner: refused with project_owner_only, work_not_found, project_action_invalid, or
+   * invalid_request for arguments that do not fit (no argument is echoed back).
+   */
+  projectAction(
+    projectId: string,
+    action: ProjectActionKind,
+    args: { reason?: string; until?: string } = {},
+  ): Promise<{ projectId: string; state: ProjectStateCode; parkedUntil: string | null }> {
+    return this.request("POST", `${API}/project-action`, { projectId, action, ...args });
+  }
+
+  /** Pins (or unpins) a document on a project. */
+  pin(projectId: string, documentId: string, pinned: boolean): Promise<{ pinned: boolean }> {
+    return this.request("POST", `${API}/pin`, { projectId, documentId, pinned });
+  }
+
   showOnIssue(workItemId: string): Promise<{ ok: true }> {
     return this.request("POST", `${API}/show-on-issue`, { workItemId });
   }
@@ -331,6 +384,8 @@ export interface TrackerLinkOptionsView {
 
 /** The work page's own error wording; every other code falls back to the document pages' fixed text. */
 const WORK_MESSAGES: Record<string, string> = {
+  project_pin_limit: "This project already has 10 pinned documents. Unpin one first.",
+  project_pin_not_linked: "Only documents in this project's stages, or a child project's, can be pinned.",
   issue_not_tracked: "That issue isn't in a project or repository Wardby tracks.",
   issue_link_forbidden: "You can't link that agent here. Pick another, or reload the page.",
   issue_link_repo_access_denied:

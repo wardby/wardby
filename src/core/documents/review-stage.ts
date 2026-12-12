@@ -30,7 +30,7 @@ import {
   type Verdict,
 } from "../states/model.js";
 import type { ProjectActionKind } from "../projects/actions.js";
-import { stageWords } from "../states/words.js";
+import { documentWords, stageWords } from "../states/words.js";
 import { actsForOwner } from "../grants.js";
 import { issueRef } from "../work/issue-refs.js";
 
@@ -213,24 +213,6 @@ const CLOSED = new Set<StageState>(["ended", "moved_on", "last_stage_done"]);
 export const rejectOffered = (stage: ReviewStage): boolean => !CLOSED.has(stage.stageState);
 
 /** A document read on its own (spec section 12's Not chosen and Archived rows; the others by their state name). */
-function documentWords(state: DocumentState, chosen: string | null): { headline: string; line: string | null } {
-  switch (state) {
-    case "not_chosen":
-      return { headline: chosen ? `Not chosen · ${chosen} was picked` : "Not chosen", line: null };
-    case "archived":
-      return { headline: "Archived", line: "Unarchive to bring it back" };
-    case "being_written":
-      return { headline: "Being written", line: null };
-    case "being_revised":
-      return { headline: "Being revised", line: null };
-    case "in_review":
-      return { headline: "In review", line: null };
-    case "changes_asked":
-      return { headline: "Changes asked", line: null };
-    case "approved":
-      return { headline: "Approved", line: null };
-  }
-}
 
 /** The issue to confirm on a stage's set, when the viewer owns the stage's project; else null. */
 async function issueChoiceFor(

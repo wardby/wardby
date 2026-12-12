@@ -124,7 +124,7 @@ async function projectAgentIds(db: PrismaClient, projectId: string): Promise<str
 }
 
 /** The reason as stored: trimmed, blank as none, redacted against every agent in the project. */
-async function storedReason(
+export async function storedReason(
   db: PrismaClient,
   cipher: Cipher,
   projectId: string,

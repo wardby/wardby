@@ -1,29 +1,27 @@
 /**
- * The plan bar under the review banner (spec §5b): "Plan 12 · 2 of 3 approved", then one chip per
- * document of the set the viewer can read, each a link to that document's page. The current page's
- * chip is marked; removed documents come last, struck through. Titles are set as text (dom.ts h()).
- * The chips carry the side-panel tab open on this page (`?tab=`), so moving between a plan's documents
- * keeps the reviewer on Review (or whichever tab they were on); the next page opens it if it has it.
- * A native option set (`kind: "options"`) shows in the same bar: "<set name> · 1 of 2 approved", one chip per
- * option by its label, all of them one set of alternatives to pick between. Under the set's documents, "Inputs"
- * lists what they link to outside the set (set-inputs.ts), uncounted. An input opens with `?set=<id>`, and its page
- * shows this rail read-only (`asInput`), the input marked under Inputs.
+ * "Parts of this feature": the one list left of the document page (and atop the design viewer's left panel). For a
+ * document in a project's stage (DocumentPayload.parts), each stage in order: its mark (✓ done, ● current, ○ not
+ * run), label, "(optional)" when its stage list says so, and the state model's words for it on a second line, with
+ * the documents of its set nested under it. The current stage is open, the others folded (a disclosure each, kept for
+ * this page only). For a set in no project ("Documents in this set"), its documents the same way, with no stages.
+ *
+ * Each document row is one link: its kind (Document or Design), title and, on a second line, its review state
+ * (the server's, from states/words.ts); removed ones (rejected, archived, taken out of a plan) are struck through and listed last; an
+ * option chosen or rejected carries a mark. The page's own row is `aria-current="page"`. The links carry the side
+ * panel's open tab (`?tab=`), so moving between documents keeps the reviewer on Review (or whichever tab they were
+ * on). "Inputs · not counted" lists what the work was based on: the set's inputs (set-inputs.ts, opened with
+ * `?set=<id>` so the input's page shows the list read-only, `asInput`) and the project's issue.
+ *
+ * A plan's groups of alternatives keep "Pick an option…" (the plan's pick step, here); an options stage that is
+ * choosing links "Pick an option…" to its choose step (`?step=choose`). On a phone the list opens as a sheet from
+ * partsSheetButton. Every string is set as text (dom.ts h()).
  */
-import type { PlanSetPayload } from "../../core/plans/page-payload.js";
-import { append, clear, h } from "./dom.js";
-import {
-  alternativeSets,
-  choiceResult,
-  chooseCandidates,
-  optionSetWords,
-  STATE_LABEL,
-  type SetKind,
-} from "./review-model.js";
-import { errorMessage, type ReviewAction, type ReviewState } from "./api.js";
+import type { PartsDocument, PartsStage, PlanSetPayload, ProjectParts } from "../../core/plans/page-payload.js";
+import { clear, h } from "./dom.js";
+import { alternativeSets, choiceResult, chooseCandidates, optionSetWords, type SetKind } from "./review-model.js";
+import { errorMessage, type ReviewAction } from "./api.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon } from "./icons.js";
-
-const stateLabel = (s: string) => STATE_LABEL[s as ReviewState] ?? s;
 
 /** The plan each bar last rendered, for the Review tab's "Choose this option" checklist. */
 const shown = new WeakMap<HTMLElement, PlanSetPayload | undefined>();
@@ -52,10 +50,21 @@ const emptyPick = (): PickState => ({
 });
 const picks = new WeakMap<HTMLElement, PickState>();
 
+/** The parts list each host last rendered (the project's stages), for re-renders from inside the list. */
+const partsShown = new WeakMap<HTMLElement, ProjectParts | null>();
+
+/** Which stages are open, by stage key, per list: kept across live re-renders of this page only (never stored). */
+const folds = new WeakMap<HTMLElement, Map<string, boolean>>();
+
+/** The phone's "Parts of this feature ▸" button of each list (partsSheetButton). */
+const sheetButtons = new WeakMap<HTMLElement, HTMLButtonElement>();
+
+const rerender = (host: HTMLElement) => renderPlanBar(host, shown.get(host), partsShown.get(host) ?? null);
+
 /** Turns on "Pick an option" in this bar (members only: a guest's bar never shows it). */
 export function setPlanBarChooser(host: HTMLElement, chooser: PlanChooser): void {
   choosers.set(host, chooser);
-  renderPlanBar(host, shown.get(host));
+  rerender(host);
 }
 
 const OPEN = new Set(["in_review", "changes_requested", "approved"]);
@@ -81,7 +90,7 @@ function pickPanel(
   chooser: PlanChooser,
   family: string,
 ): HTMLElement {
-  const rerender = () => renderPlanBar(host, shown.get(host));
+  const redraw = () => rerender(host);
   const kind = kindOf(plan);
   const choices = pickableSets(plan).find((s) => s.family === family)?.docs ?? [];
   const words = optionSetWords(family);
@@ -107,7 +116,7 @@ function pickPanel(
           ),
           note: "",
         };
-        rerender();
+        redraw();
       },
     });
     radio.checked = pick.chosenId === d.id;
@@ -117,7 +126,7 @@ function pickPanel(
         { class: "rv-pick" },
         radio,
         h("span", {}, d.path),
-        h("span", { class: "muted" }, ` · ${stateLabel(d.reviewState)}`),
+        h("span", { class: "muted" }, ` · ${d.stateWords}`),
       ),
     );
   }
@@ -126,7 +135,7 @@ function pickPanel(
   if (pick.error) panel.append(h("div", { class: "err", role: "alert" }, pick.error));
   const cancel = () => {
     picks.set(host, emptyPick());
-    rerender();
+    redraw();
   };
 
   if (!chosen) {
@@ -159,7 +168,7 @@ function pickPanel(
       onConfirm: (reject, note) => {
         pick.busy = true;
         pick.error = "";
-        rerender();
+        redraw();
         const ids = new Set(reject);
         chooser(chosen.id, {
           action: "choose",
@@ -182,12 +191,12 @@ function pickPanel(
                 kind,
               }),
             });
-            rerender();
+            redraw();
           },
           (err: unknown) => {
             pick.busy = false;
             pick.error = errorMessage(err);
-            rerender();
+            redraw();
           },
         );
       },
@@ -209,102 +218,300 @@ export function planKindOf(host: HTMLElement): SetKind {
   return kindOf(shown.get(host));
 }
 
-/** Renders the bar into `host`, or hides it when the document is not in a plan set. */
-export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefined): void {
-  clear(host);
-  shown.set(host, plan);
-  host.hidden = !plan;
-  if (!plan) return;
-  const kind = kindOf(plan);
-  host.setAttribute("aria-label", kind === "options" ? "Set" : "Plan");
-  // A row: the name opens the document (on the side-panel tab open now); the state opens it on its Review tab.
-  const row = (d: PlanSetPayload["documents"][number]) => {
-    const link = h(
-      d.pagePath ? "a" : "span",
-      {
-        class: "plan-chip",
-        attrs: {
-          ...(d.pagePath ? { href: withTab(d.pagePath, host.dataset.sideTab) } : {}),
-          ...(d.current ? { "aria-current": "page" } : {}),
-        },
-        data: d.pagePath ? { path: d.pagePath } : {},
-        title: `${d.path} (${d.kind})`,
+/** The list's name: a project's parts, or the documents of a set in no project. */
+const listLabel = (project: boolean) => (project ? "Parts of this feature" : "Documents in this set");
+
+/** A tracker's name as people write it. */
+const TRACKER: Record<string, string> = { jira: "Jira", github: "GitHub" };
+
+/** What a row in the list shows: one document. */
+interface Row {
+  title: string;
+  kind: "document" | "design";
+  /** Its state words, as the server wrote them (states/words.ts documentListWords); empty for none. */
+  state: string;
+  stateClass: string;
+  removed: boolean;
+  current: boolean;
+  /** The page; empty for a guest (member routes): the row has no link. */
+  pagePath: string;
+  /** An option's mark: ✓ chosen, ✕ rejected. */
+  mark?: "chosen" | "rejected";
+  /** Opens with `?tab=` (the side panel's tab now): false for an input's link, which carries `?set=`. */
+  keepTab?: boolean;
+}
+
+const MARK: Record<NonNullable<Row["mark"]>, { glyph: string; label: string }> = {
+  chosen: { glyph: "✓", label: "Chosen" },
+  rejected: { glyph: "✕", label: "Rejected" },
+};
+
+/** One document: its kind (Document or Design), title and, on a second line, its state. The whole row is the link. */
+function docRow(host: HTMLElement, r: Row): HTMLElement {
+  const kind = h(
+    "span",
+    { class: "plan-kind", attrs: { role: "img" }, aria: { label: r.kind === "design" ? "Design" : "Document" } },
+    icon(r.kind === "design" ? "design" : "page"),
+  );
+  const title = h(r.removed ? "s" : "span", { class: "plan-title" }, r.title);
+  const mark = r.mark
+    ? h(
+        "span",
+        { class: `parts-opt-mark ${r.mark}`, title: MARK[r.mark].label, aria: { label: MARK[r.mark].label } },
+        MARK[r.mark].glyph,
+      )
+    : null;
+  const keep = r.keepTab !== false;
+  const link = h(
+    r.pagePath ? "a" : "span",
+    {
+      class: "plan-chip",
+      attrs: {
+        ...(r.pagePath ? { href: keep ? withTab(r.pagePath, host.dataset.sideTab) : r.pagePath } : {}),
+        ...(r.current ? { "aria-current": "page" } : {}),
       },
-      h("span", { class: "plan-kind", aria: { hidden: "true" } }, icon(d.kind === "design" ? "design" : "page")),
-      // An option set's chip names the option by its label (the title when it has none, api.ts).
-      h("span", { class: "plan-title" }, kind === "options" ? d.path : d.title),
-    );
-    const stateText = d.removed ? (d.reviewState === "rejected" ? "Rejected" : "Removed") : stateLabel(d.reviewState);
-    const state = h(
-      d.pagePath ? "a" : "span",
-      {
-        class: "plan-review",
-        attrs: d.pagePath ? { href: withTab(d.pagePath, "review") } : {},
-        title: d.pagePath ? `Review of ${d.path}` : "",
-      },
-      h("span", { class: "plan-state" }, stateText),
-      d.pagePath ? h("span", { class: "plan-more", aria: { hidden: "true" } }, "›") : null,
-    );
-    const body = h("div", { class: `plan-row state-${d.reviewState}${d.current ? " current" : ""}` }, link, state);
-    return h("li", {}, d.removed ? h("s", {}, body) : body);
+      data: r.pagePath && keep ? { path: r.pagePath } : {},
+    },
+    h("span", { class: "parts-doc-line" }, kind, mark, title),
+    r.state ? h("span", { class: `plan-state ${r.stateClass}` }, r.state) : null,
+  );
+  return h("li", { class: `parts-doc${r.removed ? " removed" : ""}${r.current ? " current" : ""}` }, link);
+}
+
+/** Out of the set: taken out of it (a plan's removed document, a rejected option), or rejected or archived. */
+const gone = (d: PlanSetPayload["documents"][number]) =>
+  d.removed || d.reviewState === "rejected" || d.reviewState === "archived";
+
+/** A plan bar document as a row: Rejected, Removed (taken out of the plan) or its review state. */
+function setRow(d: PlanSetPayload["documents"][number], kind: SetKind): Row {
+  const removed = gone(d);
+  return {
+    title: kind === "options" ? d.path : d.title,
+    kind: d.kind,
+    state: d.stateWords,
+    stateClass: `state-${removed ? "removed" : d.reviewState}`,
+    removed,
+    current: d.current,
+    pagePath: d.pagePath,
+    ...(d.reviewState === "rejected" && d.option ? { mark: "rejected" as const } : {}),
   };
-  // The plan as an outline: plan.md, the alternatives (when the plan offers some), the other documents, and
-  // what left the plan, folded away.
-  const live = plan.documents.filter((d) => !d.removed);
+}
+
+/** A project stage's document as a row. */
+function partRow(d: PartsDocument): Row {
+  return {
+    title: d.option ?? d.title,
+    kind: d.kind,
+    state: d.stateWords,
+    stateClass: `state-${d.removed ? "removed" : d.state}`,
+    removed: d.removed,
+    current: d.current,
+    pagePath: d.pagePath,
+    ...(d.chosen
+      ? { mark: "chosen" as const }
+      : d.option && d.state === "rejected"
+        ? { mark: "rejected" as const }
+        : {}),
+  };
+}
+
+/**
+ * The documents of the page's own set: plan.md first, each group of alternatives under its heading (with its Pick
+ * button's slot), the other documents, then what left the set, struck through.
+ */
+function setDocs(host: HTMLElement, plan: PlanSetPayload, pickSlots: Map<string, HTMLElement>): HTMLElement {
+  const kind = kindOf(plan);
   const isPlanMd = (d: PlanSetPayload["documents"][number]) => kind === "plan" && d.path === "plan.md";
-  const planMd = live.filter(isPlanMd);
-  // One group per option set (layout-a/, layout-b/ apart from color-a/, color-b/), each picked on its own; an
-  // option set is one group of all its options.
+  const live = plan.documents.filter((d) => !gone(d));
   const sets = alternativeSets(
     live.filter((d) => !isPlanMd(d)),
     kind,
   );
   const inSets = new Set(sets.flatMap((s) => s.docs.map((d) => d.id)));
+  const list = (docs: PlanSetPayload["documents"]) =>
+    h("ul", { class: "plan-chips parts-docs" }, ...docs.map((d) => docRow(host, setRow(d, kind))));
+  const out = h("div", { class: "parts-set" });
+  const planMd = live.filter(isPlanMd);
+  if (planMd.length) out.append(list(planMd));
+  for (const s of sets) {
+    const slot = h("span", { class: "plan-pick-slot" });
+    pickSlots.set(s.family, slot);
+    out.append(
+      h(
+        "div",
+        { class: "plan-group" },
+        h("div", { class: "plan-group-head" }, h("h3", {}, optionSetWords(s.family).title), slot),
+        list(s.docs),
+      ),
+    );
+  }
   const others = live.filter((d) => !isPlanMd(d) && !inSets.has(d.id));
-  const out = plan.documents.filter((d) => d.removed);
-  const group = (title: string | null, docs: PlanSetPayload["documents"], extra?: HTMLElement) =>
-    docs.length === 0
-      ? null
-      : h(
-          "div",
-          { class: "plan-group" },
-          title ? h("div", { class: "plan-group-head" }, h("h3", {}, title), extra ?? null) : null,
-          h("ul", { class: "plan-chips" }, ...docs.map(row)),
-        );
-  const name = kind === "options" ? plan.name || "Set" : `Plan ${plan.number}`;
-  host.append(
-    h("div", { class: "plan-count" }, plan.partial ? name : `${name} · ${plan.approved} of ${plan.counted} approved`),
+  const removed = plan.documents.filter(gone);
+  // What left the set comes last, struck through (no fold: "you are here" is never hidden): under the last group of
+  // alternatives when there is nothing else, so a rejected option sits after its siblings.
+  const lastList = out.querySelector<HTMLElement>(".plan-group:last-child .parts-docs");
+  if (!others.length && removed.length && sets.length && lastList) {
+    lastList.append(...removed.map((d) => docRow(host, setRow(d, kind))));
+  } else if (others.length || removed.length) {
+    const rest = list([...others, ...removed]);
+    out.append(
+      sets.length
+        ? h(
+            "div",
+            { class: "plan-group" },
+            h("div", { class: "plan-group-head" }, h("h3", {}, "Other documents")),
+            rest,
+          )
+        : rest,
+    );
+  }
+  return out;
+}
+
+const MARK_GLYPH: Record<PartsStage["mark"], string> = { done: "✓", progress: "●", partial: "◐", todo: "○" };
+
+/** One stage: its mark, label and state words, with its documents nested under it (folded unless it is open). */
+function stageRow(
+  host: HTMLElement,
+  st: PartsStage,
+  n: number,
+  plan: PlanSetPayload | undefined,
+  pickSlots: Map<string, HTMLElement>,
+): HTMLElement {
+  const here = st.documents.some((d) => d.current);
+  // The page's own stage lists its set as the plan bar knows it (removed documents, picks); others from the project.
+  const own = here && plan && !plan.asInput ? setDocs(host, plan, pickSlots) : null;
+  // What left the set is listed last, struck through.
+  const ordered = [...st.documents.filter((d) => !d.removed), ...st.documents.filter((d) => d.removed)];
+  const docs = own ?? h("ul", { class: "plan-chips parts-docs" }, ...ordered.map((d) => docRow(host, partRow(d))));
+  const hasDocs = own !== null || st.documents.length > 0;
+  const open = folds.get(host)?.get(st.key) ?? (st.here || here);
+  const id = `parts-stage-${n}`;
+  docs.id = id;
+  docs.hidden = !open;
+  const label = h(
+    "span",
+    { class: "parts-stage-label", title: st.label ?? "" },
+    st.label ?? `Stage ${n + 1}`,
+    st.optional ? h("span", { class: "parts-optional" }, " (optional)") : null,
   );
-  const pickSlots = new Map(sets.map((s) => [s.family, h("span", { class: "plan-pick-slot" })]));
-  append(
-    host,
-    group(null, planMd),
-    ...sets.map((s) => group(optionSetWords(s.family).title, s.docs, pickSlots.get(s.family))),
-    group(sets.length ? "Other documents" : "Documents", others),
-    // What the set's work was based on: documents outside it that its documents link to. Rows like the members',
-    // under their title; never counted, never picked.
-    group(
-      "Inputs",
-      (plan.inputs ?? []).map((d) => ({
-        ...d,
-        // Opened with the set, so the input's page keeps this rail (api.ts inputContext).
-        pagePath: plan.setId ? `${d.pagePath}?set=${encodeURIComponent(plan.setId)}` : d.pagePath,
-        path: d.title,
-        removed: false,
-        current: d.current === true,
-      })),
+  const mark = h("span", { class: `parts-mark mark-${st.mark}`, aria: { hidden: "true" } }, MARK_GLYPH[st.mark]);
+  let head: HTMLElement;
+  if (hasDocs) {
+    const fold = h("span", { class: "parts-fold", aria: { hidden: "true" } }, open ? "▾" : "▸");
+    const toggle = h(
+      "button",
+      { type: "button", class: "parts-stage-toggle", aria: { expanded: String(open), controls: id } },
+      mark,
+      label,
+      fold,
+    );
+    toggle.addEventListener("click", () => {
+      const now = docs.hidden;
+      docs.hidden = !now;
+      toggle.setAttribute("aria-expanded", String(now));
+      fold.textContent = now ? "▾" : "▸";
+      const map = folds.get(host) ?? new Map<string, boolean>();
+      map.set(st.key, now);
+      folds.set(host, map);
+    });
+    head = toggle;
+  } else {
+    head = h("div", { class: "parts-stage-toggle static" }, mark, label);
+  }
+  return h(
+    "li",
+    { class: `parts-stage mark-${st.mark}${st.here ? " here" : ""}` },
+    head,
+    st.headline ? h("span", { class: "parts-stage-state" }, st.headline) : null,
+    st.line ? h("span", { class: "parts-stage-line" }, st.line) : null,
+    st.chooseHref
+      ? h("a", { class: "parts-choose with-icon", attrs: { href: st.chooseHref } }, icon("choose"), "Pick an option…")
+      : null,
+    hasDocs ? docs : null,
+  );
+}
+
+/**
+ * Renders the list into `host`: "Parts of this feature" (the project's stages, each with its documents) when the
+ * page has `parts`, else "Documents in this set" (the plan bar's set). Hidden when it has neither.
+ */
+export function renderPlanBar(
+  host: HTMLElement,
+  plan: PlanSetPayload | undefined,
+  parts: ProjectParts | null = null,
+): void {
+  clear(host);
+  shown.set(host, plan);
+  const project = parts && parts.stages.length > 0 ? parts : null;
+  partsShown.set(host, project);
+  host.hidden = !plan && !project;
+  if (plan || project) host.setAttribute("aria-label", listLabel(project !== null));
+  const sheet = sheetButtons.get(host);
+  if (sheet) syncSheetButton(host, sheet);
+  if (!plan && !project) return;
+  const kind = kindOf(plan);
+  const name = project ? project.name : kind === "options" ? plan!.name || "Set" : `Plan ${plan!.number}`;
+  const summary = project ? project.summary : (plan!.summary ?? "");
+  host.append(
+    h(
+      "div",
+      { class: "parts-head" },
+      h("strong", { class: "parts-name", title: name }, name),
+      summary ? h("span", { class: "parts-summary" }, summary) : null,
     ),
   );
-  if (out.length) {
-    const fold = h(
-      "details",
-      { class: "plan-group plan-out" },
-      h("summary", {}, `Out of the ${kind === "options" ? "set" : "plan"} (${out.length})`),
-      h("ul", { class: "plan-chips" }, ...out.map(row)),
+  const pickSlots = new Map<string, HTMLElement>();
+  if (project) {
+    host.append(
+      h("ol", { class: "parts-stages" }, ...project.stages.map((st, n) => stageRow(host, st, n, plan, pickSlots))),
     );
-    // Open while the current page is one of them, so "you are here" is never folded away.
-    fold.open = out.some((d) => d.current);
-    host.append(fold);
+  } else {
+    host.append(setDocs(host, plan!, pickSlots));
+  }
+  // What the work was based on: the set's inputs (documents its documents link to) and the project's issue. Never
+  // counted, never picked.
+  const inputs: HTMLElement[] = (plan?.inputs ?? []).map((d) =>
+    docRow(host, {
+      title: d.title,
+      kind: d.kind,
+      state: d.stateWords,
+      stateClass: `state-${d.reviewState}`,
+      removed: false,
+      current: d.current === true,
+      // Opened with the set, so the input's page keeps this list (api.ts inputContext).
+      pagePath: plan?.setId ? `${d.pagePath}?set=${encodeURIComponent(plan.setId)}` : d.pagePath,
+      keepTab: false,
+    }),
+  );
+  if (project?.issue) {
+    const issue = project.issue;
+    inputs.push(
+      h(
+        "li",
+        { class: "parts-doc parts-issue" },
+        h(
+          "a",
+          { class: "plan-chip", attrs: { href: issue.href } },
+          h(
+            "span",
+            { class: "parts-doc-line" },
+            h("span", { class: "plan-kind", attrs: { role: "img" }, aria: { label: "Issue link" } }, icon("link")),
+            h("span", { class: "plan-title" }, `${issue.key} · ${TRACKER[issue.provider] ?? issue.provider}`),
+          ),
+        ),
+      ),
+    );
+  }
+  if (inputs.length) {
+    host.append(
+      h(
+        "div",
+        { class: "plan-group parts-inputs" },
+        h("div", { class: "plan-group-head" }, h("h3", {}, "Inputs · not counted")),
+        h("ul", { class: "plan-chips parts-docs" }, ...inputs),
+      ),
+    );
   }
   // "Pick an option": for members (a guest sees part of the set) when there are options to choose between.
   const chooser = choosers.get(host);
@@ -323,7 +530,7 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
             class: "link",
             onClick: () => {
               pick.result = null;
-              renderPlanBar(host, shown.get(host));
+              rerender(host);
             },
           },
           "Dismiss",
@@ -331,7 +538,7 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
       ),
     );
   }
-  if (!chooser || plan.partial || plan.asInput) return;
+  if (!plan || !chooser || plan.partial || plan.asInput) return;
   // "Pick a layout" (or an option, a color…) on each set that still has two or more open; its step opens under it.
   for (const set of pickableSets(plan)) {
     const slot = pickSlots.get(set.family);
@@ -347,7 +554,7 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
           onClick: () => {
             const next = open ? null : set.family;
             picks.set(host, { ...emptyPick(), set: next, result: pick.result });
-            renderPlanBar(host, shown.get(host));
+            rerender(host);
           },
         },
         icon("choose"),
@@ -358,9 +565,53 @@ export function renderPlanBar(host: HTMLElement, plan: PlanSetPayload | undefine
   }
 }
 
-/** A `<nav>` for the bar, hidden until rendered with a plan. */
+/** A `<nav>` for the list, hidden until rendered with a set or a project. */
 export function planBarHost(): HTMLElement {
-  return h("nav", { class: "plan-bar plan-rail", hidden: true, aria: { label: "Plan" } });
+  return h("nav", { class: "plan-bar plan-rail parts-list", hidden: true, aria: { label: listLabel(true) } });
+}
+
+function syncSheetButton(host: HTMLElement, button: HTMLButtonElement): void {
+  button.hidden = host.hidden;
+  const label = host.getAttribute("aria-label") ?? listLabel(true);
+  clear(button);
+  button.append(h("span", {}, label), h("span", { class: "parts-sheet-more", aria: { hidden: "true" } }, "▸"));
+}
+
+/**
+ * The phone's way to the list (styles.css hides the list under 768px and shows this button instead): "Parts of this
+ * feature ▸" opens the same list as a sheet, a modal dialog. Focus moves into it, Escape closes it, and focus comes
+ * back to the button. The list is moved into the sheet while it is open and back after.
+ */
+export function partsSheetButton(host: HTMLElement): HTMLButtonElement {
+  const button = h("button", { type: "button", class: "parts-sheet-open", aria: { haspopup: "dialog" } });
+  sheetButtons.set(host, button);
+  syncSheetButton(host, button);
+  button.addEventListener("click", () => {
+    const label = host.getAttribute("aria-label") ?? listLabel(true);
+    const home = document.createComment("parts-list");
+    host.before(home);
+    const close = h("button", { type: "button", class: "parts-sheet-close" }, "Close");
+    const dialog = h(
+      "dialog",
+      { class: "parts-sheet", aria: { label } },
+      h("div", { class: "parts-sheet-head" }, h("strong", {}, label), close),
+      host,
+    );
+    close.addEventListener("click", () => dialog.close());
+    // A click on the backdrop (outside the sheet's box) closes it too.
+    dialog.addEventListener("click", (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+    dialog.addEventListener("close", () => {
+      home.replaceWith(host);
+      dialog.remove();
+      button.focus();
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    (host.querySelector<HTMLElement>('[aria-current="page"]') ?? close).focus();
+  });
+  return button;
 }
 
 /** `path` with `?tab=<tab>` (or as is with no tab). */
@@ -419,7 +670,7 @@ export function openChoiceStep(host: HTMLElement, documentId: string, startChoos
     if (set) {
       const pick = picks.get(host) ?? emptyPick();
       picks.set(host, { ...emptyPick(), set: set.family, result: pick.result });
-      renderPlanBar(host, plan);
+      rerender(host);
       host.querySelector<HTMLElement>(".plan-pick input")?.focus();
       return true;
     }

@@ -7,6 +7,7 @@
 import type { PrismaClient } from "#prisma";
 import { documentAccess, type Viewer } from "../documents/access.js";
 import { setInputIds } from "../documents/set-inputs.js";
+import { documentListWords } from "../states/words.js";
 
 export interface PlanSetDocumentView {
   id: string;
@@ -130,6 +131,8 @@ export interface SetInputView {
   title: string;
   kind: "document" | "design";
   reviewState: string;
+  /** Its state words (states/words.ts documentListWords). */
+  stateWords: string;
 }
 
 /**
@@ -145,14 +148,20 @@ export async function readableSetInputs(
   if (ids.length === 0) return [];
   const rows = await db.document.findMany({
     where: { id: { in: ids } },
-    select: { id: true, title: true, kind: true, reviewState: true },
+    select: { id: true, title: true, kind: true, reviewState: true, currentVersion: { select: { number: true } } },
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
   const out: SetInputView[] = [];
   for (const id of ids) {
     const d = byId.get(id);
     if (!d || (await documentAccess(db, id, viewer)) === "none") continue;
-    out.push({ id, title: d.title, kind: d.kind === "design" ? "design" : "document", reviewState: d.reviewState });
+    out.push({
+      id,
+      title: d.title,
+      kind: d.kind === "design" ? "design" : "document",
+      reviewState: d.reviewState,
+      stateWords: documentListWords({ reviewState: d.reviewState, version: d.currentVersion?.number ?? 1 }),
+    });
   }
   return out;
 }

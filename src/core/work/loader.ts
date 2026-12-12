@@ -15,7 +15,7 @@ import { isReviewState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { loadDocumentStages, loadSetStages, readableFacts, type LoadedStage } from "../states/load.js";
 import { actionsFor, stageView } from "../states/model.js";
-import { stageWords } from "../states/words.js";
+import { documentListWords, stageWords } from "../states/words.js";
 import type { DocState, RowState } from "./state.js";
 import { COUNTED_LINK } from "./project-issue.js";
 import { workingOnSets, type WorkingMark } from "./working.js";
@@ -89,6 +89,8 @@ export interface WorkRow {
     title: string;
     kind: "document" | "design";
     state: DocState;
+    /** Its state words (states/words.ts documentListWords), display text for the page; MCP strips it. */
+    words: string;
     option: string | null;
     version: number;
     pagePath: string;
@@ -115,7 +117,16 @@ export interface WorkRow {
   working: WorkingMark | null;
   /** When the work came to the viewer: set on the Waiting for me tab only, which sorts by it. */
   askedAt: Date | null;
+  /**
+   * The project the row's stage is in, while it is open or parked (null otherwise): its id, whether it is parked, and
+   * whether the viewer may park, unpark or stop it (one of the principals they act for owns it, as
+   * projects/actions.ts requires; the action checks again). For the page's card menu only; MCP strips it.
+   */
+  project: { id: string; parked: boolean; canAct: boolean } | null;
 }
+
+/** The stage states that wait on people's verdicts or choice (Waiting for me's "Others wait on you"). */
+const WAITS_ON_PEOPLE = new Set(["in_review", "changes_asked", "choosing"]);
 
 /**
  * The row's state for a viewer from its loaded stage. Waiting for me is matched by id (Facts.holderIds): the person
@@ -134,8 +145,29 @@ export function rowState(
   const isOwner = ownerId !== "" && actsForOwner(viewer.actsFor, ownerId);
   const mine = holderIds.includes(viewer.principalId) || (isOwner && holderIds.includes(ownerId));
   const tab = archived ? null : done ? "approved" : mine ? "waiting" : "active";
+  const blocking = mine && holderIds.length === 1 && WAITS_ON_PEOPLE.has(view.state);
+  const writing = view.state === "being_written" || view.state === "being_revised";
+  const comingToYou =
+    !mine && writing && loaded.facts.counted.some((d) => d.reviewers.some((r) => r.id === viewer.principalId));
   return {
-    state: { code: words.mcp.code, markers: words.mcp.markers, line: words.work, done, holder, working, archived, tab },
+    state: {
+      code: words.mcp.code,
+      markers: words.mcp.markers,
+      line: words.work,
+      done,
+      holder,
+      working,
+      archived,
+      tab,
+      words: {
+        stage: loaded.label,
+        headline: words.page.headline,
+        sentence: words.page.line,
+        markers: words.page.markers,
+      },
+      blocking,
+      comingToYou,
+    },
     canChooseOption: actionsFor(view, { isOwner }).includes("choose_option"),
   };
 }
@@ -555,6 +587,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
           title: d.title,
           kind: d.kind,
           state: d.state,
+          words: documentListWords({ reviewState: d.state, version: d.version }),
           option: d.option,
           version: d.version,
           pagePath: `/d/${d.id}`,
@@ -565,6 +598,14 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       archiveIds: members.filter((d) => d.state !== "archived" && !blocked.has(d.id)).map((d) => d.id),
       working: state.working && setId ? live(working.get(setId)) : null,
       askedAt,
+      project:
+        loaded.projectId && !state.done && !loaded.facts.ended
+          ? {
+              id: loaded.projectId,
+              parked: loaded.facts.markers.parked != null,
+              canAct: loaded.facts.owner.id !== "" && actsForOwner(viewer.actsFor, loaded.facts.owner.id),
+            }
+          : null,
     };
     out.push({
       row,

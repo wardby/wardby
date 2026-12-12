@@ -183,7 +183,7 @@ approved vN" or the like), **Choose this option…** for a
 plan or option set (it approves that option and rejects the others), **Submit for
 review** for the owner of a draft and **Edit reviewers** while it is in review (both ask
 Claude in the chat, which lists the people you can name and lets you choose before it
-calls `submit_for_review`), the set bar
+calls `submit_for_review`), the set's list
 for switching between the members of a set, and **Ask Claude** with three fixed
 questions (open comments, what changed, what is left to decide); a question names
 only the document id, never its title or any text a person wrote. **Open to review**
@@ -325,15 +325,15 @@ URL, and the version is saved anyway.
 
 **Inputs.** The documents outside a set that the set's documents link to by
 page path (in Markdown, or a design board's `href`) are its inputs: what the
-work was based on. The set's rail lists them under **Inputs** with their review
-state, only those the viewer can read (none for a share-link guest), at most 20.
+work was based on. The page's **Parts of this feature** list shows them under
+**Inputs · not counted** with their review state, only those the viewer can read (none for a share-link guest), at most 20.
 They count toward no approval, and a document of the set is never one, even
-once rejected (it stays under **Out of the set**). A review router's task lists them too, and the
+once rejected (it stays in the set's list, struck through). A review router's task lists them too, and the
 router and the agents it starts may read them, only when the set's owner can
 read them. Inputs come from each document's current version and are never
-stored; they refresh with the rail. An input opened from the rail, or from a
+stored; they refresh with the list. An input opened from the list, or from a
 link to it in a set document's text, opens as `/d/<id>?set=<setId>` and keeps
-the set's rail, read-only, with the input marked. The page shows that rail only
+the set's list, read-only, with the input marked. The page shows that list only
 when the set's documents link the page and the viewer can read them; otherwise
 it ignores the parameter.
 
@@ -352,33 +352,54 @@ Documents a team the person belongs to owns or was granted are listed like
 their own, with the same ownership (Archive) as on their pages. A deleted
 agent is not named on rows or offered as a filter; its documents stay.
 
-The tabs are grouped as **Documents** (Waiting for me, Active, Approved) and
-**Projects**; on a phone the groups stack.
+A sidebar picks the view (the address keeps it as `?tab=`), with each view's
+count; on a phone it is a bar above the page.
 
-| Tab            | Shows                                                                                    |
-| -------------- | ---------------------------------------------------------------------------------------- |
-| Waiting for me | Work that is with the viewer: a review they owe, or their own work waiting on its owner. |
-| Active         | The rest of the open work. Work untouched for 14 days is listed under **Gone quiet**.    |
-| Approved       | Finished work, 25 rows a page.                                                           |
-| Projects       | One entry per project, with its stages; done and ended projects are under **Done**.      |
+| View (`tab`)               | Shows                                                                                                                                                                                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Waiting for me (`waiting`) | Work that is with the viewer, as a list in three groups: **Others wait on you** (the stage waits on the viewer alone), **Only you**, and **Coming to you** (not counted: a document they review is still being written or revised).  |
+| Active (`active`)          | A board of five lanes: **Your turn**, **Waiting for others**, **Working**, **Parked**, and **Done** (the last 14 days). Work untouched for 14 days is listed under **Gone quiet**.                                                   |
+| Done (`approved`)          | Finished work, 25 rows a page.                                                                                                                                                                                                       |
+| Projects (`projects`)      | A table of projects (name, issue key, owner and router; the stages as marks; the current stage; the last change; the owner's actions), a child under its parent marked ↳. A switch shows **Open**, **Parked** or **Done and ended**. |
 
-Each row is on one Documents tab, decided by the review state model: finished
-work (a set in no project once approved, or a project stage that moved on,
-finished the project or was ended) is on Approved; work whose holders include
-the viewer (a reviewer who still owes a verdict on the current version, or the
-owner while the owner has it: choosing an option, or after a failed run) is on
-Waiting for me; the rest is on Active. An approved project stage stays on
+Each view has a **Cards** / **List** switch beside its heading, remembered per
+view in the browser: Waiting for me and Projects start as a list (the grouped
+table and the projects table), Active and Done as cards (the board and a card
+list). As cards, Waiting for me is a board: a column for what the viewer is asked to do
+(**Review**, **Choose**, **Send or decide**), with its groups as rows across them, and
+Active keeps its lanes; a list shows the
+same rows in a table, Active's lanes as row groups.
+
+Each row has one place, decided by the review state model: finished work (a set
+in no project once approved, or a project stage that moved on, finished the
+project or was ended) is Done; work whose holders include the viewer (a
+reviewer who still owes a verdict on the current version, or the owner while
+the owner has it: choosing an option, or after a failed run) is Waiting for me
+(and the board's Your turn); the rest is Active. On the board, a parked
+project's stage is in Parked, work someone is writing or that nobody holds yet
+(an agent or a router has it next) in Working, and work a person other than
+the viewer holds in Waiting for others. An approved project stage stays on
 Active, held by its router, until the router stores the next step. Parked work
 is out of Waiting for me. Each row shows one state line, the same words the
 document page and `list_work` use (for example `Directions · in review ·
 waiting for Lee, Priya` or `Done: Directions · moved on to Critique`), with
 markers such as `· run failed` or `· parked until <date>` after it.
 
-**Recently opened by you** shows the last 5 documents a person opened. It is
-private to that person; Wardby keeps their latest 200 and records an open at
-most once a minute per document. The filters are issue, agent and repository;
-the search matches titles and issues, and a search for an issue key opens the
-issue view.
+Every card and row has the same parts: a title link, "feature · stage", to the
+document; the state words; the issue key; a live time ("waiting 2 days" since
+the viewer was asked, "started 4 min ago" while an agent works, else the last
+change); and, in fixed places, one lead button (**Choose…** for an open choice,
+else **Open to review**) and a **⋯** menu with only what the viewer may do
+(**Approve v`n`**, **Attach to issue…** or **Detach**, **Archive…**). On
+Waiting for me, Approve is a second button. Waiting for me's **Order** (oldest
+wait first, or newest first) is remembered in the browser.
+
+**Recently opened** (in the sidebar) shows the last 5 documents a person
+opened, each as its title and then its set's name, which is cut short before
+the title is. It is private to that person; Wardby keeps their latest 200 and
+records an open at most once a minute per document. The filters are issue, agent
+and repository; the sidebar's search box (**Ctrl K** or **⌘ K** focuses it)
+matches titles and issues, and a search for an issue key opens the issue view.
 
 **Projects.** A project starts when work is handed to a router (`request_work`,
 a router's own run, or the first routed review action); a person creating a
@@ -393,13 +414,40 @@ sends a notice works inside existing work and makes no project. Each project has
 a state: **Open**, **Parked**, **Done**, or **Ended · by** the person who
 stopped it or marked it done. Its strip shows one chip per stage, in order,
 with that stage's state (`Directions ✓ → Critique`, `Critique · in review`, `○
-Plan` for a stage not run yet) and **You are here** on the current stage. A
-viewer sees a project they own, or whose stage documents they can read; a stage
+Plan` for a stage not run yet) and **You are here** on the current stage. The
+Projects list shows the strip compactly: each stage's mark (✓ done, ● current,
+○ not run) and label, with **(optional)** on a stage the router's stage list
+marks optional; the stage's words show on hover. A viewer sees a project they own, or whose stage documents they can read; a stage
 they cannot read keeps its mark and loses its name.
 
+**Pinned documents.** Up to ten documents can be pinned on a project, such as
+the chosen proposal or a product decision. They show in a **Pinned** section at
+the top of the project view (title, state, who pinned it and why) and on the
+project's card and row in the Projects list (the first three, then **+N
+more**). Anyone with write access to a document pins or unpins it with the
+**Pin** / **Pinned** button on its row in the project view; a native agent run
+working for the project does it with `doc_pin`, and an MCP client with
+`pin_document` (`projectId`, `documentId`, `pinned`, `note`). Only documents in
+the project's stages, or a child project's, can be pinned
+(`project_pin_not_linked`, 409); an eleventh is refused with
+`project_pin_limit` (409). A pin changes no state and routes nothing. Its note
+is stored with every secret value of the project's agents removed, and a viewer
+sees only the pins they can read. The work page's route is
+`POST /web/api/work/pin` (`{ projectId, documentId, pinned, note? }`,
+same-origin and CSRF), which answers the ids and `pinned` only.
+
 **Project actions.** The project's owner (or anyone acting for the Team that
-owns it) can act on the project itself, from the **Project** buttons on a stage
-document's Review tab or with `update_project`:
+owns it) can act on the project itself: from the **Project** buttons on a stage
+document's Review tab, from the work page (a Projects row: **Park…** or
+**Unpark** and **Stop…**, with **Mark project done…** and **Reopen project…** in
+its **⋯**; a project view: the same buttons under its title), or with
+`update_project`. The work page asks in a dialog first: Stop needs a reason
+there, Park takes an optional date, Mark done warns when a stage is being
+written (its run is not stopped), and a refusal shows inside the dialog. Others
+see no buttons. The work page's route is `POST /web/api/work/project-action`
+(`{ projectId, action, reason?, until? }`, same-origin and CSRF); it answers
+the project's id, state and park date only, never the reason, and arguments
+that do not fit get `invalid_request`:
 
 | Action          | Offered when | What it does                                                                                     |
 | --------------- | ------------ | ------------------------------------------------------------------------------------------------ |
@@ -451,7 +499,7 @@ A parent's state never depends on its children unless its router's stage list
 has a `children` stage (see **Stage list** under Review routing).
 
 A set in no project is a **loose set**: it is listed on Waiting for me, Active
-and Approved but not under Projects.
+and Done but not under Projects.
 
 **Upgrading to stored projects.** The upgrade's migrations (`prisma migrate
 deploy`, the Helm chart's migrate Job) add the project and stage records and
@@ -469,15 +517,23 @@ same for people using wardby.
 **Project view.** `/d/?issue=jira:KEY` or `/d/?issue=github:owner/repo#N` shows
 the issue's project and any loose sets on that issue; `/d/?work=<setId>` shows
 the project a set belongs to (or the set alone when it is loose), and
-`/d/?project=<id>` a project by its id. Child projects are listed under their
-parent. While a row's state says someone is working (being written, being
+`/d/?project=<id>` a project by its id. Under the title a line gives the
+project's state, owner and router, then the owner's actions; a **Needs you** box
+names a stage waiting on the viewer, with its lead button (**Open to review** or
+**Choose…**); each stage is a card with its state and **Current** on the current
+one. Child projects are listed under their parent. While a row's state says someone is working (being written, being
 revised, or approved with the router choosing) and a run on its set is pending
 or running, the row shows the agent's name and minutes (`<agent> working ·
 <n> min`) or `starting`, and nothing of the run itself. A finished row never
 shows it; a failed run shows as `· run failed` on the state line. Document and design pages
 show breadcrumbs back to the project and set (a guest sees only the title; on
-a phone they fold), and a document page in a set shows `<agent> is working on
-this set · started <n> min ago`.
+a phone they fold). A document page in a set shows a working bar while its own
+stage is being worked on and a run for it is live: the stage's words, such as
+`<agent> is writing v2 · started <n> min ago`, or the failed-run line after a
+run fails. Work on a later or child stage never shows on an earlier stage's
+page. Every state word, count and working line on these pages comes from the
+one state model, so the Work page, the Projects pages and the document page
+always say the same thing.
 
 **Row actions.** A row offers only what the document page would offer the same
 person, under the same rules. In an expanded row, **Approve v`n`** appears on a
@@ -684,21 +740,37 @@ plan. It never gives more than comment; explicit grants and share links add on
 top, and naming someone as reviewer adds no grant. Sharing an agent with everyone
 lets every signed-in user read and comment on the plans it produces.
 
-**Plan rail.** Each page of a set shows the plan as an outline (left of a
-document; at the top of a design's left panel): "Plan N · X of Y approved" over
-the documents the viewer can read, grouped as `plan.md`, one group per option
-set (alternatives the planner names `<set>-<letter>-<slug>`, such as
-`layout-a-tree/` and `layout-b-cards/`; each set with its own **Pick** button,
-"Pick a layout"), **Other documents**, and **Out of the plan** (rejected and removed
-documents, folded, struck through, marked "Rejected" or "Removed", and not
-counted). Relative links in the Markdown open the other documents or boards. A
-row's name opens its document on the side-panel tab open now (Review stays
-Review), so a reviewer can step through the set; its state opens it on the
-Review tab. Documents and designs share one tab row: Comments, Review and History,
-then Style and Settings for a design's editors. A share-link guest sees only
-"Plan N" and their own document. The bar updates live: a plan document's event
-stream also carries the review and version events of the other documents of its
-set that the viewer can read.
+**Parts of this feature.** Each page of a set has one list on its left (at the
+top of a design's left panel, above the boards). For a document in a project's
+stage, it is titled **Parts of this feature**: the project's name and a line
+such as "Open · stage 2 of 4", then every stage in order with its mark (✓ done,
+● current, ○ not run), its label, "(optional)" when the router's stage list
+says it may be skipped, and its state words on a second line (the same words
+as the stage's state chip). Each stage's documents are nested under it; the
+current stage is open and the others are folded behind a disclosure. For a set
+in no project the list is titled **Documents in this set**: the set's name (or
+"Plan N") and "X of Y approved", then its documents with no stage rows. A plan
+groups its documents as `plan.md`, one group per option set (alternatives the
+planner names `<set>-<letter>-<slug>`, such as `layout-a-tree/` and
+`layout-b-cards/`; each set with its own **Pick** button, "Pick a layout"),
+then **Other documents**.
+
+Each document row is one link: a Document or Design icon, the title, and its
+review state on a second line. The page you are on is marked. Rejected,
+archived and removed documents stay listed, struck through, last in their
+stage, and are not counted; an option chosen on an options stage is marked
+chosen and a rejected one rejected. While an options stage is choosing, its
+owner sees **Pick an option…**, which opens that stage's choose step.
+**Inputs · not counted** at the bottom lists the set's inputs and the
+project's issue. A link opens its document on the side-panel tab open now
+(Review stays Review), so a reviewer can step through the work. A stage the
+viewer cannot read keeps its mark and shows no name, words or documents. A
+share-link guest sees only "Plan N" (or the set's name) and their own document.
+The list updates live: a set document's event stream also carries the review
+and version events of the other documents of its set that the viewer can read.
+On a screen narrower than 768px the list is hidden and a **Parts of this
+feature ▸** button above the page opens it as a sheet; Escape or **Close**
+closes it.
 
 **Revisions.** Sending threads to the agent starts the plan's own planner with
 the current version of every document still in the plan (not removed); only a
@@ -749,6 +821,21 @@ session.
 If you run Wardby behind a proxy, it must forward `Origin` and the `Cookie`
 headers and serve the pages on the same origin as `MCP_CANONICAL_URI`. It must
 also pass the live-updates stream (next section) through unbuffered.
+
+### Account page and appearance
+
+The account menu (the round initials button in the top bar) links to the
+Account page at `/d/?view=account`. Under **Appearance**, each person picks
+**Light**, **Dark** or **System**. System follows the device's light or dark
+setting. The choice is kept in that browser only (local storage, never sent to
+the server), applies at once to every open Wardby page in that browser, and is
+applied before the page first paints. A browser that blocks local storage shows
+System. Share-link guests have no Account page; their pages follow the device.
+When an admin has set up Slack mention messages, a **Notifications** section
+below offers **Connect Slack**, or once connected the mention switch and
+**Disconnect Slack**, the same as the account menu (see
+[Slack notifications](slack-notifications.md#mention-messages-direct-messages)).
+Both themes keep text at a contrast of at least 4.5:1.
 
 ## Live updates
 
@@ -1086,14 +1173,23 @@ nothing and records no event.
   approval and each reject carrying the note "Chose option-a/" (plus an
   optional note, which a review router also receives), in one transaction: if any
   part is refused, nothing changes. `choose_plan_option` does the same over MCP.
-  The plan rail's **Pick an option** starts the same step from any page of the
+  The list's **Pick an option** starts the same step from any page of the
   plan: it offers the alternatives (documents of one name family, not shared
-  parts such as `screens/`) and, after confirming, says under the bar what it
-  rejected and what the plan still waits for. The Review tab shows a next-step card (the one main button for the
-  state: review, choose, or nothing once approved) and, below it, the other
-  actions under Plan and Manage. Each of those (choose, reject, force approve,
-  reviewers, reopen, archive) is a confirm step that has the Review tab to
-  itself until it is confirmed or cancelled.
+  parts such as `screens/`) and, after confirming, says in the list what it
+  rejected and what the plan still waits for. The Review tab shows, in order:
+  a next-step card (the one filled button for the state: review, choose, or
+  nothing once approved; **ⓘ What each does** folds an explanation of its
+  buttons), the state's words, **Reviewers** (those who still owe a verdict on
+  this version first; five, then **Show all**), **History**, **Routing**, then
+  the other actions under Plan, Owner actions and Manage. Owner actions puts
+  the project's everyday actions (**Park…**, **Unpark**, **Change date…**,
+  **Reopen project**) on one row and the ones that end it (**Mark project
+  done…**, **Stop…** in red) on the next, each with its icon beside its words,
+  and folds its own **ⓘ What each does**. The browser remembers whether each
+  explanation is open. Each action that changes the document or project
+  (choose, reject, force approve, reviewers, reopen, archive, park, stop, mark
+  done) is a confirm step that has the Review tab to itself until it is
+  confirmed or cancelled.
 - **Reopen**: a writer reopens an approved or rejected document. Reopen for
   review creates a new version (a copy of the current one) and puts it in
   review, and a rejected document goes back into its plan; the earlier version
@@ -1164,7 +1260,11 @@ nothing and records no event.
   read-only must be reloaded to edit. An agent edit that finishes after the lock
   is not applied; each thread gets a reply naming the branch with the edit.
 
-Open pages update live (the `review` event). The top bar shows the state and
+Open pages update live (the `review` event). A page opens on the side-panel tab
+its address names (`?tab=review`, `comments` or `history`); with none, it opens
+on Review when the viewer owes a verdict on the current version, or is the owner
+after changes were asked or the writer's run failed, and otherwise on its usual
+tab. The top bar shows the state and
 approval count beside the title (it opens the Review tab), and a **Review** tab with reviewers, verdicts, history
 and the actions you may take. The desktop Viewer's Documents tab shows the state
 as a chip. An agent session can wait for approval with `wait_for_review`: create
@@ -1480,7 +1580,8 @@ A native agent whose owner sets `documentTools` gets built-in `doc_*` tools in
 its runs: `doc_list`, `doc_get`, `doc_search`, `doc_list_threads` and
 `doc_get_thread`, and at
 `access: "write"` also `doc_create`, `doc_publish_version`,
-`doc_reply_to_thread`, `doc_resolve_thread` and `doc_submit_for_review`. They run
+`doc_reply_to_thread`, `doc_resolve_thread`, `doc_pin` (pin a document on the
+project the run works for) and `doc_submit_for_review`. They run
 in the control plane, never in the sandbox, and act as the agent, not as its
 owner.
 
@@ -1651,9 +1752,10 @@ alternatives: a group enters review once per round, a person picks one with
 **Choose this option** (or `choose_plan_option`), which rejects only the other
 alternatives of its group (`document_choice_not_alternative` for anything
 else), and the choice is one action for the router. Every page of the set
-shows the same rail as a plan, titled by the set's name ("Coffee Shop Loyalty ·
-2 of 5 approved"), with each group and its **Pick** step and the other
-documents under **Documents**. There is no `plan.md`, no plan links and nothing
+shows the same list as a plan (**Documents in this set**, or **Parts of this
+feature** when the set is a project's stage), headed by the set's name and "2 of
+5 approved", with each group and its **Pick** step and the other documents
+under **Other documents**. There is no `plan.md`, no plan links and nothing
 to build. Under **Approve**, the Review tab lists the set's documents that are
 not approved yet. A share-link guest sees only the document their link opens,
 with no count.

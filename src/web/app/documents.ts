@@ -41,11 +41,12 @@ import {
   statusConnected,
   versionAction,
 } from "./live.js";
-import { isReopenCopy, lockedSaveWord } from "./review-model.js";
+import { defaultSideTab, isReopenCopy, lockedSaveWord } from "./review-model.js";
 import { inputLinkTargets, mergeLinkTargets, planLinkTargets } from "./extensions.js";
 import { addFrontmatter } from "./frontmatter-view.js";
 import {
   planBarHost,
+  partsSheetButton,
   planDocumentsOf,
   planKindOf,
   renderPlanBar,
@@ -129,7 +130,7 @@ async function mount(
   const saveState = h("span", { class: "save", aria: { live: "polite" } });
   const liveNote = h("span", { class: "live-note", hidden: true, role: "status" });
   // Export: PDF and Markdown, the same menu component as the design page's (exports-menu.ts).
-  const exportBtn = h("button", { type: "button", data: { action: "export" } }, "Export");
+  const exportBtn = h("button", { type: "button", data: { action: "export" } }, icon("export"), "Export");
   // Share: a member with write access copies a comment link in one click (share-ui.ts).
   const share = shareButton(api);
   const canShare = () => viewer.kind === "member" && atLeast(viewer.access, "write");
@@ -279,7 +280,9 @@ async function mount(
       // The editing row: the formatting toolbar, or (locked or read only) the banner saying why, and at its right
       // end the Read only switch, in the same place either way.
       h("div", { class: "edit-row" }, toolbar, lockBanner, readOnlySlot),
-      // The plan rail (shown only on a plan's documents) is the first column, beside the page.
+      // Parts of this feature (a set's or a project's documents) is the first column, beside the page; on a phone it
+      // opens as a sheet from the button above the page.
+      partsSheetButton(planBar),
       h("div", { class: "main" }, planBar, stage, side),
     ),
   );
@@ -289,7 +292,7 @@ async function mount(
   // A plan's relative links, and links to the set's inputs (opened with the set, link-open.ts).
   let planTargets = mergeLinkTargets(planLinkTargets(payload.planLinks), inputLinkTargets(payload.planSet));
   const renderPlan = (p: DocumentPayload) => {
-    renderPlanBar(planBar, p.planSet);
+    renderPlanBar(planBar, p.planSet, p.parts ?? null);
     planTargets = mergeLinkTargets(planLinkTargets(p.planLinks), inputLinkTargets(p.planSet));
     clear(planWarnings);
     // An option set has no links (api.ts), so never a plan's warning.
@@ -366,7 +369,10 @@ async function mount(
     style: "comments",
     settings: "comments",
   });
-  if (askedTray && askedTray !== "comments") showTray(askedTray);
+  // No tab asked for: Review when the work waits on this viewer (a verdict owed, or the owner after a send-back or a
+  // failed run); otherwise Comments, as before.
+  const startTray = askedTray ?? defaultSideTab(payload.review) ?? "comments";
+  if (startTray !== "comments") showTray(startTray);
   // The step the work index's Choose… asked for (opened once the Review panel exists).
   const askedStep = requestedStep();
 

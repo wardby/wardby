@@ -26,6 +26,8 @@ export interface StripStage {
   facts: ShownFacts;
   /** The project's current open stage. */
   here: boolean;
+  /** Its router stage list entry is optional: the router may skip it. */
+  optional: boolean;
   href: string | null;
 }
 
@@ -39,6 +41,8 @@ export interface StripInputStage {
   view: StageView;
   /** Supplied by the caller (this module builds no URLs); ignored for an unreadable stage. */
   href: string | null;
+  /** Its router stage list entry is optional (from the caller's stage list); false when unknown. */
+  optional?: boolean;
 }
 
 export interface Strip {
@@ -75,22 +79,12 @@ export function buildStrip(input: { state: ProjectState; stages: StripInputStage
       markers: words.mcp.markers,
       facts: s.readable ? shownFacts(s.view.facts) : { ...shownFacts(s.view.facts), holder: [] },
       here: i === hereIdx,
+      optional: s.optional ?? false,
       href: s.readable ? s.href : null,
     };
   });
   return { stages, done: finished, here: hereIdx >= 0 ? stages[hereIdx].stageId : null };
 }
 
-/** The project-level line (spec section 12's project rows): Open, Parked, Done, or Ended · by X. */
-export function projectLine(state: ProjectState, endedBy: string | null): string {
-  switch (state) {
-    case "open":
-      return "Open";
-    case "parked":
-      return "Parked";
-    case "done":
-      return "Done";
-    case "ended":
-      return endedBy ? `Ended · by ${endedBy}` : "Ended";
-  }
-}
+/** A project's own state line (states/words.ts projectWords; re-exported for its callers). */
+export { projectWords as projectLine } from "../states/words.js";

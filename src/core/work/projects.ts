@@ -8,14 +8,29 @@
  * name, words, holder and link. Stage state, facts and words come from the state model (states/model.ts, words.ts).
  * Nothing here logs.
  */
+import { pinsFor, type PinnedDocument } from "../projects/pins.js";
 import type { PrismaClient } from "#prisma";
 import { principalNames } from "../documents/comments.js";
 import { loadDocumentStages, loadSetStages, readableFacts } from "../states/load.js";
 import { stageView, type ProjectState, type StageFacts, type StageOutcome, type StageShape } from "../states/model.js";
 import { showOnIssueAccess } from "./block-access.js";
-import { issueHref, loadWork, pageByTime, workViewer, type LoadedRow, type WorkRow, type WorkWho } from "./loader.js";
+import { childProjectsDone, documentListWords, stagePosition, stageWords } from "../states/words.js";
+import type { PartsDocument, PartsStage, ProjectParts } from "../plans/page-payload.js";
+import {
+  accessViewer,
+  issueHref,
+  loadWork,
+  pageByTime,
+  workViewer,
+  type LoadedRow,
+  type WorkRow,
+  type WorkViewer,
+  type WorkWho,
+} from "./loader.js";
+import { documentAccess } from "../documents/access.js";
+import { atLeast } from "../grants.js";
 import { buildStrip, projectLine, type Strip, type StripInputStage } from "./strip.js";
-import { notRunEntries, storedStageList } from "../projects/stage-list.js";
+import { entryIndex, notRunEntries, storedStageList } from "../projects/stage-list.js";
 
 /**
  * An issue as Projects shows it. `url`: the tracker's page for the issue, as stored (the page links it only when it
@@ -42,6 +57,17 @@ export interface ProjectRow {
   state: ProjectState;
   /** The project-level line: Open, Parked, Done, or Ended · by X. */
   line: string;
+  /** Who owns it, by display name. */
+  owner: { name: string };
+  /** The router it was handed to, by name, or null (none, or deleted). */
+  router: string | null;
+  /**
+   * The viewer may act on the project itself (Park, Stop, Mark done, Reopen): one of the principals they act for owns
+   * it, as projects/actions.ts requires. Only shows or hides the buttons; the action checks again.
+   */
+  canAct: boolean;
+  /** Its parent project's id, or null. The page nests a child under its parent when it lists both. */
+  parentId: string | null;
   /** Parked (spec section 5): until when (null: no date) and who parked it, by display name; null when not parked. */
   parked: { until: Date | null; by: string } | null;
   /**
@@ -61,6 +87,11 @@ export interface ProjectRow {
   /** Who has the current stage (display names), and whether someone is working on it. */
   holder: string[];
   working: boolean;
+  /**
+   * Its pinned documents in pin order (projects/pins.ts): those the viewer reads that are still in its, or a child
+   * project's, stages. Titles, state words, who pinned and the redacted note; MCP lifts the text.
+   */
+  pinned: PinnedDocument[];
   updatedAt: Date;
   href: string;
 }
@@ -91,7 +122,7 @@ export function childCount(
   return {
     done,
     total,
-    line: `${done} of ${total} child ${total === 1 ? "project" : "projects"} done`,
+    line: childProjectsDone(done, total),
     hint: done === total && open && !hasChildrenStage ? CHILDREN_DONE_HINT : null,
   };
 }
@@ -105,7 +136,12 @@ export interface ChildProject {
   href: string;
 }
 
-export type ProjectDetail = ProjectRow & { sets: WorkRow[]; children: ChildProject[] };
+export type ProjectDetail = ProjectRow & {
+  sets: WorkRow[];
+  children: ChildProject[];
+  /** The documents of its sets the viewer may pin or unpin (write access, projects/pins.ts): ids only. */
+  canPin: string[];
+};
 
 /** The issue documents block as the project view shows it. `lastError` is a code and HTTP status only. */
 export interface BlockView {
@@ -177,6 +213,7 @@ interface Visible {
   /** A lone document's row (a document in no set), by its id: a project's stage can be one. */
   rowByDoc: Map<string, LoadedRow>;
   actsFor: readonly string[];
+  viewer: WorkViewer;
 }
 
 async function visibleRows(db: PrismaClient, who: WorkWho): Promise<Visible> {
@@ -184,7 +221,7 @@ async function visibleRows(db: PrismaClient, who: WorkWho): Promise<Visible> {
   const { rows } = await loadWork(db, viewer);
   const rowBySet = new Map(rows.filter((r) => r.setId).map((r) => [r.setId as string, r]));
   const rowByDoc = new Map(rows.filter((r) => !r.setId && r.docs[0]).map((r) => [r.docs[0].id, r]));
-  return { rows, rowBySet, rowByDoc, actsFor: viewer.actsFor };
+  return { rows, rowBySet, rowByDoc, actsFor: viewer.actsFor, viewer };
 }
 
 /** The projects the viewer may see, optionally narrowed. */
@@ -299,10 +336,16 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
   const lone = projects.flatMap((p) =>
     p.stages.flatMap((s) => (!s.setId && s.currentDocumentId ? [s.currentDocumentId] : [])),
   );
-  const [loaded, loadedDocs, names] = await Promise.all([
+  const readable = new Set(v.rows.flatMap((r) => r.row.documents.map((d) => d.id)));
+  const [loaded, loadedDocs, names, pins] = await Promise.all([
     loadSetStages(db, setIds),
     loadDocumentStages(db, lone),
     principalNames(db, [...people]),
+    pinsFor(
+      db,
+      projects.map((p) => p.id),
+      readable,
+    ),
   ]);
   const nameOf = (id: string | null) => (id ? (names.get(id) ?? "someone") : "someone");
 
@@ -341,7 +384,12 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
         href: !readableSet ? null : s.setId ? `${href}#stage-${s.setId}` : `/d/${docId}`,
       };
     });
-    const strip = buildStrip({ state, stages: [...inputs, ...notRunInputs(p, nameOf)] });
+    const stageList = storedStageList(p.routerAgent?.stages);
+    const allInputs = [...inputs, ...notRunInputs(p, nameOf)].map((s) => {
+      const at = stageList ? entryIndex(stageList, s.label) : -1;
+      return { ...s, optional: stageList !== null && at >= 0 && stageList[at].optional };
+    });
+    const strip = buildStrip({ state, stages: allInputs });
     const here = strip.stages.find((s) => s.here);
     const sets = p.stages.flatMap((s) => {
       const row = s.setId
@@ -358,11 +406,15 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
         ? (v.rowBySet.get(firstReadable.setId) as LoadedRow).row.title
         : (p.stages[0]?.label ?? "Project");
     const times = [p.updatedAt, ...p.stages.map((s) => s.updatedAt), ...sets.map((r) => r.updatedAt)];
-    return {
+    const detail: ProjectDetail = {
       id: p.id,
       name,
       state,
       line: projectLine(state, p.endedById ? nameOf(p.endedById) : null),
+      owner: { name: nameOf(p.ownerId) },
+      router: p.routerAgent?.name ?? null,
+      canAct: v.actsFor.includes(p.ownerId),
+      parentId: p.parentProjectId,
       parked: state === "parked" ? { until: p.parkedUntil ?? null, by: nameOf(p.parkedById) } : null,
       ended:
         state === "ended"
@@ -382,11 +434,33 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
       strip,
       holder: here?.facts.holder ?? [],
       working: here?.facts.working ?? false,
+      pinned: pins.get(p.id) ?? [],
       updatedAt: times.reduce((a, t) => (t > a ? t : a)),
       href,
       sets,
       children: [],
+      canPin: [],
     };
+    // The document page's parts list (projectParts): each strip stage's page words, whether its stage list entry is
+    // optional, and its stored stage. Kept beside the detail, never on it, so the strip and MCP output are unchanged.
+    const list = storedStageList(p.routerAgent?.stages);
+    const recordById = new Map(p.stages.map((s) => [s.id, s]));
+    // buildStrip's own order (the same stable sort), so each entry lines up with strip.stages.
+    const ordered = [...allInputs].sort((a, b) => a.position - b.position);
+    partsExtra.set(
+      detail,
+      ordered.map((s) => {
+        const at = list ? entryIndex(list, s.label) : -1;
+        const record = s.stageId ? recordById.get(s.stageId) : undefined;
+        return {
+          words: s.readable ? stageWords(s.label, s.view).page : null,
+          optional: list !== null && at >= 0 && list[at].optional,
+          currentDocumentId: record?.currentDocumentId ?? null,
+          chosenDocumentId: record?.chosenDocumentId ?? null,
+        };
+      }),
+    );
+    return detail;
   });
 
   // Child projects: those among the visible ones.
@@ -402,7 +476,7 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
   return details;
 }
 
-const toProjectRow = ({ sets: _s, children: _c, ...row }: ProjectDetail): ProjectRow => row;
+const toProjectRow = ({ sets: _s, children: _c, canPin: _p, ...row }: ProjectDetail): ProjectRow => row;
 const isOpen = (p: { state: ProjectState }) => p.state === "open" || p.state === "parked";
 
 /** The Projects count alone, for the badge on the index's other tabs: the open and parked projects the viewer sees. */
@@ -440,7 +514,15 @@ async function detailOf(db: PrismaClient, v: Visible, projectId: string): Promis
     await visibleProjects(db, v, { OR: [{ id: projectId }, { parentProjectId: projectId }] }),
     v,
   );
-  return all.find((p) => p.id === projectId) ?? null;
+  const detail = all.find((p) => p.id === projectId) ?? null;
+  if (detail) {
+    // Pin needs write on the document (projects/pins.ts): the documents of its sets the viewer may pin.
+    const ids = [...new Set(detail.sets.flatMap((r) => r.documents.map((d) => d.id)))];
+    const viewer = accessViewer(v.viewer);
+    const access = await Promise.all(ids.map((id) => documentAccess(db, id, viewer)));
+    detail.canPin = ids.filter((_, i) => atLeast("document", access[i], "write"));
+  }
+  return detail;
 }
 
 /** The readable sets among `setIds` that are in no stage. */
@@ -534,4 +616,81 @@ async function blockView(
     lastError: row.lastError,
     canShow: (await showOnIssueAccess(db, workItemId, viewer)) === "allowed",
   };
+}
+
+/** Per strip stage, what the document page's parts list needs besides the strip (assemble fills it). */
+interface PartsExtra {
+  words: { headline: string; line: string | null; markers: string[] } | null;
+  optional: boolean;
+  currentDocumentId: string | null;
+  chosenDocumentId: string | null;
+}
+const partsExtra = new WeakMap<ProjectDetail, PartsExtra[]>();
+
+/**
+ * The document page's parts list (page-payload.ts ProjectParts) for `documentId`: null when it is in no project's
+ * stage, or the viewer sees none of that project. Built from the same rows and strip as the project view, so a stage
+ * the viewer cannot read shows no names.
+ */
+export async function projectParts(db: PrismaClient, who: WorkWho, documentId: string): Promise<ProjectParts | null> {
+  const doc = await db.document.findUnique({ where: { id: documentId }, select: { setId: true } });
+  if (!doc) return null;
+  const stage = doc.setId
+    ? await db.stage.findUnique({ where: { setId: doc.setId }, select: { projectId: true } })
+    : await db.stage.findUnique({ where: { currentDocumentId: documentId }, select: { projectId: true } });
+  if (!stage) return null;
+  const v = await visibleRows(db, who);
+  const projects = await visibleProjects(db, v, { id: stage.projectId });
+  if (projects.length === 0) return null;
+  const [detail] = await assemble(db, projects, v);
+  const extras = partsExtra.get(detail) ?? [];
+  const here = detail.strip.stages.findIndex((s) => s.here);
+  const stages = detail.strip.stages.map((s, i): PartsStage => {
+    const extra = extras[i];
+    const row = s.label === null ? undefined : s.setId ? v.rowBySet.get(s.setId) : rowOfDocument(v, extra);
+    const docs = (row?.docs ?? []).map((d): PartsDocument => ({
+      id: d.id,
+      title: d.title,
+      kind: d.kind,
+      state: d.state,
+      stateWords: documentListWords({ reviewState: d.state, version: d.version, removed: d.removedFromPlan }),
+      option: d.option,
+      removed: d.removedFromPlan || d.state === "rejected" || d.state === "archived",
+      chosen: extra?.chosenDocumentId === d.id,
+      current: d.id === documentId,
+      pagePath: `/d/${d.id}`,
+    }));
+    // The row's order (options, then oldest first) for what is in the set, then what left it.
+    const order = new Map(row?.row.documents.map((d, n) => [d.id, n]) ?? []);
+    docs.sort(
+      (a, b) =>
+        Number(a.removed) - Number(b.removed) || (order.get(a.id) ?? docs.length) - (order.get(b.id) ?? docs.length),
+    );
+    const chooser = s.code === "choosing" ? row?.row.documents.find((d) => d.canChoose) : undefined;
+    return {
+      key: s.stageId ?? `entry-${i}`,
+      label: s.label,
+      mark: s.mark,
+      here: s.here,
+      optional: extra?.optional ?? false,
+      headline: extra?.words?.headline ?? null,
+      line: extra?.words?.line ?? null,
+      documents: docs,
+      chooseHref: chooser ? `${chooser.pagePath}?step=choose` : null,
+    };
+  });
+  const total = stages.length;
+  return {
+    name: detail.name,
+    summary: here >= 0 ? `${detail.line} · ${stagePosition(here + 1, total)}` : detail.line,
+    issue: detail.issue
+      ? { provider: detail.issue.provider, key: detail.issue.key, href: issueHref(detail.issue) }
+      : null,
+    stages,
+  };
+}
+
+/** A stage that is one document in no set: that document's row, when the viewer reads it. */
+function rowOfDocument(v: Visible, extra: PartsExtra | undefined): LoadedRow | undefined {
+  return extra?.currentDocumentId ? v.rowByDoc.get(extra.currentDocumentId) : undefined;
 }

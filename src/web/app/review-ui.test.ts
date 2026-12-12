@@ -2,9 +2,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, errorMessage, type Api, type ReviewPayload } from "./api.js";
 import { ReviewPanel, type ReviewHost } from "./review-ui.js";
+import { documentListWords } from "../../core/states/words.js";
 
 const payload = (currentVersion: number): ReviewPayload => ({
   state: "in_review",
+  headline: `In review · v${currentVersion} · 0 of 1 approved`,
+  stateWords: "In review",
   currentVersion,
   progress: { approved: 0, total: 1 },
   reviewers: [
@@ -495,6 +498,7 @@ describe("ReviewPanel: Choose this option", () => {
     title: path,
     kind: "design" as const,
     reviewState,
+    stateWords: documentListWords({ reviewState, version: 1 }),
     path,
     removed: over.removed ?? false,
     current: over.current ?? false,
@@ -655,6 +659,7 @@ describe("ReviewPanel: Choose this option in a native set", () => {
     title: `Title of ${option}`,
     kind: "document" as const,
     reviewState,
+    stateWords: documentListWords({ reviewState, version: 1 }),
     path: option,
     option,
     removed: false,
@@ -781,5 +786,114 @@ describe("ReviewPanel: the Routing section", () => {
     new ReviewPanel(guest.host, { ...payload(2), routing: null }, 2);
     expect(headings(guest.panel)).not.toContain("Routing");
     expect(guest.panel.textContent).not.toContain("No router");
+  });
+});
+
+describe("ReviewPanel: the Review tab's order", () => {
+  const person = (id: string, verdict: "none" | "approved" | "changes_requested", current = true) => ({
+    id,
+    kind: "member" as const,
+    name: id,
+    verdict,
+    versionNumber: verdict === "none" ? null : 2,
+    note: null,
+    current,
+    me: false,
+  });
+  const sectionOrder = (panel: HTMLElement) =>
+    [...panel.children].map((el) =>
+      el.classList.contains("rv-card")
+        ? "card"
+        : el.tagName === "H3" || el.tagName === "H4"
+          ? el.textContent
+          : el.classList.contains("rv-section")
+            ? el.querySelector("h4")?.textContent
+            : null,
+    );
+
+  it("puts the next-step card first, then Reviewers, History, Routing and the owner actions", () => {
+    localStorage.clear();
+    const { host, panel } = setup(null);
+    new ReviewPanel(
+      host,
+      {
+        ...payload(2),
+        events: [
+          {
+            id: "e1",
+            kind: "submitted",
+            actorName: "Ada",
+            fromState: "draft",
+            toState: "in_review",
+            versionNumber: 2,
+            note: null,
+            createdAt: new Date().toISOString(),
+          },
+        ],
+        stage: {
+          of: "stage",
+          label: "Plan",
+          state: "in_review",
+          headline: "In review · 0 of 1 approved",
+          line: "Waiting for Ada",
+          markers: [],
+          facts: { done: false, holder: ["Ada"], working: false },
+          actions: ["approve", "request_changes"],
+          project: { id: "p", state: "open", actions: ["park", "stop", "mark_done"], parkedUntil: null },
+        },
+      },
+      2,
+    );
+    expect(sectionOrder(panel).filter(Boolean)).toEqual(["card", "Reviewers", "History", "Routing", "Owner actions"]);
+    // The card has one filled button.
+    expect([...panel.querySelectorAll(".rv-card button.primary")].map((b) => b.textContent)).toEqual(["Approve v2"]);
+    // Everyday, then weighty: Stop is the tonal red one; every one has its icon beside its words.
+    const owner = panel.querySelector(".rv-owner")!;
+    expect([...owner.querySelectorAll(".rv-everyday button")].map((b) => b.textContent)).toEqual(["Park…"]);
+    expect([...owner.querySelectorAll(".rv-weighty button")].map((b) => b.textContent)).toEqual([
+      "Stop…",
+      "Mark project done…",
+    ]);
+    expect(owner.querySelector(".rv-weighty button.danger")?.textContent).toBe("Stop…");
+    expect([...owner.querySelectorAll("button")].every((b) => b.querySelector("svg") !== null)).toBe(true);
+  });
+
+  it("lists who owes a verdict first, five at a time, then all on Show all", () => {
+    const { host, panel } = setup(null);
+    const reviewers = [
+      person("Done1", "approved"),
+      person("Done2", "approved"),
+      person("Owes1", "none"),
+      person("Old", "approved", false),
+      person("Done3", "approved"),
+      person("Owes2", "none"),
+      person("Done4", "approved"),
+    ];
+    new ReviewPanel(host, { ...payload(2), reviewers, progress: { approved: 4, total: 7 } }, 2);
+    const names = () => [...panel.querySelectorAll(".rv-reviewers .rv-name")].map((n) => n.textContent);
+    expect(names()).toEqual(["Owes1", "Old", "Owes2", "Done1", "Done2"]);
+    const all = [...panel.querySelectorAll("button")].find((b) => b.textContent === "Show all 7")!;
+    all.click();
+    expect(names()).toEqual(["Owes1", "Old", "Owes2", "Done1", "Done2", "Done3", "Done4"]);
+    expect([...panel.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Show all"))).toBe(false);
+    expect(document.activeElement).toBe(panel.querySelector(".rv-reviewers"));
+  });
+
+  it("folds what each verdict does behind ⓘ, remembered in this browser", () => {
+    localStorage.clear();
+    const first = setup(null);
+    new ReviewPanel(first.host, payload(2), 2);
+    const fold = first.panel.querySelector<HTMLDetailsElement>(".rv-card details.rv-explain")!;
+    expect(fold.querySelector("summary")?.textContent).toBe("ⓘ What each does");
+    expect(fold.open).toBe(false);
+    expect(fold.textContent).toContain("Approve v2 records your approval");
+    expect(fold.textContent).toContain("With no router, a verdict starts nothing on its own.");
+    fold.open = true;
+    fold.dispatchEvent(new Event("toggle"));
+    expect(localStorage.getItem("wardby.explain.verdict")).toBe("1");
+    const again = setup(null);
+    new ReviewPanel(again.host, payload(2), 2);
+    expect(again.panel.querySelector<HTMLDetailsElement>(".rv-card details.rv-explain")?.open).toBe(true);
+    localStorage.clear();
   });
 });

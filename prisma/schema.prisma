@@ -3124,6 +3124,7 @@ model Document {
   chosenOfStage            Stage?                     @relation("StageChosenDocument")
   workIssueLinks           WorkIssueLink[]
   visits                   DocumentVisit[]
+  projectPins              ProjectPin[]
   eventSubscriptions       EventSubscription[]
 
   /// One document per plan path in a set. Postgres treats NULLs as distinct, so documents outside a set are unaffected.
@@ -3781,20 +3782,20 @@ model IssueDocumentsBlock {
 /// One run of a loop, from its router hand-off to its end. Its state is stored (open, parked, done, ended); a stage's
 /// is computed from its documents and stored facts.
 model Project {
-  id              String    @id @default(cuid())
+  id              String       @id @default(cuid())
   ownerId         String
-  owner           Principal @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  owner           Principal    @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   routerAgentId   String?
-  routerAgent     Agent?    @relation("ProjectRouter", fields: [routerAgentId], references: [id], onDelete: SetNull)
+  routerAgent     Agent?       @relation("ProjectRouter", fields: [routerAgentId], references: [id], onDelete: SetNull)
   /// brief | document | request
   triggerKind     String
   /// A link to what started it (a document, a request, a brief).
   triggerRef      String?
   /// The project's one issue; one project per issue.
-  workItemId      String?   @unique
-  workItem        WorkItem? @relation(fields: [workItemId], references: [id], onDelete: SetNull)
+  workItemId      String?      @unique
+  workItem        WorkItem?    @relation(fields: [workItemId], references: [id], onDelete: SetNull)
   /// open | parked | done | ended
-  state           String    @default("open")
+  state           String       @default("open")
   parkedUntil     DateTime?
   /// Principal ids are plain text here, like DocumentVersion.createdById.
   parkedById      String?
@@ -3806,16 +3807,36 @@ model Project {
   /// The label of the router stage it started at; earlier stages show as Not run.
   startStage      String?
   parentProjectId String?
-  parent          Project?  @relation("ProjectParent", fields: [parentProjectId], references: [id], onDelete: SetNull)
-  children        Project[] @relation("ProjectParent")
+  parent          Project?     @relation("ProjectParent", fields: [parentProjectId], references: [id], onDelete: SetNull)
+  children        Project[]    @relation("ProjectParent")
   stages          Stage[]
   runs            Run[]
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  pins            ProjectPin[]
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
 
   @@index([ownerId])
   @@index([routerAgentId])
   @@index([parentProjectId])
+}
+
+/// A document pinned at the top of a project's page and cards (display only: it changes no state). At most ten per
+/// project, in pin order. Principal and run ids are plain text, like Project.parkedById.
+model ProjectPin {
+  id                  String   @id @default(cuid())
+  projectId           String
+  project             Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  documentId          String
+  document            Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  position            Int
+  pinnedByPrincipalId String?
+  pinnedByRunId       String?
+  /// Why it is pinned: stored redacted against every agent in the project.
+  note                String?
+  createdAt           DateTime @default(now())
+
+  @@unique([projectId, documentId])
+  @@index([documentId])
 }
 
 /// One step of a project's loop. Stores its shape and pointers; its state is computed on read, never stored.

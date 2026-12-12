@@ -60,6 +60,7 @@ import {
 } from "./live.js";
 import {
   planBarHost,
+  partsSheetButton,
   planDocumentsOf,
   planKindOf,
   renderPlanBar,
@@ -70,7 +71,7 @@ import {
   setPlanBarTab,
 } from "./plan-bar.js";
 import { ReviewPanel } from "./review-ui.js";
-import { isLockedState, isReopenCopy, lockedSaveWord } from "./review-model.js";
+import { defaultSideTab, isLockedState, isReopenCopy, lockedSaveWord } from "./review-model.js";
 
 const SAVE_DELAY_MS = 1500;
 /** After a writer's own save, the new version's fidelity check waits for this long with no edits. */
@@ -406,7 +407,7 @@ async function mount(
   const planBar = planBarHost();
   // "Pick an option…" posts the choice to the chosen option (a guest's partial bar never offers it).
   setPlanBarChooser(planBar, (documentId, body) => api.reviewOf(documentId, body));
-  renderPlanBar(planBar, payload.planSet);
+  renderPlanBar(planBar, payload.planSet, payload.parts ?? null);
   const saveBanner = h("div", { class: "banner bad", hidden: true, role: "alert" });
 
   const deviceButtons = DEVICE_IDS.map((id) =>
@@ -527,7 +528,8 @@ async function mount(
   // Arriving from another document of the plan: open the tab that was open there; Style and Settings
   // only for someone who can edit.
   const askedTab = requestedTab(canEdit ? TABS : (["comments", "review", "history"] as const));
-  showTab(askedTab ?? (canEdit ? "style" : "comments"));
+  // No tab asked for: Review when the work waits on this viewer (review-model.ts defaultSideTab), else as before.
+  showTab(askedTab ?? defaultSideTab(payload.review) ?? (canEdit ? "style" : "comments"));
   // The step the work index's Choose… asked for (opened once the Review panel exists).
   const askedStep = requestedStep();
 
@@ -566,7 +568,7 @@ async function mount(
   });
   const leftSide = h(
     "aside",
-    { class: "dside left", aria: { label: "Plan and layers" } },
+    { class: "dside left", aria: { label: "Parts and layers" } },
     planBar,
     h("div", { class: "left-fill" }),
     h("div", { class: "layers-section" }, layersHeading, layersHost),
@@ -608,6 +610,8 @@ async function mount(
       lockBanner,
       reopenBanner,
       saveBanner,
+      // On a phone, Parts of this feature opens as a sheet from here (the left panel's copy is hidden).
+      partsSheetButton(planBar),
       h(
         "div",
         { class: "design-main" },
@@ -1499,7 +1503,7 @@ async function mount(
       return; // the next event, reconnect or save tries again
     }
     // The plan bar follows every refetch, also while a newer version waits for unsaved edits.
-    renderPlanBar(planBar, next.planSet);
+    renderPlanBar(planBar, next.planSet, next.parts ?? null);
     syncLeft();
     workingBar.set(next.working ?? null);
     const act = versionAction({
@@ -1534,7 +1538,8 @@ async function mount(
   /** Another document of the plan set changed: only the plan bar is refetched. */
   const refreshPlan = coalesce(async () => {
     try {
-      renderPlanBar(planBar, (await api.load()).planSet);
+      const fresh = await api.load();
+      renderPlanBar(planBar, fresh.planSet, fresh.parts ?? null);
       syncLeft();
     } catch {
       /* the next event or reconnect tries again */

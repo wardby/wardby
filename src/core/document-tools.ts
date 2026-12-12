@@ -60,6 +60,8 @@ import {
 import { LINK_NOTE } from "./documents/link-check.js";
 import { warningText } from "./documents/warnings.js";
 import { issueRefsOfDocuments } from "./work/issue-refs.js";
+import { MAX_PIN_NOTE_CHARS, MAX_PINS_PER_PROJECT, pinDocument } from "./projects/pins.js";
+import { projectForRun } from "./projects/create.js";
 
 const log = logger.child({ module: "document-tools" });
 
@@ -101,6 +103,10 @@ const MESSAGES: Record<string, string> = {
   comment_anchor_invalid: "The comment's anchor is not valid.",
   document_review_state_invalid: "The document cannot be submitted for review in its current state.",
   document_review_forbidden: "This agent may not do that to the document's review.",
+  work_not_found: "There is no such project, or this run works for none.",
+  project_pin_limit: "That project already has the most pinned documents it can hold; unpin one first.",
+  project_pin_not_linked:
+    "The document is not in one of that project's stages (or a child project's), so it cannot be pinned there.",
   document_summary_invalid: "The version summary is not valid.",
   edit_not_found:
     "An edit's find text does not occur in its file of baseNumber (or the design has no such path); read the version again and copy find exactly. Nothing was stored.",
@@ -150,6 +156,14 @@ const SearchArgs = SearchArgsSchema.omit({ versionNumber: true })
 const { versionNumber: _mcpVersion, ...nativeSearchProperties } = searchArgsJsonProperties;
 const ListThreadsArgs = z.object({ documentId: Id, filter: z.enum(["open", "resolved", "all"]).optional() }).strict();
 const GetThreadArgs = z.object({ threadId: Id }).strict();
+const PinArgs = z
+  .object({
+    documentId: Id,
+    projectId: Id.optional(),
+    pinned: z.boolean(),
+    note: z.string().max(MAX_PIN_NOTE_CHARS).optional(),
+  })
+  .strict();
 const Files = z.record(z.string().max(300), z.string());
 const CreateArgs = z
   .object({
@@ -425,6 +439,21 @@ export const DOCUMENT_WRITE_TOOL_DEFS: LoadedTool[] = [
       type: "object",
       properties: { threadId: idProp("The thread id.") },
       required: ["threadId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "doc_pin",
+    description: `Pins (or, with pinned false, unpins) a document at the top of its project's Wardby page and card: the chosen proposal, a product decision, a status page. Display only: it changes no state and starts nothing. Only a run working for the project (its router's, or one it started); any other agent gets document_review_forbidden. projectId defaults to the project this run works for. The document must be in one of the project's stages or a child project's (project_pin_not_linked). At most ${MAX_PINS_PER_PROJECT} pins per project (project_pin_limit), shown in the order pinned. Unpinning a document that is not pinned succeeds. note (optional, ${MAX_PIN_NOTE_CHARS} characters) is stored redacted and shown beside the pin. ${DATA_NOTE}`,
+    jsonSchema: {
+      type: "object",
+      properties: {
+        documentId: idProp("The document id."),
+        projectId: idProp("The project (default: the one this run works for)."),
+        pinned: { type: "boolean", description: "true to pin, false to unpin." },
+        note: { type: "string", maxLength: MAX_PIN_NOTE_CHARS, description: "Why it is pinned." },
+      },
+      required: ["documentId", "pinned"],
       additionalProperties: false,
     },
   },
@@ -795,6 +824,20 @@ async function handleWrite(
       // reply redacts the body against the document's agent and this agent's own secret values.
       const out = await threadMissingAsDocument(reply(db, cipher, { threadId: a.threadId, viewer, body: a.body }));
       return JSON.stringify({ commentId: out.commentId });
+    }
+    case "doc_pin": {
+      const a = parse(PinArgs);
+      if (typeof a === "string") return a;
+      const projectId = a.projectId ?? (await projectForRun(db, ctx.runId));
+      if (!projectId) return errorResult("work_not_found");
+      const out = await pinDocument(db, cipher, {
+        projectId,
+        documentId: a.documentId,
+        pinned: a.pinned,
+        ...(a.note !== undefined ? { note: a.note } : {}),
+        viewer,
+      });
+      return JSON.stringify(out);
     }
     case "doc_resolve_thread": {
       const a = parse(GetThreadArgs);

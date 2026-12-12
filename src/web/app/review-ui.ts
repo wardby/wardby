@@ -26,7 +26,6 @@ import {
   bannerTitle,
   changeOnly,
   forceLabel,
-  forcedText,
   stageLines,
   issueChoiceButtons,
   projectButtons,
@@ -54,8 +53,10 @@ import {
   pendingLines,
   raceNote,
   reviewerChip,
-  STATE_LABEL,
   verdictControls,
+  MAX_STOP_REASON,
+  dateInputValue,
+  PROJECT_ACTION_TEXT,
 } from "./review-model.js";
 
 /** A job's refusal code in plain words. */
@@ -116,15 +117,68 @@ type Form =
   | "project_date"
   | "project_done";
 
-/** The longest reason Stop takes (core/projects/actions.ts MAX_END_REASON_CHARS). */
-const MAX_STOP_REASON = 500;
+/** How many reviewers show before "Show all". */
+const REVIEWERS_SHOWN = 5;
 
-/** "YYYY-MM-DD" for a date input, `days` from today (local). */
-function dateInputValue(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+/** Each project action's line icon (icons.ts), beside its words. */
+const PROJECT_ICON: Record<ProjectActionCode, IconName> = {
+  park: "park",
+  unpark: "unpark",
+  change_date: "park",
+  reopen: "reopen",
+  mark_done: "done",
+  stop: "stop",
+};
+
+/** What the owner actions do, folded under them. */
+const OWNER_EXPLAIN =
+  "Park takes the project out of everyone's Waiting for me until you unpark it or its date comes. Mark project done ends it as done; Stop ends it unfinished. Nothing starts on an ended project, and you can reopen it later.";
+
+/** What the verdict buttons do, folded under them: only the buttons shown. */
+function verdictExplain(i: {
+  approve: string | null;
+  changes: string | null;
+  choose: boolean;
+  /** Whether a router hears the verdict; null when the viewer is not told (a share-link guest). */
+  routed: boolean | null;
+}): string[] {
+  const out: string[] = [];
+  if (i.choose) out.push("Choose this option keeps it and rejects the other options you tick, in one step.");
+  if (i.approve)
+    out.push(`${i.approve} records your approval of this version; once every reviewer approves, it is approved.`);
+  if (i.changes) out.push(`${i.changes} asks the writer for a new version; your note goes with it.`);
+  if (i.routed !== null)
+    out.push(
+      i.routed ? "The router then decides what starts next." : "With no router, a verdict starts nothing on its own.",
+    );
+  return out;
+}
+
+/**
+ * An "ⓘ What each does" fold: closed or open as this browser last left it (localStorage, per fold), so someone who
+ * has read it once is not shown it again.
+ */
+function explainFold(which: "verdict" | "owner", lines: string[]): HTMLDetailsElement {
+  const key = `wardby.explain.${which}`;
+  const fold = h(
+    "details",
+    { class: "rv-explain" },
+    h("summary", {}, "ⓘ What each does"),
+    ...lines.map((l) => h("p", { class: "muted" }, l)),
+  );
+  try {
+    fold.open = localStorage.getItem(key) === "1";
+  } catch {
+    /* no storage: closed */
+  }
+  fold.addEventListener("toggle", () => {
+    try {
+      localStorage.setItem(key, fold.open ? "1" : "0");
+    } catch {
+      /* not kept */
+    }
+  });
+  return fold;
 }
 
 export class ReviewPanel {
@@ -157,6 +211,8 @@ export class ReviewPanel {
   private busy = false;
   private error = "";
   private wasLocked: boolean;
+  /** Reviewers past the first five are shown (Show all was pressed). */
+  private allReviewers = false;
 
   constructor(
     private readonly host: ReviewHost,
@@ -247,6 +303,7 @@ export class ReviewPanel {
     const r = this.review;
     const b = lockBannerText({
       state: r.state,
+      stateWords: r.stateWords,
       version: r.currentVersion,
       canAct: r.state === "archived" ? r.can.unarchive : r.can.reopen,
       agentName: this.host.agentName?.() ?? null,
@@ -368,30 +425,6 @@ export class ReviewPanel {
     const { panel } = this.host;
     clear(panel);
     panel.classList.add("rv-panel");
-    // In a set: the stage's headline, line and marker lines as the server wrote them; else the document's own state.
-    panel.append(
-      r.stage
-        ? h("div", { class: "rv-state" }, bannerText(r))
-        : h(
-            "div",
-            { class: "rv-state" },
-            h("span", { class: `chip review-chip state-${r.state}` }, STATE_LABEL[r.state]),
-            " ",
-            bannerText(r),
-          ),
-      ...stageLines(r).map((l) => h("div", { class: "rv-stage-line muted" }, l)),
-    );
-    // The Read only switch again, with what it does (the editing row's switch has only its label).
-    const readOnly = this.readOnlySwitch("panel");
-    if (readOnly)
-      panel.append(
-        h(
-          "div",
-          { class: "rv-readonly-row" },
-          readOnly,
-          h("span", { class: "muted" }, r.readOnly === true ? READ_ONLY_SWITCH.explainOn : READ_ONLY_SWITCH.explainOff),
-        ),
-      );
     if (this.error) panel.append(h("div", { class: "err tp-err", role: "alert" }, this.error));
     if (this.raced)
       panel.append(h("div", { class: "rv-race", role: "alert" }, raceNote(this.raced.verdict, this.read)));
@@ -399,6 +432,7 @@ export class ReviewPanel {
     // cancelled: no verdict buttons, other actions, reviewers or history beside it.
     if (this.form !== "none") {
       panel.classList.add("rv-focused");
+      panel.append(this.stateLines());
       if (this.form === "submit") panel.append(this.submitForm());
       if (this.form === "force") panel.append(this.forceForm());
       if (this.form === "reject") panel.append(this.rejectForm());
@@ -411,21 +445,25 @@ export class ReviewPanel {
       return;
     }
     panel.classList.remove("rv-focused");
-    panel.append(this.nextStep(), ...this.sections());
-    const list = h("ul", { class: "rv-reviewers", aria: { label: "Reviewers" } });
-    for (const x of r.reviewers) {
-      list.append(
+    // The Review tab, in order: the next-step card (the one filled button), the state's words, Reviewers (owed
+    // first), History, Routing, then the other actions (the project's split into everyday and weighty).
+    panel.append(this.nextStep(), this.stateLines());
+    // The Read only switch again, with what it does (the editing row's switch has only its label).
+    const readOnly = this.readOnlySwitch("panel");
+    if (readOnly)
+      panel.append(
         h(
-          "li",
-          {},
-          h("span", { class: "rv-name" }, x.name),
-          h("span", { class: `chip verdict-${x.verdict}${x.current ? "" : " older"}` }, reviewerChip(x)),
-          x.note ? h("div", { class: "rv-note" }, x.note) : null,
+          "div",
+          { class: "rv-readonly-row" },
+          readOnly,
+          h("span", { class: "muted" }, r.readOnly === true ? READ_ONLY_SWITCH.explainOn : READ_ONLY_SWITCH.explainOff),
         ),
       );
-    }
-    if (r.reviewers.length) panel.append(h("h3", {}, "Reviewers"), list);
-    if (r.finalApprover) panel.append(h("div", { class: "rv-final" }, `Final approver: ${r.finalApprover.name}`));
+    const actions = this.sections();
+    // On an approved document a reviewer may still request changes: their review, right under the card.
+    const own = actions.find((el) => el.dataset.section === "review");
+    if (own) panel.append(own);
+    this.reviewersSection(panel);
     if (r.events.length) {
       panel.append(
         h("h3", {}, "History"),
@@ -445,6 +483,71 @@ export class ReviewPanel {
       );
     }
     this.routingSection(panel);
+    panel.append(...actions.filter((el) => el !== own));
+  }
+
+  /** In a set: the stage's headline, line and marker lines as the server wrote them; else the document's own state. */
+  private stateLines(): HTMLElement {
+    const r = this.review;
+    return h(
+      "div",
+      { class: "rv-state-block" },
+      r.stage
+        ? h("div", { class: "rv-state" }, bannerText(r))
+        : h(
+            "div",
+            { class: "rv-state" },
+            h("span", { class: `chip review-chip state-${r.state}` }, r.stateWords),
+            " ",
+            bannerText(r),
+          ),
+      ...stageLines(r).map((l) => h("div", { class: "rv-stage-line muted" }, l)),
+    );
+  }
+
+  /** Reviewers: those who still owe a verdict on this version first, then the rest; five, then "Show all". */
+  private reviewersSection(panel: HTMLElement): void {
+    const r = this.review;
+    if (!r.reviewers.length) {
+      if (r.finalApprover) panel.append(h("div", { class: "rv-final" }, `Final approver: ${r.finalApprover.name}`));
+      return;
+    }
+    const owes = (x: ReviewPayload["reviewers"][number]) => !x.current || x.verdict === "none";
+    const ordered = [...r.reviewers.filter(owes), ...r.reviewers.filter((x) => !owes(x))];
+    const shown = this.allReviewers ? ordered : ordered.slice(0, REVIEWERS_SHOWN);
+    const list = h("ul", { class: "rv-reviewers", aria: { label: "Reviewers" } });
+    for (const x of shown) {
+      list.append(
+        h(
+          "li",
+          {},
+          h("span", { class: "rv-name" }, x.name),
+          h("span", { class: `chip verdict-${x.verdict}${x.current ? "" : " older"}` }, reviewerChip(x)),
+          x.note ? h("div", { class: "rv-note" }, x.note) : null,
+        ),
+      );
+    }
+    panel.append(h("h3", {}, "Reviewers"), list);
+    if (ordered.length > shown.length)
+      panel.append(
+        h(
+          "button",
+          {
+            type: "button",
+            class: "link rv-show-all",
+            onClick: () => {
+              this.allReviewers = true;
+              this.render();
+              // The button is gone: focus goes to the list it opened.
+              const list = this.host.panel.querySelector<HTMLElement>(".rv-reviewers");
+              list?.setAttribute("tabindex", "-1");
+              list?.focus();
+            },
+          },
+          `Show all ${ordered.length}`,
+        ),
+      );
+    if (r.finalApprover) panel.append(h("div", { class: "rv-final" }, `Final approver: ${r.finalApprover.name}`));
   }
 
   /** Where review actions go: the router now, and for each recent action what it started or why it did not. */
@@ -484,7 +587,7 @@ export class ReviewPanel {
   }
 
   /** The note and verdict buttons; with `choose`, "Choose this option" is the primary action and the verdicts plain. */
-  private verdictBox(choose = false): HTMLElement {
+  private verdictBox(choose = false, explain = false): HTMLElement {
     const r = this.review;
     const box = h("div", { class: "rv-verdict" });
     const c = verdictControls({
@@ -533,6 +636,18 @@ export class ReviewPanel {
       );
     box.append(row);
     if (alone) box.append(h("p", { class: "rv-set-note muted" }, alone));
+    if (explain)
+      box.append(
+        explainFold(
+          "verdict",
+          verdictExplain({
+            approve: c.approve,
+            changes: c.changes,
+            choose,
+            routed: r.routing ? r.routing.router !== null : null,
+          }),
+        ),
+      );
     return box;
   }
 
@@ -584,12 +699,12 @@ export class ReviewPanel {
         const when = by ? relativeTime(by.createdAt) : "";
         // "12m" reads as "12m ago"; "just now" as is; an older date as "on 2026-11-20".
         const ago = /^\d+[mhd]$/.test(when) ? `${when} ago` : when === "just now" ? when : `on ${when}`;
-        const who = by ? ` by ${by.actorName}, ${ago}` : "";
-        const lines = [text(r.forced ? forcedText(r) : `Approved v${r.currentVersion}${who}.`)];
+        // The state's words are the server's (the headline); this line says only who and when.
+        const lines = [text(r.forced || !by ? r.headline : `v${r.currentVersion} by ${by.actorName}, ${ago}.`)];
         // In a set the stage decides what comes next (its words are in the banner): nobody is told to ask for a reopen.
         if (!r.stage) lines.push(text(can.reopen ? "Nothing to do here." : ASK_TO_REOPEN));
         else if (!can.review) lines.push(text("Nothing to do here."));
-        return card("done", "Approved", ...lines);
+        return card("done", r.stateWords, ...lines);
       }
       case "rejected": {
         const ev = r.events.find((e) => e.kind === "rejected");
@@ -603,7 +718,7 @@ export class ReviewPanel {
       case "archived":
         return card(
           "out",
-          "Archived",
+          r.stateWords,
           text("Read-only, and out of the document lists."),
           can.unarchive
             ? this.button(
@@ -621,16 +736,12 @@ export class ReviewPanel {
             : this.options()
               ? "Pick this option, or give your review."
               : "Pick this option for the plan, or give your review.";
-          return card("todo", "Your next step", text(prompt), this.verdictBox(choosable));
+          return card("todo", "Your next step", text(prompt), this.verdictBox(choosable, true));
         }
         // In a set the stage says who has it (its line is the server's): no second wording here.
         if (r.stage) return card("wait", "Waiting", ...[bannerText(r), ...stageLines(r)].map(text));
-        const waiting = r.reviewers.filter((x) => !(x.verdict === "approved" && x.current)).map((x) => x.name);
-        const lead =
-          r.state === "changes_requested"
-            ? "Changes requested. A new version goes back to the reviewers."
-            : `${r.progress.approved} of ${r.progress.total} approved.`;
-        return card("wait", "Waiting", text(waiting.length ? `${lead} Waiting for ${waiting.join(", ")}.` : lead));
+        // The headline and who it waits for, as the server wrote them (states/words.ts waitingForLine).
+        return card("wait", "Waiting", text(r.waitingLine ?? r.headline));
       }
     }
   }
@@ -640,12 +751,19 @@ export class ReviewPanel {
     const r = this.review;
     const can = r.can;
     const out: HTMLElement[] = [];
-    const section = (title: string, buttons: HTMLElement[]) => {
+    const section = (title: string, buttons: HTMLElement[], key = "") => {
       if (buttons.length)
-        out.push(h("div", { class: "rv-section" }, h("h4", {}, title), h("div", { class: "rv-actions" }, ...buttons)));
+        out.push(
+          h(
+            "div",
+            { class: "rv-section", data: key ? { section: key } : {} },
+            h("h4", {}, title),
+            h("div", { class: "rv-actions" }, ...buttons),
+          ),
+        );
     };
     // On an approved document a reviewer may still request changes: their review, below the card.
-    if (r.state === "approved" && can.review) section("Your review", [this.verdictBox(false)]);
+    if (r.state === "approved" && can.review) section("Your review", [this.verdictBox(false)], "review");
     const plan: HTMLElement[] = [];
     // In review, Choose is the card's primary action; once approved it is one of the plan actions.
     if (can.choose && r.state === "approved" && this.chooseOptions().length > 0)
@@ -659,11 +777,31 @@ export class ReviewPanel {
         this.button(b.label, () => void this.act({ action: "project_issue", use: b.use }), "neutral"),
       ),
     );
-    // The project's own actions (spec section 13), for its owner.
-    section(
-      "Project",
-      projectButtons(r).map((b) => this.button(b.label, () => this.projectAction(b.action), "neutral")),
-    );
+    // The project's own actions (spec section 13), for its owner: the everyday ones, then the weighty ones (which
+    // end the project), each with its icon and words, and what each does folded under them.
+    const everyday: HTMLElement[] = [];
+    const weighty: HTMLElement[] = [];
+    for (const b of projectButtons(r)) {
+      const heavy = b.action === "stop" || b.action === "mark_done";
+      const btn = this.button(
+        b.label,
+        () => this.projectAction(b.action),
+        b.action === "stop" ? "danger" : "neutral",
+        PROJECT_ICON[b.action],
+      );
+      (heavy ? weighty : everyday).push(btn);
+    }
+    if (everyday.length || weighty.length)
+      out.push(
+        h(
+          "div",
+          { class: "rv-section rv-owner", data: { section: "owner" } },
+          h("h4", {}, "Owner actions"),
+          everyday.length ? h("div", { class: "rv-actions rv-everyday" }, ...everyday) : null,
+          weighty.length ? h("div", { class: "rv-actions rv-weighty" }, ...weighty) : null,
+          explainFold("owner", [OWNER_EXPLAIN]),
+        ),
+      );
     const manage: HTMLElement[] = [];
     if (can.submit && r.state !== "draft")
       manage.push(this.button(PICKER.edit, () => void this.openSubmit(), "neutral", "reviewers"));
@@ -746,14 +884,7 @@ export class ReviewPanel {
 
   private stopForm(): HTMLElement {
     const form = h("div", { class: "rv-form", role: "group", aria: { label: "Stop the project" } });
-    form.append(
-      h("h3", {}, "Stop the project"),
-      h(
-        "p",
-        {},
-        "The project ends, with its current stage. No router or agent starts on it. You can reopen it later; its history stays.",
-      ),
-    );
+    form.append(h("h3", {}, "Stop the project"), h("p", {}, PROJECT_ACTION_TEXT.stop));
     const reason = h("textarea", {
       attrs: {
         placeholder: "Why (optional), for example: Out of scope",
@@ -783,16 +914,7 @@ export class ReviewPanel {
     const park = this.dateAction === "park";
     const title = park ? "Park the project" : "Change the park date";
     const form = h("div", { class: "rv-form", role: "group", aria: { label: title } });
-    form.append(
-      h("h3", {}, title),
-      h(
-        "p",
-        {},
-        park
-          ? "It leaves everyone's Waiting for me and nothing starts on it. On the date you pick it comes back to your Waiting for me, to pick up or extend. With no date it waits until you unpark it."
-          : "On this date it comes back to your Waiting for me, to pick up or extend.",
-      ),
-    );
+    form.append(h("h3", {}, title), h("p", {}, park ? PROJECT_ACTION_TEXT.park : PROJECT_ACTION_TEXT.changeDate));
     const confirm = this.button(
       park ? "Park" : "Change date",
       () => {
@@ -820,7 +942,7 @@ export class ReviewPanel {
     return this.confirmStep(
       "Mark the project done",
       "Mark the project done",
-      "The project ends as done, with its current stage. No router or agent starts on it. You can reopen it later; its history stays.",
+      PROJECT_ACTION_TEXT.markDone,
       "Mark done",
       () => void this.act({ action: "project", projectAction: "mark_done" }),
       "approve",

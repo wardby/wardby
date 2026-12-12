@@ -1,7 +1,8 @@
 /**
- * The work index (/d/) and project view in headless Chromium, against the real server and bundle (run
- * `npm run build:web` first): tabs, rows, Gone quiet and Done, paging, the project view, Attach to issue…, live
- * updates and the working marker, Recently opened, and phone width. Skipped without DATABASE_URL or a Playwright
+ * The work page (/d/) and project view in headless Chromium, against the real server and bundle (run
+ * `npm run build:web` first): the sidebar (views, counts, search, Ctrl K, Recently opened), the Active board's lanes,
+ * Waiting for me's groups and order, cards and their ⋯ menu, Gone quiet and Done, paging, the project view, Attach to
+ * issue…, live updates, and phone width. Skipped without DATABASE_URL or a Playwright
  * Chromium.
  */
 import { existsSync } from "node:fs";
@@ -133,12 +134,25 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await page.locator(".work-page").waitFor({ timeout: 20_000 });
     return page;
   };
-  const selectedTab = (p: Page) => p.locator('[role="tab"][aria-selected="true"]').textContent();
-  const rowTitles = (p: Page) => p.locator(".work-panel .panel-content > .rows > .w-row .w-title").allTextContents();
+  /** The view the sidebar marks current. */
+  const selectedTab = (p: Page) => p.locator('.side-link[aria-current="page"] .side-label').textContent();
+  /** A sidebar view link, by its label. */
+  const view = (p: Page, label: string) => p.locator(".side-nav").getByRole("link", { name: new RegExp(`^${label}`) });
+  /** The feature of every card and Waiting for me row in the main area (not the folds). */
+  const rowTitles = (p: Page) => p.locator(".work-panel .panel-content .card-feature").allTextContents();
+  /** A card or Waiting for me row, by its set's (or document's) id. */
+  const card = (p: Page, id: string) => p.locator(`.work-panel [data-row-id="${id}"]`);
+  /** Picks an item from a card's ⋯ menu. */
+  const more = async (p: Page, id: string, item: string) => {
+    await card(p, id)
+      .getByRole("button", { name: /^More actions for/ })
+      .click();
+    await card(p, id).getByRole("menuitem", { name: item }).click();
+  };
   const focusKey = (p: Page) =>
     p.evaluate<string | null>("document.activeElement && document.activeElement.getAttribute('data-focus-key')");
 
-  it("opens on Waiting for me when a review is asked, else Active; the tabs switch and live in the URL", async () => {
+  it("opens on Waiting for me when a review is asked, else Active; the sidebar's views switch and live in the URL", async () => {
     const asker = await person("Ari Asker");
     const reviewer = await person("Rae Reviewer");
     const a = await agent(asker.principalId);
@@ -151,34 +165,32 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       reviewers: [reviewer.principalId],
     });
     const r = await open(reviewer.cookie);
-    expect(await selectedTab(r)).toMatch(/^Waiting for me/);
-    expect(await rowTitles(r)).toEqual(["Stories"]);
+    await expect.poll(() => selectedTab(r)).toBe("Waiting for me");
+    await expect.poll(() => rowTitles(r)).toEqual(["Stories"]);
     expect(await r.locator("header .crumbs").textContent()).toBe("Work");
-    expect(await r.locator('[role="tab"]').allTextContents()).toEqual([
-      expect.stringMatching(/^Waiting for me/),
-      expect.stringMatching(/^Active/),
-      expect.stringMatching(/^Approved/),
-      expect.stringMatching(/^Projects/),
+    expect(await r.locator(".side-link .side-label").allTextContents()).toEqual([
+      "Waiting for me",
+      "Active",
+      "Done",
+      "Projects",
     ]);
-    // One tablist in two captioned groups: Documents, then Projects.
-    expect(await r.locator(".work-tab-caption").allTextContents()).toEqual(["Documents", "Projects"]);
-    expect(await r.locator('[role="tablist"]').count()).toBe(1);
+    expect(await r.locator(".work-index h1").textContent()).toBe("Waiting for me");
 
     // The asker has nothing waiting: Active.
     const o = await open(asker.cookie);
-    expect(await selectedTab(o)).toMatch(/^Active/);
-    expect(await rowTitles(o)).toEqual(["Stories"]);
-    await o.getByRole("tab", { name: /^Approved/ }).click();
-    expect(await selectedTab(o)).toMatch(/^Approved/);
+    await expect.poll(() => selectedTab(o)).toBe("Active");
+    await expect.poll(() => rowTitles(o)).toEqual(["Stories"]);
+    await view(o, "Done").click();
+    await expect.poll(() => selectedTab(o)).toBe("Done");
     expect(new URL(o.url()).searchParams.get("tab")).toBe("approved");
-    await expect.poll(() => o.locator(".work-panel .empty").textContent()).toContain("Nothing approved yet");
+    await expect.poll(() => o.locator(".work-panel .empty").textContent()).toContain("Nothing done yet");
     await o.goBack();
-    await expect.poll(() => selectedTab(o)).toMatch(/^Active/);
+    await expect.poll(() => selectedTab(o)).toBe("Active");
     await r.context().close();
     await o.context().close();
   }, 90_000);
 
-  it("expanding a set row lists its documents; Gone quiet folds old open work", async () => {
+  it("a card's title links its first document; Gone quiet folds old open work, archived from its ⋯", async () => {
     const me = await person("Exa Expander");
     const a = await agent(me.principalId);
     const s = await set(me.principalId, a.id, "Concepts");
@@ -191,44 +203,44 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await server.db.documentSet.update({ where: { id: quietSet }, data: { updatedAt: old } });
 
     const p = await open(me.cookie, "/d/?tab=active");
-    expect(await rowTitles(p)).toEqual(["Concepts"]);
-    const toggle = p.getByRole("button", { name: "Concepts" });
-    expect(await toggle.getAttribute("aria-expanded")).toBe("false");
-    await toggle.click();
-    expect(await toggle.getAttribute("aria-expanded")).toBe("true");
-    const docs = p.locator(".w-row .w-docs a");
-    expect(await docs.allTextContents()).toEqual(["Concept A", "Concept B"]);
-    expect(await docs.first().getAttribute("href")).toBe(`/d/${one}`);
+    await expect.poll(() => rowTitles(p)).toEqual(["Concepts"]);
+    const link = card(p, s).locator("a.card-link");
+    expect(await link.getAttribute("href")).toBe(`/d/${one}`);
+    expect(await link.locator("svg").count()).toBe(1);
 
     const quiet = p.getByRole("button", { name: /^Gone quiet/ });
     expect(await quiet.getAttribute("aria-expanded")).toBe("false");
-    expect(await p.locator(".quiet .w-title").isVisible()).toBe(false);
+    expect(await p.locator(".quiet .card-feature").isVisible()).toBe(false);
     await quiet.click();
     expect(await quiet.getAttribute("aria-expanded")).toBe("true");
-    expect(await p.locator(".quiet .w-title").allTextContents()).toEqual(["Old idea"]);
-    expect(await p.locator(".quiet").getByRole("link", { name: "Open" }).getAttribute("href")).toBe(`/d/${quietDoc}`);
-    await p.locator(".quiet").getByRole("button", { name: "Archive" }).click();
-    await expect
-      .poll(() => p.locator(".quiet .w-confirm").textContent())
-      .toContain("Archive 1 document? It leaves the index. You can unarchive it from its page.");
-    await p.locator(".quiet .w-confirm").getByRole("button", { name: "Archive" }).click();
-    await expect.poll(() => p.locator(".quiet .w-title").count()).toBe(0);
+    expect(await p.locator(".quiet .card-feature").allTextContents()).toEqual(["Old idea"]);
+    expect(await p.locator(".quiet a.card-link").getAttribute("href")).toBe(`/d/${quietDoc}`);
+    await p
+      .locator(".quiet")
+      .getByRole("button", { name: /^More actions for/ })
+      .click();
+    await p.locator(".quiet").getByRole("menuitem", { name: "Archive…" }).click();
+    const dialog = p.getByRole("dialog", { name: "Archive Old idea?" });
+    expect(await dialog.textContent()).toContain(
+      "Archive 1 document? It leaves the index. You can unarchive it from its page.",
+    );
+    await dialog.getByRole("button", { name: "Archive" }).click();
+    await expect.poll(() => p.locator(".quiet .card-feature").count()).toBe(0);
     expect((await server.db.document.findUnique({ where: { id: quietDoc } }))?.reviewState).toBe("archived");
     await p.context().close();
   }, 90_000);
 
-  it("Approved loads the next page on scroll, grouped by month", async () => {
+  it("Done loads the next page on scroll", async () => {
     const me = await person("Pia Pager");
     for (let i = 0; i < 27; i++) await approve(await doc(me.principalId, `Approved ${String(i).padStart(2, "0")}`));
     const p = await open(me.cookie, "/d/?tab=approved");
-    await expect.poll(() => p.locator(".work-panel .w-title").count()).toBe(25);
-    expect(await p.locator(".work-panel .month").count()).toBeGreaterThanOrEqual(1);
+    await expect.poll(() => p.locator(".work-panel .card-feature").count()).toBe(25);
     await p.locator(".more-sentinel").scrollIntoViewIfNeeded();
-    await expect.poll(() => p.locator(".work-panel .w-title").count()).toBe(27);
+    await expect.poll(() => p.locator(".work-panel .card-feature").count()).toBe(27);
     await p.context().close();
   }, 90_000);
 
-  it("a project row opens the project view with its strip, loose sets and child projects; Done folds finished projects", async () => {
+  it("a project row opens the project view with its strip, loose sets and child projects; the switch shows finished projects", async () => {
     const me = await person("Jo Projector");
     const a = await agent(me.principalId);
     const epic = await issue(1, "Lead-to-cash");
@@ -260,7 +272,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await storedProject(me.principalId, [["Notes", doneSet]], { workItemId: finished.id, state: "done" });
 
     const p = await open(me.cookie, "/d/?tab=projects");
-    expect(await selectedTab(p)).toMatch(/^Projects/);
+    await expect.poll(() => selectedTab(p)).toBe("Projects");
     await expect
       .poll(async () => (await p.locator(".work-panel .p-name").allTextContents()).sort())
       .toEqual(["Lead-to-cash", "Quote to order"]);
@@ -271,10 +283,24 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await row.locator(".w-meta").textContent()).toMatch(/^Open/);
     // The parent's row counts its child projects.
     expect(await row.locator(".w-meta").textContent()).toContain("0 of 1 child project done");
-    const done = p.getByRole("button", { name: /^Done/ });
-    expect(await done.getAttribute("aria-expanded")).toBe("false");
+    // The child is listed right under its parent, marked ↳ and indented.
+    expect(await p.locator(".work-panel .p-row .p-name").allTextContents()).toEqual(["Lead-to-cash", "Quote to order"]);
+    const childListed = p.locator(".work-panel .p-row", { hasText: "Quote to order" });
+    expect(await childListed.getAttribute("class")).toContain("p-child");
+    expect(await childListed.locator(".p-child-mark").textContent()).toBe("↳");
+    const indent = (r: typeof row) =>
+      r
+        .locator(".p-name")
+        .evaluate(
+          (el) => (el as unknown as { getBoundingClientRect(): { left: number } }).getBoundingClientRect().left,
+        );
+    expect(await indent(childListed)).toBeGreaterThan(await indent(row));
+    const done = p.getByRole("button", { name: "Done and ended" });
+    expect(await done.getAttribute("aria-pressed")).toBe("false");
     await done.click();
-    await expect.poll(() => p.locator(".done-group .p-name").allTextContents()).toEqual(["Release notes"]);
+    await expect.poll(() => p.locator(".work-panel .p-name").allTextContents()).toEqual(["Release notes"]);
+    await p.getByRole("button", { name: "Open", exact: true }).click();
+    await expect.poll(() => p.locator(".work-panel .p-name").count()).toBe(2);
 
     await row.locator(".p-name").click();
     await p.locator(".project-view").waitFor();
@@ -305,10 +331,199 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.goBack();
     await expect.poll(() => p.locator(".project-view h1").textContent()).toContain("Lead-to-cash");
     // The crumb back to the index.
-    await p.getByRole("link", { name: "Work", exact: true }).click();
-    await p.locator('[role="tablist"]').waitFor();
+    await p.locator("header .crumbs").getByRole("link", { name: "Work", exact: true }).click();
+    await p.locator(".work-index").waitFor();
     await p.context().close();
   }, 90_000);
+
+  it("project dialogs: Stop needs a reason, Escape cancels and returns focus, Park then offers Unpark", async () => {
+    const me = await person("Pia Projowner");
+    const a = await agent(me.principalId);
+    const s = await set(me.principalId, a.id, "Owned stage");
+    await doc(me.principalId, "Owned doc", { agentId: a.id, setId: s });
+    const pid = await storedProject(me.principalId, [["Owned stage", s]]);
+    const p = await open(me.cookie, `/d/?project=${pid}`);
+    await p.locator(".project-view .p-actions").waitFor();
+    expect(await p.locator(".project-view .p-line").textContent()).toContain("owned by Pia Projowner");
+    expect(await p.locator(".project-view .p-actions button").allTextContents()).toEqual([
+      "Park…",
+      "Mark project done…",
+      "Stop…",
+    ]);
+    expect(await p.locator(".project-view .p-stage-card.here .here-pill").textContent()).toBe("Current");
+    // Stop: the reason is focused first; an empty one is refused inside the dialog; Escape cancels.
+    const stop = p.getByRole("button", { name: "Stop…" });
+    await stop.click();
+    const dlg = p.locator("dialog.w-dialog");
+    await dlg.waitFor();
+    expect(await dlg.locator("h2").textContent()).toBe("Stop Owned stage?");
+    expect(await p.evaluate<string | undefined>("document.activeElement?.tagName")).toBe("TEXTAREA");
+    await dlg.getByRole("button", { name: "Stop project" }).click();
+    expect(await dlg.locator(".dlg-problem").textContent()).toBe("Say why you are stopping it.");
+    await p.keyboard.press("Escape");
+    await expect.poll(() => dlg.count()).toBe(0);
+    expect(await p.evaluate<string | undefined>("document.activeElement?.textContent")).toBe("Stop…");
+    expect((await server.db.project.findUniqueOrThrow({ where: { id: pid } })).state).toBe("open");
+    // Park: the optional date is focused first; Park parks, and the page then offers Unpark.
+    await p.getByRole("button", { name: "Park…" }).click();
+    await dlg.waitFor();
+    expect(await dlg.locator("h2").textContent()).toBe("Park Owned stage?");
+    expect(await p.evaluate<string | undefined>("document.activeElement?.type")).toBe("date");
+    await dlg.getByRole("button", { name: "Park", exact: true }).click();
+    await expect.poll(() => dlg.count()).toBe(0);
+    await expect.poll(() => p.locator(".project-view .p-actions button").first().textContent()).toBe("Unpark");
+    expect((await server.db.project.findUniqueOrThrow({ where: { id: pid } })).state).toBe("parked");
+    expect(await p.locator(".project-view .p-state").textContent()).toMatch(/^Parked/);
+    await p.context().close();
+  }, 90_000);
+
+  it("pins: Pin on a stage document puts it in Pinned and on the project's card; Unpin takes it off", async () => {
+    const me = await person("Pat Pinner");
+    const a = await agent(me.principalId);
+    const s = await set(me.principalId, a.id, "Pin stage");
+    const d = await doc(me.principalId, "Chosen proposal", { agentId: a.id, setId: s });
+    const pid = await storedProject(me.principalId, [["Pin stage", s]]);
+    const p = await open(me.cookie, `/d/?project=${pid}`);
+    const stageRow = p.locator(".project-view .w-row", { hasText: "Pin stage" });
+    await stageRow.waitFor();
+    expect(await p.locator(".project-view .p-pinned").count()).toBe(0);
+    const toggle = stageRow.locator(".w-toggle");
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    const pin = stageRow.getByRole("button", { name: "Pin Chosen proposal" });
+    await pin.click();
+    const pinned = p.locator(".project-view .p-pinned");
+    await pinned.waitFor();
+    expect(await pinned.locator(".p-pin-title").allTextContents()).toEqual(["Chosen proposal"]);
+    expect(await pinned.locator(".p-pin-title").getAttribute("href")).toBe(`/d/${d}`);
+    expect(await pinned.locator(".p-pin-meta").textContent()).toBe("Pinned by Pat Pinner");
+    // The project's card in the Projects list names it too.
+    await p.goto(`${server.origin}/d/?tab=projects`);
+    const listed = p.locator(".work-panel", { hasText: "Pin stage" }).locator(".p-pinned-line a");
+    await expect.poll(() => listed.allTextContents()).toEqual(["Chosen proposal"]);
+    // Unpin from the Pinned section.
+    await p.goto(`${server.origin}/d/?project=${pid}`);
+    await pinned.getByRole("button", { name: "Unpin Chosen proposal" }).click();
+    await expect.poll(() => p.locator(".project-view .p-pinned").count()).toBe(0);
+    expect(await server.db.projectPin.count({ where: { projectId: pid } })).toBe(0);
+    await p.context().close();
+  }, 90_000);
+
+  it("someone who does not own a project sees no Park or Stop; a stage waiting on them shows Needs you", async () => {
+    const owner = await person("Oli Projowner");
+    const reviewer = await person("Rae Projreader");
+    const a = await agent(owner.principalId);
+    const s = await set(owner.principalId, a.id, "Read stage");
+    const d = await doc(owner.principalId, "Read doc", { agentId: a.id, setId: s });
+    await grant(d, reviewer.principalId, "comment");
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: d,
+      viewer: { kind: "principal", principalId: owner.principalId },
+      reviewers: [reviewer.principalId],
+    });
+    const pid = await storedProject(owner.principalId, [["Read stage", s]]);
+    const p = await open(reviewer.cookie, "/d/?tab=projects");
+    const listed = p.locator(".work-panel .p-row", { hasText: "Read stage" });
+    await listed.waitFor();
+    expect(await listed.locator(".card-actions button").count()).toBe(0);
+    await p.goto(`${server.origin}/d/?project=${pid}`);
+    await p.locator(".project-view .p-needs").waitFor();
+    expect(await p.locator(".project-view .p-actions").count()).toBe(0);
+    const lead = p.locator(".project-view .p-needs").getByRole("link", { name: "Open to review" });
+    expect(await lead.getAttribute("href")).toBe(`/d/${d}?tab=review`);
+    await p.context().close();
+  }, 90_000);
+
+  it("Open to review on a Work card opens the document on its Review tab, the verdict card in view", async () => {
+    const asker = await person("Ora Asker");
+    const reviewer = await person("Ivo Reviewclick");
+    const a = await agent(asker.principalId);
+    const s = await set(asker.principalId, a.id, "Review click");
+    const d = await doc(asker.principalId, "Review click doc", { agentId: a.id, setId: s });
+    await grant(d, reviewer.principalId, "comment");
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: d,
+      viewer: { kind: "principal", principalId: asker.principalId },
+      reviewers: [reviewer.principalId],
+    });
+    const p = await open(reviewer.cookie, "/d/?tab=active");
+    const lead = card(p, s).getByRole("link", { name: "Open to review" });
+    expect(new URL((await lead.getAttribute("href")) ?? "", "http://x").searchParams.get("tab")).toBe("review");
+    await lead.click();
+    await expect.poll(() => new URL(p.url()).pathname).toBe(`/d/${d}`);
+    await expect
+      .poll(() => p.locator('[role="tab"][aria-selected="true"]').first().textContent(), { timeout: 20_000 })
+      .toMatch(/^Review/);
+    const approve = p.locator(".rv-card").getByRole("button", { name: "Approve v1", exact: true });
+    await approve.waitFor({ timeout: 20_000 });
+    expect(await approve.isVisible()).toBe(true);
+    await p.context().close();
+  }, 90_000);
+
+  it("Cards or List on every view: Waiting for me, Active, Done and Projects each switch and remember it", async () => {
+    const asker = await person("Lia Layout");
+    const reviewer = await person("Rex Layout");
+    const a = await agent(asker.principalId);
+    const s = await set(asker.principalId, a.id, "Layout work");
+    const d = await doc(asker.principalId, "Layout doc", { agentId: a.id, setId: s });
+    await grant(d, reviewer.principalId, "comment");
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: d,
+      viewer: { kind: "principal", principalId: asker.principalId },
+      reviewers: [reviewer.principalId],
+    });
+    const p = await open(reviewer.cookie, "/d/?tab=waiting");
+    const layout = (name: "Cards" | "List") => p.getByRole("group", { name: "Layout" }).getByRole("button", { name });
+    const pressed = async () => ((await layout("Cards").getAttribute("aria-pressed")) === "true" ? "Cards" : "List");
+    // Waiting for me starts as a list; Cards shows its groups as cards, and a reload keeps it.
+    await card(p, s).waitFor();
+    expect(await pressed()).toBe("List");
+    expect(await p.locator(".wl-table").count()).toBe(1);
+    await layout("Cards").click();
+    await expect.poll(() => p.locator(".wb .w-card").count()).toBeGreaterThan(0);
+    // The board's columns are what you are asked to do; a verdict owed is under Review.
+    expect(await p.locator(".wb-col-head .lane-name").allTextContents()).toEqual([
+      "Review",
+      "Choose",
+      "Send or decide",
+    ]);
+    expect(await p.locator(`.wb-review [data-row-id="${s}"]`).count()).toBe(1);
+    expect(await p.locator(".wl-table").count()).toBe(0);
+    await expect
+      .poll(() =>
+        card(p, s)
+          .getByRole("link", { name: /Approve|Open to review/ })
+          .count(),
+      )
+      .toBeGreaterThan(0);
+    await p.reload();
+    await card(p, s).waitFor();
+    expect(await pressed()).toBe("Cards");
+    // Active starts as the board; List shows its lanes as a table. Each view keeps its own choice.
+    await p.goto(`${server.origin}/d/?tab=active`);
+    await card(p, s).waitFor();
+    expect(await pressed()).toBe("Cards");
+    expect(await p.locator(".board").count()).toBe(1);
+    await layout("List").click();
+    await expect.poll(() => p.locator(".wl-table .wl-row").count()).toBeGreaterThan(0);
+    expect(await p.locator(".board").count()).toBe(0);
+    // Projects starts as a list (the table); Cards shows a card per project.
+    await storedProject(reviewer.principalId, [["Brief", await set(reviewer.principalId, a.id, "Layout project")]]);
+    await p.goto(`${server.origin}/d/?tab=projects`);
+    await p.locator(".pj-table").waitFor();
+    expect(await pressed()).toBe("List");
+    await layout("Cards").click();
+    await expect.poll(() => p.locator(".p-cards .p-card").count()).toBeGreaterThan(0);
+    // Done starts as cards.
+    await p.goto(`${server.origin}/d/?tab=approved`);
+    await p.getByRole("group", { name: "Layout" }).waitFor();
+    expect(await pressed()).toBe("Cards");
+    // No sideways scroll at phone width in either layout.
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.goto(`${server.origin}/d/?tab=waiting`);
+    await card(p, s).waitFor();
+    expect(await p.evaluate<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
+    await p.context().close();
+  }, 120_000);
 
   it("Attach to issue… is a dialog in the page: an untracked key is explained, a tracked one attaches", async () => {
     const me = await person("Al Attacher");
@@ -316,7 +531,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const s = await set(me.principalId, a.id, "Loose work");
     await doc(me.principalId, "Loose doc", { agentId: a.id, setId: s });
     const p = await open(me.cookie, "/d/?tab=active");
-    await p.getByRole("button", { name: "Attach to issue…" }).click();
+    await more(p, s, "Attach to issue…");
     const dialog = p.getByRole("dialog", { name: "Attach to issue" });
     await dialog.waitFor();
     const input = dialog.getByRole("textbox", { name: "Issue key" });
@@ -335,12 +550,12 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await input.fill(`${projectKey.toLowerCase()}-9`);
     await dialog.getByRole("button", { name: "Attach", exact: true }).click();
     await expect.poll(() => dialog.isVisible()).toBe(false);
-    await expect.poll(() => p.locator(".w-row .w-issue").textContent()).toBe(`${projectKey}-9`);
+    await expect.poll(() => card(p, s).locator(".w-issue").textContent()).toBe(`${projectKey}-9`);
     expect(await server.db.workIssueLink.count({ where: { setId: s, detachedAt: null } })).toBe(1);
-    // Detach, from the same row.
-    await p.getByRole("button", { name: "Detach" }).click();
+    // Detach, from the same card's ⋯.
+    await more(p, s, "Detach");
     await p.getByRole("dialog", { name: "Detach from issue" }).getByRole("button", { name: "Detach" }).click();
-    await expect.poll(() => p.locator(".w-row .w-issue").count()).toBe(0);
+    await expect.poll(() => card(p, s).locator(".w-issue").count()).toBe(0);
     expect(await server.db.workIssueLink.count({ where: { setId: s, detachedAt: null } })).toBe(0);
     await p.context().close();
   }, 90_000);
@@ -362,7 +577,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       },
     });
     let p = await open(me.cookie, "/d/?tab=active");
-    await p.getByRole("button", { name: "Attach to issue…" }).click();
+    await more(p, s, "Attach to issue…");
     let dialog = p.getByRole("dialog", { name: "Attach to issue" });
     await dialog.getByRole("textbox", { name: "Issue key" }).fill(`${linkKey}-1`);
     await dialog.getByRole("button", { name: "Attach", exact: true }).click();
@@ -379,7 +594,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     // With execute on the agent, the dialog offers the link, then attaches.
     await server.db.resourceGrant.update({ where: { id: agentGrant.id }, data: { level: "execute" } });
     p = await open(me.cookie, "/d/?tab=active");
-    await p.getByRole("button", { name: "Attach to issue…" }).click();
+    await more(p, s, "Attach to issue…");
     dialog = p.getByRole("dialog", { name: "Attach to issue" });
     const input = dialog.getByRole("textbox", { name: "Issue key" });
     await input.fill(`${linkKey}-1`);
@@ -394,7 +609,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await dialog.getByRole("button", { name: "Attach", exact: true }).click();
     await dialog.getByRole("button", { name: "Link and attach" }).click();
     await expect.poll(() => dialog.isVisible()).toBe(false);
-    await expect.poll(() => p.locator(".w-row .w-issue").textContent()).toBe(`${linkKey}-1`);
+    await expect.poll(() => card(p, s).locator(".w-issue").textContent()).toBe(`${linkKey}-1`);
     expect(
       await server.db.agentIssueProject.findFirst({
         where: { agentId: a.id, projectKey: linkKey },
@@ -406,7 +621,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
-  it("a review elsewhere updates the row live; the working marker appears when a run starts and clears when it ends", async () => {
+  it("a review elsewhere moves the card live; a run's start shows on the card as started …", async () => {
     const me = await person("Liv Live");
     const other = await person("Ota Other");
     const a = await agent(me.principalId, `pm-live-${run}`);
@@ -415,68 +630,236 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const d = await doc(me.principalId, "Live story", { agentId: a.id, setId: s, runId: r.id });
     await grant(d, other.principalId, "comment");
     const p = await open(me.cookie, "/d/?tab=active");
-    const row = p.locator(".w-row", { hasText: "Live stories" });
-    expect(await row.locator(".w-state").textContent()).toBe(`Live stories · being written · pm-live-${run}`);
-    expect(await row.locator(".working").count()).toBe(0);
+    // Being written: an agent has it, so it is Working.
+    await expect.poll(() => p.locator(`.lane-working [data-row-id="${s}"]`).count()).toBe(1);
     await p.locator(".live-state.live").waitFor({ timeout: 10_000 });
 
-    // The writer's run starts again while the document is being written: the marker appears, and clears when it ends.
+    // The writer's run starts again while the document is being written: the card's time says when it started.
     await server.db.run.update({ where: { id: r.id }, data: { status: "running", startedAt: new Date() } });
-    await expect
-      .poll(() => row.locator(".working").textContent(), { timeout: 10_000 })
-      .toBe(`pm-live-${run} working · 0 min`);
+    await expect.poll(() => card(p, s).locator("time").getAttribute("data-lead"), { timeout: 10_000 }).toBe("started");
+    expect(await card(p, s).locator("time").textContent()).toMatch(/^started /);
     await server.db.run.update({ where: { id: r.id }, data: { status: "succeeded", finishedAt: new Date() } });
-    await expect.poll(() => row.locator(".working").count(), { timeout: 10_000 }).toBe(0);
+    await expect.poll(() => card(p, s).locator("time").getAttribute("data-lead"), { timeout: 10_000 }).toBeNull();
 
-    // A review elsewhere updates the row live; in review, the reviewers have it and nobody is working.
+    // A review elsewhere moves the card live: in review, the reviewer has it, so it waits for others.
     await submitForReview(server.db, TEST_CIPHER, {
       documentId: d,
       viewer: { kind: "principal", principalId: me.principalId },
       reviewers: [other.principalId],
     });
-    await expect
-      .poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 })
-      .toBe("Live stories · in review · waiting for Ota Other");
-    expect(await row.locator(".working").count()).toBe(0);
+    await expect.poll(() => p.locator(`.lane-others [data-row-id="${s}"]`).count(), { timeout: 10_000 }).toBe(1);
+    expect(await card(p, s).locator(".st-sentence").textContent()).toContain("Ota Other");
     await p.context().close();
   }, 90_000);
 
-  it("Recently opened lists a document after it was opened", async () => {
+  it("the sidebar: counts on each view, Recently opened after a document was opened (stage in full, feature cut)", async () => {
     const me = await person("Rex Recent");
-    const d = await doc(me.principalId, "Fresh notes");
-    const p = await open(me.cookie);
-    expect(await p.locator(".recent").count()).toBe(0);
+    const a = await agent(me.principalId);
+    const s = await set(me.principalId, a.id, "A feature with a name long enough to be cut in the sidebar");
+    const d = await doc(me.principalId, "Fresh notes", { agentId: a.id, setId: s });
+    await approve(await doc(me.principalId, "Finished one"));
+    const p = await open(me.cookie, "/d/?tab=active");
+    await expect.poll(() => rowTitles(p)).toContain("A feature with a name long enough to be cut in the sidebar");
+    expect(await p.locator(".side-recent").isVisible()).toBe(false);
+    const count = (label: string) => view(p, label).locator(".side-count").textContent();
+    await expect.poll(() => count("Done")).toBe("1");
+    await expect.poll(() => count("Waiting for me")).toBe("0");
+    await expect
+      .poll(() => view(p, "Waiting for me").locator(".side-count").getAttribute("class"))
+      .not.toContain("strong");
+    await expect.poll(() => count("Projects")).toBe("0");
+    await expect.poll(() => view(p, "Active").getAttribute("aria-current")).toBe("page");
+
     await p.goto(`${server.origin}/d/${d}`);
     await p.locator(".editor").waitFor({ timeout: 20_000 });
     await p.goto(`${server.origin}/d/`);
     await p.locator(".work-page").waitFor();
-    const recent = p.locator(".recent");
-    expect(await recent.locator("h2").textContent()).toBe("Recently opened by you");
-    expect(await recent.getByRole("link", { name: /Fresh notes/ }).getAttribute("href")).toBe(`/d/${d}`);
+    const recent = p.locator(".side-recent");
+    await recent.waitFor();
+    expect(await recent.locator("h2").textContent()).toBe("Recently opened");
+    const item = recent.getByRole("link", { name: /Fresh notes/ });
+    expect(await item.getAttribute("href")).toBe(`/d/${d}`);
+    expect(await item.getAttribute("title")).toBe(
+      "Fresh notes · A feature with a name long enough to be cut in the sidebar",
+    );
+    // The stage is shown in full; the feature is the part cut with an ellipsis.
+    expect(await item.locator(".recent-stage").textContent()).toBe("Fresh notes");
+    /** How much wider an element's text is than its box (more than 0: it is cut). */
+    type Box = { scrollWidth: number; clientWidth: number };
+    const overflow = (cls: string) =>
+      item.locator(cls).evaluate((el) => (el as unknown as Box).scrollWidth - (el as unknown as Box).clientWidth);
+    await expect.poll(() => overflow(".recent-stage")).toBeLessThanOrEqual(0);
+    await expect.poll(() => overflow(".recent-feature")).toBeGreaterThan(0);
     await p.context().close();
   }, 90_000);
 
-  it("at 390 px wide nothing scrolls sideways (index and project view)", async () => {
+  it("Ctrl K focuses the search box; Enter searches the view shown", async () => {
+    const me = await person("Kit Keys");
+    const a = await agent(me.principalId);
+    await doc(me.principalId, "Gamma doc", { agentId: a.id, setId: await set(me.principalId, a.id, "Gamma work") });
+    await doc(me.principalId, "Delta doc", { agentId: a.id, setId: await set(me.principalId, a.id, "Delta work") });
+    const p = await open(me.cookie, "/d/?tab=active");
+    await expect.poll(async () => (await rowTitles(p)).sort()).toEqual(["Delta work", "Gamma work"]);
+    expect(await p.locator(".side-kbd").textContent()).toBe("Ctrl K");
+    await p.keyboard.press("Control+k");
+    expect(
+      await p.evaluate<string | null>("document.activeElement && document.activeElement.getAttribute('aria-label')"),
+    ).toBe("Search or jump to");
+    await p.keyboard.type("Gamma");
+    await p.keyboard.press("Enter");
+    await expect.poll(() => rowTitles(p)).toEqual(["Gamma work"]);
+    expect(new URL(p.url()).searchParams.get("q")).toBe("Gamma");
+    expect(new URL(p.url()).searchParams.get("tab")).toBe("active");
+    await p.context().close();
+  }, 90_000);
+
+  it("the Active board has five lanes, each card placed by its facts", async () => {
+    const me = await person("Bo Boarder");
+    const asker = await person("Ann Boardasker");
+    const other = await person("Oz Boardother");
+    const a = await agent(me.principalId);
+    // Your turn: asked of me.
+    const turn = await set(asker.principalId, a.id, "Lane turn");
+    const t = await doc(asker.principalId, "Turn doc", { agentId: a.id, setId: turn });
+    await grant(t, me.principalId, "comment");
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: t,
+      viewer: { kind: "principal", principalId: asker.principalId },
+      reviewers: [me.principalId],
+    });
+    // Waiting for others: mine, asked of someone else.
+    const others = await set(me.principalId, a.id, "Lane others");
+    const o = await doc(me.principalId, "Others doc", { agentId: a.id, setId: others });
+    await grant(o, other.principalId, "comment");
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: o,
+      viewer: { kind: "principal", principalId: me.principalId },
+      reviewers: [other.principalId],
+    });
+    // Working: being written.
+    const working = await set(me.principalId, a.id, "Lane working");
+    await doc(me.principalId, "Working doc", { agentId: a.id, setId: working });
+    // Parked: the stage of a parked project.
+    const parked = await set(me.principalId, a.id, "Lane parked");
+    await doc(me.principalId, "Parked doc", { agentId: a.id, setId: parked });
+    await storedProject(me.principalId, [["Parked stage", parked]], { state: "parked" });
+    // Done: approved just now.
+    const done = await set(me.principalId, a.id, "Lane done");
+    await approve(await doc(me.principalId, "Done doc", { agentId: a.id, setId: done }));
+
+    const p = await open(me.cookie, "/d/?tab=active");
+    const lane = (id: string) => p.locator(`.lane-${id} .card-feature`).allTextContents();
+    await expect.poll(() => lane("turn")).toEqual(["Lane turn"]);
+    expect(await p.locator(".lane-name").allTextContents()).toEqual([
+      "Your turn",
+      "Waiting for others",
+      "Working",
+      "Parked",
+      "Done",
+    ]);
+    expect(await lane("others")).toEqual(["Lane others"]);
+    expect(await lane("working")).toEqual(["Lane working"]);
+    expect(await lane("parked")).toEqual(["Lane parked"]);
+    expect(await lane("done")).toEqual(["Lane done"]);
+    expect(await p.locator(".lane-done .lane-count").textContent()).toBe("1 · last 14 days");
+    // Your turn's card leads with Open to review, and ⋯ is last.
+    const actions = p.locator(`.lane-turn [data-row-id="${turn}"] .card-actions > *`);
+    expect(await actions.first().textContent()).toBe("Open to review");
+    expect(await actions.last().getAttribute("class")).toContain("w-overflow");
+    // Five columns side by side on a desktop width.
+    const tops = await p.locator(".lane").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
+    expect(new Set(tops.map((t) => Math.round(t))).size).toBe(1);
+    await p.context().close();
+  }, 90_000);
+
+  it("Waiting for me groups its rows; the Order picked is remembered after a reload", async () => {
+    const me = await person("Gil Grouper");
+    const asker = await person("Ama Groupasker");
+    const other = await person("Ike Groupother");
+    const a = await agent(asker.principalId);
+    const ask = async (name: string, reviewers: string[]) => {
+      const s = await set(asker.principalId, a.id, name);
+      const d = await doc(asker.principalId, `${name} doc`, { agentId: a.id, setId: s });
+      for (const r of reviewers) await grant(d, r, "comment");
+      await submitForReview(server.db, TEST_CIPHER, {
+        documentId: d,
+        viewer: { kind: "principal", principalId: asker.principalId },
+        reviewers,
+      });
+      return s;
+    };
+    // Asked of me alone (the next step waits on me), twice, then of me and someone else.
+    await ask("First alone", [me.principalId]);
+    await new Promise((r) => setTimeout(r, 20));
+    await ask("Second alone", [me.principalId]);
+    await ask("Shared ask", [me.principalId, other.principalId]);
+    const p = await open(me.cookie, "/d/?tab=waiting");
+    const group = (id: string) => p.locator(`.wl-group-${id} .card-feature`).allTextContents();
+    await expect.poll(() => group("blocking")).toEqual(["First alone", "Second alone"]);
+    expect(await group("only")).toEqual(["Shared ask"]);
+    expect(await p.locator(".wl-group-name").allTextContents()).toEqual(["Others wait on you", "Only you"]);
+    expect(await p.locator(".wl-group-blocking .wl-group-note").textContent()).toBe(
+      "2 · the next step starts when you act",
+    );
+    expect(await p.locator(".wl-table thead th").allTextContents()).toEqual([
+      "Work",
+      "What you are asked",
+      "State",
+      "Waiting",
+      "Action",
+    ]);
+    expect(await p.locator(".work-index h1").textContent()).toBe("Waiting for me");
+    const order = p.getByRole("combobox", { name: "Order" });
+    expect(await order.inputValue()).toBe("oldest");
+    await order.selectOption("newest");
+    await expect.poll(() => group("blocking")).toEqual(["Second alone", "First alone"]);
+    await p.reload();
+    await p.locator(".work-page").waitFor();
+    await expect.poll(() => group("blocking")).toEqual(["Second alone", "First alone"]);
+    expect(await p.getByRole("combobox", { name: "Order" }).inputValue()).toBe("newest");
+    await p.context().close();
+  }, 90_000);
+
+  it("at 390 px wide nothing scrolls sideways (board, Waiting for me, Projects and the project view)", async () => {
     const me = await person("Nia Narrow");
+    const asker = await person("Nat Narrowasker");
     const a = await agent(me.principalId, `an-agent-with-a-rather-long-name-${run}`);
     const epic = await issue(5, "A project whose title is long enough to wrap across a phone screen");
     const s = await set(me.principalId, a.id, "A set name that is also quite long for a phone");
-    await doc(me.principalId, "Doc", { agentId: a.id, setId: s });
+    const d = await doc(me.principalId, "Doc", { agentId: a.id, setId: s });
     await storedProject(me.principalId, [["A stage label that is long enough to wrap on a phone screen", s]], {
       workItemId: epic.id,
     });
-    const sideways = (p: Page) =>
-      p.evaluate<number>("document.documentElement.scrollWidth - document.documentElement.clientWidth");
+    const asked = await set(asker.principalId, a.id, "Something asked of me with a long feature name too");
+    const ad = await doc(asker.principalId, "Asked doc with a long title as well", { agentId: a.id, setId: asked });
+    await grant(ad, me.principalId, "comment");
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: ad,
+      viewer: { kind: "principal", principalId: asker.principalId },
+      reviewers: [me.principalId],
+    });
+    const wide = (p: Page) => p.evaluate<number>("document.documentElement.scrollWidth");
     const p = await open(me.cookie, "/d/?tab=active", 390);
-    expect(await sideways(p)).toBe(0);
-    await p.getByRole("tab", { name: /^Projects/ }).click();
+    // Some Recently opened entries, so the sidebar's row has something to scroll.
+    await p.goto(`${server.origin}/d/${d}`);
+    await p.locator(".editor").waitFor({ timeout: 20_000 });
+    await p.goto(`${server.origin}/d/${ad}`);
+    await p.locator(".editor").waitFor({ timeout: 20_000 });
+    await p.goto(`${server.origin}/d/?tab=active`);
+    await p.locator(".side-recent").waitFor();
+    await p.locator(".board .w-card").first().waitFor();
+    expect(await wide(p)).toBeLessThanOrEqual(390);
+    await view(p, "Waiting for me").click();
+    await p.locator(".wl-row").first().waitFor();
+    expect(await wide(p)).toBeLessThanOrEqual(390);
+    await view(p, "Projects").click();
     await p.locator(".work-panel .strip").first().waitFor();
-    expect(await sideways(p)).toBe(0);
+    expect(await wide(p)).toBeLessThanOrEqual(390);
     await p.goto(`${server.origin}/d/?issue=jira:${projectKey}-5`);
     await p.locator(".project-view").waitFor();
-    expect(await sideways(p)).toBe(0);
+    expect(await wide(p)).toBeLessThanOrEqual(390);
     await p.context().close();
-  }, 90_000);
+  }, 120_000);
 
   it("the issue's block state shows on the issue view; Show on issue turns it back on for someone who may", async () => {
     const owner = await person("Blk Owner");
@@ -588,7 +971,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       repository: "acme/web",
     });
     const p = await open(me.cookie, "/d/?tab=active");
-    expect((await rowTitles(p)).sort()).toEqual(["By one", "By two"]);
+    await expect.poll(async () => (await rowTitles(p)).sort()).toEqual(["By one", "By two"]);
     await p.getByRole("combobox", { name: "Agent" }).selectOption({ label: `filter-one-${run}` });
     await expect.poll(() => rowTitles(p)).toEqual(["By one"]);
     expect(new URL(p.url()).searchParams.get("agent")).toBe(one.id);
@@ -597,7 +980,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.getByRole("combobox", { name: "Repository" }).selectOption("acme/web");
     await expect.poll(() => rowTitles(p)).toEqual(["By two"]);
     expect(new URL(p.url()).searchParams.get("repo")).toBe("acme/web");
-    expect(await p.locator(".w-row a").first().getAttribute("href")).toBe(`/d/${byTwo.id}`);
+    expect(await p.locator(".w-card a.card-link").first().getAttribute("href")).toBe(`/d/${byTwo.id}`);
     // The address alone restores the filter.
     await p.reload();
     await p.locator(".work-page").waitFor();
@@ -606,7 +989,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
-  it("keeps focus on a keyboard-toggled control and on a tab across redraws and live refreshes", async () => {
+  it("keeps focus on a card's ⋯, a fold toggle and a sidebar view across redraws and live refreshes", async () => {
     const me = await person("Kay Keyboard");
     const other = await person("Kip Other");
     const a = await agent(me.principalId);
@@ -621,41 +1004,34 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const p = await open(me.cookie, "/d/?tab=active");
     await p.locator(".live-state.live").waitFor({ timeout: 10_000 });
 
-    // A row's toggle, opened from the keyboard, keeps focus through a live refresh.
-    await p.getByRole("button", { name: "Focus set" }).focus();
-    await p.keyboard.press("Enter");
-    expect(await focusKey(p)).toBe(`row:${s}:toggle`);
+    // A card's ⋯, focused from the keyboard, keeps focus through a live refresh that moves the card to another lane.
+    await card(p, s)
+      .getByRole("button", { name: /^More actions for/ })
+      .focus();
+    expect(await focusKey(p)).toBe(`row:${s}:more`);
     await submitForReview(server.db, TEST_CIPHER, {
       documentId: d,
       viewer: { kind: "principal", principalId: me.principalId },
       reviewers: [other.principalId],
     });
-    const row = p.locator(".w-row", { hasText: "Focus set" });
-    await expect
-      .poll(() => row.locator(".w-state").textContent(), { timeout: 10_000 })
-      .toBe("Focus set · in review · waiting for Kip Other");
-    expect(await focusKey(p)).toBe(`row:${s}:toggle`);
-    expect(await row.locator(".w-toggle").getAttribute("aria-expanded")).toBe("true");
+    await expect.poll(() => p.locator(`.lane-others [data-row-id="${s}"]`).count(), { timeout: 10_000 }).toBe(1);
+    expect(await focusKey(p)).toBe(`row:${s}:more`);
 
     // The Gone quiet toggle, pressed from the keyboard, stays focused (it is updated in place).
     await p.getByRole("button", { name: /^Gone quiet/ }).focus();
     await p.keyboard.press("Enter");
-    await expect.poll(() => p.locator(".quiet .w-title").allTextContents()).toEqual(["Quiet focus"]);
+    await expect.poll(() => p.locator(".quiet .card-feature").allTextContents()).toEqual(["Quiet focus"]);
     expect(await focusKey(p)).toBe("fold:quiet");
     await p.keyboard.press("Enter");
     expect(await p.getByRole("button", { name: /^Gone quiet/ }).getAttribute("aria-expanded")).toBe("false");
     expect(await focusKey(p)).toBe("fold:quiet");
 
-    // A tab chosen with the arrow keys keeps focus after its data loads.
-    await p.getByRole("tab", { name: /^Active/ }).focus();
-    await p.keyboard.press("ArrowRight");
-    await expect.poll(() => selectedTab(p)).toMatch(/^Approved/);
+    // A view chosen from the keyboard keeps focus after its data loads.
+    await view(p, "Done").focus();
+    await p.keyboard.press("Enter");
+    await expect.poll(() => selectedTab(p)).toBe("Done");
     await p.locator(".work-panel .empty").waitFor();
-    expect(await focusKey(p)).toBe("tab:approved");
-    await p.keyboard.press("ArrowRight");
-    await expect.poll(() => selectedTab(p)).toMatch(/^Projects/);
-    await p.locator(".work-panel .empty, .work-panel .strip").first().waitFor();
-    expect(await focusKey(p)).toBe("tab:projects");
+    expect(await focusKey(p)).toBe("nav:approved");
     await p.context().close();
   }, 90_000);
 
@@ -663,35 +1039,38 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const me = await person("Sid Session");
     await doc(me.principalId, "Session doc");
     const p = await open(me.cookie, "/d/?tab=active");
+    // Settled first: the board and the sidebar's counts have loaded.
+    await p.locator(".board").waitFor();
+    await expect.poll(() => view(p, "Projects").locator(".side-count").isVisible()).toBe(true);
     await server.db.webSession.deleteMany({ where: { principalId: me.principalId } });
-    await p.getByRole("tab", { name: /^Approved/ }).click();
+    await view(p, "Done").click();
     await expect.poll(() => new URL(p.url()).pathname, { timeout: 10_000 }).toBe("/web/login");
     await p.context().close();
   }, 90_000);
 
-  it("switching back to a tab (by click or Back) refetches it: changes made while away show", async () => {
+  it("switching back to a view (by click or Back) refetches it: changes made while away show", async () => {
     const me = await person("Tab Returner");
     const a = await agent(me.principalId);
     await doc(me.principalId, "First active");
     const p = await open(me.cookie, "/d/?tab=active");
-    expect(await rowTitles(p)).toEqual(["First active"]);
-    await p.getByRole("tab", { name: /^Approved/ }).click();
+    await expect.poll(() => rowTitles(p)).toEqual(["First active"]);
+    await view(p, "Done").click();
     await p.locator(".work-panel .empty").waitFor();
     await doc(me.principalId, "Made while away");
-    await p.getByRole("tab", { name: /^Active/ }).click();
+    await view(p, "Active").click();
     await expect.poll(async () => (await rowTitles(p)).sort()).toEqual(["First active", "Made while away"]);
 
-    // Projects: a project added while on another tab shows on return through Back.
-    await p.getByRole("tab", { name: /^Projects/ }).click();
+    // Projects: a project added while on another view shows on return through Back.
+    await view(p, "Projects").click();
     await p.locator(".work-panel .empty").waitFor();
-    await p.getByRole("tab", { name: /^Approved/ }).click();
-    await expect.poll(() => selectedTab(p)).toMatch(/^Approved/);
+    await view(p, "Done").click();
+    await expect.poll(() => selectedTab(p)).toBe("Done");
     const item = await issue(40, "Added while away");
     const s = await set(me.principalId, a.id, "Away set");
     await doc(me.principalId, "Away doc", { agentId: a.id, setId: s });
     await storedProject(me.principalId, [["Away", s]], { workItemId: item.id });
     await p.goBack();
-    await expect.poll(() => selectedTab(p)).toMatch(/^Projects/);
+    await expect.poll(() => selectedTab(p)).toBe("Projects");
     await expect.poll(() => p.locator(".work-panel .p-name").allTextContents()).toEqual(["Added while away"]);
     await p.context().close();
   }, 90_000);
@@ -710,7 +1089,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       `(() => { try { const list = JSON.parse(sessionStorage.getItem("wardby.work.pages") || "[]"); const e = list.find((x) => x[0] === ${JSON.stringify(key)}); return e ? e[1].scrollY : null; } catch { return null; } })()`,
     );
 
-  it("Approve from the index approves the document and takes the row off Waiting for me; the icon loses its dot", async () => {
+  it("Approve from Waiting for me approves the document and takes the row off it; the icon loses its dot", async () => {
     const asker = await person("Abe Asker");
     const reviewer = await person("Rey Approver");
     const a = await agent(asker.principalId);
@@ -723,10 +1102,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       reviewers: [reviewer.principalId],
     });
     const p = await open(reviewer.cookie);
-    expect(await selectedTab(p)).toMatch(/^Waiting for me/);
+    await expect.poll(() => selectedTab(p)).toBe("Waiting for me");
     await expect.poll(() => iconHref(p)).toBe(WORK_FAVICON.waiting);
-    await p.getByRole("button", { name: "Approve me" }).click();
-    const row = p.locator(".w-row", { hasText: "Approve me" });
+    const row = card(p, s);
     expect(await row.getByRole("link", { name: "Open to review" }).getAttribute("href")).toBe(`/d/${d}?tab=review`);
     await row.getByRole("button", { name: "Approve v1" }).click();
     await expect.poll(() => rowTitles(p)).toEqual([]);
@@ -735,7 +1113,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
-  it("Archive on an Active row asks in the row: Cancel keeps it, Archive removes it", async () => {
+  it("Archive… in a card's ⋯ asks in a dialog: Escape keeps it and returns focus, Archive removes it", async () => {
     const me = await person("Ada Archiver");
     const a = await agent(me.principalId);
     const s = await set(me.principalId, a.id, "Drafts to drop");
@@ -744,25 +1122,20 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const p = await open(me.cookie, "/d/?tab=active");
     // A plain icon: nothing waits for this person.
     expect(await iconHref(p)).toBe(WORK_FAVICON.plain);
-    // The Projects badge is filled on Active, without opening Projects (its own count request).
-    await expect.poll(() => p.locator("#tab-projects .count").isVisible()).toBe(true);
-    expect(await p.locator("#tab-projects .count").textContent()).toMatch(/^\d+$/);
-    const row = p.locator(".w-row", { hasText: "Drafts to drop" });
-    await row.getByRole("button", { name: "Archive" }).click();
-    const confirm = row.locator(".w-confirm");
-    expect(await confirm.textContent()).toContain(
+    // The Projects count is filled on Active, without opening Projects (its own count request).
+    await expect.poll(() => view(p, "Projects").locator(".side-count").isVisible()).toBe(true);
+    expect(await view(p, "Projects").locator(".side-count").textContent()).toMatch(/^\d+$/);
+    await more(p, s, "Archive…");
+    const dialog = p.getByRole("dialog", { name: "Archive Drafts to drop?" });
+    expect(await dialog.textContent()).toContain(
       "Archive 2 documents? They leave the index. You can unarchive them from each document's page.",
     );
-    expect(await focusKey(p)).toBe(`row:${s}:archive-cancel`);
-    await confirm.getByRole("button", { name: "Cancel" }).click();
-    expect(await row.locator(".w-confirm").count()).toBe(0);
-    expect(await focusKey(p)).toBe(`row:${s}:archive`);
-    await p.keyboard.press("Enter");
     await p.keyboard.press("Escape");
-    expect(await row.locator(".w-confirm").count()).toBe(0);
+    await expect.poll(() => dialog.count()).toBe(0);
+    expect(await focusKey(p)).toBe(`row:${s}:more`);
     expect(await rowTitles(p)).toContain("Drafts to drop");
-    await row.getByRole("button", { name: "Archive" }).click();
-    await row.locator(".w-confirm").getByRole("button", { name: "Archive" }).click();
+    await more(p, s, "Archive…");
+    await p.getByRole("dialog", { name: "Archive Drafts to drop?" }).getByRole("button", { name: "Archive" }).click();
     await expect.poll(() => rowTitles(p)).not.toContain("Drafts to drop");
     for (const id of [one, two])
       expect((await server.db.document.findUnique({ where: { id } }))?.reviewState).toBe("archived");
@@ -795,7 +1168,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       });
     }
     const p = await open(chooser.cookie);
-    const choose = p.locator(".w-row", { hasText: "Layouts" }).getByRole("link", { name: "Choose…" });
+    const choose = card(p, s).getByRole("link", { name: "Choose…" });
     const href = await choose.getAttribute("href");
     expect(href).toMatch(new RegExp(`^/d/(${ids.join("|")})\\?step=choose$`));
     await choose.click();
@@ -814,7 +1187,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await doc(me.principalId, "Beta doc", { agentId: a.id, setId: await set(me.principalId, a.id, "Beta work") });
     const p = await open(me.cookie, "/d/?tab=active&q=Beta");
     await expect.poll(() => rowTitles(p)).toEqual(["Beta work"]);
-    const box = p.getByRole("searchbox", { name: "Search work" });
+    const box = p.getByRole("searchbox", { name: "Search or jump to" });
     await box.fill("");
     await p.evaluate("document.querySelector('input[type=search]').dispatchEvent(new Event('search'))");
     await expect.poll(() => rowTitles(p)).toEqual(expect.arrayContaining(["Alpha work", "Beta work"]));
@@ -829,18 +1202,14 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
-  it("coming back to Work (the crumb, or Back) restores the tab, the open row and the scroll", async () => {
+  it("coming back to Work (the crumb, or Back) restores the view and the scroll", async () => {
     const me = await person("Rita Returner");
     const a = await agent(me.principalId);
-    let target = "";
     let targetDoc = "";
     for (let i = 0; i < 14; i++) {
       const s = await set(me.principalId, a.id, `Return ${String(i).padStart(2, "0")}`);
       const d = await doc(me.principalId, `Return doc ${i}`, { agentId: a.id, setId: s });
-      if (i === 3) {
-        target = s;
-        targetDoc = d;
-      }
+      if (i === 3) targetDoc = d;
     }
     const context = await browser.newContext({ viewport: { width: 1000, height: 500 } });
     await context.addCookies([me.cookie]);
@@ -848,9 +1217,6 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.goto(`${server.origin}/d/?tab=active`);
     await p.locator(".work-page").waitFor({ timeout: 20_000 });
     await expect.poll(() => rowTitles(p).then((t) => t.length)).toBe(14);
-    const toggle = p.locator(`[data-focus-key="row:${target}:toggle"]`);
-    await toggle.click();
-    expect(await toggle.getAttribute("aria-expanded")).toBe("true");
     await p.evaluate("window.scrollTo(0, 300)");
     const scrolled = await p.evaluate<number>("window.scrollY");
     await expect.poll(() => pageScroll(p, "index:active")).toBe(scrolled);
@@ -858,10 +1224,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
     const back = async () => {
       await p.locator(".work-page").waitFor({ timeout: 20_000 });
-      await expect.poll(() => selectedTab(p)).toMatch(/^Active/);
-      await expect
-        .poll(() => p.locator(`[data-focus-key="row:${target}:toggle"]`).getAttribute("aria-expanded"))
-        .toBe("true");
+      await expect.poll(() => selectedTab(p)).toBe("Active");
       await expect.poll(async () => Math.abs((await p.evaluate<number>("window.scrollY")) - scrolled)).toBeLessThan(60);
     };
 
@@ -877,9 +1240,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.goBack();
     await back();
 
-    // An address that names a tab wins over what was remembered.
+    // An address that names a view wins over what was remembered.
     await p.goto(`${server.origin}/d/?tab=approved`);
-    await expect.poll(() => selectedTab(p)).toMatch(/^Approved/);
+    await expect.poll(() => selectedTab(p)).toBe("Done");
     await context.close();
   }, 120_000);
 
@@ -903,10 +1266,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       );
     await server.db.document.update({ where: { id: ids[1] }, data: { reviewState: "rejected" } });
     const p = await open(me.cookie, "/d/?tab=active");
-    const row = p.locator(".w-row", { hasText: "Options gone" });
-    await row.getByRole("button", { name: "Archive" }).click();
-    expect(await row.locator(".w-confirm").textContent()).toContain("Archive 2 documents?");
-    await row.locator(".w-confirm").getByRole("button", { name: "Archive" }).click();
+    await card(p, s).waitFor();
+    await more(p, s, "Archive…");
+    const dialog = p.getByRole("dialog", { name: "Archive Options gone?" });
+    expect(await dialog.textContent()).toContain("Archive 2 documents?");
+    await dialog.getByRole("button", { name: "Archive" }).click();
     await expect.poll(() => rowTitles(p)).not.toContain("Options gone");
     for (const id of ids)
       expect((await server.db.document.findUnique({ where: { id } }))?.reviewState).toBe("archived");
@@ -939,7 +1303,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
 
     // To the issue view (in the page), scroll it, then Back to the index and Forward to the issue view.
     // A click that does not scroll the link into view first (the row may be above the fold).
-    await p.locator(".w-row", { hasText: "Scroll 13" }).locator(".w-issue").dispatchEvent("click");
+    await p.locator(".w-card", { hasText: "Scroll 13" }).locator(".w-issue").dispatchEvent("click");
     await p.locator(".project-view").waitFor();
     await expect.poll(() => p.locator(".project-view .w-row").count()).toBe(14);
     await p.evaluate("window.scrollTo(0, 120)");
@@ -947,57 +1311,13 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await expect.poll(() => entryScroll(p)).toBe(issueY);
     expect(issueY).toBeGreaterThan(60);
     await p.goBack();
-    await expect.poll(() => selectedTab(p)).toMatch(/^Active/);
+    await expect.poll(() => selectedTab(p)).toBe("Active");
     await near(indexY);
     await p.goForward();
     await p.locator(".project-view").waitFor();
     await near(issueY);
     await context.close();
   }, 120_000);
-
-  it("each tab remembers its own open rows: a row open on Waiting for me stays open after a visit to Active", async () => {
-    const asker = await person("Tom Tabasker");
-    const me = await person("Tia Tabber");
-    const other = await person("Theo Third");
-    const a = await agent(asker.principalId);
-    // One row waits on me; another, readable but with someone else, is on Active.
-    const mine = await set(asker.principalId, a.id, "Waits on me");
-    const d = await doc(asker.principalId, "Mine doc", { agentId: a.id, setId: mine });
-    await grant(d, me.principalId, "comment");
-    await submitForReview(server.db, TEST_CIPHER, {
-      documentId: d,
-      viewer: { kind: "principal", principalId: asker.principalId },
-      reviewers: [me.principalId],
-    });
-    const theirs = await set(asker.principalId, a.id, "With someone else");
-    const t = await doc(asker.principalId, "Their doc", { agentId: a.id, setId: theirs });
-    await grant(t, me.principalId, "comment");
-    await grant(t, other.principalId, "comment");
-    await submitForReview(server.db, TEST_CIPHER, {
-      documentId: t,
-      viewer: { kind: "principal", principalId: asker.principalId },
-      reviewers: [other.principalId],
-    });
-    const p = await open(me.cookie, "/d/?tab=waiting");
-    const toggle = (setId: string) => p.locator(`[data-focus-key="row:${setId}:toggle"]`);
-    await toggle(mine).click();
-    expect(await toggle(mine).getAttribute("aria-expanded")).toBe("true");
-    // Active has its own rows, closed: the row waiting on me is not repeated there.
-    await p.getByRole("tab", { name: /^Active/ }).click();
-    await expect.poll(() => selectedTab(p)).toMatch(/^Active/);
-    await expect.poll(() => toggle(theirs).count()).toBe(1);
-    expect(await toggle(theirs).getAttribute("aria-expanded")).toBe("false");
-    expect(await toggle(mine).count()).toBe(0);
-    // Back on Waiting for me (and after a reload of another tab): open again.
-    await p.getByRole("tab", { name: /^Waiting for me/ }).click();
-    await expect.poll(() => toggle(mine).getAttribute("aria-expanded")).toBe("true");
-    await p.goto(`${server.origin}/d/?tab=active`);
-    await p.locator(".work-page").waitFor({ timeout: 20_000 });
-    await p.getByRole("tab", { name: /^Waiting for me/ }).click();
-    await expect.poll(() => toggle(mine).count()).toBe(1);
-    await expect.poll(() => toggle(mine).getAttribute("aria-expanded")).toBe("true");
-    await p.context().close();
-  }, 90_000);
 
   it("the issue view remembers its open rows and scroll: Back from a document, and through the Projects row", async () => {
     const me = await person("Iris Issueviewer");
@@ -1041,7 +1361,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     // Leave through the Work crumb and come back through the Projects row.
     await p.locator("header .crumbs a", { hasText: "Work" }).click();
     await p.locator(".work-index").waitFor();
-    await p.getByRole("tab", { name: /^Projects/ }).click();
+    await view(p, "Projects").click();
     await p.locator(".work-panel .p-name", { hasText: "Remembered project" }).click();
     await p.locator(".project-view").waitFor();
     await expect.poll(() => p.locator(".project-view .w-row").count()).toBe(12);
@@ -1090,33 +1410,31 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
   it("a slow arrival that a later one overtook does not move the page when it finally lands", async () => {
     const me = await person("Ola Overtaker");
     const a = await agent(me.principalId);
-    for (let i = 0; i < 14; i++)
-      await doc(me.principalId, `Overtaken ${i}`, {
-        agentId: a.id,
-        setId: await set(me.principalId, a.id, `Over ${i}`),
-      });
     for (let i = 0; i < 25; i++)
       await approve(await doc(me.principalId, `Over approved ${String(i).padStart(2, "0")}`));
+    const item = await issue(95, "Overtaking project");
+    const s = await set(me.principalId, a.id, "Over set");
+    await doc(me.principalId, "Over doc", { agentId: a.id, setId: s });
+    await storedProject(me.principalId, [["Over", s]], { workItemId: item.id });
     const context = await browser.newContext({ viewport: { width: 1000, height: 400 } });
     await context.addCookies([me.cookie]);
     const p = await context.newPage();
     const scrollY = () => p.evaluate<number>("window.scrollY");
-    await p.goto(`${server.origin}/d/?tab=active`);
-    await expect.poll(() => rowTitles(p).then((t) => t.length)).toBe(14);
-    // Approved, scrolled well down; then Active, at the top.
-    await p.getByRole("tab", { name: /^Approved/ }).click();
-    await expect.poll(() => p.locator(".work-panel .w-title").count()).toBe(25);
+    // Done, scrolled well down; then Projects, at the top.
+    await p.goto(`${server.origin}/d/?tab=approved`);
+    await expect.poll(() => p.locator(".work-panel .card-feature").count()).toBe(25);
     await p.evaluate("window.scrollTo(0, 500)");
     const approvedY = await scrollY();
     expect(approvedY).toBeGreaterThan(300);
     await expect.poll(() => entryScroll(p)).toBe(approvedY);
-    // A click that does not scroll the tab into view first, so the Approved entry keeps its scroll.
-    await p.getByRole("tab", { name: /^Active/ }).dispatchEvent("click");
-    await expect.poll(() => selectedTab(p)).toMatch(/^Active/);
+    // A click that does not scroll the link into view first, so the Done entry keeps its scroll.
+    await view(p, "Projects").dispatchEvent("click");
+    await expect.poll(() => selectedTab(p)).toBe("Projects");
+    await p.locator(".work-panel .p-name").first().waitFor();
     await p.evaluate("window.scrollTo(0, 0)");
     await expect.poll(() => entryScroll(p)).toBe(0);
 
-    // Back to Approved and Forward to Active, both lists held back. Active's lands first; Approved's (the overtaken
+    // Back to Done and Forward to Projects, both lists held back. Projects' lands first; Done's (the overtaken
     // arrival's) after it.
     const hold = (pattern: RegExp) => {
       let release: () => void = () => undefined;
@@ -1128,26 +1446,25 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       return release;
     };
     const releaseApproved = hold(/\/web\/api\/work\?tab=approved/);
-    const releaseActive = hold(/\/web\/api\/work\?tab=active/);
+    const releaseProjects = hold(/\/web\/api\/work\/projects\?/);
     await p.goBack();
     await p.goForward();
-    await expect.poll(() => selectedTab(p)).toMatch(/^Active/);
+    await expect.poll(() => selectedTab(p)).toBe("Projects");
     // Each list, when it lands, redraws the rows: watch the rows for it.
     const watchRows = () =>
       p.evaluate(
         "window.__redrawn = false; new MutationObserver(() => { window.__redrawn = true; }).observe(document.querySelector('.work-panel .panel-content'), { childList: true, subtree: true })",
       );
     await watchRows();
-    releaseActive();
+    releaseProjects();
     await expect.poll(() => p.evaluate<boolean>("window.__redrawn")).toBe(true);
     await expect.poll(scrollY).toBe(0);
     await watchRows();
     releaseApproved();
-    await expect.poll(() => p.evaluate<boolean>("window.__redrawn")).toBe(true);
-    // Had it still been allowed to, it would now scroll to Approved's 500 within a frame or two: watch for a second.
+    // Had it still been allowed to, it would now scroll to Done's 500 within a frame or two: watch for a second.
     await expect(expect.poll(scrollY, { timeout: 1000 }).toBeGreaterThan(0)).rejects.toThrow();
     expect(await scrollY()).toBe(0);
-    expect(await selectedTab(p)).toMatch(/^Active/);
+    expect(await selectedTab(p)).toBe("Projects");
     await context.close();
   }, 120_000);
 });
