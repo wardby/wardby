@@ -1515,23 +1515,200 @@ img.ProseMirror-separator {
   color: var(--muted);
   border-color: var(--border);
 }
-/* ---- the plan rail: a plan set's documents as an outline, left of the page (or atop a design's left panel) ---- */
+/* ---- Parts of this feature: the project's stages with their documents (or a set's documents), left of the page
+   (or atop a design's left panel). Long titles are cut with hover text; state words wrap, never cut. ---- */
 .plan-rail {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
-  padding: 0.8rem 0.6rem 1rem;
-  background: var(--surface);
-  font-size: 0.88rem;
+  gap: 1px;
+  padding: 0.75rem 0.5rem 1rem;
+  background: var(--side);
+  color: var(--tx);
+  font-size: 0.82rem;
+  line-height: 1.35;
   min-height: 0;
+  min-width: 0;
   overflow-y: auto;
 }
 .plan-rail[hidden] {
   display: none;
 }
-.plan-count {
+.parts-head {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0.1rem 0.5rem 0.6rem;
+}
+.parts-name {
+  font-size: 0.82rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.parts-summary {
+  font-size: 0.72rem;
+  color: var(--mu);
+}
+.parts-stages,
+.plan-chips {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.parts-stage {
+  display: flex;
+  flex-direction: column;
+}
+.parts-stage + .parts-stage {
+  margin-top: 0.35rem;
+}
+.parts-stage-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  min-height: 1.9rem;
+  padding: 0.2rem 0.5rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--tx);
+  font: inherit;
   font-weight: 600;
-  padding: 0 0.35rem 0.4rem;
+  text-align: left;
+}
+button.parts-stage-toggle {
+  cursor: pointer;
+}
+button.parts-stage-toggle:hover {
+  background: var(--hover);
+}
+.parts-stage-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.parts-optional {
+  font-weight: 400;
+  color: var(--mu);
+}
+.parts-fold {
+  flex: none;
+  font-size: 0.7rem;
+  color: var(--mu);
+}
+.parts-mark {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--mu);
+}
+.parts-mark.mark-done {
+  color: var(--ok);
+}
+.parts-mark.mark-progress,
+.parts-mark.mark-partial {
+  color: var(--ac);
+}
+.parts-stage-state,
+.parts-stage-line {
+  padding: 0 0.5rem 0 calc(0.5rem + 14px + 0.4rem);
+  font-size: 0.72rem;
+  color: var(--mu);
+  overflow-wrap: anywhere;
+}
+.parts-stage.mark-done > .parts-stage-state {
+  color: var(--ok);
+}
+.parts-choose {
+  align-self: flex-start;
+  margin: 0.2rem 0 0.1rem calc(0.5rem + 14px + 0.4rem);
+  font-size: 0.78rem;
+  color: var(--ac);
+}
+.parts-stage .parts-docs,
+.parts-stage .parts-set {
+  margin-top: 1px;
+  padding-left: 1rem;
+}
+/* A document: its kind, title and (second line) state, all one link. */
+.plan-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 0.3rem 0.5rem;
+  border-radius: 6px;
+  color: var(--tx);
+  text-decoration: none;
+}
+a.plan-chip:hover {
+  background: var(--hover);
+}
+/* You are here: a tint and a bar on the left edge. */
+.plan-chip[aria-current="page"] {
+  background: var(--hover);
+  box-shadow: inset 3px 0 0 var(--ac);
+  font-weight: 600;
+}
+.parts-doc-line {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.plan-chip .plan-kind {
+  flex: none;
+  display: inline-flex;
+  color: var(--tx2);
+}
+.plan-chip[aria-current="page"] .plan-kind {
+  color: var(--ac);
+}
+.plan-chip .plan-kind .icon,
+.plan-chip .plan-kind svg {
+  width: 14px;
+  height: 14px;
+}
+.plan-chip .plan-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-chip .plan-state {
+  padding-left: calc(14px + 0.4rem);
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--mu);
+  overflow-wrap: anywhere;
+}
+.plan-chip .plan-state.state-approved {
+  color: var(--ok);
+}
+.plan-chip .plan-state.state-changes_requested {
+  color: var(--warn);
+}
+.parts-opt-mark {
+  flex: none;
+  font-size: 0.75rem;
+}
+.parts-opt-mark.chosen {
+  color: var(--ok);
+}
+.parts-opt-mark.rejected {
+  color: var(--mu);
+}
+.parts-doc.removed .plan-chip,
+.parts-doc.removed .plan-kind {
+  color: var(--mu);
+}
+.parts-doc.removed .plan-title {
+  text-decoration: line-through;
 }
 .plan-group {
   margin-top: 0.35rem;
@@ -1541,97 +1718,23 @@ img.ProseMirror-separator {
   align-items: center;
   justify-content: space-between;
   gap: 0.4rem;
-  padding: 0 0.35rem;
+  padding: 0 0.5rem;
 }
-.plan-group h3,
-.plan-out summary {
+.plan-group h3 {
   margin: 0.2rem 0;
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   font-weight: 600;
-  color: var(--muted);
+  color: var(--mu);
 }
-.plan-out summary {
-  cursor: pointer;
-  padding: 0 0.35rem;
-}
-.plan-chips {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-/* A row: the name (opens the document) and its state (opens it on the Review tab). */
-.plan-row {
-  display: flex;
-  align-items: baseline;
-  border-radius: 6px;
-}
-.plan-row:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-}
-/* You are here: a bar on the left edge and a tint, not a second border style. */
-.plan-row.current {
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-.plan-chip {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 0.4rem;
-  padding: 0.28rem 0 0.28rem 0.35rem;
-  color: var(--text);
-  text-decoration: none;
-}
-.plan-chip .plan-kind {
-  align-self: center;
-  display: inline-flex;
-}
-.plan-chip .plan-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.plan-review {
-  flex: none;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.2rem;
-  padding: 0.28rem 0.35rem;
-  border-radius: 6px;
-  text-decoration: none;
-  font-size: 0.75rem;
-  color: var(--muted);
-}
-a.plan-review:hover .plan-state {
-  text-decoration: underline;
-}
-.plan-review .plan-more {
-  color: var(--muted);
-}
-.plan-row.state-in_review .plan-state {
-  color: var(--accent);
-}
-.plan-row.state-changes_requested .plan-state {
-  color: var(--warn);
-}
-.plan-row.state-approved .plan-state {
-  color: var(--ok);
-}
-.plan-chips s .plan-chip,
-.plan-chips s .plan-review {
-  color: var(--muted);
-  /* Links (text-decoration: none), so the <s> line has to be set on them. */
-  text-decoration: line-through;
+.parts-inputs {
+  margin-top: 0.75rem;
 }
 .plan-rail .plan-pick-open {
-  font-size: 0.78rem;
+  font-size: 0.75rem;
   padding: 0.15rem 0.5rem;
   white-space: nowrap;
 }
-/* A narrow rail (the document page's) keeps the head on one line: the button never wraps, the title gives way. */
+/* A narrow rail keeps the head on one line: the button never wraps, the title gives way. */
 .plan-group-head .plan-pick-slot {
   flex: none;
 }
@@ -1643,18 +1746,82 @@ a.plan-review:hover .plan-state {
 }
 .plan-rail .plan-pick {
   max-width: none;
-  padding: 0.4rem 0.35rem 0.6rem;
+  padding: 0.4rem 0.5rem 0.6rem;
 }
 .plan-rail .plan-result {
   flex-direction: column;
   gap: 0.25rem;
 }
-/* The document page: rail | page | side panel when the document is in a plan. */
+/* The document page: list | page | side panel when the document is in a set or a project. */
 .main:has(> .plan-rail:not([hidden])) {
-  grid-template-columns: 230px 1fr 320px;
+  grid-template-columns: 240px 1fr 320px;
 }
 .main > .plan-rail {
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--line);
+}
+/* The phone's button to the list, and the sheet it opens (a modal dialog at the bottom of the screen). */
+.parts-sheet-open {
+  display: none;
+}
+.parts-sheet {
+  margin: auto 0 0;
+  width: 100%;
+  max-width: 100%;
+  max-height: 85vh;
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px 12px 0 0;
+  background: var(--side);
+  color: var(--tx);
+  display: flex;
+  flex-direction: column;
+}
+.parts-sheet:not([open]) {
+  display: none;
+}
+.parts-sheet::backdrop {
+  background: var(--scrim);
+}
+.parts-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.9rem;
+  border-bottom: 1px solid var(--line);
+}
+.parts-sheet .plan-rail {
+  overflow-y: auto;
+}
+@media (max-width: 767px) {
+  .main > .plan-rail,
+  .dside.left > .plan-rail {
+    display: none;
+  }
+  .parts-sheet .plan-rail:not([hidden]) {
+    display: flex;
+  }
+  .parts-sheet-open:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.6rem 0.9rem 0;
+    min-height: 40px;
+    padding: 0 0.75rem;
+    border: 1px solid var(--line2);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--tx);
+    font: inherit;
+    text-align: left;
+  }
+  .parts-sheet-open .parts-sheet-more {
+    margin-left: auto;
+  }
+  .main:has(> .plan-rail:not([hidden])) {
+    grid-template-columns: 1fr;
+  }
 }
 .plan-link-missing {
   border-bottom: 1px dotted var(--warn);
@@ -1802,6 +1969,32 @@ a.plan-review:hover .plan-state {
 }
 .rv-section {
   margin: 0.2rem 0 0.7rem;
+}
+/* The next-step card's other verdict is outlined: the card has one filled button. */
+.rv-card .rv-verdict .rv-actions button.neutral {
+  background: transparent;
+  border: 1px solid var(--line2);
+}
+/* "ⓘ What each does": folded explanations under the verdict buttons and the owner actions. */
+.rv-explain {
+  margin-top: 0.4rem;
+  font-size: 0.78rem;
+}
+.rv-explain summary {
+  cursor: pointer;
+  color: var(--mu);
+}
+.rv-explain p {
+  margin: 0.3rem 0 0;
+}
+/* Owner actions: the everyday ones, then the weighty ones on their own row. */
+.rv-owner .rv-actions + .rv-actions {
+  margin-top: 0.35rem;
+}
+.rv-show-all {
+  align-self: flex-start;
+  margin: 0.1rem 0 0.4rem;
+  font-size: 0.8rem;
 }
 .rv-section h4 {
   margin: 0 0 0.3rem;

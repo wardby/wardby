@@ -549,9 +549,9 @@ describe("a document in a set: the server's stage words", () => {
     });
     expect(projectButtons(review({ stage: parked })).map((b) => b.label)).toEqual([
       "Unpark",
-      "Change date",
-      "Stop",
-      "Mark done",
+      "Change date…",
+      "Stop…",
+      "Mark project done…",
     ]);
     const ended = stage({ project: { id: "p", state: "ended", actions: ["reopen"], parkedUntil: null } });
     expect(projectButtons(review({ stage: ended }))).toEqual([{ action: "reopen", label: "Reopen project" }]);

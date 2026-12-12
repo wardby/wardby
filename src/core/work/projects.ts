@@ -13,9 +13,11 @@ import { principalNames } from "../documents/comments.js";
 import { loadDocumentStages, loadSetStages, readableFacts } from "../states/load.js";
 import { stageView, type ProjectState, type StageFacts, type StageOutcome, type StageShape } from "../states/model.js";
 import { showOnIssueAccess } from "./block-access.js";
+import { stageWords } from "../states/words.js";
+import type { PartsDocument, PartsStage, ProjectParts } from "../plans/page-payload.js";
 import { issueHref, loadWork, pageByTime, workViewer, type LoadedRow, type WorkRow, type WorkWho } from "./loader.js";
 import { buildStrip, projectLine, type Strip, type StripInputStage } from "./strip.js";
-import { notRunEntries, storedStageList } from "../projects/stage-list.js";
+import { entryIndex, notRunEntries, storedStageList } from "../projects/stage-list.js";
 
 /**
  * An issue as Projects shows it. `url`: the tracker's page for the issue, as stored (the page links it only when it
@@ -341,7 +343,8 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
         href: !readableSet ? null : s.setId ? `${href}#stage-${s.setId}` : `/d/${docId}`,
       };
     });
-    const strip = buildStrip({ state, stages: [...inputs, ...notRunInputs(p, nameOf)] });
+    const allInputs = [...inputs, ...notRunInputs(p, nameOf)];
+    const strip = buildStrip({ state, stages: allInputs });
     const here = strip.stages.find((s) => s.here);
     const sets = p.stages.flatMap((s) => {
       const row = s.setId
@@ -358,7 +361,7 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
         ? (v.rowBySet.get(firstReadable.setId) as LoadedRow).row.title
         : (p.stages[0]?.label ?? "Project");
     const times = [p.updatedAt, ...p.stages.map((s) => s.updatedAt), ...sets.map((r) => r.updatedAt)];
-    return {
+    const detail: ProjectDetail = {
       id: p.id,
       name,
       state,
@@ -387,6 +390,26 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
       sets,
       children: [],
     };
+    // The document page's parts list (projectParts): each strip stage's page words, whether its stage list entry is
+    // optional, and its stored stage. Kept beside the detail, never on it, so the strip and MCP output are unchanged.
+    const list = storedStageList(p.routerAgent?.stages);
+    const recordById = new Map(p.stages.map((s) => [s.id, s]));
+    // buildStrip's own order (the same stable sort), so each entry lines up with strip.stages.
+    const ordered = [...allInputs].sort((a, b) => a.position - b.position);
+    partsExtra.set(
+      detail,
+      ordered.map((s) => {
+        const at = list ? entryIndex(list, s.label) : -1;
+        const record = s.stageId ? recordById.get(s.stageId) : undefined;
+        return {
+          words: s.readable ? stageWords(s.label, s.view).page : null,
+          optional: list !== null && at >= 0 && list[at].optional,
+          currentDocumentId: record?.currentDocumentId ?? null,
+          chosenDocumentId: record?.chosenDocumentId ?? null,
+        };
+      }),
+    );
+    return detail;
   });
 
   // Child projects: those among the visible ones.
@@ -534,4 +557,80 @@ async function blockView(
     lastError: row.lastError,
     canShow: (await showOnIssueAccess(db, workItemId, viewer)) === "allowed",
   };
+}
+
+/** Per strip stage, what the document page's parts list needs besides the strip (assemble fills it). */
+interface PartsExtra {
+  words: { headline: string; line: string | null; markers: string[] } | null;
+  optional: boolean;
+  currentDocumentId: string | null;
+  chosenDocumentId: string | null;
+}
+const partsExtra = new WeakMap<ProjectDetail, PartsExtra[]>();
+
+/**
+ * The document page's parts list (page-payload.ts ProjectParts) for `documentId`: null when it is in no project's
+ * stage, or the viewer sees none of that project. Built from the same rows and strip as the project view, so a stage
+ * the viewer cannot read shows no names.
+ */
+export async function projectParts(db: PrismaClient, who: WorkWho, documentId: string): Promise<ProjectParts | null> {
+  const doc = await db.document.findUnique({ where: { id: documentId }, select: { setId: true } });
+  if (!doc) return null;
+  const stage = doc.setId
+    ? await db.stage.findUnique({ where: { setId: doc.setId }, select: { projectId: true } })
+    : await db.stage.findUnique({ where: { currentDocumentId: documentId }, select: { projectId: true } });
+  if (!stage) return null;
+  const v = await visibleRows(db, who);
+  const projects = await visibleProjects(db, v, { id: stage.projectId });
+  if (projects.length === 0) return null;
+  const [detail] = await assemble(db, projects, v);
+  const extras = partsExtra.get(detail) ?? [];
+  const here = detail.strip.stages.findIndex((s) => s.here);
+  const stages = detail.strip.stages.map((s, i): PartsStage => {
+    const extra = extras[i];
+    const row = s.label === null ? undefined : s.setId ? v.rowBySet.get(s.setId) : rowOfDocument(v, extra);
+    const docs = (row?.docs ?? []).map((d): PartsDocument => ({
+      id: d.id,
+      title: d.title,
+      kind: d.kind,
+      state: d.state,
+      option: d.option,
+      removed: d.removedFromPlan || d.state === "rejected" || d.state === "archived",
+      chosen: extra?.chosenDocumentId === d.id,
+      current: d.id === documentId,
+      pagePath: `/d/${d.id}`,
+    }));
+    // The row's order (options, then oldest first) for what is in the set, then what left it.
+    const order = new Map(row?.row.documents.map((d, n) => [d.id, n]) ?? []);
+    docs.sort(
+      (a, b) =>
+        Number(a.removed) - Number(b.removed) || (order.get(a.id) ?? docs.length) - (order.get(b.id) ?? docs.length),
+    );
+    const chooser = s.code === "choosing" ? row?.row.documents.find((d) => d.canChoose) : undefined;
+    return {
+      key: s.stageId ?? `entry-${i}`,
+      label: s.label,
+      mark: s.mark,
+      here: s.here,
+      optional: extra?.optional ?? false,
+      headline: extra?.words?.headline ?? null,
+      line: extra?.words?.line ?? null,
+      documents: docs,
+      chooseHref: chooser ? `${chooser.pagePath}?step=choose` : null,
+    };
+  });
+  const total = stages.length;
+  return {
+    name: detail.name,
+    summary: here >= 0 ? `${detail.line} · stage ${here + 1} of ${total}` : detail.line,
+    issue: detail.issue
+      ? { provider: detail.issue.provider, key: detail.issue.key, href: issueHref(detail.issue) }
+      : null,
+    stages,
+  };
+}
+
+/** A stage that is one document in no set: that document's row, when the viewer reads it. */
+function rowOfDocument(v: Visible, extra: PartsExtra | undefined): LoadedRow | undefined {
+  return extra?.currentDocumentId ? v.rowByDoc.get(extra.currentDocumentId) : undefined;
 }

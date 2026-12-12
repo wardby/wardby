@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import type { PlanSetPayload } from "../../core/plans/page-payload.js";
+import type { PartsDocument, PlanSetPayload, ProjectParts } from "../../core/plans/page-payload.js";
 import {
   openChoiceStep,
+  partsSheetButton,
+  planBarHost,
   planDocumentsOf,
   renderPlanBar,
   requestedStep,
@@ -22,6 +24,12 @@ const doc = (path: string, reviewState: string, removed = false): PlanSetPayload
   pagePath: `/d/${path}`,
 });
 
+/** The list's head: its name, then its summary line (none for a guest's partial set). */
+const head = (host: HTMLElement) =>
+  [host.querySelector(".parts-name")?.textContent, host.querySelector(".parts-summary")?.textContent]
+    .filter(Boolean)
+    .join(" · ");
+
 describe("renderPlanBar", () => {
   it("labels a rejected document Rejected and a removed one Removed, both struck through", () => {
     const host = document.createElement("nav");
@@ -36,10 +44,11 @@ describe("renderPlanBar", () => {
         doc("old.md", "in_review", true),
       ],
     });
-    expect(host.querySelector(".plan-count")?.textContent).toBe("Plan 7 · 2 of 2 approved");
+    expect(head(host)).toBe("Plan 7 · 2 of 2 approved");
+    expect(host.getAttribute("aria-label")).toBe("Documents in this set");
     const states = [...host.querySelectorAll(".plan-state")].map((s) => s.textContent);
     expect(states).toEqual(["Approved", "Approved", "Rejected", "Removed"]);
-    expect([...host.querySelectorAll(".plan-chips s .plan-title")].map((t) => t.textContent)).toEqual([
+    expect([...host.querySelectorAll(".parts-doc.removed s.plan-title")].map((t) => t.textContent)).toEqual([
       "option-a/",
       "old.md",
     ]);
@@ -238,13 +247,14 @@ describe("the plan rail's outline", () => {
     current: over.current ?? false,
     versionNumber: 1,
   });
+  /** Each list of the set: its heading (none for plan.md, or a plan with no alternatives) and its titles. */
   const groups = (host: HTMLElement) =>
-    [...host.querySelectorAll(".plan-group")].map((g) => [
-      g.querySelector("h3, summary")?.textContent ?? "",
+    [...host.querySelectorAll(".parts-docs")].map((g) => [
+      g.closest(".plan-group")?.querySelector("h3")?.textContent ?? "",
       [...g.querySelectorAll(".plan-title")].map((t) => t.textContent),
     ]);
 
-  it("groups plan.md, the alternatives, the other documents, and what left the plan (folded)", () => {
+  it("groups plan.md, the alternatives, then the other documents with what left the plan last, struck through", () => {
     const host = document.createElement("nav");
     renderPlanBar(host, {
       number: 3,
@@ -261,14 +271,13 @@ describe("the plan rail's outline", () => {
     expect(groups(host)).toEqual([
       ["", ["plan.md"]],
       ["Options", ["option-a/", "option-b/"]],
-      ["Other documents", ["screens/"]],
-      ["Out of the plan (1)", ["option-c/"]],
+      ["Other documents", ["screens/", "option-c/"]],
     ]);
-    expect(host.querySelector<HTMLDetailsElement>("details.plan-out")!.open).toBe(false);
-    expect(host.querySelector(".plan-row.current .plan-title")?.textContent).toBe("option-b/");
+    expect(host.querySelector(".parts-doc.removed s.plan-title")?.textContent).toBe("option-c/");
+    expect(host.querySelector('[aria-current="page"] .plan-title')?.textContent).toBe("option-b/");
   });
 
-  it("calls them Documents when the plan offers no alternatives, and opens the fold on a page that left the plan", () => {
+  it("lists them under no heading when the plan offers no alternatives; a page that left the plan is still marked", () => {
     const host = document.createElement("nav");
     renderPlanBar(host, {
       number: 4,
@@ -280,18 +289,22 @@ describe("the plan rail's outline", () => {
         d("x", "old.md", "rejected", { removed: true, current: true }),
       ],
     });
-    expect(groups(host).map(([title]) => title)).toEqual(["", "Documents", "Out of the plan (1)"]);
-    expect(host.querySelector<HTMLDetailsElement>("details.plan-out")!.open).toBe(true);
+    expect(groups(host)).toEqual([
+      ["", ["plan.md"]],
+      ["", ["notes.md", "old.md"]],
+    ]);
+    expect(host.querySelector('[aria-current="page"] s.plan-title')?.textContent).toBe("old.md");
   });
 
-  it("links a row's name to the document (on the open tab) and its state to the document's Review tab", () => {
+  it("makes the whole row one link (on the open tab): its kind, its title, and its state on a second line", () => {
     const host = document.createElement("nav");
     setPlanBarTab(host, "history");
-    renderPlanBar(host, { number: 5, approved: 0, counted: 1, documents: [d("pm", "plan.md")] });
-    expect(host.querySelector("a.plan-chip")!.getAttribute("href")).toBe("/d/plan.md?tab=history");
-    const review = host.querySelector("a.plan-review")!;
-    expect(review.getAttribute("href")).toBe("/d/plan.md?tab=review");
-    expect(review.querySelector(".plan-state")!.textContent).toBe("In review");
+    renderPlanBar(host, { number: 5, approved: 0, counted: 1, documents: [d("pm", "plan.md"), d("w", "flow/")] });
+    const [page, design] = [...host.querySelectorAll("a.plan-chip")];
+    expect(page.getAttribute("href")).toBe("/d/plan.md?tab=history");
+    expect(page.querySelector(".plan-kind")?.getAttribute("aria-label")).toBe("Document");
+    expect(design.querySelector(".plan-kind")?.getAttribute("aria-label")).toBe("Design");
+    expect(page.querySelector(".plan-state")!.textContent).toBe("In review");
   });
 });
 
@@ -320,8 +333,8 @@ describe("several option sets", () => {
     const host = document.createElement("nav");
     setPlanBarChooser(host, vi.fn());
     renderPlanBar(host, PLAN);
-    const groups = [...host.querySelectorAll(".plan-group")].map((g) => [
-      g.querySelector("h3")?.textContent ?? "",
+    const groups = [...host.querySelectorAll(".parts-docs")].map((g) => [
+      g.closest(".plan-group")?.querySelector("h3")?.textContent ?? "",
       [...g.querySelectorAll(".plan-title")].map((t) => t.textContent),
     ]);
     expect(groups).toEqual([
@@ -390,18 +403,21 @@ describe("a native set's bar", () => {
   it("is titled by the set's name and lists each option by its label", () => {
     const host = document.createElement("nav");
     renderPlanBar(host, { ...SET, documents: [...SET.documents, opt("c", "concept-c", "rejected", true)] });
-    expect(host.querySelector(".plan-count")?.textContent).toBe("landing · 0 of 2 approved");
+    expect(head(host)).toBe("landing · 0 of 2 approved");
     expect([...host.querySelectorAll(".plan-group-head h3")].map((x) => x.textContent)).toEqual(["Concept options"]);
     expect([...host.querySelectorAll(".plan-title")].map((t) => t.textContent)).toEqual([
       "concept-a",
       "concept-b",
       "concept-c",
     ]);
-    expect(host.querySelector(".plan-out summary")?.textContent).toBe("Out of the set (1)");
+    // Rejected: struck through, last, with the rejected mark.
+    expect(host.querySelector(".parts-doc.removed .parts-opt-mark.rejected")?.getAttribute("aria-label")).toBe(
+      "Rejected",
+    );
     expect(host.querySelector('[aria-current="page"]')?.getAttribute("href")).toBe("/d/a");
     // A guest's partial bar: the name only.
     renderPlanBar(host, { ...SET, partial: true });
-    expect(host.querySelector(".plan-count")?.textContent).toBe("landing");
+    expect(head(host)).toBe("landing");
   });
 
   it("lists the set's inputs under their own title, by title and state, uncounted and never picked", () => {
@@ -414,10 +430,9 @@ describe("a native set's bar", () => {
         { id: "tokens", title: "Design tokens", kind: "design", reviewState: "draft", pagePath: "/d/tokens" },
       ],
     });
-    expect(host.querySelector(".plan-count")?.textContent).toBe("landing · 0 of 2 approved");
-    const inputs = [...host.querySelectorAll(".plan-group")].find(
-      (g) => g.querySelector("h3")?.textContent === "Inputs",
-    )!;
+    expect(head(host)).toBe("landing · 0 of 2 approved");
+    const inputs = host.querySelector(".parts-inputs")!;
+    expect(inputs.querySelector("h3")?.textContent).toBe("Inputs · not counted");
     expect([...inputs.querySelectorAll(".plan-title")].map((t) => t.textContent)).toEqual([
       "Feature brief",
       "Design tokens",
@@ -433,10 +448,10 @@ describe("a native set's bar", () => {
         { id: "brief", title: "Feature brief", kind: "document", reviewState: "approved", pagePath: "/d/brief" },
       ],
     });
-    expect(host.querySelector(".plan-group:last-child a.plan-chip")?.getAttribute("href")).toBe("/d/brief?set=set1");
+    expect(host.querySelector(".parts-inputs a.plan-chip")?.getAttribute("href")).toBe("/d/brief?set=set1");
     // No inputs: no section.
     renderPlanBar(host, SET);
-    expect([...host.querySelectorAll(".plan-group h3")].map((x) => x.textContent)).not.toContain("Inputs");
+    expect(host.querySelector(".parts-inputs")).toBeNull();
   });
 
   it("on an input's own page, shows the set read-only: the input marked, no Pick, and no siblings for Review", () => {
@@ -525,8 +540,243 @@ describe("a native set's bar", () => {
       "Epic",
       "Stories",
     ]);
-    // With no alternatives, its documents are just Documents.
+    // With no alternatives, its documents are listed under no heading.
     renderPlanBar(host, { ...SET, documents: [own("e", "Epic", "approved"), own("s", "Stories", "draft")] });
-    expect([...host.querySelectorAll(".plan-group-head h3")].map((x) => x.textContent)).toEqual(["Documents"]);
+    expect([...host.querySelectorAll(".plan-group-head h3")].map((x) => x.textContent)).toEqual([]);
+  });
+});
+
+describe("Parts of this feature: a project's stages", () => {
+  const pd = (id: string, title: string, over: Partial<PartsDocument> = {}): PartsDocument => ({
+    id,
+    title,
+    kind: "document",
+    state: "in_review",
+    option: null,
+    removed: false,
+    chosen: false,
+    current: false,
+    pagePath: `/d/${id}`,
+    ...over,
+  });
+  const PARTS: ProjectParts = {
+    name: "Checkout",
+    summary: "Open · stage 3 of 4",
+    issue: { provider: "jira", key: "PAY-1", href: "/d/?issue=jira:PAY-1" },
+    stages: [
+      {
+        key: "s1",
+        label: "Brief",
+        mark: "done",
+        here: false,
+        optional: false,
+        headline: "Approved · moved on to Directions →",
+        line: null,
+        documents: [pd("b1", "Brief", { state: "approved" })],
+        chooseHref: null,
+      },
+      {
+        key: "s2",
+        label: "Directions",
+        mark: "done",
+        here: false,
+        optional: false,
+        headline: "Approved · moved on to Plan →",
+        line: null,
+        documents: [
+          pd("oa", "A title", { option: "a", state: "approved", chosen: true }),
+          pd("ob", "B title", { option: "b", state: "rejected", removed: true }),
+        ],
+        chooseHref: null,
+      },
+      {
+        key: "s3",
+        label: "Plan",
+        mark: "progress",
+        here: true,
+        optional: false,
+        headline: "In review · 1 of 3 approved",
+        line: "Waiting for a reviewer whose name is long enough to wrap onto a second line in a narrow list",
+        documents: [
+          pd("p1", "Plan overview", { current: true }),
+          pd("p2", "Old rollout", { removed: true, state: "archived" }),
+          pd("p3", "Data model", { state: "approved" }),
+        ],
+        chooseHref: null,
+      },
+      {
+        key: "e3",
+        label: "Release",
+        mark: "todo",
+        here: false,
+        optional: true,
+        headline: "Not run",
+        line: null,
+        documents: [],
+        chooseHref: null,
+      },
+    ],
+  };
+  const stages = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>(".parts-stage")];
+
+  it("lists each stage in order with its mark, label and words, its documents nested, the current stage open", () => {
+    const host = document.createElement("nav");
+    renderPlanBar(host, undefined, PARTS);
+    expect(host.hidden).toBe(false);
+    expect(host.getAttribute("aria-label")).toBe("Parts of this feature");
+    expect(head(host)).toBe("Checkout · Open · stage 3 of 4");
+    expect(stages(host).map((st) => st.querySelector(".parts-stage-label")?.textContent)).toEqual([
+      "Brief",
+      "Directions",
+      "Plan",
+      "Release (optional)",
+    ]);
+    expect(stages(host).map((st) => st.querySelector(".parts-mark")?.textContent)).toEqual(["✓", "✓", "●", "○"]);
+    expect(stages(host).map((st) => st.querySelector(".parts-stage-state")?.textContent)).toEqual([
+      "Approved · moved on to Directions →",
+      "Approved · moved on to Plan →",
+      "In review · 1 of 3 approved",
+      "Not run",
+    ]);
+    // Open: the current stage; folded: the others. A stage with no documents has nothing to fold.
+    const toggles = stages(host).map((st) => st.querySelector("button.parts-stage-toggle"));
+    expect(toggles.map((t) => t?.getAttribute("aria-expanded") ?? null)).toEqual(["false", "false", "true", null]);
+    expect(stages(host).map((st) => st.querySelector<HTMLElement>(".parts-docs")?.hidden ?? null)).toEqual([
+      true,
+      true,
+      false,
+      null,
+    ]);
+    // Removed: struck through and last in its stage; the page's own row is current.
+    const plan = stages(host)[2];
+    expect([...plan.querySelectorAll(".plan-title")].map((t) => t.textContent)).toEqual([
+      "Plan overview",
+      "Data model",
+      "Old rollout",
+    ]);
+    expect(plan.querySelector(".parts-doc.removed s.plan-title")?.textContent).toBe("Old rollout");
+    expect(plan.querySelector('[aria-current="page"] .plan-title')?.textContent).toBe("Plan overview");
+    // An options stage: by label, the chosen and the rejected marked.
+    const dirs = stages(host)[1];
+    expect([...dirs.querySelectorAll(".parts-opt-mark")].map((m) => m.getAttribute("aria-label"))).toEqual([
+      "Chosen",
+      "Rejected",
+    ]);
+    expect([...dirs.querySelectorAll(".plan-title")].map((t) => t.textContent)).toEqual(["a", "b"]);
+    // Inputs at the bottom: the issue, uncounted.
+    const inputs = host.querySelector(".parts-inputs")!;
+    expect(host.lastElementChild).toBe(inputs);
+    expect(inputs.querySelector("h3")?.textContent).toBe("Inputs · not counted");
+    expect(inputs.querySelector("a.plan-chip")?.getAttribute("href")).toBe("/d/?issue=jira:PAY-1");
+    expect(inputs.querySelector(".plan-title")?.textContent).toBe("PAY-1 · Jira");
+  });
+
+  it("folds and unfolds a stage in place, and keeps that across a re-render", () => {
+    const host = document.createElement("nav");
+    renderPlanBar(host, undefined, PARTS);
+    const toggle = () => stages(host)[0].querySelector<HTMLButtonElement>("button.parts-stage-toggle")!;
+    toggle().click();
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    expect(stages(host)[0].querySelector<HTMLElement>(".parts-docs")!.hidden).toBe(false);
+    renderPlanBar(host, undefined, PARTS);
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("offers Pick an option… on a stage that is choosing, linked to its choose step", () => {
+    const host = document.createElement("nav");
+    const choosing: ProjectParts = {
+      ...PARTS,
+      stages: [
+        {
+          ...PARTS.stages[1],
+          mark: "progress",
+          here: true,
+          headline: "Choosing",
+          line: "Pick one of 2 directions",
+          documents: [pd("oa", "A", { option: "a", current: true }), pd("ob", "B", { option: "b" })],
+          chooseHref: "/d/oa?step=choose",
+        },
+      ],
+    };
+    renderPlanBar(host, undefined, choosing);
+    const link = host.querySelector<HTMLAnchorElement>("a.parts-choose")!;
+    expect(link.textContent).toBe("Pick an option…");
+    expect(link.getAttribute("href")).toBe("/d/oa?step=choose");
+  });
+
+  it("carries the side-panel tab on its document links, not on the issue's", () => {
+    const host = document.createElement("nav");
+    setPlanBarTab(host, "review");
+    renderPlanBar(host, undefined, PARTS);
+    expect(host.querySelector('a.plan-chip[href^="/d/b1"]')?.getAttribute("href")).toBe("/d/b1?tab=review");
+    expect(host.querySelector(".parts-inputs a.plan-chip")?.getAttribute("href")).toBe("/d/?issue=jira:PAY-1");
+  });
+
+  it("the page's own stage lists its set as the plan bar knows it (with Pick), and its inputs below", () => {
+    const host = document.createElement("nav");
+    setPlanBarChooser(host, vi.fn());
+    const set: PlanSetPayload = {
+      kind: "options",
+      name: "Directions",
+      number: 0,
+      approved: 0,
+      counted: 2,
+      documents: [
+        { ...doc("a", "in_review"), id: "oa", path: "concept-a", option: "concept-a", current: true, versionNumber: 1 },
+        { ...doc("b", "in_review"), id: "ob", path: "concept-b", option: "concept-b", versionNumber: 1 },
+      ],
+      inputs: [
+        { id: "brief", title: "Feature brief", kind: "document", reviewState: "approved", pagePath: "/d/brief" },
+      ],
+    };
+    const parts: ProjectParts = {
+      ...PARTS,
+      stages: [{ ...PARTS.stages[1], here: true, documents: [pd("oa", "A", { option: "concept-a", current: true })] }],
+    };
+    renderPlanBar(host, set, parts);
+    expect(stages(host)[0].querySelector(".plan-pick-open")?.textContent).toBe("Pick a concept");
+    expect([...host.querySelectorAll(".parts-inputs .plan-title")].map((t) => t.textContent)).toEqual([
+      "Feature brief",
+      "PAY-1 · Jira",
+    ]);
+  });
+});
+
+describe("Parts of this feature on a phone", () => {
+  it("opens the list as a modal sheet from its button: focus moves in, closing puts it back and returns focus", () => {
+    document.body.replaceChildren();
+    const home = document.createElement("div");
+    const host = planBarHost();
+    home.append(host);
+    document.body.append(home);
+    // jsdom has no dialog methods: what the browser does, minimally.
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.removeAttribute("open");
+      this.dispatchEvent(new Event("close"));
+    };
+    const button = partsSheetButton(host);
+    document.body.prepend(button);
+    expect(button.hidden).toBe(true);
+    renderPlanBar(host, {
+      number: 2,
+      approved: 0,
+      counted: 1,
+      documents: [{ ...doc("plan.md", "in_review"), current: true }],
+    });
+    expect(button.hidden).toBe(false);
+    expect(button.textContent).toBe("Documents in this set▸");
+    expect(button.getAttribute("aria-haspopup")).toBe("dialog");
+    button.click();
+    const dialog = document.querySelector("dialog.parts-sheet")!;
+    expect(dialog.contains(host)).toBe(true);
+    expect(dialog.getAttribute("aria-label")).toBe("Documents in this set");
+    expect(document.activeElement).toBe(host.querySelector('[aria-current="page"]'));
+    (dialog as HTMLDialogElement).close();
+    expect(document.querySelector("dialog.parts-sheet")).toBeNull();
+    expect(home.contains(host)).toBe(true);
+    expect(document.activeElement).toBe(button);
   });
 });

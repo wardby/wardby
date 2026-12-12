@@ -183,7 +183,7 @@ approved vN" or the like), **Choose this option…** for a
 plan or option set (it approves that option and rejects the others), **Submit for
 review** for the owner of a draft and **Edit reviewers** while it is in review (both ask
 Claude in the chat, which lists the people you can name and lets you choose before it
-calls `submit_for_review`), the set bar
+calls `submit_for_review`), the set's list
 for switching between the members of a set, and **Ask Claude** with three fixed
 questions (open comments, what changed, what is left to decide); a question names
 only the document id, never its title or any text a person wrote. **Open to review**
@@ -325,15 +325,15 @@ URL, and the version is saved anyway.
 
 **Inputs.** The documents outside a set that the set's documents link to by
 page path (in Markdown, or a design board's `href`) are its inputs: what the
-work was based on. The set's rail lists them under **Inputs** with their review
-state, only those the viewer can read (none for a share-link guest), at most 20.
+work was based on. The page's **Parts of this feature** list shows them under
+**Inputs · not counted** with their review state, only those the viewer can read (none for a share-link guest), at most 20.
 They count toward no approval, and a document of the set is never one, even
-once rejected (it stays under **Out of the set**). A review router's task lists them too, and the
+once rejected (it stays in the set's list, struck through). A review router's task lists them too, and the
 router and the agents it starts may read them, only when the set's owner can
 read them. Inputs come from each document's current version and are never
-stored; they refresh with the rail. An input opened from the rail, or from a
+stored; they refresh with the list. An input opened from the list, or from a
 link to it in a set document's text, opens as `/d/<id>?set=<setId>` and keeps
-the set's rail, read-only, with the input marked. The page shows that rail only
+the set's list, read-only, with the input marked. The page shows that list only
 when the set's documents link the page and the viewer can read them; otherwise
 it ignores the parameter.
 
@@ -697,21 +697,37 @@ plan. It never gives more than comment; explicit grants and share links add on
 top, and naming someone as reviewer adds no grant. Sharing an agent with everyone
 lets every signed-in user read and comment on the plans it produces.
 
-**Plan rail.** Each page of a set shows the plan as an outline (left of a
-document; at the top of a design's left panel): "Plan N · X of Y approved" over
-the documents the viewer can read, grouped as `plan.md`, one group per option
-set (alternatives the planner names `<set>-<letter>-<slug>`, such as
-`layout-a-tree/` and `layout-b-cards/`; each set with its own **Pick** button,
-"Pick a layout"), **Other documents**, and **Out of the plan** (rejected and removed
-documents, folded, struck through, marked "Rejected" or "Removed", and not
-counted). Relative links in the Markdown open the other documents or boards. A
-row's name opens its document on the side-panel tab open now (Review stays
-Review), so a reviewer can step through the set; its state opens it on the
-Review tab. Documents and designs share one tab row: Comments, Review and History,
-then Style and Settings for a design's editors. A share-link guest sees only
-"Plan N" and their own document. The bar updates live: a plan document's event
-stream also carries the review and version events of the other documents of its
-set that the viewer can read.
+**Parts of this feature.** Each page of a set has one list on its left (at the
+top of a design's left panel, above the boards). For a document in a project's
+stage, it is titled **Parts of this feature**: the project's name and a line
+such as "Open · stage 2 of 4", then every stage in order with its mark (✓ done,
+● current, ○ not run), its label, "(optional)" when the router's stage list
+says it may be skipped, and its state words on a second line (the same words
+as the stage's state chip). Each stage's documents are nested under it; the
+current stage is open and the others are folded behind a disclosure. For a set
+in no project the list is titled **Documents in this set**: the set's name (or
+"Plan N") and "X of Y approved", then its documents with no stage rows. A plan
+groups its documents as `plan.md`, one group per option set (alternatives the
+planner names `<set>-<letter>-<slug>`, such as `layout-a-tree/` and
+`layout-b-cards/`; each set with its own **Pick** button, "Pick a layout"),
+then **Other documents**.
+
+Each document row is one link: a Document or Design icon, the title, and its
+review state on a second line. The page you are on is marked. Rejected,
+archived and removed documents stay listed, struck through, last in their
+stage, and are not counted; an option chosen on an options stage is marked
+chosen and a rejected one rejected. While an options stage is choosing, its
+owner sees **Pick an option…**, which opens that stage's choose step.
+**Inputs · not counted** at the bottom lists the set's inputs and the
+project's issue. A link opens its document on the side-panel tab open now
+(Review stays Review), so a reviewer can step through the work. A stage the
+viewer cannot read keeps its mark and shows no name, words or documents. A
+share-link guest sees only "Plan N" (or the set's name) and their own document.
+The list updates live: a set document's event stream also carries the review
+and version events of the other documents of its set that the viewer can read.
+On a screen narrower than 768px the list is hidden and a **Parts of this
+feature ▸** button above the page opens it as a sheet; Escape or **Close**
+closes it.
 
 **Revisions.** Sending threads to the agent starts the plan's own planner with
 the current version of every document still in the plan (not removed); only a
@@ -1110,14 +1126,23 @@ nothing and records no event.
   approval and each reject carrying the note "Chose option-a/" (plus an
   optional note, which a review router also receives), in one transaction: if any
   part is refused, nothing changes. `choose_plan_option` does the same over MCP.
-  The plan rail's **Pick an option** starts the same step from any page of the
+  The list's **Pick an option** starts the same step from any page of the
   plan: it offers the alternatives (documents of one name family, not shared
-  parts such as `screens/`) and, after confirming, says under the bar what it
-  rejected and what the plan still waits for. The Review tab shows a next-step card (the one main button for the
-  state: review, choose, or nothing once approved) and, below it, the other
-  actions under Plan and Manage. Each of those (choose, reject, force approve,
-  reviewers, reopen, archive) is a confirm step that has the Review tab to
-  itself until it is confirmed or cancelled.
+  parts such as `screens/`) and, after confirming, says in the list what it
+  rejected and what the plan still waits for. The Review tab shows, in order:
+  a next-step card (the one filled button for the state: review, choose, or
+  nothing once approved; **ⓘ What each does** folds an explanation of its
+  buttons), the state's words, **Reviewers** (those who still owe a verdict on
+  this version first; five, then **Show all**), **History**, **Routing**, then
+  the other actions under Plan, Owner actions and Manage. Owner actions puts
+  the project's everyday actions (**Park…**, **Unpark**, **Change date…**,
+  **Reopen project**) on one row and the ones that end it (**Mark project
+  done…**, **Stop…** in red) on the next, each with its icon beside its words,
+  and folds its own **ⓘ What each does**. The browser remembers whether each
+  explanation is open. Each action that changes the document or project
+  (choose, reject, force approve, reviewers, reopen, archive, park, stop, mark
+  done) is a confirm step that has the Review tab to itself until it is
+  confirmed or cancelled.
 - **Reopen**: a writer reopens an approved or rejected document. Reopen for
   review creates a new version (a copy of the current one) and puts it in
   review, and a rejected document goes back into its plan; the earlier version
@@ -1675,9 +1700,10 @@ alternatives: a group enters review once per round, a person picks one with
 **Choose this option** (or `choose_plan_option`), which rejects only the other
 alternatives of its group (`document_choice_not_alternative` for anything
 else), and the choice is one action for the router. Every page of the set
-shows the same rail as a plan, titled by the set's name ("Coffee Shop Loyalty ·
-2 of 5 approved"), with each group and its **Pick** step and the other
-documents under **Documents**. There is no `plan.md`, no plan links and nothing
+shows the same list as a plan (**Documents in this set**, or **Parts of this
+feature** when the set is a project's stage), headed by the set's name and "2 of
+5 approved", with each group and its **Pick** step and the other documents
+under **Other documents**. There is no `plan.md`, no plan links and nothing
 to build. Under **Approve**, the Review tab lists the set's documents that are
 not approved yet. A share-link guest sees only the document their link opens,
 with no count.

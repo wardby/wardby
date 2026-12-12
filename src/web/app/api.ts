@@ -7,7 +7,7 @@
  */
 import type { ElementAnchor } from "../../core/documents/element-anchors.js";
 import type { VersionWarning } from "../../core/documents/warnings.js";
-import type { PlanLinksPayload, PlanSetPayload } from "../../core/plans/page-payload.js";
+import type { PlanLinksPayload, PlanSetPayload, ProjectParts } from "../../core/plans/page-payload.js";
 import type { TextAnchor } from "./anchors.js";
 import type { VersionItem } from "./version-rows.js";
 
@@ -92,6 +92,8 @@ export interface DocumentPayload {
   planLinks?: PlanLinksPayload;
   /** The page's trail (Work / project / set / title): the last is the page itself; a guest gets that one. */
   crumbs?: { label: string; href: string | null }[];
+  /** "Parts of this feature": the project the document's stage is in, each stage with its documents (members only). */
+  parts?: ProjectParts;
   /** The agent working on the document's set (members only). */
   working?: { agentName: string; startedAt: string; status: "starting" | "working" | "failed" } | null;
 }

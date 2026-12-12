@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import { createDocument } from "../documents/service.js";
-import { getProject, listProjects, projectHref } from "./projects.js";
+import { getProject, listProjects, projectHref, projectParts } from "./projects.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout: 120_000 }, () => {
   const db = createPrismaClient();
@@ -219,6 +219,97 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
       const later = (await listProjects(db, owner, { done: false })).rows.find((r) => r.id === p.id);
       expect(later?.strip.stages.map((st) => st.code)).toEqual(["not_run", "moved_on", "in_review", "not_run"]);
       expect(later?.strip.stages.at(-1)?.chip).toBe("○ Plan");
+    } finally {
+      await db.project.deleteMany({ where: { routerAgentId: staged } });
+      await db.agent.deleteMany({ where: { id: staged } });
+    }
+  });
+
+  it("the parts list: stages in order with their words and documents, options choosing, removed last, optional marked", async () => {
+    const owner = await fresh("Parts");
+    const reader = await fresh("parts-reader");
+    const staged = `wp-parts-${s}`;
+    await db.agent.create({
+      data: {
+        id: staged,
+        name: staged,
+        systemPrompt: "t",
+        model: "t",
+        budgetUsd: 1,
+        ownerId: owner,
+        router: true,
+        stages: [
+          { label: "Brief", shape: "single", optional: true },
+          { label: "Directions", shape: "options", optional: false },
+          { label: "Build", shape: "single", optional: false },
+        ],
+      },
+    });
+    try {
+      const brief = await newSet(owner, "Brief set");
+      const briefDoc = await doc(owner, "Secret brief", brief);
+      await setState(briefDoc, "approved");
+      const directions = await newSet(owner, "Directions set");
+      const a = await doc(owner, "Option A", directions);
+      const b = await doc(owner, "Option B", directions);
+      const old = await doc(owner, "Old option", directions);
+      await db.document.update({ where: { id: a }, data: { option: "a", reviewState: "approved" } });
+      await db.document.update({ where: { id: b }, data: { option: "b", reviewState: "approved" } });
+      await db.document.update({ where: { id: old }, data: { option: "c", reviewState: "rejected" } });
+      const p = await db.project.create({
+        data: { ownerId: owner, routerAgentId: staged, triggerKind: "request" },
+        select: { id: true },
+      });
+      const second = await db.stage.create({
+        data: { projectId: p.id, position: 1, label: "Directions", shape: "options", setId: directions },
+        select: { id: true },
+      });
+      await db.stage.create({
+        data: {
+          projectId: p.id,
+          position: 0,
+          label: "Brief",
+          shape: "single",
+          setId: brief,
+          currentDocumentId: briefDoc,
+          outcome: "moved_on",
+          nextStageId: second.id,
+        },
+      });
+
+      const parts = await projectParts(db, owner, b);
+      expect(parts).toMatchObject({ name: "Brief set", summary: "Open · stage 2 of 3", issue: null });
+      expect(parts?.stages.map((st) => [st.label, st.mark, st.here, st.optional, st.headline])).toEqual([
+        ["Brief", "done", false, true, "Approved · moved on to Directions →"],
+        ["Directions", "progress", true, false, "Choosing"],
+        ["Build", "todo", false, false, "Not run"],
+      ]);
+      const dirs = parts!.stages[1];
+      // In the set first (options in order), what left it last; this page marked.
+      expect(dirs.documents.map((d) => [d.title, d.removed, d.current])).toEqual([
+        ["Option A", false, false],
+        ["Option B", false, true],
+        ["Old option", true, false],
+      ]);
+      // The owner may choose: the choose step of an option.
+      expect(dirs.chooseHref).toMatch(/^\/d\/[^?]+\?step=choose$/);
+      expect(parts!.stages[2].documents).toEqual([]);
+
+      // Once chosen, the chosen option is marked and nothing is offered.
+      await db.stage.update({ where: { id: second.id }, data: { chosenDocumentId: a } });
+      const chosen = await projectParts(db, owner, b);
+      expect(chosen?.stages[1].documents.find((d) => d.id === a)?.chosen).toBe(true);
+      expect(chosen?.stages[1].chooseHref).toBeNull();
+
+      // A viewer who reads only one option: the brief keeps its mark and loses its name, words and documents.
+      await grantRead(b, reader);
+      const theirs = await projectParts(db, reader, b);
+      expect(theirs?.stages[0]).toMatchObject({ label: null, headline: null, documents: [], mark: "done" });
+      expect(theirs?.stages[1].documents.map((d) => d.title)).toEqual(["Option B"]);
+      expect(JSON.stringify(theirs)).not.toContain("Secret");
+      // Someone who sees none of it, and a document in no project, get no list.
+      expect(await projectParts(db, await fresh("parts-outsider"), b)).toBeNull();
+      expect(await projectParts(db, owner, await doc(owner, "Loose"))).toBeNull();
     } finally {
       await db.project.deleteMany({ where: { routerAgentId: staged } });
       await db.agent.deleteMany({ where: { id: staged } });

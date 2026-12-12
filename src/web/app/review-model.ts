@@ -89,12 +89,13 @@ export function projectButtons(r: ReviewPayload): { action: ProjectActionCode; l
   return (r.stage?.project?.actions ?? []).map((action) => ({ action, label: PROJECT_ACTION_LABEL[action] }));
 }
 
+/** The project actions' buttons: "…" on those that open a step first (Park, Change date, Mark project done, Stop). */
 export const PROJECT_ACTION_LABEL: Record<ProjectActionCode, string> = {
-  park: "Park",
-  stop: "Stop",
-  mark_done: "Mark done",
+  park: "Park…",
+  stop: "Stop…",
+  mark_done: "Mark project done…",
   unpark: "Unpark",
-  change_date: "Change date",
+  change_date: "Change date…",
   reopen: "Reopen project",
 };
 

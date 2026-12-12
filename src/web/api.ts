@@ -56,6 +56,7 @@ import type { VersionWarning } from "../core/documents/warnings.js";
 import { getVersion, listVersions, MAX_VERSIONS_PAGE, restoreVersion } from "../core/documents/versions.js";
 import { resolvePlanLinks } from "../core/plans/links.js";
 import { crumbsFor } from "../core/work/crumbs.js";
+import { projectParts } from "../core/work/projects.js";
 import { workViewerOf } from "../core/work/loader.js";
 import { requireProjectOwner, resolveProjectIssue } from "../core/projects/issue.js";
 import { isProjectActionKind, projectActionArgsProblem, updateProject } from "../core/projects/actions.js";
@@ -175,6 +176,12 @@ export async function documentPayload(
   const crumbs = await crumbsFor(deps.db, documentId, viewer, contextSetId);
   const working =
     member && document.setId ? ((await workingOnSets(deps.db, [document.setId])).get(document.setId) ?? null) : null;
+  // "Parts of this feature": the project the document's stage is in, members only (a guest's view of a set is
+  // partial, and the project view is a member's). Titles, state words and ids only (projects.ts projectParts).
+  const parts =
+    viewer.kind === "principal"
+      ? await projectParts(deps.db, workViewerOf(viewer.principalId, viewer.actsFor), documentId)
+      : null;
   return {
     document: {
       id: document.id,
@@ -201,6 +208,7 @@ export async function documentPayload(
     review: reviewJson(review),
     crumbs,
     working,
+    ...(parts ? { parts } : {}),
     ...(plan ? plan : {}),
   };
 }

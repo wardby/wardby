@@ -55,6 +55,58 @@ export interface PlanSetPayload {
   }>;
 }
 
+/* The document page's "Parts of this feature" list (work/projects.ts projectParts). */
+
+/** A document of a stage as the parts list shows it: the viewer reads it. */
+export interface PartsDocument {
+  id: string;
+  title: string;
+  kind: "document" | "design";
+  state: "draft" | "in_review" | "changes_requested" | "approved" | "rejected" | "archived";
+  option: string | null;
+  /** Out of its set: removed from a plan, rejected or archived. Listed last in its stage, struck through. */
+  removed: boolean;
+  /** The option a choice kept (the stage's chosen document). */
+  chosen: boolean;
+  /** The page this list is drawn on. */
+  current: boolean;
+  pagePath: string;
+}
+
+/** One stage of the project, in order. An unreadable stage keeps its mark and loses its label, words and documents. */
+export interface PartsStage {
+  key: string;
+  label: string | null;
+  /** ✓ done, ● open, ○ not run (work/strip.ts StageMark). */
+  mark: "done" | "progress" | "partial" | "todo";
+  here: boolean;
+  /** Its router stage list entry says it may be skipped. */
+  optional: boolean;
+  /** The stage's page words (states/words.ts stageWords().page): its headline and line; null when unreadable. */
+  headline: string | null;
+  line: string | null;
+  documents: PartsDocument[];
+  /** While the stage is choosing and the viewer may choose: the choose step of its first option (`?step=choose`). */
+  chooseHref: string | null;
+}
+
+/**
+ * The document page's "Parts of this feature" list: the project the document's stage is in, each stage in order with
+ * the documents of its set the viewer reads. Null when the document is in no project's stage, or the viewer sees
+ * none of the project.
+ *
+ * Output: display names inside the state model's words, document titles the viewer reads, the project's issue key
+ * and its in-app link (never the tracker's own URL or title), and ids. No notes, reasons, run output or secret values
+ * reach it; nothing here logs.
+ */
+export interface ProjectParts {
+  name: string;
+  /** The project-level line and where the current stage is: "Open · stage 2 of 4". */
+  summary: string;
+  issue: { provider: string; key: string; href: string } | null;
+  stages: PartsStage[];
+}
+
 /** The page's view of a plan document's relative links (src/core/plans/links.ts). */
 export interface PlanLinksPayload {
   links: Array<{ href: string; documentId: string; board?: string }>;
