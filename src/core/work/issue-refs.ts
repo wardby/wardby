@@ -3,6 +3,7 @@
  * MCP tools share, and the refs a document's issues are listed as. Nothing here logs.
  */
 import type { PrismaClient } from "#prisma";
+import { COUNTED_LINK, projectIssuesOf } from "./project-issue.js";
 
 const JIRA_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 const GITHUB_KEY = /^[\w.-]+\/[\w.-]+#\d+$/;
@@ -26,7 +27,7 @@ export const issueRef = (i: { provider: string; key: string }): string => `${i.p
  * documents are readable.
  */
 export async function issueRefsOfDocuments(
-  db: Pick<PrismaClient, "document" | "workIssueLink">,
+  db: Pick<PrismaClient, "document" | "workIssueLink" | "stage" | "workItem">,
   documentIds: string[],
 ): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
@@ -35,17 +36,32 @@ export async function issueRefsOfDocuments(
   const setIds = [...new Set(docs.flatMap((d) => (d.setId ? [d.setId] : [])))];
   const links = await db.workIssueLink.findMany({
     where: {
-      detachedAt: null,
+      ...COUNTED_LINK,
       OR: [{ documentId: { in: documentIds } }, ...(setIds.length ? [{ setId: { in: setIds } }] : [])],
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { documentId: true, setId: true, workItem: { select: { provider: true, key: true } } },
   });
+  // A project's stage is on the project's issue first (spec section 9).
+  const lone = docs.filter((d) => d.setId === null).map((d) => d.id);
+  const fromProject = await projectIssuesOf(db, { setIds, documentIds: lone });
+  const projectItemIds = [...new Set([...fromProject.bySet.values(), ...fromProject.byDocument.values()])];
+  const projectItems = projectItemIds.length
+    ? await db.workItem.findMany({
+        where: { id: { in: projectItemIds } },
+        select: { id: true, provider: true, key: true },
+      })
+    : [];
+  const itemById = new Map(projectItems.map((w) => [w.id, w]));
   for (const d of docs) {
     const refs: string[] = [];
     const add = (ref: string) => {
       if (!refs.includes(ref)) refs.push(ref);
     };
+    const projectItem = itemById.get(
+      (d.setId ? fromProject.bySet.get(d.setId) : fromProject.byDocument.get(d.id)) ?? "",
+    );
+    if (projectItem) add(issueRef(projectItem));
     for (const l of links) if (l.setId && l.setId === d.setId) add(issueRef(l.workItem));
     for (const l of links) if (l.documentId === d.id) add(issueRef(l.workItem));
     if (refs.length) out.set(d.id, refs);

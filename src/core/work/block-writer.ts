@@ -26,6 +26,7 @@ import { logger } from "../logger.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { blockAdf, blockHash, blockMarkdown, replaceAdfTail, stripLine, type BlockModel } from "./block-render.js";
 import { issueHref } from "./loader.js";
+import { COUNTED_LINK, projectIssuesOf } from "./project-issue.js";
 import { getProject } from "./projects.js";
 
 const log = logger.child({ module: "work-block-writer" });
@@ -198,10 +199,12 @@ export async function requestBlockWritesForDocument(db: PrismaClient, documentId
     const doc = await db.document.findUnique({ where: { id: documentId }, select: { setId: true } });
     if (!doc) return;
     const links = await db.workIssueLink.findMany({
-      where: { detachedAt: null, OR: [{ documentId }, ...(doc.setId ? [{ setId: doc.setId }] : [])] },
+      where: { ...COUNTED_LINK, OR: [{ documentId }, ...(doc.setId ? [{ setId: doc.setId }] : [])] },
       select: { workItemId: true },
     });
-    for (const workItemId of new Set(links.map((l) => l.workItemId))) await requestBlockWrite(db, workItemId);
+    const fromProject = await projectIssuesOf(db, doc.setId ? { setIds: [doc.setId] } : { documentIds: [documentId] });
+    const ids = [...links.map((l) => l.workItemId), ...fromProject.bySet.values(), ...fromProject.byDocument.values()];
+    for (const workItemId of new Set(ids)) await requestBlockWrite(db, workItemId);
   } catch (err) {
     log.warn({ documentId, code: errorCode(err) }, "issue documents block not queued");
   }
@@ -210,8 +213,10 @@ export async function requestBlockWritesForDocument(db: PrismaClient, documentId
 /** A set's change (a plan's build start) asks for the block of its issue. Never throws. */
 export async function requestBlockWritesForSet(db: PrismaClient, setId: string): Promise<void> {
   try {
-    const links = await db.workIssueLink.findMany({ where: { setId, detachedAt: null }, select: { workItemId: true } });
-    for (const workItemId of new Set(links.map((l) => l.workItemId))) await requestBlockWrite(db, workItemId);
+    const links = await db.workIssueLink.findMany({ where: { setId, ...COUNTED_LINK }, select: { workItemId: true } });
+    const fromProject = (await projectIssuesOf(db, { setIds: [setId] })).bySet.get(setId);
+    const ids = [...links.map((l) => l.workItemId), ...(fromProject ? [fromProject] : [])];
+    for (const workItemId of new Set(ids)) await requestBlockWrite(db, workItemId);
   } catch (err) {
     log.warn({ setId, code: errorCode(err) }, "issue documents block not queued");
   }

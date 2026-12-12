@@ -96,10 +96,20 @@ export async function listDocumentsFor(
       ...(opts.planNumber !== undefined ? { planSet: { number: opts.planNumber } } : {}),
       ...(opts.issue
         ? (() => {
-            const live = { detachedAt: null, workItem: { provider: opts.issue.provider, key: opts.issue.key } };
+            const item = { provider: opts.issue.provider, key: opts.issue.key };
+            const live = { detachedAt: null, pending: false, workItem: item };
+            // A project's stage is on the project's issue (spec section 9).
+            const project = { project: { workItem: item } };
             return {
               AND: [
-                { OR: [{ workIssueLinks: { some: live } }, { set: { workIssueLinks: { some: live } } }] },
+                {
+                  OR: [
+                    { workIssueLinks: { some: live } },
+                    { set: { workIssueLinks: { some: live } } },
+                    { set: { stage: project } },
+                    { setId: null, currentOfStage: project },
+                  ],
+                },
               ] satisfies Prisma.DocumentWhereInput[],
             };
           })()

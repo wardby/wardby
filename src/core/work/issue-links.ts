@@ -18,6 +18,7 @@ import { causeCodeOf } from "../error-code.js";
 import { LIVE_AGENT } from "../live-agent.js";
 import { logger } from "../logger.js";
 import { requestBlockWrite } from "./block-writer.js";
+import { COUNTED_LINK, projectIssuesOf } from "./project-issue.js";
 import { accessViewer, workViewer, type WorkViewer, type WorkWho } from "./loader.js";
 import { grantedIds, ownedByWhere } from "../grants.js";
 
@@ -284,19 +285,27 @@ export async function detachIssue(
   if (count > 0) await requestBlockWrite(db, input.workItemId);
 }
 
-/** The set's live issue, or null. */
-export async function issueOfSet(db: Pick<PrismaClient, "workIssueLink">, setId: string): Promise<string | null> {
+/** The set's issue: its project's when it is a stage of a project with one, else its own live link; or null. */
+export async function issueOfSet(
+  db: Pick<PrismaClient, "workIssueLink" | "stage">,
+  setId: string,
+): Promise<string | null> {
+  const fromProject = (await projectIssuesOf(db, { setIds: [setId] })).bySet.get(setId);
+  if (fromProject) return fromProject;
   const row = await db.workIssueLink.findFirst({
-    where: { setId, detachedAt: null },
+    where: { setId, ...COUNTED_LINK },
     orderBy: { createdAt: "asc" },
     select: { workItemId: true },
   });
   return row?.workItemId ?? null;
 }
 
-/** A document's live issues: its set's first, then its own, without repeats. */
+/**
+ * A document's issues: its set's first (issueOfSet), else, for a document in no set that is a stage, its project's;
+ * then its own live links, without repeats.
+ */
 export async function issuesOfDocument(
-  db: Pick<PrismaClient, "document" | "workIssueLink">,
+  db: Pick<PrismaClient, "document" | "workIssueLink" | "stage">,
   documentId: string,
 ): Promise<string[]> {
   const doc = await db.document.findUnique({ where: { id: documentId }, select: { setId: true } });
@@ -305,9 +314,12 @@ export async function issuesOfDocument(
   if (doc.setId) {
     const fromSet = await issueOfSet(db, doc.setId);
     if (fromSet) ids.push(fromSet);
+  } else {
+    const fromProject = (await projectIssuesOf(db, { documentIds: [documentId] })).byDocument.get(documentId);
+    if (fromProject) ids.push(fromProject);
   }
   const own = await db.workIssueLink.findMany({
-    where: { documentId, detachedAt: null },
+    where: { documentId, ...COUNTED_LINK },
     orderBy: { createdAt: "asc" },
     select: { workItemId: true },
   });
