@@ -1,13 +1,12 @@
 /**
- * The project progress strip and the agent-working marker (spec §2a, §2c), drawn from the strip JSON as plain DOM.
- * Symbols: ✓ done, ● in progress, ◐ partly done, ○ not started; each has an accessible label, and the strip as a
- * whole is labelled "Concepts done, Stories partly done, …". A stage the viewer cannot read is its mark alone (no
- * title, no link). Every server string is set as text.
+ * The project progress strip (one chip per stored stage, its words from the server's state model) and the
+ * agent-working marker, drawn as plain DOM. Symbols: ✓ done, ● open, ○ not run; each has an accessible label, and
+ * the strip as a whole is labelled. A stage the viewer cannot read is its mark alone (no words, no link). Every
+ * server string is set as text.
  */
-import { coarseLabel } from "../../core/work/state.js";
 import type { StageMark } from "../../core/work/strip.js";
 import { h } from "./dom.js";
-import type { ChildView, StageView, WorkingView } from "./work-api.js";
+import type { StageView, WorkingView } from "./work-api.js";
 
 const SYMBOL: Record<StageMark, string> = { done: "✓", progress: "●", partial: "◐", todo: "○" };
 const SPOKEN: Record<StageMark, string> = {
@@ -59,18 +58,17 @@ export function tickWorking(root: ParentNode, now: number = Date.now()): void {
   }
 }
 
-/** The strip's spoken summary: "Concepts done, Stories partly done, Children not started". */
+/** The strip's spoken summary: "Directions ✓ → Critique done, Critique · in review in progress". */
 export function stripLabel(stages: readonly StageView[]): string {
-  return stages.map((s) => `${s.label ?? HIDDEN_STAGE} ${SPOKEN[s.mark]}`).join(", ");
+  return stages.map((s) => `${s.chip ?? HIDDEN_STAGE} ${SPOKEN[s.mark]}`).join(", ");
 }
 
 /**
- * The strip as an ordered list. `onNavigate` (optional) turns a stage link's click into in-page navigation; the
- * link keeps its real href either way.
+ * The strip as an ordered list: one chip per stored stage, its words from the server (the state model's Projects
+ * chip). `onNavigate` (optional) turns a stage link's click into in-page navigation; the link keeps its real href.
  */
 export function renderStrip(
   stages: readonly StageView[],
-  now: number = Date.now(),
   onNavigate?: (href: string, e: MouseEvent) => void,
 ): HTMLOListElement {
   return h(
@@ -78,7 +76,7 @@ export function renderStrip(
     { class: "strip", aria: { label: stripLabel(stages) } },
     ...stages.map((s) => {
       const name =
-        s.label === null
+        s.chip === null
           ? null
           : s.href
             ? h(
@@ -88,26 +86,27 @@ export function renderStrip(
                   attrs: { href: s.href },
                   ...(onNavigate ? { onClick: (e: MouseEvent) => onNavigate(s.href as string, e) } : {}),
                 },
-                s.label,
+                s.chip,
               )
-            : h("span", { class: "stage-name" }, s.label);
+            : h("span", { class: "stage-name" }, s.chip);
       return h(
         "li",
         {
-          class: `stage stage-${s.mark}${s.here ? " here" : ""}${s.label === null ? " stage-hidden" : ""}`,
+          class: `stage stage-${s.mark}${s.here ? " here" : ""}${s.chip === null ? " stage-hidden" : ""}`,
+          data: { code: s.code },
           ...(s.here ? { attrs: { "aria-current": "step" } } : {}),
         },
         markSymbol(s.mark),
         name,
-        s.label !== null && s.sub ? h("span", { class: "stage-sub" }, s.sub) : null,
         s.here ? h("span", { class: "here-pill" }, "You are here") : null,
-        s.working && s.label !== null ? workingMarker(s.working, now) : null,
       );
     }),
   );
 }
 
-/** A child ticket's coarse state as words (D11): story, plan, building, PR open, merged. */
-export function childState(child: ChildView): string {
-  return coarseLabel(child.coarse);
+/** Who has the current stage and whether they are working on it: "Lee and Priya", "feature-writer · working". */
+export function holderText(holder: readonly string[], working: boolean): string {
+  if (holder.length === 0) return "";
+  const names = holder.length === 1 ? holder[0] : `${holder.slice(0, -1).join(", ")} and ${holder[holder.length - 1]}`;
+  return working ? `${names} · working` : names;
 }

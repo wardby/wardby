@@ -44,6 +44,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await browser?.close();
     if (server) {
       const db = server.db;
+      await db.project.deleteMany({ where: { ownerId: { in: owners } } });
       await db.document.deleteMany({ where: { ownerId: { in: owners } } });
       await db.workIssueLink.deleteMany({ where: { workItem: { scopeKey: { in: [projectKey, linkKey] } } } });
       await db.documentSet.deleteMany({ where: { agentId: { in: agents } } });
@@ -94,6 +95,32 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         parentKey: parent ? `${projectKey}-${parent}` : null,
       },
     });
+
+  /** A stored project (as a hand-off to a router writes it): one stage per [label, setId]; earlier ones moved on. */
+  const storedProject = async (
+    ownerId: string,
+    stages: [label: string, setId: string][],
+    extra: { workItemId?: string; state?: string; parentProjectId?: string } = {},
+  ) => {
+    const p = await server.db.project.create({
+      data: { ownerId, triggerKind: "request", ...extra },
+      select: { id: true },
+    });
+    let previous: string | null = null;
+    for (const [i, [label, setId]] of stages.entries()) {
+      const id: string = (
+        await server.db.stage.create({ data: { projectId: p.id, position: i, label, setId }, select: { id: true } })
+      ).id;
+      if (previous) {
+        await server.db.stage.update({ where: { id: previous }, data: { outcome: "moved_on", nextStageId: id } });
+      }
+      previous = id;
+    }
+    if (previous && extra.state === "done") {
+      await server.db.stage.update({ where: { id: previous }, data: { outcome: "last_done" } });
+    }
+    return p.id;
+  };
 
   const open = async (cookie: BrowserCookie, path = "/d/", width?: number): Promise<Page> => {
     const context = await browser.newContext(width ? { viewport: { width, height: 800 } } : {});
@@ -201,7 +228,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
-  it("a project row opens the project view with its strip and child rows; Done folds finished projects", async () => {
+  it("a project row opens the project view with its strip, loose sets and child projects; Done folds finished projects", async () => {
     const me = await person("Jo Projector");
     const a = await agent(me.principalId);
     const epic = await issue(1, "Lead-to-cash");
@@ -209,50 +236,63 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const concepts = await set(me.principalId, a.id, "Concepts");
     await approve(await doc(me.principalId, "Concept A", { agentId: a.id, setId: concepts }));
     const stories = await set(me.principalId, a.id, "Stories");
-    const story = await doc(me.principalId, "Story: quote", { agentId: a.id, setId: stories });
-    await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: concepts, source: "person" } });
-    await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: stories, source: "person" } });
-    await server.db.workIssueLink.create({
-      data: { workItemId: child.id, documentId: story, source: "created_ticket" },
-    });
+    await doc(me.principalId, "Story: quote", { agentId: a.id, setId: stories });
+    const parent = await storedProject(
+      me.principalId,
+      [
+        ["Concepts", concepts],
+        ["Stories", stories],
+      ],
+      { workItemId: epic.id },
+    );
+    // A loose set on the epic: in no project, so it is not a stage, and the issue view lists it.
+    const loose = await set(me.principalId, a.id, "Loose notes");
+    await doc(me.principalId, "Notes", { agentId: a.id, setId: loose });
+    await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: loose, source: "person" } });
+    // A child project on its own issue.
     const plan = await set(me.principalId, a.id, "Plan for quote");
     await doc(me.principalId, "Plan doc", { agentId: a.id, setId: plan });
-    await server.db.workIssueLink.create({ data: { workItemId: child.id, setId: plan, source: "person" } });
-    // A finished project: one approved set on its own issue.
+    await storedProject(me.principalId, [["Plan", plan]], { workItemId: child.id, parentProjectId: parent });
+    // A finished project.
     const finished = await issue(3, "Release notes");
     const doneSet = await set(me.principalId, a.id, "Notes");
     await approve(await doc(me.principalId, "Notes v1", { agentId: a.id, setId: doneSet }));
-    await server.db.workIssueLink.create({ data: { workItemId: finished.id, setId: doneSet, source: "person" } });
+    await storedProject(me.principalId, [["Notes", doneSet]], { workItemId: finished.id, state: "done" });
 
     const p = await open(me.cookie, "/d/?tab=projects");
     expect(await selectedTab(p)).toMatch(/^Projects/);
-    await expect.poll(() => p.locator(".work-panel .p-name").allTextContents()).toEqual(["Lead-to-cash"]);
-    const strip = p.locator(".work-panel .strip").first();
-    expect(await strip.getAttribute("aria-label")).toMatch(/^Concepts done, Stories /);
+    await expect
+      .poll(async () => (await p.locator(".work-panel .p-name").allTextContents()).sort())
+      .toEqual(["Lead-to-cash", "Quote to order"]);
+    const row = p.locator(".work-panel .p-row", { hasText: "Lead-to-cash" });
+    expect(await row.locator(".strip").getAttribute("aria-label")).toMatch(
+      /^Concepts ✓ → Stories done, Stories · writing in progress$/,
+    );
+    expect(await row.locator(".w-meta").textContent()).toMatch(/^Open/);
     const done = p.getByRole("button", { name: /^Done/ });
     expect(await done.getAttribute("aria-expanded")).toBe("false");
     await done.click();
     await expect.poll(() => p.locator(".done-group .p-name").allTextContents()).toEqual(["Release notes"]);
 
-    await p.locator(".work-panel .p-name", { hasText: "Lead-to-cash" }).click();
+    await row.locator(".p-name").click();
     await p.locator(".project-view").waitFor();
     expect(new URL(p.url()).searchParams.get("issue")).toBe(`jira:${projectKey}-1`);
     // The header trail starts at Work, as on document pages: no "Wardby /" before it.
     await expect.poll(() => p.locator("header .crumbs").textContent()).toBe(`Work/${projectKey}-1 Lead-to-cash`);
     expect(await p.locator(".project-view h1").textContent()).toContain("Lead-to-cash");
     expect(await p.locator(".project-view h1").textContent()).toContain(`${projectKey}-1`);
+    expect(await p.locator(".project-view .p-state").textContent()).toBe("Open");
     expect(await p.locator(".project-view .p-strip .here-pill").count()).toBe(1);
-    // The epic holds its own sets and its child tickets' (spec §2a).
+    // The project's stages in order, then the issue's loose set.
     expect(await p.locator(".project-view .w-row .w-title").allTextContents()).toEqual([
       "Concepts",
       "Stories",
-      "Plan for quote",
+      "Loose notes",
     ]);
     expect(await p.locator(`#stage-${stories}`).count()).toBe(1);
     const childRow = p.locator(".project-view .c-row");
-    expect(await childRow.locator(".c-key").textContent()).toBe(`${projectKey}-2`);
-    expect(await childRow.textContent()).toContain("Quote to order");
-    expect(await childRow.locator(".c-state").textContent()).toBe("story");
+    expect(await childRow.locator(".c-title").textContent()).toBe("Quote to order");
+    expect(await childRow.locator(".c-state").textContent()).toBe("Open");
     await childRow.getByRole("link", { name: /Quote to order/ }).click();
     await expect.poll(() => new URL(p.url()).searchParams.get("issue")).toBe(`jira:${projectKey}-2`);
     await expect.poll(() => p.locator(".project-view h1").textContent()).toContain("Quote to order");
@@ -413,7 +453,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const epic = await issue(5, "A project whose title is long enough to wrap across a phone screen");
     const s = await set(me.principalId, a.id, "A set name that is also quite long for a phone");
     await doc(me.principalId, "Doc", { agentId: a.id, setId: s });
-    await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: s, source: "person" } });
+    await storedProject(me.principalId, [["A stage label that is long enough to wrap on a phone screen", s]], {
+      workItemId: epic.id,
+    });
     const sideways = (p: Page) =>
       p.evaluate<number>("document.documentElement.scrollWidth - document.documentElement.clientWidth");
     const p = await open(me.cookie, "/d/?tab=active", 390);
@@ -488,38 +530,36 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 60_000);
 
-  it("a child ticket linked only through a document opens a view of that document; the tracker link is http(s) only", async () => {
+  it("an issue with only loose sets shows them with no project; the tracker link is http(s) only", async () => {
     const me = await person("Doc Child");
     const a = await agent(me.principalId);
-    const epic = await issue(30, "Doc-linked epic");
-    const child = await issue(31, "Doc-linked story", 30);
+    const epic = await issue(30, "Loose epic");
+    const child = await issue(31, "Loose story", 30);
     await server.db.workItem.update({
       where: { id: epic.id },
       data: { url: `https://jira.example.invalid/browse/${projectKey}-30` },
     });
     await server.db.workItem.update({ where: { id: child.id }, data: { url: "javascript:alert(1)" } });
-    const stories = await set(me.principalId, a.id, "Doc stories");
-    const story = await doc(me.principalId, "Story: doc-linked", { agentId: a.id, setId: stories });
+    const stories = await set(me.principalId, a.id, "Loose stories");
+    await doc(me.principalId, "Story: loose", { agentId: a.id, setId: stories });
     await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: stories, source: "person" } });
-    await server.db.workIssueLink.create({
-      data: { workItemId: child.id, documentId: story, source: "created_ticket" },
-    });
+    const childSet = await set(me.principalId, a.id, "Child set");
+    await doc(me.principalId, "Child doc", { agentId: a.id, setId: childSet });
+    await server.db.workIssueLink.create({ data: { workItemId: child.id, setId: childSet, source: "person" } });
 
     const p = await open(me.cookie, `/d/?issue=jira:${projectKey}-30`);
     await p.locator(".project-view h1").waitFor();
     const out = p.getByRole("link", { name: "Open in Jira ↗" });
     expect(await out.getAttribute("href")).toBe(`https://jira.example.invalid/browse/${projectKey}-30`);
     expect(await p.locator(".w-row .w-tracker").first().textContent()).toBe("Jira");
-    expect(await p.title()).toBe("Doc-linked epic · Wardby");
-    await p
-      .locator(".c-row")
-      .getByRole("link", { name: /Doc-linked story/ })
-      .click();
-    await expect.poll(() => p.locator(".project-view h1").textContent()).toContain("Doc-linked story");
-    expect(await p.locator(".project-view .w-row .w-title").allTextContents()).toEqual(["Story: doc-linked"]);
-    expect(await p.locator(".project-view .p-strip .strip").getAttribute("aria-label")).toBe(
-      "Story in progress, Plan not started, Building not started, PR open not started, Merged not started",
-    );
+    expect(await p.title()).toBe("Loose epic · Wardby");
+    // No project: no strip, a note, and the loose set. A child issue is not walked into the parent's view.
+    expect(await p.locator(".project-view .p-strip").count()).toBe(0);
+    expect(await p.locator(".project-view .p-none").count()).toBe(1);
+    expect(await p.locator(".project-view .w-row .w-title").allTextContents()).toEqual(["Loose stories"]);
+    await p.goto(`${server.origin}/d/?issue=jira:${projectKey}-31`);
+    await expect.poll(() => p.locator(".project-view h1").textContent()).toContain("Loose story");
+    expect(await p.locator(".project-view .w-row .w-title").allTextContents()).toEqual(["Child set"]);
     // A javascript: tracker URL is never a link.
     expect(await p.locator(".tracker-link").count()).toBe(0);
     expect(await p.locator('a[href^="javascript"]').count()).toBe(0);
@@ -638,7 +678,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const item = await issue(40, "Added while away");
     const s = await set(me.principalId, a.id, "Away set");
     await doc(me.principalId, "Away doc", { agentId: a.id, setId: s });
-    await server.db.workIssueLink.create({ data: { workItemId: item.id, setId: s, source: "person" } });
+    await storedProject(me.principalId, [["Away", s]], { workItemId: item.id });
     await p.goBack();
     await expect.poll(() => selectedTab(p)).toMatch(/^Projects/);
     await expect.poll(() => p.locator(".work-panel .p-name").allTextContents()).toEqual(["Added while away"]);
@@ -942,15 +982,18 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const epic = await issue(88, "Remembered project");
     let target = "";
     let targetDoc = "";
+    const stages: [string, string][] = [];
     for (let i = 0; i < 12; i++) {
       const s = await set(me.principalId, a.id, `Remember ${String(i).padStart(2, "0")}`);
       const d = await doc(me.principalId, `Remember doc ${i}`, { agentId: a.id, setId: s });
-      await server.db.workIssueLink.create({ data: { workItemId: epic.id, setId: s, source: "person" } });
+      stages.push([`Step ${i}`, s]);
       if (i === 6) {
         target = s;
         targetDoc = d;
       }
     }
+    // The twelve sets are the stages of one stored project on the issue.
+    await storedProject(me.principalId, stages, { workItemId: epic.id });
     const context = await browser.newContext({ viewport: { width: 1000, height: 420 } });
     await context.addCookies([me.cookie]);
     const p = await context.newPage();
