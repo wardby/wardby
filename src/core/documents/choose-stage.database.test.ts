@@ -11,6 +11,8 @@ import { World, type Stage } from "../states/world.test-support.js";
 import { setReviewActionHook } from "./review-hooks.js";
 import { chooseOption, getReviewView, reviewDocument, submitForReview } from "./review.js";
 import { createDocument } from "./service.js";
+import { documentSecretValues } from "./redact.js";
+import { attachSecret, createSecret } from "../secrets.js";
 
 const cipher = { keyId: () => "test", encrypt: async (s: string) => s, decrypt: async (s: string) => s };
 
@@ -62,6 +64,39 @@ describe.skipIf(!process.env.DATABASE_URL)("choose on an options stage (database
     expect(other.stage).toMatchObject({ of: "document", state: "not_chosen" });
     const overview = await getReviewView(db, stage.documentId, { kind: "principal", principalId: w.owner.id });
     expect(overview.stage?.state).toBe("approved");
+  });
+
+  it("keeps the overview writer's secret values out of the stored choice note and the router's task", async () => {
+    const { w, stage } = await choosing();
+    const fake = `fake-secret-${w.suffix}-value`;
+    const name = `CHOOSE_KEY_${w.suffix}`;
+    await createSecret(name, fake, w.owner.id, cipher, db);
+    await attachSecret(w.writer, name, w.owner.id, db);
+    const calls: Parameters<StartRouter>[0][] = [];
+    const pending: Promise<void>[] = [];
+    setReviewActionHook(
+      createReviewRouterHook({
+        secretValues: (agentId) => documentSecretValues(db, cipher, agentId),
+        startRouter: async (input) => {
+          calls.push(input);
+          return { runId: (await db.run.create({ data: { agentId: input.routerAgentId, status: "succeeded" } })).id };
+        },
+        track: (work) => void pending.push(work),
+      }),
+    );
+    try {
+      await choose(w, stage.options.a, w.owner, `use ${fake} for it`);
+      await Promise.all(pending);
+      const event = await db.documentReviewEvent.findFirstOrThrow({
+        where: { documentId: stage.documentId, kind: "chosen" },
+      });
+      expect(event.note).not.toContain(fake);
+      expect(calls).toHaveLength(1);
+      expect(calls[0].task).not.toContain(fake);
+    } finally {
+      await db.agentSecret.deleteMany({ where: { agentId: w.writer } });
+      await db.secret.deleteMany({ where: { name } });
+    }
   });
 
   it("is refused before the overview is approved, for anyone but the owner, and once an option is chosen", async () => {
