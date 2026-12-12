@@ -490,6 +490,26 @@ const RUN_FAILED: Scenario = {
   ],
 };
 
+const REJECTED: Scenario = {
+  name: "rejected",
+  steps: [
+    WRITE_DIRECTIONS,
+    ASK_LEE_AND_PRIYA,
+    {
+      name: "Dana rejects it",
+      act: (w, s) => w.reject(stage(s, "Directions"), w.owner, "Not this direction."),
+      expect: [
+        {
+          stage: "Directions",
+          row: "Changes asked",
+          context: (w) => ({ ...awaiting(w, ["lee", "priya"], 0), askers: [w.owner.name] }),
+        },
+      ],
+      covers: ["Document rules › a document is rejected"],
+    },
+  ],
+};
+
 const WRITER_STOPS: Scenario = {
   name: "writer stops",
   steps: [
@@ -651,6 +671,7 @@ const SCENARIOS: Scenario[] = [
   CHANGES_IN_REVIEW,
   RUN_FAILED,
   WRITER_STOPS,
+  REJECTED,
   STOP,
   MARK_DONE,
   PARK,

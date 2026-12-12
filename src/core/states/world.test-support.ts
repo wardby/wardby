@@ -10,7 +10,14 @@
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "#prisma";
 import { setReviewActionHook } from "../documents/review-hooks.js";
-import { chooseOption, reopenDocument, reviewDocument, setArchived, submitForReview } from "../documents/review.js";
+import {
+  chooseOption,
+  rejectDocument,
+  reopenDocument,
+  reviewDocument,
+  setArchived,
+  submitForReview,
+} from "../documents/review.js";
 import { createDocument, publishVersion } from "../documents/service.js";
 import { ensureNamedSet } from "../documents/sets.js";
 import { createProject } from "../projects/create.js";
@@ -597,6 +604,17 @@ export class World {
         viewer: { kind: "principal", principalId: who.id },
         verdict: "approve",
         versionNumber: stage.version,
+      }),
+    );
+  }
+
+  /** A person rejects the stage's document with a note (`rejectDocument`): it goes back for a redo. */
+  async reject(stage: Stage, who: Person, note: string): Promise<void> {
+    await this.routed(stage, () =>
+      rejectDocument(this.db, cipher, {
+        documentId: stage.documentId,
+        viewer: { kind: "principal", principalId: who.id },
+        note,
       }),
     );
   }
