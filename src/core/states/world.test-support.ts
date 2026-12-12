@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "#prisma";
 import { chooseOption, reviewDocument, submitForReview } from "../documents/review.js";
 import { createDocument } from "../documents/service.js";
+import { updateProject } from "../projects/actions.js";
 
 const cipher = { keyId: () => "test", encrypt: async (s: string) => s, decrypt: async (s: string) => s };
 
@@ -224,19 +225,25 @@ export class World {
     return { id: row.id, position };
   }
 
-  /** The owner stops the stage (spec section 6). Not on `main`. */
-  async stop(_stage: Stage, _reason: string): Promise<void> {
-    throw new NotOnMainError("Stop");
+  /** The owner stops the stage's project with a reason (spec sections 6 and 13): the project action Stop. */
+  async stop(stage: Stage, reason: string): Promise<void> {
+    const row = stage.stageId
+      ? await this.db.stage.findUnique({ where: { id: stage.stageId }, select: { projectId: true } })
+      : null;
+    if (!row) throw new Error("the stage is in no project");
+    await updateProject(this.db, cipher, { projectId: row.projectId, action: "stop", reason, who: this.owner.id });
   }
 
-  /** The owner marks the project done while a stage is open (spec section 6). Not on `main`. */
+  /** The owner marks the project done while a stage is open (spec section 6): the project action Mark done. */
   async markProjectDone(): Promise<void> {
-    throw new NotOnMainError("Mark project done");
+    if (!this.projectId) throw new Error("no project yet");
+    await updateProject(this.db, cipher, { projectId: this.projectId, action: "mark_done", who: this.owner.id });
   }
 
-  /** The owner parks the project until a date (spec section 5). Not on `main`. */
-  async park(_until: Date): Promise<void> {
-    throw new NotOnMainError("Park");
+  /** The owner parks the project until a date (spec section 5): the project action Park. */
+  async park(until: Date): Promise<void> {
+    if (!this.projectId) throw new Error("no project yet");
+    await updateProject(this.db, cipher, { projectId: this.projectId, action: "park", until, who: this.owner.id });
   }
 
   /** A loop handed to the router starting at a later stage (spec section 6). Not on `main`. */

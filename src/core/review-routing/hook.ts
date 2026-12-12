@@ -192,6 +192,20 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
   );
   if (!routerAgentId) return;
 
+  // No router starts on a parked, done or ended project (spec section 5): its work routes nothing, and no job is
+  // claimed, so nothing is queued to start later. Ids only.
+  const inProject = await db.stage.findFirst({
+    where: set ? { setId: set.id } : { currentDocumentId: doc.id },
+    select: { project: { select: { id: true, state: true } } },
+  });
+  if (inProject && inProject.project.state !== "open") {
+    log.info(
+      { documentId: doc.id, setId: set?.id ?? null, projectId: inProject.project.id, routerAgentId },
+      "review routing skipped: the project is not open",
+    );
+    return;
+  }
+
   const continued = await continuedJob(db, firstEventId, action.actorRunId);
   const rootJobId = continued ? (continued.rootJobId ?? continued.id) : null;
   // An action that continues a job is attributed to that job's person (spec §3.5), even when made as the owner.

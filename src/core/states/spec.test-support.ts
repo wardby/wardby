@@ -47,6 +47,8 @@ export interface StageContext {
   options?: number;
   /** Who ended the stage, how, and why. */
   ended?: { by: string; kind: "stopped" | "marked_done"; reason: string | null };
+  /** The project is parked, until a date in the coming week (the Parked marker). */
+  parked?: { by: string; until: Date };
 }
 
 export interface Expected {
@@ -68,8 +70,28 @@ export function namesList(names: readonly string[]): string {
 const sorted = (a: string[]) => [...a].sort();
 const actions = (owner: string[], reviewer: string[]) => ({ owner: sorted(owner), reviewer: sorted(reviewer) });
 
-/** The expected words, facts and actions for a stage in this state. */
+/** "Mon": the weekday of a date in the coming week (the scenarios park a few days ahead). */
+const weekday = (d: Date) => d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
+
+/**
+ * The expected words, facts and actions for a stage in this state, with its markers (spec sections 5, 12 and 13).
+ * Parked (before its date): the state keeps its words; nobody has it; the Work card says "parked until Mon", the chip
+ * "Parked"; the owner is offered Unpark and Change date instead of Run now and Retry.
+ */
 export function expected(code: StateCode, c: StageContext): Expected {
+  const e = stateExpected(code, c);
+  if (!c.parked) return e;
+  const owner = e.actions.owner.filter((a) => a !== "Run now" && a !== "Retry");
+  return {
+    ...e,
+    facts: { done: e.facts.done, holder: null, working: false },
+    work: `${e.work} · parked until ${weekday(c.parked.until)}`,
+    projects: "Parked",
+    actions: actions([...owner, "Unpark", "Change date"], e.actions.reviewer),
+  };
+}
+
+function stateExpected(code: StateCode, c: StageContext): Expected {
   switch (code) {
     case "being_written":
       return {

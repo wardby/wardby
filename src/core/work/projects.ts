@@ -41,6 +41,14 @@ export interface ProjectRow {
   state: ProjectState;
   /** The project-level line: Open, Parked, Done, or Ended · by X. */
   line: string;
+  /** Parked (spec section 5): until when (null: no date) and who parked it, by display name; null when not parked. */
+  parked: { until: Date | null; by: string } | null;
+  /**
+   * Ended by a person (spec section 6): how, who (display name), when, and the reason they gave. The reason is text a
+   * person wrote, redacted by exact value before it was stored (projects/actions.ts), and shown only to people who can
+   * see the project; MCP wraps it as untrusted text. Null when the project is not ended.
+   */
+  ended: { kind: "stopped" | "marked_done"; by: string; at: Date | null; reason: string | null } | null;
   issue: ProjectIssue | null;
   strip: Strip;
   /** Who has the current stage (display names), and whether someone is working on it. */
@@ -99,6 +107,7 @@ const PROJECT_SELECT = {
   parkedUntil: true,
   parkedById: true,
   endedById: true,
+  endedAt: true,
   endKind: true,
   endReason: true,
   parentProjectId: true,
@@ -268,6 +277,16 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
       name,
       state,
       line: projectLine(state, p.endedById ? nameOf(p.endedById) : null),
+      parked: state === "parked" ? { until: p.parkedUntil ?? null, by: nameOf(p.parkedById) } : null,
+      ended:
+        state === "ended"
+          ? {
+              kind: p.endKind === "marked_done" ? "marked_done" : "stopped",
+              by: nameOf(p.endedById),
+              at: p.endedAt ?? null,
+              reason: p.endReason,
+            }
+          : null,
       issue,
       strip,
       holder: here?.facts.holder ?? [],

@@ -3,7 +3,7 @@
  * page's headline and line, the Work card's line, the Projects strip chip and the MCP code. Markers add a page line,
  * a suffix on the Work card and chip, and an MCP marker code. Names are display names only.
  */
-import type { StageState, StageView } from "./model.js";
+import { parkDue, type StageState, type StageView } from "./model.js";
 
 export interface StageWords {
   page: { headline: string; line: string | null; markers: string[] };
@@ -51,8 +51,10 @@ export function stageWords(label: string, v: StageView, now: Date = new Date()):
   }
   if (v.markers.parked) {
     const until = v.markers.parked.until ? ` · until ${shortDate(v.markers.parked.until, now)}` : "";
-    markers.push(`Parked by ${v.markers.parked.by}${until}`);
-    work += v.markers.parked.until ? ` · parked until ${shortDate(v.markers.parked.until, now)}` : " · parked";
+    // On or after its date it is back with the owner (spec section 5).
+    const due = parkDue(v.markers.parked, now) ? " · pick it up or extend" : "";
+    markers.push(`Parked by ${v.markers.parked.by}${until}${due}`);
+    work += v.markers.parked.until ? ` · parked until ${shortDate(v.markers.parked.until, now)}${due}` : " · parked";
     projects = "Parked";
     mcpMarkers.push("parked");
   }

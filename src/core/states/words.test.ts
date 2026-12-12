@@ -129,6 +129,16 @@ describe("stageWords", () => {
     expect(parked.page.markers).toEqual(["Parked by Dana · until Mon"]);
     expect(parked.projects).toBe("Parked");
     expect(parked.mcp.markers).toEqual(["parked"]);
+    // On or after its date it is back with the owner: pick it up or extend.
+    const later = new Date("2026-12-15T12:00:00Z");
+    const due = stageWords(
+      "Directions",
+      stageView(stage({ markers: { update: null, parked: { until, by: "Dana" }, issueToConfirm: false } }), later),
+      later,
+    );
+    expect(due.page.markers).toEqual(["Parked by Dana · until Dec 14 · pick it up or extend"]);
+    expect(due.work).toBe("Directions · being written · feature-writer · parked until Dec 14 · pick it up or extend");
+    expect(due.projects).toBe("Parked");
   });
 
   it("short dates", () => {

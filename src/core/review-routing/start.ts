@@ -93,6 +93,12 @@ export async function startRouterRun(
       },
     });
   } catch (err) {
+    // The work's project was parked, done or ended before this start (a job queued behind a router run, say): a
+    // refusal, not a failure. Nothing starts.
+    if (err instanceof Error && err.message === "project_not_open") {
+      await record("project_not_open");
+      return { refused: "project_not_open" };
+    }
     await record("route_failed");
     throw err;
   }

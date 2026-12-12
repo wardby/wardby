@@ -79,6 +79,14 @@ describe("startRouterRun job outcomes", () => {
     expect(update).toHaveBeenCalledWith({ where: { id: "j" }, data: { outcome: "route_failed" } });
   });
 
+  it("records project_not_open, and does not throw, when the work's project is parked, done or ended", async () => {
+    const { update, run } = setup(async () => {
+      throw new Error("project_not_open");
+    });
+    expect(await run({ projectId: "p" })).toEqual({ refused: "project_not_open" });
+    expect(update).toHaveBeenCalledWith({ where: { id: "j" }, data: { outcome: "project_not_open" } });
+  });
+
   it("records review_router_invalid when the agent stopped being a router", async () => {
     const { update, run } = setup(async (o: { beforePersist: (t: unknown, a: unknown) => Promise<boolean> }) => {
       expect(await o.beforePersist({}, { router: false })).toBe(false);

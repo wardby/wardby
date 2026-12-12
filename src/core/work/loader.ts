@@ -127,7 +127,7 @@ export function rowState(
   archived: boolean,
   now: Date = new Date(),
 ): { state: RowState; canChooseOption: boolean } {
-  const view = stageView(loaded.facts);
+  const view = stageView(loaded.facts, now);
   const words = stageWords(loaded.label, view, now);
   const { done, holder, holderIds, working } = view.facts;
   const ownerId = loaded.facts.owner.id;

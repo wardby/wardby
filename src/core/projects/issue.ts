@@ -76,6 +76,27 @@ export async function requireProjectOwner(db: PrismaClient, ref: StageRef, who: 
 }
 
 /**
+ * The project, when the viewer owns it (project actions, actions.ts). As requireProjectOwner: someone who can read a
+ * document of one of its stages but does not own it gets project_owner_only; anyone else, or a project that does not
+ * exist, work_not_found.
+ */
+export async function requireProjectOwnerById(
+  db: PrismaClient,
+  projectId: string,
+  who: WorkWho,
+): Promise<{ id: string; ownerId: string }> {
+  const viewer = workViewer(who);
+  const project = await db.project.findUnique({
+    where: { id: projectId },
+    select: { id: true, ownerId: true, stages: { select: STAGE_SELECT } },
+  });
+  if (!project) throw new Error("work_not_found");
+  if (actsForOwner(viewer.actsFor, project.ownerId)) return { id: project.id, ownerId: project.ownerId };
+  for (const stage of project.stages) if (await readsStage(db, stage, viewer)) throw new Error("project_owner_only");
+  throw new Error("work_not_found");
+}
+
+/**
  * The stage's work as a link target. A stage with neither a set nor a document (a children stage, or one whose set or
  * document is gone) has no link of its own: refused, so no query ever matches links by a null id.
  */

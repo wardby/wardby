@@ -200,6 +200,35 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(calls).toHaveLength(2);
   });
 
+  it("a parked, done or ended project's work routes nothing: no job, no router start, until it is open again", async () => {
+    install();
+    const id = await doc({ title: "Parked spec" });
+    await routed(id);
+    await submit(id);
+    await settle();
+    expect(calls).toHaveLength(1);
+    const { projectId } = await db.stage.findUniqueOrThrow({ where: { currentDocumentId: id } });
+    // One real review action while the project is in each closed state.
+    const acts: [string, () => Promise<unknown>][] = [
+      ["parked", () => approve(id, 1)],
+      ["done", () => reopenDocument(db, cipher, { documentId: id, viewer: as(owner) })],
+      ["ended", () => approve(id, 2)],
+    ];
+    for (const [state, act] of acts) {
+      await db.project.update({ where: { id: projectId }, data: { state } });
+      const jobs = await db.reviewJob.count({ where: { documentId: id } });
+      await act();
+      await settle();
+      expect(calls).toHaveLength(1);
+      expect(await db.reviewJob.count({ where: { documentId: id } })).toBe(jobs);
+    }
+    await db.project.update({ where: { id: projectId }, data: { state: "open" } });
+    await reopenDocument(db, cipher, { documentId: id, viewer: as(owner) });
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(calls[1].projectId).toBe(projectId);
+  });
+
   it("falls back to the writer's reviewRouter, read at action time", async () => {
     install();
     const fallbackWriter = await agent({ reviewRouterId: router2 });

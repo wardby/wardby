@@ -87,7 +87,7 @@ import { dispatchRunStepsLevel } from "./run-steps/config.js";
 import { fileSelfDefectForRun, type SelfDefectSink } from "./self-defects.js";
 import { registeredSkillFiles } from "./skills.js";
 import { LIVE_AGENT, liveAgentWhere } from "./live-agent.js";
-import { createEmptyProjectIn } from "./projects/create.js";
+import { createEmptyProjectIn, projectForRun } from "./projects/create.js";
 
 const dispatchLog = logger.child({ module: "dispatch" });
 
@@ -1400,6 +1400,16 @@ export async function dispatchRun(options: DispatchRunOptions): Promise<Dispatch
           include: { codingProfile: true },
         });
         if (!agent) throw new Error(`Unknown agent "${options.agentId}".`);
+        // No router or agent run starts for a parked, done or ended project (spec section 5): neither a run given
+        // the project nor a sub-agent of a run that works for it. Read FOR SHARE, so a Stop or Park that commits
+        // first is seen and one that comes later waits for this run.
+        const workingFor =
+          options.projectId ?? (options.parentRunId ? await projectForRun(tx, options.parentRunId) : null);
+        if (workingFor) {
+          const rows = await tx.$queryRaw<{ state: string }[]>`
+            SELECT "state" FROM "Project" WHERE "id" = ${workingFor} FOR SHARE`;
+          if (rows[0]?.state !== "open") throw new Error("project_not_open");
+        }
         if (options.beforePersist && !(await options.beforePersist(tx, agent))) return null;
 
         if (options.taskOverride !== undefined && agent.kind !== "native") {

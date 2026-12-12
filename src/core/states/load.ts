@@ -1,7 +1,8 @@
 /**
  * Loads a set's stage facts from the database for the state model (model.ts). A set in a stage reads its project's
  * stored facts; a set in no project, or a document in no set, reads as a loose stage, done once approved. Only names,
- * titles, states and counts leave here: no document text, notes or run output.
+ * titles, states and counts leave here, and an ended project's reason (redacted by exact value before it was
+ * stored, projects/actions.ts): no document text, notes or run output.
  */
 import type { PrismaClient } from "#prisma";
 import { principalNames } from "../documents/comments.js";
@@ -63,6 +64,7 @@ export async function loadSetStages(db: PrismaClient, setIds: string[]): Promise
               parkedById: true,
               endedById: true,
               endKind: true,
+              endReason: true,
               routerAgent: { select: { name: true } },
               children: { select: { state: true } },
             },
@@ -151,9 +153,9 @@ export async function loadSetStages(db: PrismaClient, setIds: string[]): Promise
           ? {
               by: nameOf(project.endedById),
               kind: project.endKind === "marked_done" ? "marked_done" : "stopped",
-              // The free-text reason is not shown until the action that stores it passes it through the shared
-              // redactor (Secrets never leave their boundary); until then the words name who ended it, and how.
-              reason: null,
+              // Text a person wrote: redacted by exact value before it was stored (projects/actions.ts), and shown
+              // only where the stage is (people who can read it).
+              reason: project.endReason,
             }
           : null,
     };
