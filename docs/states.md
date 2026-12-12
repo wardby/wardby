@@ -105,14 +105,19 @@ stateDiagram-v2
 - Being written and Being revised say someone is writing only while a run is live. With no live run (the run ended,
   or a person is drafting), the work is with the owner, and the page says so.
 - A revision is a new version of the same document, never a new document.
-- When any reviewer asks for changes, the document goes back for the next version at once; it does not wait for the
-  other reviewers. A reviewer who had not answered reviews the next version instead, and any comments they already
-  left go to the writer too.
 - A reviewer who changes their mind on an approved document moves it to Changes asked, and later stages get the
   Update marker.
 - A document can be archived from any state. Archived is off the board: it is not an outcome.
 - There is no separate rejected state. A rejected document goes back for a redo (Changes asked); to drop the work,
   the owner stops it.
+
+When a reviewer asks for changes:
+
+| Who                             | What happens                                                        |
+| ------------------------------- | ------------------------------------------------------------------- |
+| The document                    | goes back for the next version at once; it does not wait for others |
+| A reviewer who had not answered | is offered nothing on this version, and reviews the next version    |
+| That reviewer's comments        | go to the writer too                                                |
 
 ## Stage states
 
@@ -262,10 +267,23 @@ page shows how many child projects are done.
 
 ## Words per state
 
-One label per state. The document page and the Work card show the same label, and MCP returns it with the state's
-code. The page may add a detail line under the label; it adds information and never renames the state. The Projects
-strip shows the stage's name and the state's name only. Names are examples: feature-writer is the writing agent,
-feature-router the router, Dana the owner, and Lee and Priya reviewers. "Has it" names whoever the work is waiting on.
+One label per state, the same on every surface:
+
+| Surface        | Shows                                                                         |
+| -------------- | ----------------------------------------------------------------------------- |
+| Document page  | the label, and a detail line under it that adds information, never a new name |
+| Work card      | the label                                                                     |
+| MCP            | the label and the state's code                                                |
+| Projects strip | the stage's name and the state's name                                         |
+
+Names in the tables are examples:
+
+| Name           | Is                |
+| -------------- | ----------------- |
+| feature-writer | the writing agent |
+| feature-router | the router        |
+| Dana           | the owner         |
+| Lee, Priya     | reviewers         |
 
 | State                          | Code                  | Done | Has it    | Working | Label (document page and Work card)                                                                | Detail line (document page only)           | Projects strip                         |
 | ------------------------------ | --------------------- | ---- | --------- | ------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------ | -------------------------------------- |
@@ -287,12 +305,23 @@ feature-router the router, Dana the owner, and Lee and Priya reviewers. "Has it"
 | Not chosen                     | `not_chosen`          | yes  | nobody    | no      | Not chosen · B was picked                                                                          | —                                          | —                                      |
 | Archived                       | `archived`            | —    | nobody    | no      | Archived                                                                                           | Unarchive to bring it back                 | —                                      |
 
-Not chosen shows under its overview; Archived is not on the Work board.
+Off the board:
 
-Being revised names who asked for changes ("for Priya's changes", "for Priya's and Lee's changes") and counts the open
-comment threads on the previous version ("and 1 comment"; with none, no count).
+| State      | Where it shows                          |
+| ---------- | --------------------------------------- |
+| Not chosen | under its overview, not as its own card |
+| Archived   | not on the Work board                   |
 
-Markers add to the label, and to the strip, of the state they sit on. Update incoming keeps the state's own Has it and Working: an agent that is still writing still shows as writing.
+The Being revised label, by who asked and the open comment threads on the previous version:
+
+| Asked for changes | Open comment threads | Label                                                                           |
+| ----------------- | -------------------- | ------------------------------------------------------------------------------- |
+| Priya             | 3                    | Being revised · feature-writer is writing v2 for Priya's changes and 3 comments |
+| Priya             | 1                    | Being revised · feature-writer is writing v2 for Priya's changes and 1 comment  |
+| Priya             | 0                    | Being revised · feature-writer is writing v2 for Priya's changes                |
+| Priya and Lee     | 0                    | Being revised · feature-writer is writing v2 for Priya's and Lee's changes      |
+
+Markers, added to the label and the strip of the state they sit on:
 
 | Marker           | Code             | Has it          | Working         | Adds to the label                      | Detail line (document page only)     | Projects strip adds |
 | ---------------- | ---------------- | --------------- | --------------- | -------------------------------------- | ------------------------------------ | ------------------- |
