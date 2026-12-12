@@ -57,7 +57,8 @@ import { getVersion, listVersions, MAX_VERSIONS_PAGE, restoreVersion } from "../
 import { resolvePlanLinks } from "../core/plans/links.js";
 import { crumbsFor } from "../core/work/crumbs.js";
 import { workViewerOf } from "../core/work/loader.js";
-import { resolveProjectIssue } from "../core/projects/issue.js";
+import { requireProjectOwner, resolveProjectIssue } from "../core/projects/issue.js";
+import { isProjectActionKind, projectActionArgsProblem, updateProject } from "../core/projects/actions.js";
 import { workingOnSets } from "../core/work/working.js";
 import type { PlanLinksPayload, PlanSetPayload } from "../core/plans/page-payload.js";
 import {
@@ -412,6 +413,8 @@ export function reviewJson(view: ReviewView) {
           actions: view.stage.actions,
           // Issue refs only (provider:key), and only for the project's owner.
           ...(view.stage.issueChoice ? { issueChoice: view.stage.issueChoice } : {}),
+          // The project's own actions, for its owner only: ids, enums and a date.
+          ...(view.stage.project ? { project: view.stage.project } : {}),
         }
       : null,
     can: view.can,
@@ -511,6 +514,30 @@ export async function postReview(
         stage: { documentId },
         use: body.use,
         who: workViewerOf(viewer.principalId, viewer.actsFor),
+      });
+      view = await getReviewView(deps.db, documentId, viewer, deps.cipher);
+      break;
+    }
+    case "project": {
+      // The project's own actions (spec section 13), by its owner only (projects/actions.ts). Bad arguments are
+      // invalid_request: no argument value is echoed.
+      const projectAction = body.projectAction;
+      if (!isProjectActionKind(projectAction)) return invalid();
+      if (body.reason !== undefined && typeof body.reason !== "string") return invalid();
+      if (body.until !== undefined && typeof body.until !== "string") return invalid();
+      const until = typeof body.until === "string" ? new Date(body.until) : undefined;
+      const reason = typeof body.reason === "string" ? body.reason : undefined;
+      if (projectActionArgsProblem({ action: projectAction, reason, until }) !== null) return invalid();
+      if (viewer.kind !== "principal") throw new Error("document_review_forbidden");
+      await requireDocumentAccess(deps.db, documentId, viewer, "read");
+      const who = workViewerOf(viewer.principalId, viewer.actsFor);
+      const stage = await requireProjectOwner(deps.db, { documentId }, who);
+      await updateProject(deps.db, deps.cipher, {
+        projectId: stage.projectId,
+        action: projectAction,
+        ...(reason !== undefined ? { reason } : {}),
+        ...(until ? { until } : {}),
+        who,
       });
       view = await getReviewView(deps.db, documentId, viewer, deps.cipher);
       break;

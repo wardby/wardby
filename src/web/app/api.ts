@@ -138,7 +138,12 @@ export interface ReviewStagePayload {
   actions: string[];
   /** An issue to confirm, for the project's owner: the project's issue and the set's, as `provider:key` refs. */
   issueChoice?: { project: string | null; set: string };
+  /** The project's own actions, for its owner only: its id, state, the actions offered and its park date (ISO). */
+  project?: { id: string; state: string; actions: ProjectActionCode[]; parkedUntil: string | null };
 }
+
+/** The project actions the page can send (core/projects/actions.ts). */
+export type ProjectActionCode = "stop" | "mark_done" | "park" | "change_date" | "unpark" | "reopen";
 
 export interface ReviewPayload {
   state: ReviewState;
@@ -198,7 +203,8 @@ export type ReviewAction =
   | { action: "reopen" }
   | { action: "archive"; archived: boolean }
   | { action: "read_only"; readOnly: boolean }
-  | { action: "project_issue"; use: "project" | "set" };
+  | { action: "project_issue"; use: "project" | "set" }
+  | { action: "project"; projectAction: ProjectActionCode; reason?: string; until?: string };
 
 /** The current version: a document's Markdown, or a design's board files, by `format`. */
 export type PayloadVersion = { number: number; createdAt: string; warnings?: VersionWarning[] } & (
@@ -507,7 +513,9 @@ const MESSAGES: Record<string, string> = {
   document_archive_blocked:
     "Its project still needs it: the stage's current document, the chosen option, or an option while choosing can't be archived.",
   network_error: "Can't reach the server. Check your connection.",
-  project_owner_only: "Only the project's owner can change its issue.",
+  project_owner_only: "Only the project's owner can change the project or its issue.",
+  project_action_invalid: "That can't be done in the project's current state. Reload to see it.",
+  project_not_open: "The project is parked, done or ended, so nothing starts on it. Unpark or reopen it first.",
   project_issue_taken:
     "That issue already belongs to another project. A project has one issue, and an issue one project.",
   project_issue_not_pending: "There is no issue to confirm here any more. Reload to see the project's issue.",
