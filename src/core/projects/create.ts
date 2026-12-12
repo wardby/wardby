@@ -102,22 +102,29 @@ async function insertProject(tx: Tx, input: CreateProjectInput): Promise<string>
       data: { projectId: project.id, position: 0, label: first.label, shape: first.shape, setId: input.setId },
     });
   } else if (input.documentId) {
-    const doc = await tx.document.findUnique({ where: { id: input.documentId }, select: { title: true } });
-    await tx.stage.create({
-      data: {
-        projectId: project.id,
-        position: 0,
-        label: doc?.title || "Untitled",
-        currentDocumentId: input.documentId,
-      },
+    const doc = await tx.document.findUnique({
+      where: { id: input.documentId },
+      select: { title: true, reviewState: true },
     });
+    // An archived document is never made current (spec section 8: unarchive first): the project starts with no stage.
+    if (doc && doc.reviewState !== "archived") {
+      await tx.stage.create({
+        data: {
+          projectId: project.id,
+          position: 0,
+          label: doc.title || "Untitled",
+          currentDocumentId: input.documentId,
+        },
+      });
+    }
   }
   const work: WorkTarget | null = input.setId
     ? { setId: input.setId }
     : input.documentId
       ? { documentId: input.documentId }
       : null;
-  if (work) await settleJoinedIssue(tx, project.id, work);
+  const staged = input.setId || (await tx.stage.count({ where: { projectId: project.id } })) > 0;
+  if (work && staged) await settleJoinedIssue(tx, project.id, work);
   return project.id;
 }
 

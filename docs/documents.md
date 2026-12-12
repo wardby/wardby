@@ -1033,12 +1033,13 @@ nothing and records no event.
   unarchive it first.
   - **In a project**, a stage keeps the documents it needs, and archiving them
     is refused with `document_archive_blocked` (HTTP 409): the stage's current
-    document (in a plan or other bundle stage, every document still in it), its
+    document (the one a single stage counts, or an options stage's overview; a
+    set reviewed document by document has none), its
     chosen option, and any option while the stage is choosing. Everything else
     can be archived. The Review tab shows **Archive** disabled with the reason,
     `get_document` returns `archiveBlocked` (`current`, `chosen` or
     `choosing`) to the owner, and the work index offers no Archive on such a
-    row. To take a document out of a plan in a project, reject it first.
+    row.
   - Outside projects (a set of its own, or a document in no set), every
     document its owner holds can be archived, as before.
 - **Documents in a set follow their stage.** For a document in a set (a plan, an

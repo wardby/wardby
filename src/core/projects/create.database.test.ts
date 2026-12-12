@@ -261,6 +261,20 @@ describe.skipIf(!process.env.DATABASE_URL)("createProject (database)", { timeout
     });
   });
 
+  it("an archived document in no set is never made a stage's current document", async () => {
+    const cipher = { keyId: () => "t", encrypt: async (x: string) => x, decrypt: async (x: string) => x };
+    const doc = await createDocument(db, cipher, { ownerId, title: `Archived ${s}`, markdown: "# A\n" });
+    await db.document.update({ where: { id: doc.id }, data: { reviewState: "archived" } });
+    const { projectId } = await createProject(db, {
+      ownerId,
+      routerAgentId: router,
+      triggerKind: "document",
+      documentId: doc.id,
+    });
+    expect(await db.stage.count({ where: { projectId } })).toBe(0);
+    await db.document.deleteMany({ where: { id: doc.id } });
+  });
+
   it("concurrent hand-offs of one set agree on one project", async () => {
     const setId = (await db.documentSet.create({ data: { ownerId, name: `Race ${s}` } })).id;
     const both = await Promise.all(

@@ -91,11 +91,11 @@ The owner archives a document from the Review tab (**Archive**, then confirm) or
 
 In a project, a stage keeps the documents it needs. Archive is refused with `document_archive_blocked` (HTTP 409) for:
 
-- **the stage's current document**: the document the stage counts (in a plan or other bundle stage, every document still in it);
+- **the stage's current document**: the one document a single stage counts, or an options stage's overview (a set handed to a router, which is reviewed document by document, has no one current document, so its documents archive as outside projects);
 - **the chosen option** of an options stage;
 - **an option while choosing**: any option, while the overview is approved and no option is chosen yet.
 
-Everything else can be archived, such as an option that was not chosen or an earlier draft. The Review tab shows **Archive** disabled with the reason, `get_document` returns `archiveBlocked` (`current`, `chosen` or `choosing`), and the work index offers no Archive on the row. To take a document out of a plan in a project, reject it first; it can then be archived. Outside projects (a set of its own, or a document in no set) every document you own can be archived.
+Everything else can be archived, such as an option that was not chosen or an earlier draft. The Review tab shows **Archive** disabled with the reason, `get_document` returns `archiveBlocked` (`current`, `chosen` or `choosing`), and the work index offers no Archive on the row. Outside projects (a set of its own, or a document in no set) every document you own can be archived.
 
 ## Reject
 

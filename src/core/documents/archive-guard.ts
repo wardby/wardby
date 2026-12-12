@@ -4,9 +4,9 @@
  * project (a loose set, a document in no set) keeps `main`'s rules: this file never blocks it.
  *
  * "Current" follows the stage's shape, as the state model counts it (states/load.ts): the stored `currentDocumentId`,
- * else, for a single or options stage, the document the loader counts (the newest live document, or the overview);
- * for a bundle stage every counted document (live, still in the plan), because archiving one would drop it from
- * the stage's approval. To take a document out of a bundle, reject it first (it leaves the plan), then archive it.
+ * else, for a single or options stage, the document the loader counts (the newest live document, or the overview).
+ * A bundle stage has no one current document: until the router's stage list gives a set its shape, every routed set
+ * is a bundle that reads as a loose set does, so its documents archive as on `main` (only a chosen option stays).
  *
  * Output: a rule name and fixed words only. No document text, title or name reaches it, so no secret value can.
  */
@@ -91,8 +91,8 @@ export async function archiveBlocks(
     const facts = stage.setId ? factsOf(stage.setId) : undefined;
     if (!facts) continue;
     const counted = facts.counted.some((c) => c.id === d.id);
-    // With a stored current document, that one is current (above); else the loader's pick, or a bundle's every one.
-    if (counted && (facts.shape === "bundle" || stage.currentDocumentId === null)) {
+    // With a stored current document, that one is current (above); else the loader's pick. A bundle has none.
+    if (counted && facts.shape !== "bundle" && stage.currentDocumentId === null) {
       out.set(d.id, "current");
       continue;
     }

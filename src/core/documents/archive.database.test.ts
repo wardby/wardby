@@ -13,7 +13,7 @@ import { World, type Person, type Stage } from "../states/world.test-support.js"
 import { loadWork } from "../work/loader.js";
 import { ARCHIVE_BLOCK_REASONS, archiveBlock, DocumentArchiveBlockedError } from "./archive-guard.js";
 import { createDocument } from "./service.js";
-import { chooseOption, getReviewView, rejectDocument, reviewDocument, setArchived, submitForReview } from "./review.js";
+import { chooseOption, getReviewView, reviewDocument, setArchived, submitForReview } from "./review.js";
 
 const cipher = { keyId: () => "test", encrypt: async (s: string) => s, decrypt: async (s: string) => s };
 /** A fake secret value in a document's title and text: no refusal may carry it. */
@@ -99,14 +99,11 @@ describe.skipIf(!process.env.DATABASE_URL)("archive in a project (database)", { 
     expect(done.state).toBe("archived");
   });
 
-  it("a bundle stage counts every live document as current; one rejected out of the plan then archives", async () => {
+  it("a bundle stage (a routed set, read as a loose set) archives its documents as on main", async () => {
     const s = await world.startStage("Plan");
     const second = await addDocument(world, s, "Plan part 2");
     await inProject(world, s, { shape: "bundle", current: false });
-    expect(await archiveBlock(db, s.documentId)).toBe("current");
-    expect(await archiveBlock(db, second.id)).toBe("current");
-    await submitForReview(db, cipher, { documentId: second.id, viewer: as(world.owner), reviewers: [world.lee.id] });
-    await rejectDocument(db, cipher, { documentId: second.id, viewer: as(world.owner), note: "not needed" });
+    expect(await archiveBlock(db, s.documentId)).toBeNull();
     expect(await archiveBlock(db, second.id)).toBeNull();
     expect((await archive(world, second.id)).state).toBe("archived");
   });

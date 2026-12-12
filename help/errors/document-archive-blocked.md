@@ -13,8 +13,8 @@ appliesTo: ">=0.12.0"
 [project](../projects.md), and the stage still needs it. The message names the
 rule:
 
-- **the stage's current document**: the document the stage counts (in a plan or
-  other bundle stage, every document still in it);
+- **the stage's current document**: the one document a single stage counts, or
+  an options stage's overview (a set reviewed document by document has none);
 - **the chosen option** of an options stage;
 - **an option while choosing**: any option, while the overview is approved and
   no option is chosen yet.
@@ -30,7 +30,5 @@ What to do:
   **Archive** disabled with the same reason.
 - While choosing, choose an option first; the options not chosen can then be
   archived.
-- To take a document out of a plan in a project, reject it (`reject_document`);
-  it leaves the plan and can then be archived.
 
 See [Archive](../document-review.md#archive).
