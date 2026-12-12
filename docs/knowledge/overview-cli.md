@@ -7,13 +7,13 @@ status: stable
 generated: { by: wardby-architect/gpt-6.1-sol, at: 2026-10-17T08:23:52.509Z }
 sources:
   - id: config
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/quickstart/index.ts#L433-L484
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/quickstart/index.ts#L438-L489
   - id: seed
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/quickstart/index.ts#L484-L507
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/quickstart/index.ts#L491-L505
   - id: import
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/import/index.ts#L72-L106
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/import/index.ts#L56-L108
   - id: serve
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/cli.ts#L1013-L1030
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/cli.ts#L1251-L1268
 wardby:
   schema: 1
   roles: [planner, builder, reviewer]
@@ -22,30 +22,30 @@ wardby:
     - id: config
       repo: github:wardby/wardby
       path: src/quickstart/index.ts
-      lines: [433, 484]
+      lines: [438, 489]
       symbol: quickstartCommand
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
-      spanHash: sha256:b37adfe4a639a53624a0ce50e771657129e6998d27f655b4f7c40d3f31aa7c8f
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:8f85c067d72fc9ae3ee030e008f1217dc3b7a3b0f8c1c06cb5816a401bf34f02
     - id: seed
       repo: github:wardby/wardby
       path: src/quickstart/index.ts
-      lines: [484, 507]
+      lines: [491, 505]
       symbol: quickstartCommand
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
-      spanHash: sha256:f4cf2db2dd78a46baa7b60419db278165a5784c6b1b644010e4c4784930966b2
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:d49dae6ffe830db009864f8dfbbf4c90638b3fa11c0a28c4d04524f2deacc3d3
     - id: import
       repo: github:wardby/wardby
       path: src/import/index.ts
-      lines: [72, 106]
+      lines: [56, 108]
       symbol: runImport
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
-      spanHash: sha256:5c2ae39ee543fad3e0a12717a7358556137a40f1dd6b64a7b8b962daeaf5f57d
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:08acad1009c44c677af4986b38825023d241fcb3c27738a393a36c031874787b
     - id: serve
       repo: github:wardby/wardby
       path: src/cli.ts
-      lines: [1013, 1030]
+      lines: [1251, 1268]
       symbol: serve
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
       spanHash: sha256:b2e4a9d5adf84699138e39a87b134e8eb8bbec07ceaf842e54ba3bcabef18116
   confidence: high
 ---
@@ -65,10 +65,10 @@ This area owns local state files, command orchestration and import reports. Dura
 
 **What to do:** preserve [rename-target validation](import-rename-target.md) and [ownerless tool uniqueness checks](nullable-tool-uniqueness.md) when changing creation. See [getting started](../getting-started.md) for operator setup.
 
-[^config]: src/quickstart/index.ts, lines 433-484.
+[^config]: src/quickstart/index.ts, lines 438-489.
 
-[^seed]: src/quickstart/index.ts, lines 484-507.
+[^seed]: src/quickstart/index.ts, lines 491-505.
 
-[^import]: src/import/index.ts, lines 72-106.
+[^import]: src/import/index.ts, lines 56-108.
 
-[^serve]: src/cli.ts, lines 1013-1030.
+[^serve]: src/cli.ts, lines 1251-1268.

@@ -2,10 +2,10 @@
 
 ## Overviews
 
-- [MCP management and authorization](overview-mcp.md) — Transport identity becomes scoped management calls over owned resources and explicit grants.
+- [MCP management and authorization](overview-mcp.md) — Transport identity becomes permission-checked management calls over owned resources and explicit grants.
 - [Configuration and process bootstrap](overview-config.md) — Environment loading precedes typed feature settings and provider composition.
 - [Run admission and execution](overview-core.md) — Dispatch persists admitted work before executors drive native or coding runs and recovery settles orphans.
-- [Coding inputs and isolated workers](overview-coding.md) — Shared protocols connect trusted run preparation to Codex or Claude Code workers and host finalization.
+- [Coding inputs and isolated workers](overview-coding.md) — Shared protocols connect trusted preparation to isolated workers and finalization across writable repositories.
 - [Coding proxy and package mediation](overview-coding-proxy.md) — Run capabilities gate model reservations, package policy and optional dependency snapshots.
 - [Native tool and worker isolation](overview-sandbox.md) — QuickJS evaluates user tools while a run-bound gateway retains privileged effects and native worker authority.
 - [Provider composition and routing](overview-providers.md) — Interfaces separate orchestration from concrete model, execution, identity, persistence and source-control adapters.
@@ -15,6 +15,8 @@
 - [Viewer, observability and knowledge tooling](overview-surfaces.md) — Read projections, metrics and cited knowledge expose runtime state and architecture without owning execution.
 
 ## Invariants
+
+- [Gateway delegation must survive the dispatch gap](durable-delegation-admission.md) — Persisted call intent and child adoption bridge separate child creation and gateway progress writes.
 
 - [HTTP compatibility depends on bootstrap order](http-dispatcher-bootstrap.md) — A Kubernetes client import can change built-in fetch behavior even when jobs use Docker.
 - [Pricing races must use the persisted winner](run-pricing-first-writer.md) — Concurrent native attempts must reuse the catalog terms that won the conditional pricing write.
@@ -44,14 +46,14 @@
 
 ## Coverage
 
-1. src/mcp/ (tools, auth, access, grants): covered 2026-10-17 (6 concepts)
-2. src/config/ and env handling: covered 2026-10-17 (2 concepts)
-3. src/core/ runner, scheduler, dispatch, budgets, delegation: covered 2026-10-17 (7 concepts)
-4. src/coding/ and src/coding-worker/, src/claude-*/ (coding runs, workers): covered 2026-10-17 (2 concepts)
-5. src/providers/coding-proxy/ (proxy, package registry): covered 2026-10-17 (3 concepts)
-6. src/sandbox/ and src/native-worker/ (native sandbox, isolation): covered 2026-10-17 (3 concepts)
-7. src/providers/ other seams (LLM, auth, storage, VCS, executors): covered 2026-10-17 (7 concepts)
-8. prisma/ (schema, migrations): covered 2026-10-17 (3 concepts)
+1. src/mcp/ (tools, auth, access, grants): covered 2026-12-07 (6 concepts)
+2. src/config/ and env handling: covered 2026-12-07 (2 concepts)
+3. src/core/ runner, scheduler, dispatch, budgets, delegation: covered 2026-12-07 (8 concepts)
+4. src/coding/ and src/coding-worker/, src/claude-*/ (coding runs, workers): covered 2026-12-07 (2 concepts)
+5. src/providers/coding-proxy/ (proxy, package registry): covered 2026-12-07 (3 concepts)
+6. src/sandbox/ and src/native-worker/ (native sandbox, isolation): covered 2026-12-07 (4 concepts)
+7. src/providers/ other seams (LLM, auth, storage, VCS, executors): covered 2026-12-07 (7 concepts)
+8. prisma/ (schema, migrations): covered 2026-12-07 (3 concepts)
 9. deploy/ (Terraform, Kubernetes, scripts): covered 2026-10-17 (2 concepts)
-10. src/quickstart/, src/import/, the CLI files in src/: covered 2026-10-17 (4 concepts)
-11. src/viewer/, src/observability/, src/knowledge/, src/tools/: covered 2026-10-17 (2 concepts)
+10. src/quickstart/, src/import/, the CLI files in src/: covered 2026-12-07 (4 concepts)
+11. src/viewer/, src/observability/, src/knowledge/, src/tools/: covered 2026-12-07 (2 concepts)

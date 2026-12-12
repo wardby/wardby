@@ -4,14 +4,14 @@ title: Agent authorization must share the mutation transaction
 description: Using the default access client inside a transaction disconnects grant reads from mutation isolation.
 tags: [access, transactions]
 status: stable
-generated: { by: wardby-architect/gpt-6.1-sol, at: 2026-10-15T10:20:14.397Z }
+generated: { by: wardby-architect/gpt-6.1-sol, at: 2026-12-07T06:07:42.643Z }
 sources:
   - id: access
-    url: https://github.com/wardby/wardby/blob/9c0f910f919dec4f1a2149bae78612cda41f6007/src/mcp/auth/access.ts#L47-L70
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/mcp/auth/access.ts#L88-L116
   - id: mutation
-    url: https://github.com/wardby/wardby/blob/744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be/src/mcp/tools/agents.ts#L847-L857
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/mcp/tools/agents.ts#L1460-L1476
   - id: isolation
-    url: https://github.com/wardby/wardby/blob/744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be/src/mcp/tools/agents.ts#L975-L985
+    url: https://github.com/wardby/wardby/blob/ea4bf2a14058a6d9a5130a92972b5de93d8489e5/src/mcp/tools/agents.ts#L1708-L1715
 wardby:
   schema: 1
   roles: [builder, reviewer]
@@ -20,33 +20,33 @@ wardby:
     - id: access
       repo: github:wardby/wardby
       path: src/mcp/auth/access.ts
-      lines: [47, 70]
+      lines: [88, 116]
       symbol: assertAgentAccess
-      sha: 9c0f910f919dec4f1a2149bae78612cda41f6007
-      spanHash: sha256:04c8d3accf60339956706f501fbf628ae620e8f368bd93c20825f6ef4f915cbb
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:10ed0ed46854af3af836d0c7f78a1aebbacd2a2592ff2f050676411631817da9
     - id: mutation
       repo: github:wardby/wardby
       path: src/mcp/tools/agents.ts
-      lines: [847, 857]
+      lines: [1460, 1476]
       symbol: update_agent
-      sha: 744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be
-      spanHash: sha256:f6b5789fc562f8de5ad3e905513cd239c4ac447229ee1ee6bf4378cadffaeaa6
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:6a064dc2756bdb2a6109a92fd50d52ef6dd3abe78be9c9500224b817d498cb61
     - id: isolation
       repo: github:wardby/wardby
       path: src/mcp/tools/agents.ts
-      lines: [975, 985]
+      lines: [1708, 1715]
       symbol: update_agent
-      sha: 744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be
-      spanHash: sha256:d3c25b8684e11ec56311649d617f6e933d380d4d063257e2f21804f502b2b832
+      sha: ea4bf2a14058a6d9a5130a92972b5de93d8489e5
+      spanHash: sha256:eacd55e8ec3a137381660cf320c1db786492e62d5da3e9aa860d3d72dbaac76b
   confidence: high
 ---
 
-The access helpers default to `ctx.db`; callers inside a mutation transaction must explicitly pass `tx` so grant reads participate in the same isolation boundary.[^access] Agent updates re-check write access through `tx` and commit under Serializable isolation.[^mutation][^isolation]
+The access helpers default to `ctx.db`; callers inside a mutation transaction must explicitly pass `tx` so grant reads participate in the same isolation boundary.[^access] Ordinary agent updates re-check write access through `tx` and commit under Serializable isolation; the explicit admin-edit path bypasses that resource check.[^mutation][^isolation]
 
 **Why:** checking access only before a mutation, or using the default client within it, lets a concurrent grant revocation escape the transaction’s conflict detection. The operator-facing revocation behavior is described in [Security deployment, Sharing agents](../security-deployment.md); this concept records the transaction contract behind that behavior.
 
-[^access]: src/mcp/auth/access.ts, lines 47-70.
+[^access]: src/mcp/auth/access.ts, lines 88-116.
 
-[^mutation]: src/mcp/tools/agents.ts, lines 847-857.
+[^mutation]: src/mcp/tools/agents.ts, lines 1460-1476.
 
-[^isolation]: src/mcp/tools/agents.ts, lines 975-985.
+[^isolation]: src/mcp/tools/agents.ts, lines 1708-1715.
