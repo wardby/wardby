@@ -269,6 +269,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       /^Concepts ✓ → Stories done, Stories · writing in progress$/,
     );
     expect(await row.locator(".w-meta").textContent()).toMatch(/^Open/);
+    // The parent's row counts its child projects.
+    expect(await row.locator(".w-meta").textContent()).toContain("0 of 1 child project done");
     const done = p.getByRole("button", { name: /^Done/ });
     expect(await done.getAttribute("aria-expanded")).toBe("false");
     await done.click();
@@ -290,6 +292,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       "Loose notes",
     ]);
     expect(await p.locator(`#stage-${stories}`).count()).toBe(1);
+    expect(await p.locator(".project-view .p-children-count").textContent()).toBe("0 of 1 child project done");
+    expect(await p.locator(".project-view .p-children-hint").count()).toBe(0);
     const childRow = p.locator(".project-view .c-row");
     expect(await childRow.locator(".c-title").textContent()).toBe("Quote to order");
     expect(await childRow.locator(".c-state").textContent()).toBe("Open");

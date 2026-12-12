@@ -699,9 +699,12 @@ export function renderRows(rows: readonly WorkRowView[], ctx: RowContext): HTMLU
  * the current stage, last change.
  */
 export function renderProjectRow(p: ProjectRowView, nav: WorkNav): HTMLLIElement {
-  const meta = [p.line, holderText(p.holder, p.working), relativeTime(p.updatedAt, nav.now())].filter(
-    (x): x is string => !!x,
-  );
+  const meta = [
+    p.line,
+    p.childProjects?.line ?? null,
+    holderText(p.holder, p.working),
+    relativeTime(p.updatedAt, nav.now()),
+  ].filter((x): x is string => !!x);
   return h(
     "li",
     { class: "p-row" },

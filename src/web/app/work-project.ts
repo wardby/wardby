@@ -197,6 +197,8 @@ export class WorkProject {
         append(
           this.el,
           h("h2", {}, "Child projects"),
+          p.childProjects ? h("p", { class: "muted p-children-count" }, p.childProjects.line) : null,
+          p.childProjects?.hint ? h("p", { class: "p-children-hint" }, p.childProjects.hint) : null,
           h(
             "ul",
             { class: "rows children" },

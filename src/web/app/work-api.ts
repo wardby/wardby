@@ -118,6 +118,8 @@ export interface ProjectRowView {
   /** Open, Parked, Done, or Ended · by X. */
   line: string;
   issue: IssueView | null;
+  /** Its child projects: "2 of 3 child projects done", and a hint once all are; null with none. */
+  childProjects: { done: number; total: number; line: string; hint: string | null } | null;
   strip: StripView;
   holder: string[];
   working: boolean;
