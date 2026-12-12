@@ -681,8 +681,15 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       "force_approved",
     );
     await step(() => reopenDocument(db, cipher, { documentId: id, viewer: as(owner) }), "reopened");
-    await step(() => setArchived(db, { documentId: id, viewer: as(owner), archived: true }), "archived");
-    await step(() => setArchived(db, { documentId: id, viewer: as(owner), archived: false }), "unarchived");
+    // The document is now its project's stage's current document, which is never archived (spec section 8); a
+    // document of a routed set is archived and unarchived as on main, and each routes once.
+    const kept = await nativeSet(`Archive ${s}`);
+    const member = await doc({ setId: kept, option: null, title: "Kinds" });
+    await step(() => setArchived(db, { documentId: member, viewer: as(owner), archived: true }), "archived");
+    await step(() => setArchived(db, { documentId: member, viewer: as(owner), archived: false }), "unarchived");
+    await expect(setArchived(db, { documentId: id, viewer: as(owner), archived: true })).rejects.toThrow(
+      "document_archive_blocked",
+    );
     // A reject is an action on a set's document: it routes as that action on the set.
     const setId = await nativeSet(`Reject ${s}`);
     const a = await doc({ setId, option: "a", title: "Kinds" });

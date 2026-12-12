@@ -95,7 +95,20 @@ export async function crumbsFor(
   let set = contextSetId && contextSetId !== doc.setId ? await readableSet(db, contextSetId, viewer) : null;
   const fromContext = set !== null;
   if (!set && doc.setId) set = await readableSet(db, doc.setId, viewer);
-  const ownIssue = doc.workIssueLinks[0] ? toIssue(doc.workIssueLinks[0].workItem) : null;
+  // A document in no set that is a project's stage carries the project's issue (its own link was settled into it).
+  const stagedIssue = !doc.setId
+    ? (
+        await db.stage.findUnique({
+          where: { currentDocumentId: documentId },
+          select: { project: { select: { workItem: { select: ISSUE_SELECT } } } },
+        })
+      )?.project.workItem
+    : null;
+  const ownIssue = stagedIssue
+    ? toIssue(stagedIssue)
+    : doc.workIssueLinks[0]
+      ? toIssue(doc.workIssueLinks[0].workItem)
+      : null;
 
   // The project (spec section 9): set -> stage -> stored project. A loose set is its own crumb, under its issue when it
   // has one; otherwise a document's own issue gives the trail. Nothing is inferred from links or issue parents.

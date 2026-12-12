@@ -123,8 +123,10 @@ async function insertProject(tx: Tx, input: CreateProjectInput): Promise<string>
     : input.documentId
       ? { documentId: input.documentId }
       : null;
-  const staged = input.setId || (await tx.stage.count({ where: { projectId: project.id } })) > 0;
-  if (work && staged) await settleJoinedIssue(tx, project.id, work);
+  // Only work that became the first stage settles its issue (an archived document did not).
+  if (work && (input.setId || (await tx.stage.count({ where: { projectId: project.id } })) > 0)) {
+    await settleJoinedIssue(tx, project.id, work);
+  }
   return project.id;
 }
 
@@ -147,12 +149,27 @@ export interface SettledIssue {
  * A person joining asks before the join, so it never reaches here with a difference.
  */
 export async function settleJoinedIssue(tx: Tx, projectId: string, work: WorkTarget): Promise<SettledIssue> {
-  const link = await tx.workIssueLink.findFirst({
-    where: { ...("setId" in work ? { setId: work.setId } : { documentId: work.documentId }), detachedAt: null },
+  // Every live link not yet waiting on the owner settles, oldest first (a set may bring several, e.g. documents
+  // joining it with links of their own); the first one's outcome is returned. created_ticket links stay where they are.
+  const links = await tx.workIssueLink.findMany({
+    where: {
+      ...("setId" in work ? { setId: work.setId } : { documentId: work.documentId }),
+      detachedAt: null,
+      pending: false,
+      source: { not: "created_ticket" },
+    },
     orderBy: { createdAt: "asc" },
     select: { id: true, workItemId: true },
   });
-  if (!link) return { outcome: "none", workItemId: null };
+  let first: SettledIssue | null = null;
+  for (const link of links) {
+    const settled = await settleLink(tx, projectId, link);
+    first ??= settled;
+  }
+  return first ?? { outcome: "none", workItemId: null };
+}
+
+async function settleLink(tx: Tx, projectId: string, link: { id: string; workItemId: string }): Promise<SettledIssue> {
   const done = (outcome: JoinedIssue): SettledIssue => ({ outcome, workItemId: link.workItemId });
   const project = await tx.project.findUniqueOrThrow({ where: { id: projectId }, select: { workItemId: true } });
   const detach = () =>

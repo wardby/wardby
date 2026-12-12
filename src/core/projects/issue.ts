@@ -75,9 +75,15 @@ export async function requireProjectOwner(db: PrismaClient, ref: StageRef, who: 
   throw new Error("work_not_found");
 }
 
-/** The stage's work as a link target. */
-const linkWhere = (stage: { setId: string | null; currentDocumentId: string | null }) =>
-  stage.setId ? { setId: stage.setId } : { documentId: stage.currentDocumentId! };
+/**
+ * The stage's work as a link target. A stage with neither a set nor a document (a children stage, or one whose set or
+ * document is gone) has no link of its own: refused, so no query ever matches links by a null id.
+ */
+const linkWhere = (stage: { setId: string | null; currentDocumentId: string | null }) => {
+  if (stage.setId) return { setId: stage.setId };
+  if (stage.currentDocumentId) return { documentId: stage.currentDocumentId };
+  throw new Error("project_issue_not_pending");
+};
 
 /** A unique-constraint race on Project.workItemId: another project took the issue first. */
 const takenRace = (err: unknown) => err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";

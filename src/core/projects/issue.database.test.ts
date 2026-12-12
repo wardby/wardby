@@ -10,6 +10,8 @@ import { createDocument } from "../documents/service.js";
 import { loadSetStages } from "../states/load.js";
 import { attachIssue, detachIssue, issueOfSet } from "../work/issue-links.js";
 import { resolveProjectIssue } from "./issue.js";
+import { addToSet } from "../documents/set-membership.js";
+import { crumbsFor } from "../work/crumbs.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("project issue (database)", { timeout: 60_000 }, () => {
   const db = createPrismaClient();
@@ -222,6 +224,44 @@ describe.skipIf(!process.env.DATABASE_URL)("project issue (database)", { timeout
     await detachIssue(db, { target: { setId: st.setId }, workItemId: y, viewer: ownerId });
     expect(await issueOf(st.projectId)).toBeNull();
     expect(await issueOfSet(db, st.setId)).toBeNull();
+  });
+
+  it("a stage with neither a set nor a document has no issue to settle, and touches no other link", async () => {
+    const other = await stage(await item(900), await item(901));
+    const projectId = (await db.project.create({ data: { ownerId, routerAgentId: writer, triggerKind: "request" } }))
+      .id;
+    const bare = (await db.stage.create({ data: { projectId, position: 0, label: "Children", shape: "children" } })).id;
+    expect(await codeOf(resolveProjectIssue(db, { stage: { stageId: bare }, use: "set", who: ownerId }))).toBe(
+      "project_issue_not_pending",
+    );
+    expect(await pendingOf(other.setId)).not.toBeNull();
+    expect(await issueOf(projectId)).toBeNull();
+  });
+
+  it("a document joining a stage's set brings its issue to the project's rule, not a second live issue", async () => {
+    const projectIssue = await item(910);
+    const st = await stage(projectIssue, null);
+    const lone = (await createDocument(db, cipher, { ownerId, title: SECRET, markdown: "# x\n" })).id;
+    const theirs = await item(911);
+    await db.workIssueLink.create({ data: { workItemId: theirs, documentId: lone, source: "person" } });
+    await addToSet(db, { documentIds: [lone], set: st.setId, viewer: { kind: "principal", principalId: ownerId } });
+    // The project keeps its issue; the brought one waits on the owner, so no second live issue counts.
+    expect(await issueOf(st.projectId)).toBe(projectIssue);
+    expect((await pendingOf(st.setId))?.workItemId).toBe(theirs);
+    expect(await db.workIssueLink.count({ where: { setId: st.setId, detachedAt: null, pending: false } })).toBe(0);
+  });
+
+  it("a document in no set that is a stage shows its project's issue in the breadcrumb", async () => {
+    const projectIssue = await item(920);
+    const lone = (await createDocument(db, cipher, { ownerId, title: "Lone crumb", markdown: "# x\n" })).id;
+    const projectId = (
+      await db.project.create({
+        data: { ownerId, routerAgentId: writer, triggerKind: "document", workItemId: projectIssue },
+      })
+    ).id;
+    await db.stage.create({ data: { projectId, position: 0, label: "Lone crumb", currentDocumentId: lone } });
+    const labels = (await crumbsFor(db, lone, { kind: "principal", principalId: ownerId }, null)).map((c) => c.label);
+    expect(labels.some((l) => l.startsWith(`${jira}-920`))).toBe(true);
   });
 
   it("a loose set keeps its own link, as before", async () => {

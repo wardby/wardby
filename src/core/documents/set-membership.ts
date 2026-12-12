@@ -26,6 +26,7 @@ import { requireWorkWrite } from "../work/issue-links.js";
 import { requireDocumentAccess, type Viewer } from "./access.js";
 import { notifyDocumentChange } from "./events.js";
 import { ensureOwnedSetIn, SET_TX } from "./sets.js";
+import { settleJoinedIssue } from "../projects/create.js";
 
 /** At most this many documents join a set in one call. */
 export const MAX_SET_JOIN = 50;
@@ -213,8 +214,14 @@ export async function addToSet(
           createdByRunId: link.createdByRunId,
           createdById: person.principalId,
         },
-        update: { detachedAt: null, source: link.source, createdById: person.principalId },
+        update: { detachedAt: null, pending: false, source: link.source, createdById: person.principalId },
       });
+    }
+    // A set that is a project's stage carries the project's one issue (spec section 9): the links the documents
+    // brought settle against it as a joining set's do (same: dropped; none: moved up; different: the owner confirms).
+    if (moved.length > 0) {
+      const stage = await tx.stage.findUnique({ where: { setId: set.id }, select: { projectId: true } });
+      if (stage) await settleJoinedIssue(tx, stage.projectId, { setId: set.id });
     }
     // The set carries them now; a document in a set shows its set's issues (issuesOfDocument).
     if (docLinks.length > 0) {
