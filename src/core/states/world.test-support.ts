@@ -97,6 +97,8 @@ export class World {
   readonly children: string[] = [];
   /** The routing the hook started in the background for each action, awaited after it (settle). */
   private pending: Promise<void>[] = [];
+  /** Every task the router hook started the router with, in order. */
+  readonly routerTasks: string[] = [];
   /** Whether the real review router hook is installed (setUp's `routing`). */
   private routing = false;
 
@@ -134,6 +136,7 @@ export class World {
     // The real router hook. Its start records a router run working for the project, as the composed start does,
     // left running: the scenario says when the router's run ends.
     const startRouter: StartRouter = async (input) => {
+      this.routerTasks.push(input.task);
       const run = await this.db.run.create({
         data: {
           agentId: input.routerAgentId,

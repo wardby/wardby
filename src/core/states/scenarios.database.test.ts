@@ -39,6 +39,10 @@ interface Step {
   expect: Expectation[];
   /** The project's row of docs/states.md's project states table, checked after this step. */
   project?: { row: "Open" | "Parked" | "Done" | "Ended" };
+  /**
+   * A line the router's task carries when this step's events start it, and no other task of the scenario carries.
+   */
+  told?: string;
   /** The error code the app refuses this step's event with; absent: the app allows it. */
   refused?: string;
   /**
@@ -181,6 +185,8 @@ const CHANGE_OF_MIND: Scenario = {
         await w.approve(stage(s, "Directions"), w.lee);
         await w.approve(stage(s, "Directions"), w.priya);
       },
+      told: "Update the Critique from Directions v2",
+      covers: ["The Update marker, step by step › 3"],
       expect: [
         {
           stage: "Critique",
@@ -205,6 +211,44 @@ const CHANGE_OF_MIND: Scenario = {
         },
       ],
       covers: ["Markers › Being updated"],
+    },
+  ],
+};
+
+/**
+ * Two rounds on the Directions before it is approved again: the router is told to update the Critique once, at the
+ * approval, never at a round.
+ */
+const UPDATE_AFTER_TWO_ROUNDS: Scenario = {
+  name: "update after two rounds",
+  steps: [
+    ...SMOOTH.steps,
+    { name: "Priya changes her mind", act: (w, s) => w.requestChanges(stage(s, "Directions"), w.priya), expect: [] },
+    { name: "the router's writer writes v2", act: (w, s) => w.revise(stage(s, "Directions")), expect: [] },
+    { name: "Lee asks for changes on v2", act: (w, s) => w.requestChanges(stage(s, "Directions"), w.lee), expect: [] },
+    {
+      name: "the router's writer writes v3",
+      act: async (w, s) => {
+        await w.routerStarts(stage(s, "Directions"));
+        await w.revise(stage(s, "Directions"));
+      },
+      expect: [],
+    },
+    {
+      name: "Lee and Priya approve the Directions v3",
+      act: async (w, s) => {
+        await w.approve(stage(s, "Directions"), w.lee);
+        await w.approve(stage(s, "Directions"), w.priya);
+      },
+      told: "Update the Critique from Directions v3",
+      expect: [
+        {
+          stage: "Critique",
+          row: "Being written",
+          markers: ["Update incoming"],
+          context: () => ({ ...fresh(), update: { from: "Directions", version: 3 } }),
+        },
+      ],
     },
   ],
 };
@@ -823,6 +867,7 @@ const CHILDREN: Scenario = {
 const SCENARIOS: Scenario[] = [
   SMOOTH,
   CHANGE_OF_MIND,
+  UPDATE_AFTER_TWO_ROUNDS,
   REOPEN_EARLIER,
   LAST_STAGE,
   CHOOSE,
@@ -915,11 +960,14 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
       const projects: (ObservedProject | null)[] = [];
       /** Per step: the error its event raised, when the app refused it. Later steps still run and are read. */
       const refused: (string | undefined)[] = [];
+      /** Per step: the router tasks its events started. */
+      const tasks: string[][] = [];
 
       beforeAll(async () => {
         await world.setUp({ routing: true });
         const codes = new Map<string, string[]>();
         for (const step of scenario.steps) {
+          const before = world.routerTasks.length;
           try {
             await step.act(world, stages);
             refused.push(undefined);
@@ -954,6 +1002,7 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
             codes.set(e.stage, list);
           }
           seen.push(row);
+          tasks.push(world.routerTasks.slice(before));
           const firstSeen = step.expect.filter((e) => !codes.has(e.stage) || codes.get(e.stage)?.length === 1);
           const left = (from: string, to: string) =>
             step.expect.some((e) => {
@@ -985,6 +1034,15 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
         (knownGap(actKey) ? it.fails : it)(actKey, () => {
           expect(refused[i]).toBe(step.refused);
         });
+        if (step.told) {
+          const told = step.told;
+          const key = `${scenario.name} › ${step.name} › the router is told "${told}"`;
+          (knownGap(key) ? it.fails : it)(key, () => {
+            expect(tasks[i].some((t) => t.includes(told))).toBe(true);
+            const elsewhere = tasks.flatMap((ts, j) => (j === i ? [] : ts)).filter((t) => t.includes(told));
+            expect(elsewhere).toEqual([]);
+          });
+        }
         step.expect.forEach((e, j) => {
           for (const check of CHECKS) {
             if (e.surfaces === "strip" && !STRIP_CHECKS.has(check.name)) continue;

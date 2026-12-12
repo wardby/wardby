@@ -24,7 +24,7 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   // Task 10: Being updated
   "10": [],
   // Task 11: The router is told to update later stages
-  "11": ["coverage › The Update marker, step by step › 3"],
+  "11": [],
   // Task 12: The notice goes away when the update is done
   "12": ["coverage › The Update marker, step by step › 4"],
   // Task 13: Issue to confirm names both issues
