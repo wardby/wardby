@@ -96,7 +96,31 @@ const SMOOTH: Scenario = {
   ],
 };
 
-const SCENARIOS: Scenario[] = [SMOOTH];
+/** After the smooth path, Priya changes her mind on the approved Directions while the Critique is being written. */
+const CHANGE_OF_MIND: Scenario = {
+  name: "change of mind",
+  steps: [
+    ...SMOOTH.steps,
+    {
+      name: "Priya changes her mind",
+      act: (w, s) => w.requestChanges(s.get("Directions")!, w.priya),
+      expect: [
+        {
+          stage: "Directions",
+          code: "changes_asked",
+          context: (w) => ({ ...awaiting(w, [], 1), askedBy: w.priya.name }),
+        },
+        {
+          stage: "Critique",
+          code: "being_written",
+          context: () => ({ version: 1, waitingFor: [], approved: 0, total: 0 }),
+        },
+      ],
+    },
+  ],
+};
+
+const SCENARIOS: Scenario[] = [SMOOTH, CHANGE_OF_MIND];
 
 /** Each check compares one observed value with the agreed one. */
 const CHECKS: { name: string; pick: (o: Observed) => unknown; want: (e: ReturnType<typeof expected>) => unknown }[] = [
@@ -128,11 +152,18 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
       const stages = new Map<string, Stage>();
       /** Per step, per expected stage: what the surfaces showed and what was agreed. */
       const seen: { observed: Observed; want: ReturnType<typeof expected> }[][] = [];
+      /** Per step: the error its event raised, when the app refused it. Later steps still run and are read. */
+      const refused: (string | undefined)[] = [];
 
       beforeAll(async () => {
         await world.setUp();
         for (const step of scenario.steps) {
-          await step.act(world, stages);
+          try {
+            await step.act(world, stages);
+            refused.push(undefined);
+          } catch (error) {
+            refused.push(error instanceof Error ? error.message : String(error));
+          }
           const row = [];
           for (const e of step.expect) {
             const stage = stages.get(e.stage);
@@ -154,6 +185,10 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
       });
 
       scenario.steps.forEach((step, i) => {
+        const actKey = `${scenario.name} › ${step.name} › the app allows it`;
+        (KNOWN_GAPS.has(actKey) ? it.fails : it)(actKey, () => {
+          expect(refused[i]).toBeUndefined();
+        });
         step.expect.forEach((e, j) => {
           for (const check of CHECKS) {
             const key = `${scenario.name} › ${step.name} › ${e.stage} › ${check.name}`;

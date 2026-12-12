@@ -131,6 +131,16 @@ export class World {
     });
   }
 
+  async requestChanges(stage: Stage, who: Person): Promise<void> {
+    await reviewDocument(this.db, cipher, {
+      documentId: stage.documentId,
+      viewer: { kind: "principal", principalId: who.id },
+      verdict: "request_changes",
+      versionNumber: stage.version,
+      note: "One more pass, please.",
+    });
+  }
+
   /** The router hook claims a job for the stage's last action and starts the router run. */
   async routerStarts(stage: Stage): Promise<void> {
     this.routerRunId = await this.run(this.router, "running");

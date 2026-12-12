@@ -39,6 +39,8 @@ export interface StageContext {
   total: number;
   /** The next stage's label, once the router has started it. */
   next?: string;
+  /** Who asked for changes. */
+  askedBy?: string;
 }
 
 export interface Expected {
@@ -77,6 +79,23 @@ export function expected(code: StateCode, c: StageContext): Expected {
         work: `${c.stage} · in review · waiting for ${c.waitingFor.join(", ")}`,
         projects: `${c.stage} · in review`,
       };
+    case "changes_asked": {
+      if (!c.askedBy) throw new Error("changes_asked needs who asked");
+      const waiting = c.waitingFor.length > 0;
+      const once = waiting ? ` once ${namesList(c.waitingFor)} ${c.waitingFor.length > 1 ? "answer" : "answers"}` : "";
+      return {
+        code,
+        facts: { done: false, holder: waiting ? namesList(c.waitingFor) : c.router, working: false },
+        page: {
+          headline: "Changes asked",
+          line: `${c.askedBy} asked for changes. Goes back for v${c.version + 1}${once}.`,
+        },
+        work: waiting
+          ? `${c.stage} · changes asked · waiting for ${c.waitingFor.join(", ")}`
+          : `${c.stage} · changes asked · going back for v${c.version + 1}`,
+        projects: `${c.stage} · changes`,
+      };
+    }
     case "approved":
       return {
         code,
