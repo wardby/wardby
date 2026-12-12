@@ -87,6 +87,7 @@ import { dispatchRunStepsLevel } from "./run-steps/config.js";
 import { fileSelfDefectForRun, type SelfDefectSink } from "./self-defects.js";
 import { registeredSkillFiles } from "./skills.js";
 import { LIVE_AGENT, liveAgentWhere } from "./live-agent.js";
+import { createEmptyProjectIn } from "./projects/create.js";
 
 const dispatchLog = logger.child({ module: "dispatch" });
 
@@ -202,6 +203,12 @@ export interface DispatchRunOptions {
   triggeredById?: string | null;
   /** Sub-agent dispatch (see AgentSubAgent): links this run into a run tree. */
   parentRunId?: string;
+  /**
+   * The project a router run works for (projects/create.ts). Omitted for a router's own top-level run (schedule,
+   * webhook, trigger_agent): dispatch makes its project in the persist transaction, before the run starts. Null:
+   * the caller records it (a hand-off that made its project first).
+   */
+  projectId?: string | null;
   /**
    * The parent's delegation call (the model's tool-call id) that dispatches this sub-agent run.
    * Unique per parent, so a re-executed delegate step finds the child its call created
@@ -1467,9 +1474,23 @@ export async function dispatchRun(options: DispatchRunOptions): Promise<Dispatch
           ? undefined
           : (servicesRefusal ?? inTxSetRefusal ?? extrasRefusal ?? planRefusal ?? codingBudget?.refusal);
 
+        // A router's own top-level run is a hand-off to a router (spec section 6): its project is made with it, so
+        // the sets its runs make become that project's stages. A refused or failed run starts nothing.
+        const ownProjectOwner = options.triggeredById ?? agent.ownerId;
+        const projectId =
+          options.projectId !== undefined
+            ? options.projectId
+            : agent.router && !options.parentRunId && !modelFailure && !refusal && ownProjectOwner
+              ? await createEmptyProjectIn(tx, {
+                  ownerId: ownProjectOwner,
+                  routerAgentId: agent.id,
+                  triggerKind: "brief",
+                })
+              : null;
         const run = await tx.run.create({
           data: {
             agentId: agent.id,
+            projectId,
             trigger: options.trigger ?? "manual",
             executionManaged: true,
             // Fixed for the run's life: the executor routes on this, never on the agent's current setting.

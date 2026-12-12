@@ -20,6 +20,7 @@ import { atLeast, accessFor } from "../grants.js";
 import { TERMINAL_RUN_STATUSES } from "../host-status.js";
 import type { loadAgentSecretValues } from "../secret-guard.js";
 import { createPlanDocumentSet } from "../documents/sets.js";
+import { addStageForRunSet } from "../projects/create.js";
 import { joinInputsOfDocument, linkPlanSet } from "../work/issue-links.js";
 import { planSetChanged } from "./approval.js";
 import { parsePlanLayout, type PlanLayoutDocument } from "./layout.js";
@@ -373,7 +374,7 @@ async function findOrCreateSet(db: PrismaClient, runId: string, planner: Planner
     // The plan's shared set (documents/sets.ts) is made with it: it records the router of the run's tree.
     const created = await db.$transaction(async (tx) => {
       const setId = await createPlanDocumentSet(tx, { agentId, ownerId: planner.ownerId, runId });
-      return tx.planSet.create({
+      const plan = await tx.planSet.create({
         data: {
           setId,
           agentId,
@@ -388,6 +389,9 @@ async function findOrCreateSet(db: PrismaClient, runId: string, planner: Planner
         },
         select,
       });
+      // A plan written inside a project is that project's next stage (a bundle), committed with the plan.
+      await addStageForRunSet(tx, { runId, setId });
+      return plan;
     });
     // After the commit: the shared set takes the plan's issue (work/issue-links.ts rule 1); never fails the publish.
     if (created.setId) {

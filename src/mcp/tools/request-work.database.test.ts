@@ -135,6 +135,16 @@ describe("request_work", () => {
     expect(job.outcome).toBe("started");
     expect(job.reviewEventId.startsWith("request:")).toBe(true);
     expect(job.documentId).toBeNull();
+    // The hand-off made the project before the run started; it has no stage until the router's runs make a set.
+    expect(run.projectId).not.toBeNull();
+    const project = await db.project.findUniqueOrThrow({ where: { id: run.projectId! }, include: { stages: true } });
+    expect(project).toMatchObject({
+      ownerId: me.id,
+      routerAgentId: router.id,
+      triggerKind: "request",
+      triggerRef: job.id,
+    });
+    expect(project.stages).toEqual([]);
   });
 
   it("refuses an agent that is not a router, without echoing the request", async () => {
@@ -212,5 +222,7 @@ describe("request_work", () => {
     const job = await db.reviewJob.findFirstOrThrow({ where: { routerAgentId: router.id } });
     expect(job.outcome).toBe("review_router_invalid");
     expect(job.routerRunId).toBeNull();
+    // Nothing was handed over, so no project stays.
+    expect(await db.project.count({ where: { routerAgentId: router.id } })).toBe(0);
   });
 });

@@ -10,6 +10,7 @@ import { Prisma } from "#prisma";
 import type { PrismaClient } from "#prisma";
 import { routerForRun } from "../review-routing/lineage.js";
 import { linkCreatedWork } from "../work/issue-links.js";
+import { addStageForRunSet } from "../projects/create.js";
 
 /** Which set, and so which home its approval and membership live in. */
 export type SetRef = { kind: "plan"; planSetId: string } | { kind: "documents"; setId: string };
@@ -77,6 +78,16 @@ export async function ensureNamedSet(
       select: { id: true },
     });
     await linkCreatedWork(db, { setId: created.id }, input.runId);
+    // A set a run inside a project makes is the project's next stage: the router picked the next step.
+    // Two sets made at once in one project race for a position: the loser takes the next one.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await addStageForRunSet(db, { runId: input.runId, setId: created.id });
+        break;
+      } catch (err) {
+        if (attempt >= 3 || !(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
+      }
+    }
     return created.id;
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {

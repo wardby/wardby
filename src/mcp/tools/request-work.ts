@@ -12,6 +12,7 @@ import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
 import { requireTriggerable } from "./trigger.js";
 import { liveAgentWhere } from "../../core/live-agent.js";
+import { createProject } from "../../core/projects/create.js";
 
 /** The most router names a no-match answer lists. */
 const MAX_YOURS = 20;
@@ -130,6 +131,14 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
         rootJobId: null,
       });
       if (!job) throw new Error("request_work: the request key was already claimed.");
+      // A hand-off to a router makes the project, before the run starts (spec section 6); its stages come from
+      // the sets the router's runs make.
+      const { projectId, created } = await createProject(ctx.db, {
+        ownerId: ctx.principal.id,
+        routerAgentId: agent.id,
+        triggerKind: "request",
+        triggerRef: job.id,
+      });
       const selfDefects = { db: ctx.db, issueTrackers: ctx.providers.issueTrackers };
       // The shared router-start path: the job keeps its outcome (started, a refusal code, route_failed).
       const started = await startRouterRun(
@@ -139,6 +148,7 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
           task: request,
           triggeredById: ctx.principal.id,
           jobId: job.id,
+          projectId,
           documentIds: [],
           trigger: "manual",
           // Re-checked through the transaction: a concurrent revoke or make_owner conflicts.
@@ -147,6 +157,8 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
           },
         },
       );
+      // A start that was refused handed nothing over: its new project goes with it.
+      if ("refused" in started && created) await ctx.db.project.delete({ where: { id: projectId } });
       const router = { id: agent.id, name: agent.name };
       if ("runId" in started) return textResult({ runId: started.runId, router });
       if (started.refused === "review_router_invalid") throw new McpError(400, INVALID_ROUTER);

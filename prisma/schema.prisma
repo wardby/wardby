@@ -603,6 +603,9 @@ model Run {
   /// membership to this tree).
   parentRunId             String?
   parentRun               Run?     @relation("RunTree", fields: [parentRunId], references: [id])
+  /// The project a router run works for (spec section 6); runs below it find it by walking up.
+  projectId               String?
+  project                 Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
   childRuns               Run[]    @relation("RunTree")
   /// The parent's delegation call (the model's tool-call id) that created this child, so a
   /// re-executed delegate step finds the same child instead of starting another.
@@ -633,6 +636,7 @@ model Run {
   @@index([startedAt])
   @@index([status])
   @@index([parentRunId])
+  @@index([projectId])
   @@index([startDeferredAt])
   @@index([stopRequestedAt])
 }
@@ -3800,6 +3804,7 @@ model Project {
   parent          Project?  @relation("ProjectParent", fields: [parentProjectId], references: [id], onDelete: SetNull)
   children        Project[] @relation("ProjectParent")
   stages          Stage[]
+  runs            Run[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 

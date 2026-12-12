@@ -166,6 +166,8 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await settle();
     expect(calls).toEqual([]);
     expect(await db.reviewJob.count({ where: { documentId: id } })).toBe(0);
+    // No hand-off to a router: no project.
+    expect(await db.stage.count({ where: { currentDocumentId: id } })).toBe(0);
   });
 
   it("the document's router starts once per action, with the action in its task and read access to it", async () => {
@@ -182,6 +184,11 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     // Each granted document with its title and review state.
     expect(calls[1].task.split("\n")[1]).toBe(`Documents: ${id} (Checkout spec, approved).`);
     expect(calls[1].triggeredById).toBe(ann.id);
+    // The first hand-off made the project, the document its first stage; the next action keeps that project.
+    const stage = await db.stage.findUniqueOrThrow({ where: { currentDocumentId: id }, include: { project: true } });
+    expect(stage).toMatchObject({ position: 0, label: "Checkout spec", setId: null });
+    expect(stage.project).toMatchObject({ ownerId: owner.id, routerAgentId: router, triggerKind: "document" });
+    expect(calls.map((c) => c.projectId)).toEqual([stage.projectId, stage.projectId]);
     const approvedEvent = (await eventsOf(id)).find((e) => e.kind === "approved")!;
     const job = await db.reviewJob.findUniqueOrThrow({ where: { reviewEventId: approvedEvent.id } });
     expect(job).toMatchObject({ id: calls[1].jobId, documentId: id, setId: null, routerAgentId: router });
@@ -236,6 +243,11 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(set.approvedAt).not.toBeNull();
     const job = await db.reviewJob.findUniqueOrThrow({ where: { id: calls[1].jobId } });
     expect(job).toMatchObject({ setId, documentId: null });
+    // One project for the set, its first stage, whichever member's action routed.
+    const stage = await db.stage.findUniqueOrThrow({ where: { setId } });
+    expect(stage).toMatchObject({ position: 0, label: `Concepts ${s}`, shape: "bundle" });
+    expect(calls.map((c) => c.projectId)).toEqual([stage.projectId, stage.projectId]);
+    expect(await db.project.count({ where: { stages: { some: { setId } } } })).toBe(1);
   });
 
   it("a work set's own documents route each action on their own, named with their set; its alternatives stay one group", async () => {

@@ -32,6 +32,8 @@ export async function startRouterRun(
     trigger: "review_action" | "manual";
     /** The issue the work is linked to (work index rule 4): the run is attributed to it as `routed`. None for request_work. */
     workItemId?: string | null;
+    /** The project the work belongs to (projects/create.ts): the router run is recorded as working for it. */
+    projectId?: string | null;
     /** An extra check in the persist transaction; it throws to refuse. */
     recheck?: (tx: DispatchTx, agent: BeforePersistAgent) => Promise<void>;
   },
@@ -71,6 +73,8 @@ export async function startRouterRun(
       trigger: input.trigger,
       taskOverride: input.task,
       triggeredById: input.triggeredById,
+      // The hand-off made (or found) its project first; dispatch records it and makes none of its own.
+      projectId: input.projectId ?? null,
       ...(item ? { attribution: { source: "routed" as const, item: { ...item, snapshot: null } } } : {}),
       // Read in the run's own transaction: turning `router` off stops a start that has not committed yet.
       beforePersist: async (tx, agent) => {

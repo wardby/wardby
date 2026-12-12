@@ -468,7 +468,8 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     const readableIds = new Set(members.map((d) => d.id));
     const seen = { ...loaded, facts: readableFacts(loaded.facts, (id) => readableIds.has(id)) };
     const { state, canChooseOption } = rowState(seen, viewer, archived);
-    const looseChoice = loaded.facts.loose ? openLooseChoice(members) : new Set<string>();
+    // Until a set's options are an options stage, main's open-choice rule offers Choose... (loose or bundle alike).
+    const looseChoice = loaded.facts.shape !== "options" ? openLooseChoice(members) : new Set<string>();
     const issue = setId ? (setIssue.get(setId) ?? null) : (docIssues.get(first.id)?.[0] ?? null);
 
     let updatedAt = members.reduce((a, d) => (d.updatedAt > a ? d.updatedAt : a), first.updatedAt);

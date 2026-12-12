@@ -10,6 +10,7 @@ import { logger } from "../logger.js";
 import { combinedRouterTask } from "./task.js";
 import { routedIssue } from "./jobs.js";
 import type { StartRouter } from "./hook.js";
+import { projectOfWork } from "../projects/create.js";
 
 const log = logger.child({ module: "review-routing" });
 
@@ -20,7 +21,7 @@ export const MAX_COMBINED_ACTIONS = 20;
 
 type QueueDb = Pick<
   PrismaClient,
-  "$transaction" | "reviewJob" | "$queryRaw" | "$executeRaw" | "document" | "workIssueLink"
+  "$transaction" | "reviewJob" | "$queryRaw" | "$executeRaw" | "document" | "workIssueLink" | "stage"
 >;
 
 /** Whether the work (by its set or document id) has a router run starting or running, or actions already waiting. */
@@ -173,6 +174,8 @@ async function drainWork(db: QueueDb, key: string, startRouter: StartRouter): Pr
       jobId: lead.id,
       documentIds,
       workItemId: await routedIssue(db, lead),
+      // The hand-off that queued it made the work's project.
+      projectId: await projectOfWork(db, lead),
     });
     await db.reviewJob.update({
       where: { id: lead.id },

@@ -28,6 +28,7 @@ import { resolveRouter } from "./lineage.js";
 import { claimJob, continuedJob, countJobStart, routedIssue } from "./jobs.js";
 import { routerTask } from "./task.js";
 import { drainQueuedReviewJobs, reserveRouterSlot } from "./queue.js";
+import { createProject } from "../projects/create.js";
 
 const log = logger.child({ module: "review-routing" });
 
@@ -39,6 +40,8 @@ export type StartRouter = (input: {
   documentIds: string[];
   /** The issue the work is linked to (work index rule 4): the router run is attributed to it. */
   workItemId?: string | null;
+  /** The project the work belongs to (projects/create.ts): the router run works for it. */
+  projectId?: string | null;
 }) => Promise<{ runId: string } | { refused: string }>;
 
 export interface ReviewRouterDeps {
@@ -292,6 +295,15 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       note,
       builderStarted,
     });
+    // The hand-off makes the project (spec section 6) in the step that queues the router's first job, before any
+    // run starts: the set (or the document in no set) is its first stage. Work already in a project keeps it.
+    const { projectId, created } = await createProject(db, {
+      ownerId: set?.ownerId ?? doc.ownerId,
+      routerAgentId,
+      triggerKind: "document",
+      triggerRef: doc.id,
+      ...(set ? { setId: set.id } : { documentId: doc.id }),
+    });
     // One router decision at a time per piece of work (queue.ts): while its router run is running, this action
     // waits, and the next router run takes every action that waited.
     const slot = await reserveRouterSlot(db, {
@@ -311,12 +323,17 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       jobId: job.id,
       documentIds: [...documentIds, ...inputIds],
       workItemId: await routedIssue(db, { setId: set?.id ?? null, documentId: doc.id }),
+      projectId,
     });
     await db.reviewJob.update({
       where: { id: job.id },
       data: "runId" in started ? { routerRunId: started.runId, outcome: "started" } : { outcome: started.refused },
     });
-    if ("refused" in started) log.info({ jobId: job.id, routerAgentId, code: started.refused }, "router not started");
+    if ("refused" in started) {
+      log.info({ jobId: job.id, routerAgentId, code: started.refused }, "router not started");
+      // Nothing was handed over: a project this action made goes with it (the next routed action makes it again).
+      if (created) await db.project.delete({ where: { id: projectId } });
+    }
   } catch (err) {
     // A claimed job never stays without an outcome.
     await db.reviewJob.update({ where: { id: job.id }, data: { outcome: "route_failed" } }).catch(() => undefined);
