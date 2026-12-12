@@ -349,7 +349,8 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       null;
     const note = chose ? choiceWords(chosenNote, chosenOption ?? "") : (events.find((e) => e.note)?.note ?? null);
     // The hand-off makes the project (spec section 6) in the step that queues the router's first job, before any
-    // run starts: the set (or the document in no set) is its first stage. Work already in a project keeps it.
+    // run starts: the set is its first stage (a document in no set is put in a set of its own first). Work already in
+    // a project keeps it.
     const projectId =
       owning?.id ??
       (
@@ -361,6 +362,13 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
           ...(set ? { setId: set.id } : { documentId: doc.id }),
         })
       ).projectId;
+    // The piece of work from here on: a document that became a stage is now in its own set, and its job, queue slot
+    // and issue go by that set, as every later action on it will.
+    const workSetId =
+      set?.id ?? (await db.document.findUnique({ where: { id: doc.id }, select: { setId: true } }))?.setId ?? null;
+    if (!set && workSetId) {
+      await db.reviewJob.update({ where: { id: job.id }, data: { setId: workSetId, documentId: null } });
+    }
     // A router stage list's children entry that is now due becomes the next stage before the router is told the list
     // (projects/parent.ts). Never fails the routing; ids only.
     await addChildrenStageIfNext(db, projectId).catch((err: unknown) =>
@@ -392,7 +400,7 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     // waits, and the next router run takes every action that waited.
     const slot = await reserveRouterSlot(db, {
       jobId: job.id,
-      key: set?.id ?? doc.id,
+      key: workSetId ?? doc.id,
       task,
       documentIds: [...documentIds, ...inputIds],
     });
@@ -406,7 +414,7 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       triggeredById: startedById,
       jobId: job.id,
       documentIds: [...documentIds, ...inputIds],
-      workItemId: await routedIssue(db, { setId: set?.id ?? null, documentId: doc.id }),
+      workItemId: await routedIssue(db, { setId: workSetId, documentId: doc.id }),
       projectId,
     });
     await db.reviewJob.update({

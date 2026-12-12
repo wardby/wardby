@@ -1,7 +1,7 @@
 ---
 id: projects
 title: Projects (work handed to a router, its stages and states)
-summary: A project starts when work is handed to a router and holds that work's stages in order. The Projects tab and list_projects show each project's state (open, parked, done, ended) and one chip per stage with its state; a set in no project is a loose set and is not listed. Its owner can stop, mark done, park, change the date, unpark or reopen it (the Project buttons, or update_project). A project has one issue; an issue to confirm is settled with Use KEY or Switch project to KEY, or resolve_project_issue. A project whose ticket another project's work created is that project's child; update_project parent sets or clears it. Work from before the upgrade appears as loose sets.
+summary: A project starts when work is handed to a router and holds that work's stages in order; every stage's documents are in a set. The Projects tab and list_projects show each project's state (open, parked, done, ended) and one chip per stage with its state; a set in no project is a loose set and is not listed. A project is done when its last stage is approved and its router starts nothing more. Its owner can stop, mark done, park, change the date, unpark or reopen it (the Project buttons, or update_project), and clear a stage's Update marker (Not needed). A done or ended project takes no review actions (project_closed). A project has one issue; an issue to confirm is settled with Use KEY or Switch project to KEY, or resolve_project_issue. A project whose ticket another project's work created is that project's child; update_project parent sets or clears it. Work from before the upgrade appears as loose sets.
 audience: operator
 tags:
   [
@@ -38,6 +38,13 @@ tags:
     end reason,
     project_action_invalid,
     project_not_open,
+    project_closed,
+    project done,
+    last stage done,
+    update marker,
+    update incoming,
+    not needed,
+    not_needed,
     parent project,
     child projects,
     update_project parent,
@@ -63,13 +70,15 @@ A project is created when work is handed to a router, before the router's first 
 - a router agent's own run (schedule, webhook, `trigger_agent`);
 - the first routed review action on work that has no project yet.
 
-A routed review action makes the set (or the document in no set) the project's first stage; work already in a project keeps its project. A `request_work` start that is refused (a budget, a switched-off router) leaves no project behind. A project with no stage yet (a request or a router's own run that has written nothing) is not listed. A router run that answers comments, continues a run or sends a notice works inside existing work and makes no project.
+A routed review action makes the set the project's first stage; work already in a project keeps its project. A document in no set is first put in a set of its own, named after it (its issue links move to that set), so every stage's documents are in a set and the stage reads, parks and ends like any other. A `request_work` start that is refused (a budget, a switched-off router) leaves no project behind. A project with no stage yet (a request or a router's own run that has written nothing) is not listed. A router run that answers comments, continues a run or sends a notice works inside existing work and makes no project.
 
 A person creating a document or a set, or an agent run with no router, does not start a project. A set in no project is a **loose set**: it shows on Waiting for me, Active and Approved in the [work index](work-index.md), and is reviewed document by document, but it is not listed under Projects.
 
 ## How stages are added
 
 Each set that a run inside the project writes (the router's own run, or an agent it started) becomes the project's next stage, named after the set; a plan set's stage is named **Plan**. The stage the router acted on then reads **Approved · moved on to** the new stage once it is approved. A stage's documents are reviewed one by one, as in a loose set; a set already in a project never starts another.
+
+**The project finishes** when its last stage is approved and its router, told of the approval, starts nothing more: once the router's run after the newest review action on that stage ends and nothing in the project is still running or waiting to be routed, the stage reads **Approved · project done** and the project is **Done**. The scheduler checks for this on each tick. Until then the stage reads **Approved · picking next step**.
 
 When the router has a [stage list](router-stage-list.md), the stages follow it instead: a set becomes the list entry its name matches, else the next entry that is not optional, and takes that entry's label and shape (`single`, `options`, `bundle`, `children`). A set that names an entry already started, or comes past the end of the list, stays a loose set. `request_work` `startAt` starts the work at a later entry: the first set becomes that stage, and the entries before it show as Not run.
 
@@ -79,12 +88,12 @@ Projects are stored records. Work made before the upgrade to a version with stor
 
 ## Project state
 
-| State  | Means                                                      |
-| ------ | ---------------------------------------------------------- |
-| Open   | A stage is open.                                           |
-| Parked | Set aside; its stages read **Parked** and nobody has them. |
-| Done   | The last stage finished.                                   |
-| Ended  | A person stopped it or marked it done (**Ended · by** …).  |
+| State  | Means                                                            |
+| ------ | ---------------------------------------------------------------- |
+| Open   | A stage is open.                                                 |
+| Parked | Set aside; its stages read **Parked** and nobody has them.       |
+| Done   | The last stage was approved and the router started nothing more. |
+| Ended  | A person stopped it or marked it done (**Ended · by** …).        |
 
 Open and parked projects are on the Projects tab; done and ended ones are under **Done**.
 
@@ -99,11 +108,15 @@ The project's owner (or anyone acting for the Team that owns it) can act on the 
 | **Park**        | open         | Parks it, with an optional date at most a year away                               |
 | **Change date** | parked       | Moves the park date                                                               |
 | **Unpark**      | parked       | Opens it again                                                                    |
-| **Reopen**      | done, ended  | Opens it again; the ending is undone and its history stays                        |
+| **Reopen**      | done, ended  | Opens it again; the ending (or the finish) is undone and its history stays        |
 
 The stage then reads **Ended · stopped by** you (with your reason under it) or **Ended · project marked done by** you. Anything else is refused with [`project_action_invalid`](errors/project-action-invalid.md), for example Park on a parked project; someone who can read the project but does not own it gets [`project_owner_only`](errors/project-owner-only.md).
 
-**While a project is parked, done or ended**, no router or agent run starts for it: review actions on its documents (and on sets its runs made) are held instead of routed, router jobs already queued wait, a plan approval does not start the builder, and a start for it (a sub-agent, a continuation) is refused with [`project_not_open`](errors/project-not-open.md). Runs already going finish as usual. Reviewers can still give verdicts; once the project is open again, every held review action is routed in the order it was made, and the queued router jobs start.
+**While a project is parked, done or ended**, no router or agent run starts for it: router jobs already queued wait, a plan approval does not start the builder, and a start for it (a sub-agent, a continuation) is refused with [`project_not_open`](errors/project-not-open.md). Runs already going finish as usual.
+
+**A parked project** still takes review actions: reviewers can give verdicts, and each action on its documents (and on sets its runs made) is held instead of routed. Once the project is open again, every held review action is routed in the order it was made, and the queued router jobs start.
+
+**A done or ended project takes no review actions** on its stages' documents: a verdict, a change of verdict, a reopen for review, a choice or a submit is refused with [`project_closed`](errors/project-closed.md), and its stages offer none of them. Each stage keeps the state it closed with (a stage that had moved on still reads moved on). To change anything, the owner reopens the project first. A reopened project finishes again only after its router has run again.
 
 **Parked** work leaves everyone's Waiting for me. On or after its park date it comes back to the owner's Waiting for me, reading `parked until <date> · pick it up or extend`. It stays parked until you unpark it, change the date or end it: it never restarts by itself.
 
@@ -127,13 +140,23 @@ Each project row shows one chip per stage, in order, with **You are here** on th
 | `Ended`                   | A person ended it                             |
 | `Parked`                  | The project is parked                         |
 
-A chip can carry a marker: `· failed` (the last run failed), `· update` (an earlier stage changed), `· confirm issue` (the set joined with a different issue: see [Project issue](#project-issue)). You see a project you own, or one whose stage documents you can read; a stage you cannot read keeps its mark and loses its name.
+A chip can carry a marker: `· failed` (the last run failed), `· update` (an earlier stage changed after this one started, see [Update marker](#update-marker)), `· confirm issue` (the set joined with a different issue: see [Project issue](#project-issue)). You see a project you own, or one whose stage documents you can read; a stage you cannot read keeps its mark and loses its name.
+
+## Update marker
+
+When an earlier stage changes after a later one has started, every later stage is told: its chip reads `· update`, its Work card `· update incoming`, and its page **Update incoming from** the earlier stage. A change is:
+
+- a change of mind: a reviewer asks for changes on an approved document of the earlier stage;
+- a reopen: its owner reopens an approved document of the earlier stage for review;
+- a brief change: the earlier stage's document gets a new version (a revision).
+
+The router hears of the change as of any review action. The marker shows while the later stage is open and stays until the project's owner says the update is **Not needed**, over MCP: `update_project` with `action: "not_needed"` and the stage's `stageId`. The stage's page has no Not needed button yet. A stage with no marker answers [`project_action_invalid`](errors/project-action-invalid.md).
 
 ## Project issue
 
 A project has at most one issue, and an issue belongs to at most one project. Loose sets may share an issue with each other and with a project.
 
-When a set (or a document in no set) becomes a project's stage, the project's issue applies and the set's own link is removed:
+When a set becomes a project's stage, the project's issue applies and the set's own link is removed (a document in no set brings its links to its new set first):
 
 | The set's issue                                    | What happens                                                                                          |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -149,7 +172,7 @@ When a set (or a document in no set) becomes a project's stage, the project's is
 
 Over MCP: `resolve_project_issue` (`documents:write`) with exactly one of `stageId`, `setId` or `documentId` (a document in the stage) and `use` (`project` or `set`). It returns `projectId`, `stageId` and the project's `issue` ref afterwards. When there is nothing left to confirm it returns [`project_issue_not_pending`](errors/project-issue-not-pending.md).
 
-**Attach and Detach on a project's stage.** **Attach to issue** (or `attach_issue` with the stage's `setId`, or the `documentId` of a stage's document in no set) sets the project's issue; **Detach** (`detach_issue`) clears it. Only the project's owner can change a project's issue: anyone else gets [`project_owner_only`](errors/project-owner-only.md). A loose set keeps its own links as before.
+**Attach and Detach on a project's stage.** **Attach to issue** (or `attach_issue` with the stage's `setId`) sets the project's issue; **Detach** (`detach_issue`) clears it. Only the project's owner can change a project's issue: anyone else gets [`project_owner_only`](errors/project-owner-only.md). A loose set keeps its own links as before.
 
 After an upgrade, links that earlier versions made along a set's Inputs or from routing stay as they are; no new ones are made.
 
@@ -188,7 +211,7 @@ A stage keeps the documents it needs: its current document, its chosen option, a
 
 `resolve_project_issue` (`documents:write`) settles an issue to confirm, as above.
 
-`update_project` (`documents:write`) takes `projectId`, `action` (`stop`, `mark_done`, `park`, `change_date`, `unpark`, `reopen`), `reason` (stop only) and `until` (an ISO date-time: optional for `park`, needed for `change_date`; in the future, at most a year away). Arguments that do not fit the action are `invalid_request`. It returns `projectId`, `state`, `parkedUntil`, `endKind` (`stopped` or `marked_done`) and `endedAt`. Instead of `action` it takes `parent` (a project id, or `null` to clear it) and returns `projectId` and `parentProjectId`; giving both or neither is `invalid_request`. In `list_projects` and `get_project` a project carries `parked` (`until`, and who parked it), `ended` (`kind`, who, `at`, and the reason) and `childProjects` (`done` and `total`, or null with no children); names, the reason and the count's words arrive in `titlesText`. A children stage has code `waiting_on_children` while the project's `state` stays `open`.
+`update_project` (`documents:write`) takes `projectId`, `action` (`stop`, `mark_done`, `park`, `change_date`, `unpark`, `reopen`, `not_needed`), `reason` (stop only), `until` (an ISO date-time: optional for `park`, needed for `change_date`; in the future, at most a year away) and `stageId` (`not_needed` only: the stage whose Update marker is cleared; it returns `projectId` and `stageId`). Arguments that do not fit the action are `invalid_request`. It returns `projectId`, `state`, `parkedUntil`, `endKind` (`stopped` or `marked_done`) and `endedAt`. Instead of `action` it takes `parent` (a project id, or `null` to clear it) and returns `projectId` and `parentProjectId`; giving both or neither is `invalid_request`. In `list_projects` and `get_project` a project carries `parked` (`until`, and who parked it), `ended` (`kind`, who, `at`, and the reason) and `childProjects` (`done` and `total`, or null with no children); names, the reason and the count's words arrive in `titlesText`. A children stage has code `waiting_on_children` while the project's `state` stays `open`.
 
 ## Related
 

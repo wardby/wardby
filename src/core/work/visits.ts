@@ -82,11 +82,8 @@ export async function recentFor(
     select: { setId: true, documentId: true, workItem: { select: { key: true } } },
   });
   // A project's stage is on the project's issue (spec section 9).
-  const fromProject = await projectIssuesOf(db, {
-    setIds,
-    documentIds: shown.filter((v) => !v.document.setId).map((v) => v.document.id),
-  });
-  const projectItemIds = [...new Set([...fromProject.bySet.values(), ...fromProject.byDocument.values()])];
+  const fromProject = await projectIssuesOf(db, setIds);
+  const projectItemIds = [...new Set(fromProject.values())];
   const projectKeys = new Map(
     (projectItemIds.length
       ? await db.workItem.findMany({ where: { id: { in: projectItemIds } }, select: { id: true, key: true } })
@@ -95,7 +92,7 @@ export async function recentFor(
   );
   // The project's issue, else the set's, then the document's own (as issuesOfDocument).
   const keyOf = (doc: { id: string; setId: string | null }) =>
-    projectKeys.get((doc.setId ? fromProject.bySet.get(doc.setId) : fromProject.byDocument.get(doc.id)) ?? "") ??
+    projectKeys.get((doc.setId ? fromProject.get(doc.setId) : undefined) ?? "") ??
     (doc.setId ? links.find((l) => l.setId === doc.setId) : undefined)?.workItem.key ??
     links.find((l) => l.documentId === doc.id)?.workItem.key ??
     null;

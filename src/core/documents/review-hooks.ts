@@ -4,7 +4,11 @@
  */
 import type { PrismaClient } from "#prisma";
 import { planReviewHook } from "../plans/approval.js";
+import { markLaterStages } from "../projects/updates.js";
+import { logger } from "../logger.js";
 import { requestBlockWritesForDocument } from "../work/block-writer.js";
+
+const log = logger.child({ module: "review-hooks" });
 
 export interface ReviewAction {
   documentId: string;
@@ -51,6 +55,14 @@ export async function runReviewHooks(db: PrismaClient, action: ReviewAction): Pr
   // Every review event and choice changes what the issue's documents block shows (work index spec §3). First, so no
   // later hook's failure can skip it; it never throws, and the block is rendered when it is written, not now.
   await requestBlockWritesForDocument(db, action.documentId);
+  // An earlier stage that changed after later ones started marks them (the Update marker, projects/updates.ts), before
+  // the router hears of the change. Never fails the action; ids and the error name only.
+  await markLaterStages(db, action.eventIds).catch((err: unknown) =>
+    log.warn(
+      { documentId: action.documentId, errorName: err instanceof Error ? err.name : typeof err },
+      "update marker not set",
+    ),
+  );
   const plan = await planReviewHook()?.(db, action.documentId, action.actorId);
   try {
     await actionHook?.(db, plan?.approvalClaimed ? { ...action, planApprovalClaimed: true } : action);

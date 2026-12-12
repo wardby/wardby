@@ -284,7 +284,6 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   const setIds = [...new Set(docs.map((d) => d.setId).filter((s): s is string => s !== null))];
   const docIds = docs.map((d) => d.id);
 
-  const loneIds = docs.filter((d) => d.setId === null).map((d) => d.id);
   const [sets, links, projectIssues, working, setStages, docStages, reviewers, events] = await Promise.all([
     setIds.length
       ? db.documentSet.findMany({
@@ -312,17 +311,13 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
         workItem: { select: ISSUE_FIELDS },
       },
     }),
-    // A project's stage is on the project's issue (spec section 9).
-    db.stage.findMany({
-      where: {
-        project: { workItemId: { not: null } },
-        OR: [
-          ...(setIds.length ? [{ setId: { in: setIds } }] : []),
-          ...(loneIds.length ? [{ currentDocumentId: { in: loneIds } }] : []),
-        ],
-      },
-      select: { setId: true, currentDocumentId: true, project: { select: { workItem: { select: ISSUE_FIELDS } } } },
-    }),
+    // A project's stage (always a set, projects/create.ts) is on the project's issue (spec section 9).
+    setIds.length
+      ? db.stage.findMany({
+          where: { project: { workItemId: { not: null } }, setId: { in: setIds } },
+          select: { setId: true, project: { select: { workItem: { select: ISSUE_FIELDS } } } },
+        })
+      : [],
     workingOnSets(db, setIds),
     loadSetStages(db, setIds),
     loadDocumentStages(
@@ -373,7 +368,6 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     const w = st.project.workItem;
     if (!w) continue;
     if (st.setId) setIssue.set(st.setId, toIssue(w));
-    else if (st.currentDocumentId) docIssues.set(st.currentDocumentId, [toIssue(w)]);
   }
   for (const l of links) {
     if (l.setId) {

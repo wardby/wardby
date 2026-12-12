@@ -43,9 +43,8 @@ export async function issueRefsOfDocuments(
     select: { documentId: true, setId: true, workItem: { select: { provider: true, key: true } } },
   });
   // A project's stage is on the project's issue first (spec section 9).
-  const lone = docs.filter((d) => d.setId === null).map((d) => d.id);
-  const fromProject = await projectIssuesOf(db, { setIds, documentIds: lone });
-  const projectItemIds = [...new Set([...fromProject.bySet.values(), ...fromProject.byDocument.values()])];
+  const fromProject = await projectIssuesOf(db, setIds);
+  const projectItemIds = [...new Set(fromProject.values())];
   const projectItems = projectItemIds.length
     ? await db.workItem.findMany({
         where: { id: { in: projectItemIds } },
@@ -58,9 +57,7 @@ export async function issueRefsOfDocuments(
     const add = (ref: string) => {
       if (!refs.includes(ref)) refs.push(ref);
     };
-    const projectItem = itemById.get(
-      (d.setId ? fromProject.bySet.get(d.setId) : fromProject.byDocument.get(d.id)) ?? "",
-    );
+    const projectItem = itemById.get((d.setId ? fromProject.get(d.setId) : undefined) ?? "");
     if (projectItem) add(issueRef(projectItem));
     for (const l of links) if (l.setId && l.setId === d.setId) add(issueRef(l.workItem));
     for (const l of links) if (l.documentId === d.id) add(issueRef(l.workItem));

@@ -234,6 +234,7 @@ const STATUS = {
   project_issue_not_pending: 409,
   project_action_invalid: 409,
   project_not_open: 409,
+  project_closed: 409,
   project_parent_cycle: 409,
   project_parent_not_found: 404,
   document_version_conflict: 409,
