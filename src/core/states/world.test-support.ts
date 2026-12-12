@@ -7,6 +7,9 @@ import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "#prisma";
 import { chooseOption, reviewDocument, submitForReview } from "../documents/review.js";
 import { createDocument } from "../documents/service.js";
+import { ensureNamedSet } from "../documents/sets.js";
+import { createProject } from "../projects/create.js";
+import { resolveStartStage } from "../projects/stage-brief.js";
 
 const cipher = { keyId: () => "test", encrypt: async (s: string) => s, decrypt: async (s: string) => s };
 
@@ -146,7 +149,7 @@ export class World {
    * The owner hands the work to the router before anything is written (request_work), so the project and its first
    * stage exist from the start, as createProject will make them. Later stages are stored by `routerStartsNext`.
    */
-  async startFirstStage(label: string): Promise<Stage> {
+  async startFirstStage(label: string, shape: Stage["shape"] = "single"): Promise<Stage> {
     if (this.projectId) throw new Error("the project already started");
     this.projectId = (
       await this.db.project.create({
@@ -155,13 +158,17 @@ export class World {
       })
     ).id;
     const stage = await this.startStage(label);
+    stage.shape = shape;
     this.lastStage = await this.storeStage(stage);
     return stage;
   }
 
-  /** An options stage: the writer writes an overview and one document per option, in the same set and run. */
+  /**
+   * An options stage: the writer writes an overview and one document per option, in the same set and run; each option
+   * points to its overview through createDocument's partOf (spec section 2), as doc_create and create_document do.
+   */
   async startOptionsStage(label: string, letters: string[]): Promise<Stage> {
-    const stage = await this.startFirstStage(label);
+    const stage = await this.startFirstStage(label, "options");
     const family = label.toLowerCase();
     for (const letter of letters) {
       const doc = await createDocument(this.db, cipher, {
@@ -172,36 +179,27 @@ export class World {
         runId: stage.writerRunId,
         setId: stage.setId,
         option: `${family}-${letter}`,
+        partOfId: stage.documentId,
       });
-      // An option points to its overview (spec section 2).
-      await this.db.document.update({ where: { id: doc.id }, data: { partOfId: stage.documentId } });
       stage.options[letter] = doc.id;
     }
-    stage.shape = "options";
-    if (stage.stageId) await this.db.stage.update({ where: { id: stage.stageId }, data: { shape: "options" } });
     return stage;
   }
 
   /**
-   * The owner picks one option; the others are not chosen. `main`'s chooseOption still records the choice on the
-   * options themselves (it is the only choose event `main` has); the clean model reads the stage's `chosenDocumentId`,
-   * stored here, or when the router takes the work if the stage is not stored yet.
+   * The owner picks one option on the options stage (chooseOption stores the stage's `chosenDocumentId`); the others
+   * read Not chosen from the stage, and nothing is rejected.
    */
   async choose(stage: Stage, letter: string): Promise<void> {
     const chosen = stage.options[letter];
     if (!chosen) throw new Error(`no option ${letter}`);
-    stage.chosenDocumentId = chosen;
-    if (stage.stageId) {
-      await this.db.stage.update({ where: { id: stage.stageId }, data: { chosenDocumentId: chosen } });
-    }
     await chooseOption(this.db, cipher, {
       documentId: chosen,
       viewer: { kind: "principal", principalId: this.owner.id },
       versionNumber: 1,
-      reject: Object.entries(stage.options)
-        .filter(([l]) => l !== letter)
-        .map(([, id]) => id),
+      reject: [],
     });
+    stage.chosenDocumentId = chosen;
   }
 
   /** The stored `Stage` for this stage's set, next in the project (as createProject and the router will write it). */
@@ -239,9 +237,73 @@ export class World {
     throw new NotOnMainError("Park");
   }
 
-  /** A loop handed to the router starting at a later stage (spec section 6). Not on `main`. */
-  async startAt(_label: string): Promise<void> {
-    throw new NotOnMainError("Start at a stage");
+  /** The router's stage list for the scenarios that use one (spec section 2's example). */
+  static readonly STAGES = [
+    { label: "Directions", shape: "options", optional: false },
+    { label: "Critique", shape: "single", optional: false },
+    { label: "Plan", shape: "bundle", optional: false },
+    { label: "Wait for tickets", shape: "children", optional: true },
+  ];
+
+  /**
+   * The owner hands the work to the router to start at a later stage of its stage list (spec section 6), as
+   * request_work with startAt does: the label is checked against the list and stored as the project's start stage.
+   */
+  async startAt(label: string): Promise<void> {
+    if (this.projectId) throw new Error("the project already started");
+    await this.db.agent.update({ where: { id: this.router }, data: { stages: World.STAGES } });
+    const startStage = await resolveStartStage(this.db, this.router, label);
+    this.projectId = (
+      await createProject(this.db, {
+        ownerId: this.owner.id,
+        routerAgentId: this.router,
+        triggerKind: "request",
+        startStage,
+      })
+    ).projectId;
+  }
+
+  /**
+   * The router's run starts its writer, which makes the project's first set (named `name`) and writes its first
+   * document: the set becomes a stage through the real path (ensureNamedSet, addStageForRunSet), so the router's
+   * stage list decides which one.
+   */
+  async routerWritesFirst(name: string): Promise<Stage> {
+    if (!this.projectId) throw new Error("no project yet");
+    this.routerRunId = await this.run(this.router, "running");
+    await this.db.run.update({ where: { id: this.routerRunId }, data: { projectId: this.projectId } });
+    const writerRunId = await this.run(this.writer, "running", this.routerRunId);
+    const setId = await ensureNamedSet(this.db, {
+      agentId: this.writer,
+      ownerId: this.owner.id,
+      runId: writerRunId,
+      name,
+    });
+    const doc = await createDocument(this.db, cipher, {
+      ownerId: this.owner.id,
+      title: name,
+      markdown: `# ${name}\n`,
+      agentId: this.writer,
+      runId: writerRunId,
+      setId,
+    });
+    const stored = await this.db.stage.findUniqueOrThrow({
+      where: { setId },
+      select: { id: true, position: true, label: true, shape: true },
+    });
+    this.lastStage = { id: stored.id, position: stored.position };
+    return {
+      label: stored.label,
+      setId,
+      documentId: doc.id,
+      writerRunId,
+      version: 1,
+      reviewers: [],
+      options: {},
+      shape: stored.shape === "options" ? "options" : "single",
+      stageId: stored.id,
+      chosenDocumentId: null,
+    };
   }
 
   /** The writer finishes and asks the reviewers; its run ends. */
@@ -251,14 +313,6 @@ export class World {
       viewer: { kind: "agent", agentId: this.writer, runId: stage.writerRunId },
       reviewers: reviewers.map((r) => r.id),
     });
-    // On `main` an option is chosen through review, so the writer also sends each option to the owner to pick from.
-    for (const optionId of Object.values(stage.options)) {
-      await submitForReview(this.db, cipher, {
-        documentId: optionId,
-        viewer: { kind: "agent", agentId: this.writer, runId: stage.writerRunId },
-        reviewers: [this.owner.id],
-      });
-    }
     await this.finish(stage.writerRunId);
     stage.reviewers = reviewers;
   }

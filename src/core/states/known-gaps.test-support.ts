@@ -37,5 +37,4 @@ export const KNOWN_GAPS: ReadonlySet<string> = new Set<string>([
   "mark project done › Dana marks the project done › Directions › mcp.done",
   "mark project done › Dana marks the project done › Directions › mcp.holder",
   "park › Dana parks the project until Monday › the app allows it",
-  "start at a later stage › Dana hands a set to the router to start at the Critique › the app allows it",
 ]);

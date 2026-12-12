@@ -203,11 +203,20 @@ const PARK: Scenario = {
   ],
 };
 
-/** Starting at a later stage: nothing exists before the hand-off, so only the event itself is checked for now. */
+/**
+ * Starting at a later stage of the router's stage list: nothing exists before the hand-off; the router's first set
+ * becomes the Critique stage, whatever it is called. (Directions before it reads Not run on the strip: a stage with no
+ * set, checked in work/projects.database.test.ts.)
+ */
 const START_AT: Scenario = {
   name: "start at a later stage",
   steps: [
     { name: "Dana hands a set to the router to start at the Critique", act: (w) => w.startAt("Critique"), expect: [] },
+    {
+      name: "the router's writer starts the first set",
+      act: async (w, s) => void s.set("Critique", await w.routerWritesFirst("Review of the checkout")),
+      expect: [{ stage: "Critique", code: "being_written", context: fresh }],
+    },
   ],
 };
 
