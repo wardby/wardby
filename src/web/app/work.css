@@ -1275,6 +1275,84 @@ a.key-chip:hover {
   color: var(--tx);
   font-weight: 600;
 }
+/* ---- Cards or List, per view (work-layout.ts) ---- */
+.layout-switch {
+  display: inline-flex;
+  border: 1px solid var(--line2);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.layout-btn {
+  border: 0;
+  border-radius: 0;
+  background: var(--panel);
+  color: var(--tx2);
+  padding: 4px 10px;
+  font-size: 12.5px;
+  gap: 5px;
+}
+.layout-btn + .layout-btn {
+  border-left: 1px solid var(--line2);
+}
+.layout-btn.on {
+  background: var(--acbg);
+  color: var(--tx);
+  font-weight: 600;
+}
+.card-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.work-main h2.card-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--tx);
+}
+.card-group-note {
+  font-weight: 400;
+  font-size: 12px;
+}
+.card-list.card-grid,
+.work-panel > .panel-content > .card-list.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+  max-width: none;
+}
+.p-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+.p-card.p-child {
+  border-left: 3px solid var(--line2);
+}
+.p-card .p-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.p-card .card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  margin-top: 2px;
+}
+@media (max-width: 767px) {
+  .card-list.card-grid,
+  .work-panel > .panel-content > .card-list.card-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .pj-table {
   width: 100%;
   border-collapse: collapse;

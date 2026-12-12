@@ -362,6 +362,12 @@ count; on a phone it is a bar above the page.
 | Done (`approved`)          | Finished work, 25 rows a page.                                                                                                                                                                                                       |
 | Projects (`projects`)      | A table of projects (name, issue key, owner and router; the stages as marks; the current stage; the last change; the owner's actions), a child under its parent marked ↳. A switch shows **Open**, **Parked** or **Done and ended**. |
 
+Each view has a **Cards** / **List** switch beside its heading, remembered per
+view in the browser: Waiting for me and Projects start as a list (the grouped
+table and the projects table), Active and Done as cards (the board and a card
+list). Cards keep Waiting for me's groups and Active's lanes; a list shows the
+same rows in a table, Active's lanes as row groups.
+
 Each row has one place, decided by the review state model: finished work (a set
 in no project once approved, or a project stage that moved on, finished the
 project or was ended) is Done; work whose holders include the viewer (a

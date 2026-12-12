@@ -1,7 +1,7 @@
 ---
 id: work-index
 title: The work index (find work, projects and what is waiting for you)
-summary: The /d/ page lists the documents, designs and sets you can read as work to do. A sidebar picks the view (Waiting for me, Active, Done, Projects) with counts, a Search or jump to box (Ctrl K) and Recently opened; Active is a board of five lanes, Waiting for me a grouped list with an Order you pick. Cards carry a lead button (Choose… or Open to review) and a ⋯ menu (Approve, Attach to issue, Detach, Archive). list_work, list_projects, get_project, attach_issue, detach_issue and resolve_project_issue do the same over MCP.
+summary: The /d/ page lists the documents, designs and sets you can read as work to do. A sidebar picks the view (Waiting for me, Active, Done, Projects) with counts, a Search or jump to box (Ctrl K) and Recently opened; Active is a board of five lanes, Waiting for me a grouped list with an Order you pick, and every view has a Cards / List switch. Cards carry a lead button (Choose… or Open to review) and a ⋯ menu (Approve, Attach to issue, Detach, Archive). list_work, list_projects, get_project, attach_issue, detach_issue and resolve_project_issue do the same over MCP.
 audience: operator
 tags:
   [
@@ -88,6 +88,10 @@ A list with the columns Work, What you are asked, State, Waiting and Action, in 
 - **Coming to you**: not counted. A document you review is still being written or revised; it comes to you once it is sent.
 
 **Order** sorts each group by how long it has waited (oldest first, or newest first). Your choice is remembered in this browser.
+
+## Cards or List
+
+Every view has a **Cards** / **List** switch beside its heading. Cards show each item as a card (Waiting for me keeps its three groups, Active its five lanes); List shows the same items as rows in a table (Active's lanes become row groups, Projects its table). Waiting for me and Projects start as a list, Active and Done as cards. Each view remembers its own choice in this browser.
 
 ## Row state
 

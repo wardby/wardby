@@ -34,13 +34,25 @@ import {
   recentlyDone,
   renderBoard,
   renderCards,
+  laneRowGroups,
+  renderCardGrid,
+  renderRowTable,
   renderWaitingList,
+  ROW_COLUMNS,
   waitingGroups,
+  waitingRowGroups,
   writeOrder,
   type CardContext,
   type WaitingOrder,
 } from "./work-cards.js";
-import { inFilter, renderProjectSwitch, renderProjectTable, type ProjectFilter } from "./work-projects.js";
+import {
+  inFilter,
+  renderProjectCards,
+  renderProjectSwitch,
+  renderProjectTable,
+  type ProjectFilter,
+} from "./work-projects.js";
+import { readLayout, renderLayoutSwitch, writeLayout, type LayoutView, type WorkLayout } from "./work-layout.js";
 import { NAV } from "./work-sidebar.js";
 import { indexHref, NO_QUERY, pageKey, type PageState, type SavedView } from "./work-view-state.js";
 import { keepFocus, settleStatuses, startRefresh, type RowStatus, type WorkNav } from "./work-rows.js";
@@ -160,6 +172,14 @@ export class WorkIndex {
   /** The Projects switch: open, parked, or done and ended (remembered per page as its `done` fold). */
   private projectFilter: ProjectFilter = "open";
   private readonly switchHost = h("div", { class: "p-switch-host", hidden: true });
+  /** Cards or List, per view, remembered in this browser (work-layout.ts). */
+  private readonly layouts: Record<LayoutView, WorkLayout> = {
+    waiting: readLayout("waiting"),
+    active: readLayout("active"),
+    approved: readLayout("approved"),
+    projects: readLayout("projects"),
+  };
+  private readonly layoutHost = h("div", { class: "layout-host" });
 
   constructor(
     private readonly api: WorkApi,
@@ -220,7 +240,7 @@ export class WorkIndex {
         "div",
         { class: "view-head" },
         h("div", { class: "view-heading" }, this.title, this.summary),
-        h("div", { class: "view-tools" }, this.switchHost, this.orderField, this.filterBar),
+        h("div", { class: "view-tools" }, this.switchHost, this.layoutHost, this.orderField, this.filterBar),
       ),
       this.panel,
     );
@@ -668,6 +688,8 @@ export class WorkIndex {
       append(body, renderCards(quietRows, ctx)),
     );
     this.drawSwitch(tab === "projects");
+    this.drawLayoutSwitch(tab);
+    const layout = this.layouts[tab];
     if (!loaded) {
       append(this.content, h("p", { class: "muted loading" }, "Loading…"));
       return;
@@ -680,15 +702,22 @@ export class WorkIndex {
       const groups = waitingGroups(waiting.rows, [...active.rows, ...(active.quiet ?? [])], this.order);
       if (groups.every((g) => g.rows.length === 0))
         append(this.content, h("p", { class: "empty muted" }, EMPTY.waiting));
-      else append(this.content, renderWaitingList(groups, ctx));
+      else
+        append(
+          this.content,
+          layout === "cards" ? renderCardGrid(waitingRowGroups(groups), ctx) : renderWaitingList(groups, ctx),
+        );
       return;
     }
     if (tab === "active") {
       const waiting = this.waitingList as WorkListView;
       const active = this.activeList as WorkListView;
+      const lanes = boardLanes(waiting.rows, active.rows, this.doneRecent ?? [], this.nav.now());
       append(
         this.content,
-        renderBoard(boardLanes(waiting.rows, active.rows, this.doneRecent ?? [], this.nav.now()), ctx),
+        layout === "cards"
+          ? renderBoard(lanes, ctx)
+          : renderRowTable(laneRowGroups(lanes), ctx, { caption: "Active", columns: ROW_COLUMNS }),
       );
       return;
     }
@@ -696,7 +725,14 @@ export class WorkIndex {
       const paged = this.approved as Paged<WorkRowView>;
       append(
         this.content,
-        paged.rows.length ? renderCards(paged.rows, ctx, "done") : h("p", { class: "empty muted" }, EMPTY.approved),
+        !paged.rows.length
+          ? h("p", { class: "empty muted" }, EMPTY.approved)
+          : layout === "cards"
+            ? renderCards(paged.rows, ctx, "done")
+            : renderRowTable([{ id: "done", name: null, note: null, rows: paged.rows, lane: "done" }], ctx, {
+                caption: "Done",
+                columns: ROW_COLUMNS,
+              }),
       );
       if (paged.next) append(this.content, this.sentinel("approved"));
       return;
@@ -719,9 +755,26 @@ export class WorkIndex {
     };
     append(
       this.content,
-      rows.length ? renderProjectTable(rows, pctx) : h("p", { class: "empty muted" }, PROJECTS_EMPTY[filter]),
+      !rows.length
+        ? h("p", { class: "empty muted" }, PROJECTS_EMPTY[filter])
+        : layout === "cards"
+          ? renderProjectCards(rows, pctx)
+          : renderProjectTable(rows, pctx),
     );
     if (paged.next) append(this.content, this.sentinel(filter === "done" ? "done" : "projects"));
+  }
+
+  /** Cards or List for the view; picking one redraws and is remembered for that view. */
+  private drawLayoutSwitch(tab: LayoutView): void {
+    clear(this.layoutHost);
+    append(
+      this.layoutHost,
+      renderLayoutSwitch(this.layouts[tab], (layout) => {
+        this.layouts[tab] = layout;
+        writeLayout(tab, layout);
+        this.redraw();
+      }),
+    );
   }
 
   /** The Projects switch, on the Projects view only. */

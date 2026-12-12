@@ -417,14 +417,28 @@ export function renderBoard(lanes: Record<Lane, WorkRowView[]>, ctx: CardContext
   );
 }
 
-/** One Waiting for me row: Work, What you are asked, State, Waiting, Action. */
-function waitingRow(row: WorkRowView, ctx: CardContext, group: WaitingGroup["id"]): HTMLTableRowElement {
+/** A group of rows in a list or a card grid: its name and note (none for a view with one group). */
+export interface RowGroup {
+  id: string;
+  name: string | null;
+  note: string | null;
+  rows: WorkRowView[];
+  /** The board lane the rows come from (their time words and colours), when any. */
+  lane?: Lane;
+  /** Show an empty group with "None." (Waiting for me's Only you). */
+  keepEmpty?: boolean;
+  /** Approve as a second button beside Open to review (Waiting for me). */
+  secondApprove?: boolean;
+}
+
+/** One list row: Work, the sentence and markers, State, the time, Action. */
+function listRow(row: WorkRowView, ctx: CardContext, g: RowGroup): HTMLTableRowElement {
   const { el: status, show } = statusLine(row, ctx.status, key(row));
   const failed = row.working?.status === "failed";
   const w = row.state.words;
   return h(
     "tr",
-    { class: `wl-row wl-${group}`, data: { rowId: row.id } },
+    { class: `wl-row wl-${g.id}`, data: { rowId: row.id } },
     h("td", { class: "wl-work" }, titleLink(row), issueChip(row, ctx.nav)),
     h(
       "td",
@@ -434,49 +448,105 @@ function waitingRow(row: WorkRowView, ctx: CardContext, group: WaitingGroup["id"
       status,
     ),
     h("td", { class: "wl-state" }, stateChip(w.headline, row.state.code, { failed })),
-    h("td", { class: "wl-time" }, group === "coming" ? rowTime(row, "working") : rowTime(row)),
-    h("td", { class: "wl-act" }, actionsOf(row, ctx, show, { secondApprove: group !== "coming" })),
+    h("td", { class: "wl-time" }, rowTime(row, g.lane)),
+    h("td", { class: "wl-act" }, actionsOf(row, ctx, show, { secondApprove: g.secondApprove === true })),
   );
 }
 
-/** Waiting for me as a table: one row group per group, each with its name, count and note. */
-export function renderWaitingList(groups: readonly WaitingGroup[], ctx: CardContext): HTMLElement {
+/** Rows as a table: one row group per group, each with its name and note; `columns` names the five columns. */
+export function renderRowTable(
+  groups: readonly RowGroup[],
+  ctx: CardContext,
+  opts: { caption: string; columns: readonly string[] },
+): HTMLElement {
   const table = h(
     "table",
     { class: "wl-table" },
-    h("caption", { class: "visually-hidden" }, "Waiting for me"),
-    h(
-      "thead",
-      {},
-      h(
-        "tr",
-        {},
-        ...["Work", "What you are asked", "State", "Waiting", "Action"].map((c) =>
-          h("th", { attrs: { scope: "col" } }, c),
-        ),
-      ),
-    ),
+    h("caption", { class: "visually-hidden" }, opts.caption),
+    h("thead", {}, h("tr", {}, ...opts.columns.map((c) => h("th", { attrs: { scope: "col" } }, c)))),
   );
   for (const g of groups) {
-    if (g.rows.length === 0 && g.id !== "only") continue;
-    const body = h(
-      "tbody",
-      { class: `wl-group wl-group-${g.id}` },
-      h(
-        "tr",
-        { class: "wl-group-head" },
+    if (g.rows.length === 0 && !g.keepEmpty) continue;
+    const body = h("tbody", { class: `wl-group wl-group-${g.id}` });
+    if (g.name)
+      append(
+        body,
         h(
-          "th",
-          { attrs: { colspan: "5", scope: "rowgroup" } },
-          h("span", { class: "wl-group-name" }, g.name),
-          h("span", { class: "wl-group-note muted" }, `${g.rows.length} · ${g.note}`),
+          "tr",
+          { class: "wl-group-head" },
+          h(
+            "th",
+            { attrs: { colspan: "5", scope: "rowgroup" } },
+            h("span", { class: "wl-group-name" }, g.name),
+            g.note ? h("span", { class: "wl-group-note muted" }, g.note) : null,
+          ),
         ),
-      ),
-    );
+      );
     if (g.rows.length === 0)
       append(body, h("tr", {}, h("td", { class: "muted wl-empty", attrs: { colspan: "5" } }, "None.")));
-    for (const r of g.rows) append(body, waitingRow(r, ctx, g.id));
+    for (const r of g.rows) append(body, listRow(r, ctx, g));
     append(table, body);
   }
   return table;
+}
+
+/** Rows as cards in a grid, one section per group with its name and note. */
+export function renderCardGrid(groups: readonly RowGroup[], ctx: CardContext): HTMLElement {
+  return h(
+    "div",
+    { class: "card-groups" },
+    ...groups
+      .filter((g) => g.rows.length > 0 || g.keepEmpty)
+      .map((g) => {
+        const headId = `cg-${g.id}-h`;
+        return h(
+          "section",
+          { class: `card-group card-group-${g.id}`, aria: g.name ? { labelledby: headId } : {} },
+          g.name
+            ? h(
+                "h2",
+                { class: "card-group-head", attrs: { id: headId } },
+                h("span", { class: "card-group-name" }, g.name),
+                g.note ? h("span", { class: "card-group-note muted" }, g.note) : null,
+              )
+            : null,
+          g.rows.length
+            ? h("ul", { class: "card-list card-grid" }, ...g.rows.map((r) => h("li", {}, renderCard(r, ctx, g.lane))))
+            : h("p", { class: "lane-empty muted" }, "None."),
+        );
+      }),
+  );
+}
+
+/** Waiting for me's groups as row groups: each with its count and note; Coming to you is timed as work. */
+export function waitingRowGroups(groups: readonly WaitingGroup[]): RowGroup[] {
+  return groups.map((g) => ({
+    id: g.id,
+    name: g.name,
+    note: `${g.rows.length} · ${g.note}`,
+    rows: g.rows,
+    keepEmpty: g.id === "only",
+    secondApprove: g.id !== "coming",
+    ...(g.id === "coming" ? { lane: "working" as const } : {}),
+  }));
+}
+
+/** The board's lanes as row groups, in lane order, each with its count. */
+export function laneRowGroups(lanes: Record<Lane, WorkRowView[]>): RowGroup[] {
+  return LANES.map((l) => ({
+    id: l.id,
+    name: l.name,
+    note: laneCount(l.id, lanes[l.id].length),
+    rows: lanes[l.id],
+    lane: l.id,
+    keepEmpty: l.id === "turn",
+  }));
+}
+
+export const WAITING_COLUMNS = ["Work", "What you are asked", "State", "Waiting", "Action"] as const;
+export const ROW_COLUMNS = ["Work", "Where it stands", "State", "Changed", "Action"] as const;
+
+/** Waiting for me as a table: one row group per group, each with its name, count and note. */
+export function renderWaitingList(groups: readonly WaitingGroup[], ctx: CardContext): HTMLElement {
+  return renderRowTable(waitingRowGroups(groups), ctx, { caption: "Waiting for me", columns: WAITING_COLUMNS });
 }

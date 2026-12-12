@@ -309,6 +309,58 @@ export function renderProjectTable(rows: readonly ProjectRowView[], ctx: Project
   return table;
 }
 
+/** One project as a card: name and meta, its state line, the stage strip, the current stage, the time and actions. */
+function renderProjectCard(p: ProjectRowView, depth: number, ctx: ProjectListContext): HTMLElement {
+  const people = [p.owner.name, p.router].filter((x): x is string => !!x).join(" · ");
+  const line = [p.line, p.childProjects?.line ?? null].filter((x): x is string => !!x);
+  const here = p.strip.stages.find((s) => s.here) ?? null;
+  const holder = holderText(p.holder, p.working);
+  return h(
+    "article",
+    { class: `w-card p-card${depth > 0 ? ` p-child p-depth-${Math.min(depth, 3)}` : ""}`, data: { projectId: p.id } },
+    h(
+      "div",
+      { class: "card-title p-head" },
+      depth > 0 ? h("span", { class: "p-child-mark", aria: { hidden: "true" } }, "↳") : null,
+      h(
+        "a",
+        {
+          class: "p-name",
+          attrs: { href: p.href },
+          data: { focusKey: `project:${p.id}` },
+          onClick: navClick(ctx.nav, p.href),
+        },
+        p.name,
+      ),
+    ),
+    h(
+      "div",
+      { class: "p-meta muted" },
+      p.issue ? h("span", { class: "w-issue-key", title: trackerName(p.issue.provider) }, p.issue.key) : null,
+      p.issue && people ? " · " : null,
+      people,
+    ),
+    h("div", { class: `w-meta muted p-state-${p.state}` }, line.join(" · ")),
+    renderStrip(p.strip.stages, (href, e) => navClick(ctx.nav, href)(e), { compact: true }),
+    h(
+      "div",
+      { class: "p-now" },
+      here?.chip ? stateChip(here.chip, here.code) : null,
+      holder ? h("span", { class: "p-holder muted" }, `With ${holder}`) : null,
+    ),
+    h("div", { class: "card-foot" }, timeEl(p.updatedAt), rowActions(ctx.api, p, ctx.done, ctx.onError)),
+  );
+}
+
+/** Projects as cards in a grid, children right after their parent, indented. */
+export function renderProjectCards(rows: readonly ProjectRowView[], ctx: ProjectListContext): HTMLElement {
+  return h(
+    "ul",
+    { class: "card-list card-grid p-cards", aria: { label: "Projects" } },
+    ...nestProjects(rows).map(({ row, depth }) => h("li", {}, renderProjectCard(row, depth, ctx))),
+  );
+}
+
 /** The switch above the list: one pressed button. */
 export function renderProjectSwitch(current: ProjectFilter, pick: (f: ProjectFilter) => void): HTMLElement {
   return h(

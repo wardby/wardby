@@ -114,6 +114,8 @@ const SHAPES = {
   inbox: [["path", "M3 13.5 6.75 4.5h10.5L21 13.5v6H3zM3 13.5h5.25l1.5 3h4.5l1.5-3H21"]],
   /** Active: board columns. */
   board: [["path", "M3.75 4.5h4.5v15h-4.5zM9.75 4.5h4.5V15h-4.5zM15.75 4.5h4.5V12h-4.5z"]],
+  /** List layout: rows. */
+  list: [["path", "M8.25 6h12M8.25 12h12M8.25 18h12M3.75 6h.01M3.75 12h.01M3.75 18h.01"]],
   /** Projects: a folder. */
   folder: [["path", "M3 6h6l2.25 2.25H21V19.5H3z"]],
   /** Attach to issue: a link. */

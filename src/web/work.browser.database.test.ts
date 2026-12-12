@@ -428,6 +428,65 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
+  it("Cards or List on every view: Waiting for me, Active, Done and Projects each switch and remember it", async () => {
+    const asker = await person("Lia Layout");
+    const reviewer = await person("Rex Layout");
+    const a = await agent(asker.principalId);
+    const s = await set(asker.principalId, a.id, "Layout work");
+    const d = await doc(asker.principalId, "Layout doc", { agentId: a.id, setId: s });
+    await grant(d, reviewer.principalId, "comment");
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: d,
+      viewer: { kind: "principal", principalId: asker.principalId },
+      reviewers: [reviewer.principalId],
+    });
+    const p = await open(reviewer.cookie, "/d/?tab=waiting");
+    const layout = (name: "Cards" | "List") => p.getByRole("group", { name: "Layout" }).getByRole("button", { name });
+    const pressed = async () => ((await layout("Cards").getAttribute("aria-pressed")) === "true" ? "Cards" : "List");
+    // Waiting for me starts as a list; Cards shows its groups as cards, and a reload keeps it.
+    await card(p, s).waitFor();
+    expect(await pressed()).toBe("List");
+    expect(await p.locator(".wl-table").count()).toBe(1);
+    await layout("Cards").click();
+    await expect.poll(() => p.locator(".card-grid .w-card").count()).toBeGreaterThan(0);
+    expect(await p.locator(".wl-table").count()).toBe(0);
+    await expect
+      .poll(() =>
+        card(p, s)
+          .getByRole("link", { name: /Approve|Open to review/ })
+          .count(),
+      )
+      .toBeGreaterThan(0);
+    await p.reload();
+    await card(p, s).waitFor();
+    expect(await pressed()).toBe("Cards");
+    // Active starts as the board; List shows its lanes as a table. Each view keeps its own choice.
+    await p.goto(`${server.origin}/d/?tab=active`);
+    await card(p, s).waitFor();
+    expect(await pressed()).toBe("Cards");
+    expect(await p.locator(".board").count()).toBe(1);
+    await layout("List").click();
+    await expect.poll(() => p.locator(".wl-table .wl-row").count()).toBeGreaterThan(0);
+    expect(await p.locator(".board").count()).toBe(0);
+    // Projects starts as a list (the table); Cards shows a card per project.
+    await storedProject(reviewer.principalId, [["Brief", await set(reviewer.principalId, a.id, "Layout project")]]);
+    await p.goto(`${server.origin}/d/?tab=projects`);
+    await p.locator(".pj-table").waitFor();
+    expect(await pressed()).toBe("List");
+    await layout("Cards").click();
+    await expect.poll(() => p.locator(".p-cards .p-card").count()).toBeGreaterThan(0);
+    // Done starts as cards.
+    await p.goto(`${server.origin}/d/?tab=approved`);
+    await p.getByRole("group", { name: "Layout" }).waitFor();
+    expect(await pressed()).toBe("Cards");
+    // No sideways scroll at phone width in either layout.
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.goto(`${server.origin}/d/?tab=waiting`);
+    await card(p, s).waitFor();
+    expect(await p.evaluate<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
+    await p.context().close();
+  }, 120_000);
+
   it("Attach to issue… is a dialog in the page: an untracked key is explained, a tracked one attaches", async () => {
     const me = await person("Al Attacher");
     const a = await agent(me.principalId);
