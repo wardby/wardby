@@ -1915,7 +1915,8 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect(res.status).toBe(200);
       const review = ((await res.json()) as any).review;
       expect(review.state).toBe("in_review");
-      expect(Object.values(review.can).every((v) => v === false)).toBe(true);
+      // Every flag false; archiveBlocked (the owner's reason) null.
+      expect(Object.values(review.can).every((v) => v === false || v === null)).toBe(true);
       expect(review.reviewers[0]).not.toHaveProperty("ref");
       expect(review.reviewers[0].me).toBe(false);
       expect(JSON.stringify(review)).not.toContain(member.id);
