@@ -748,4 +748,83 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expect(active.json.titlesText).toContain("Wm secret set");
     expect(active.json.titlesText).toContain("Wm issue title");
   });
+
+  it("update_project not_needed: only the project's owner clears a stage's Update marker; arguments and stages that do not fit are refused", async () => {
+    const stageDoc = async (name: string) => {
+      const set = (await db.documentSet.create({ data: { agentId: writer, ownerId: owner.id, name } })).id;
+      const doc = (
+        await createDocument(db, cipher, {
+          ownerId: owner.id,
+          title: name,
+          markdown: "# x\n",
+          setId: set,
+          agentId: writer,
+        })
+      ).id;
+      return { set, doc };
+    };
+    const first = await stageDoc("Wm nn first");
+    const second = await stageDoc("Wm nn second");
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: second.doc,
+        granteeKind: "principal",
+        granteePrincipalId: reader.id,
+        granteeKey: `principal:${reader.id}`,
+        level: "write",
+      },
+    });
+    const proj = await db.project.create({ data: { ownerId: owner.id, triggerKind: "request" } });
+    const other = await db.project.create({ data: { ownerId: owner.id, triggerKind: "request" } });
+    const stage = (position: number, label: string, set: string, doc: string) =>
+      db.stage.create({
+        data: { projectId: proj.id, position, label, shape: "single", setId: set, currentDocumentId: doc },
+      });
+    const earlier = await stage(0, "First", first.set, first.doc);
+    const later = await stage(1, "Second", second.set, second.doc);
+    await db.stage.update({ where: { id: later.id }, data: { updateFromStageId: earlier.id, updateAt: new Date() } });
+    try {
+      const asOwner = await connect(owner);
+      // Arguments that do not fit: fixed words, never a value.
+      for (const args of [
+        { projectId: proj.id, action: "not_needed" },
+        { projectId: proj.id, action: "stop", stageId: later.id },
+        { projectId: proj.id, action: "not_needed", stageId: later.id, reason: SECRET },
+        {
+          projectId: proj.id,
+          action: "not_needed",
+          stageId: later.id,
+          until: new Date(Date.now() + 86_400_000).toISOString(),
+        },
+      ]) {
+        const out = await asOwner("update_project", args);
+        expect(out.text).toContain("invalid_request");
+        expect(out.text).not.toContain(SECRET);
+      }
+      // A stage of another project, named with this one: not reachable this way.
+      expect(
+        (await asOwner("update_project", { projectId: other.id, action: "not_needed", stageId: later.id })).text,
+      ).toContain("work_not_found");
+      expect(
+        (await asOwner("update_project", { projectId: proj.id, action: "not_needed", stageId: randomUUID() })).text,
+      ).toContain("work_not_found");
+      // A reader of the stage is not its owner; someone who cannot read it does not learn it exists.
+      const args = { projectId: proj.id, action: "not_needed", stageId: later.id };
+      expect((await (await connect(reader))("update_project", args)).text).toContain("project_owner_only");
+      expect((await (await connect(stranger))("update_project", args)).text).toContain("work_not_found");
+      expect((await db.stage.findUniqueOrThrow({ where: { id: later.id } })).updateFromStageId).toBe(earlier.id);
+
+      const cleared = await asOwner("update_project", args);
+      expect(cleared.json).toEqual({ updated: true, action: "not_needed", projectId: proj.id, stageId: later.id });
+      expect(await db.stage.findUniqueOrThrow({ where: { id: later.id } })).toMatchObject({
+        updateFromStageId: null,
+        updateAt: null,
+      });
+      // Nothing left to clear.
+      expect((await asOwner("update_project", args)).text).toContain("project_action_invalid");
+    } finally {
+      await db.project.deleteMany({ where: { id: { in: [proj.id, other.id] } } });
+    }
+  });
 });

@@ -52,6 +52,10 @@ export interface StageContext {
   children?: { done: number; total: number };
   /** The project is parked, until a date in the coming week (the Parked marker). */
   parked?: { by: string; until: Date };
+  /** An earlier stage, by label, changed after this one started (the Update marker). */
+  update?: string;
+  /** The stage's project is done or ended: its stages offer nothing (the project's own Reopen comes first). */
+  closed?: boolean;
 }
 
 export interface Expected {
@@ -82,7 +86,17 @@ const weekday = (d: Date) => d.toLocaleDateString("en-US", { weekday: "short", t
  * "Parked"; the owner is offered Unpark and Change date instead of Run now and Retry.
  */
 export function expected(code: StateCode, c: StageContext): Expected {
-  const e = stateExpected(code, c);
+  const base = stateExpected(code, c);
+  const closed = c.closed ? { ...base, actions: actions([], []) } : base;
+  // The Update marker: the Work card says "update incoming", the chip "update"; the owner may say Not needed.
+  const e = c.update
+    ? {
+        ...closed,
+        work: `${closed.work} · update incoming`,
+        projects: `${closed.projects} · update`,
+        actions: actions([...closed.actions.owner, "Not needed"], closed.actions.reviewer),
+      }
+    : closed;
   if (!c.parked) return e;
   const owner = e.actions.owner.filter((a) => a !== "Run now" && a !== "Retry");
   return {
@@ -176,6 +190,16 @@ function stateExpected(code: StateCode, c: StageContext): Expected {
         projects: `${c.stage} ✓ → ${c.next}`,
         actions: actions(["Reopen"], ["Change my verdict"]),
       };
+    case "last_stage_done":
+      return {
+        code,
+        facts: { done: true, holder: null, working: false },
+        page: { headline: "Approved · project done", line: null },
+        work: `Done: ${c.stage} · project done`,
+        projects: "Done",
+        // The project is done: its own Reopen comes first (a project action), so the stage offers nothing.
+        actions: actions([], []),
+      };
     case "ended": {
       if (!c.ended) throw new Error("ended needs who ended it");
       const how = c.ended.kind === "stopped" ? `stopped by ${c.ended.by}` : `project marked done by ${c.ended.by}`;
@@ -185,7 +209,8 @@ function stateExpected(code: StateCode, c: StageContext): Expected {
         page: { headline: `Ended · ${how}`, line: c.ended.reason },
         work: `Done: ${c.stage} · ${how}`,
         projects: "Ended",
-        actions: actions(["Reopen"], []),
+        // The project is ended: its own Reopen comes first (a project action), so the stage offers nothing.
+        actions: actions([], []),
       };
     }
     default:

@@ -68,6 +68,7 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
           currentDocumentId: true,
           chosenDocumentId: true,
           nextStage: { select: { label: true } },
+          updateFrom: { select: { label: true } },
           project: {
             select: {
               id: true,
@@ -155,12 +156,14 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
       owner: { id: ownerId ?? "", name: nameOf(ownerId) },
       router: project ? (project.routerAgent?.name ?? null) : (s.routerAgent?.name ?? null),
       markers: {
-        update: null,
+        // An earlier stage changed after this one started (projects/updates.ts), until its owner says Not needed.
+        update: stage?.updateFrom ? { from: stage.updateFrom.label } : null,
         parked:
           project?.state === "parked" ? { until: project.parkedUntil ?? null, by: nameOf(project.parkedById) } : null,
         issueToConfirm: s.workIssueLinks.length > 0,
       },
       loose: !stage,
+      ...(project ? { projectState: project.state as ProjectState } : {}),
       ended:
         stage?.outcome === "ended" && project
           ? {

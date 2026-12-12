@@ -10,7 +10,7 @@
  * | park        | open         | state parked, parkedUntil (optional), parkedById                              |
  * | change_date | parked       | parkedUntil                                                                   |
  * | unpark      | parked       | state open; parkedUntil and parkedById cleared                                |
- * | reopen      | done, ended  | state open; the end fields cleared, and the stages' `ended` outcome cleared   |
+ * | reopen      | done, ended  | state open; the end fields cleared, and the stages' ended and last-done outcomes cleared |
  *
  * Anything else is project_action_invalid; arguments that do not fit the action are invalid_request. The state
  * change is one conditional update, so two owners acting at once cannot both succeed from the same state.
@@ -171,7 +171,7 @@ export async function updateProject(
         ? { parkedUntil: until }
         : input.action === "unpark"
           ? { state: "open", parkedUntil: null, parkedById: null }
-          : { state: "open", endKind: null, endReason: null, endedById: null, endedAt: null };
+          : { state: "open", endKind: null, endReason: null, endedById: null, endedAt: null, reopenedAt: now };
 
   const result = await db.$transaction(async (tx): Promise<ProjectActionResult> => {
     const changed = await tx.project.updateMany({
@@ -188,8 +188,12 @@ export async function updateProject(
       });
       if (current) await tx.stage.update({ where: { id: current.id }, data: { outcome: "ended" } });
     } else if (input.action === "reopen") {
-      // History is kept: documents, versions and other outcomes stay; only the ending is undone.
-      await tx.stage.updateMany({ where: { projectId: project.id, outcome: "ended" }, data: { outcome: null } });
+      // History is kept: documents, versions and other outcomes stay; only the ending (or the finish, finish.ts) is
+      // undone.
+      await tx.stage.updateMany({
+        where: { projectId: project.id, outcome: { in: ["ended", "last_done"] } },
+        data: { outcome: null },
+      });
     }
     const after = await tx.project.findUniqueOrThrow({
       where: { id: project.id },

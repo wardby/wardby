@@ -202,8 +202,8 @@ export async function requestBlockWritesForDocument(db: PrismaClient, documentId
       where: { ...COUNTED_LINK, OR: [{ documentId }, ...(doc.setId ? [{ setId: doc.setId }] : [])] },
       select: { workItemId: true },
     });
-    const fromProject = await projectIssuesOf(db, doc.setId ? { setIds: [doc.setId] } : { documentIds: [documentId] });
-    const ids = [...links.map((l) => l.workItemId), ...fromProject.bySet.values(), ...fromProject.byDocument.values()];
+    const fromProject = await projectIssuesOf(db, doc.setId ? [doc.setId] : []);
+    const ids = [...links.map((l) => l.workItemId), ...fromProject.values()];
     for (const workItemId of new Set(ids)) await requestBlockWrite(db, workItemId);
   } catch (err) {
     log.warn({ documentId, code: errorCode(err) }, "issue documents block not queued");
@@ -214,7 +214,7 @@ export async function requestBlockWritesForDocument(db: PrismaClient, documentId
 export async function requestBlockWritesForSet(db: PrismaClient, setId: string): Promise<void> {
   try {
     const links = await db.workIssueLink.findMany({ where: { setId, ...COUNTED_LINK }, select: { workItemId: true } });
-    const fromProject = (await projectIssuesOf(db, { setIds: [setId] })).bySet.get(setId);
+    const fromProject = (await projectIssuesOf(db, [setId])).get(setId);
     const ids = [...links.map((l) => l.workItemId), ...(fromProject ? [fromProject] : [])];
     for (const workItemId of new Set(ids)) await requestBlockWrite(db, workItemId);
   } catch (err) {

@@ -97,7 +97,7 @@ describe.skipIf(!process.env.DATABASE_URL)("createProject (database)", { timeout
     await db.reviewJob.deleteMany({ where: { reviewEventId: `ev-${s}-acted` } });
   });
 
-  it("a document in no set handed to a router is a stage that reads its own review state", async () => {
+  it("a document in no set handed to a router is put in a set of its own first, and that set is the stage", async () => {
     const doc = await createDocument(
       db,
       { keyId: () => "t", encrypt: async (x: string) => x, decrypt: async (x: string) => x },
@@ -123,8 +123,28 @@ describe.skipIf(!process.env.DATABASE_URL)("createProject (database)", { timeout
         reviewers: [reviewer],
       },
     );
+    // The document is in a new set named after it, with the router; the stage points at that set, single, with the
+    // document as its current one. No stage is ever stored with a document and no set.
+    const { setId } = await db.document.findUniqueOrThrow({ where: { id: doc.id }, select: { setId: true } });
+    expect(setId).not.toBeNull();
+    expect(await db.documentSet.findUniqueOrThrow({ where: { id: setId! } })).toMatchObject({
+      name: `Lone doc ${s}`,
+      ownerId,
+      routerAgentId: router,
+    });
+    expect(await db.stage.findFirstOrThrow({ where: { projectId } })).toMatchObject({
+      setId,
+      shape: "single",
+      currentDocumentId: doc.id,
+    });
+    // A second hand-off of the same document finds the same project.
+    expect(
+      (await createProject(db, { ownerId, routerAgentId: router, triggerKind: "document", documentId: doc.id }))
+        .projectId,
+    ).toBe(projectId);
     const view = await getProject(db, ownerId, { project: projectId });
-    expect(view?.project?.strip.stages[0]).toMatchObject({ code: "in_review", href: `/d/${doc.id}` });
+    expect(view?.project?.strip.stages[0]).toMatchObject({ code: "in_review", setId });
+    expect(view?.project?.strip.stages[0].href).toMatch(new RegExp(`#stage-${setId}$`));
     await db.document.deleteMany({ where: { id: doc.id } });
     await db.principal.deleteMany({ where: { id: reviewer } });
   });

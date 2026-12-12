@@ -1,18 +1,43 @@
 /**
  * A small world for the state scenarios, against real PostgreSQL: an owner (Dana), two reviewers (Lee, Priya), a
  * writer agent and a router agent. Each method is one real event, driven through the same core functions the app
- * uses, with runs and review jobs written as the executor and router hook would write them.
+ * uses. Projects, stages and stage outcomes are never written here: the real review router hook (with a start that
+ * records a router run instead of running one) makes the project at the first routed action, a set a run inside the
+ * project makes becomes its next stage (ensureNamedSet, addStageForRunSet), the owner's actions go through
+ * updateProject, and a project finishes through the scheduler leader's sweep (finishIdleProjects). Only the runs an
+ * executor would write (a writer's run, a router run's end) are written directly.
  */
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "#prisma";
-import { chooseOption, reviewDocument, submitForReview } from "../documents/review.js";
-import { createDocument } from "../documents/service.js";
+import { setReviewActionHook } from "../documents/review-hooks.js";
+import { chooseOption, reopenDocument, reviewDocument, submitForReview } from "../documents/review.js";
+import { createDocument, publishVersion } from "../documents/service.js";
 import { ensureNamedSet } from "../documents/sets.js";
 import { createProject } from "../projects/create.js";
+import { finishIdleProjects } from "../projects/finish.js";
 import { resolveStartStage } from "../projects/stage-brief.js";
 import { updateProject } from "../projects/actions.js";
+import { dismissStageUpdate } from "../projects/updates.js";
+import { createReviewRouterHook, type StartRouter } from "../review-routing/hook.js";
 
 const cipher = { keyId: () => "test", encrypt: async (s: string) => s, decrypt: async (s: string) => s };
+
+/**
+ * A review action's serializable transaction can lose to another suite's writes when the database suites run in
+ * parallel (a write conflict, nothing about this world): the person tries again, as the page would. Anything else
+ * is the action's own answer.
+ */
+async function retryWriteConflict(act: () => Promise<unknown>): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await act();
+      return;
+    } catch (err) {
+      const conflict = err instanceof Error && /write conflict or a deadlock/.test(err.message);
+      if (!conflict || attempt >= 5) throw err;
+    }
+  }
+}
 
 export interface Person {
   id: string;
@@ -21,9 +46,12 @@ export interface Person {
 
 export interface Stage {
   label: string;
+  /** The stage's set; for a document in no set, the document's id until a router takes it (then its new set). */
   setId: string;
   documentId: string;
   writerRunId: string;
+  /** The agent that writes it (the viewer of its submit). */
+  writerAgentId: string;
   version: number;
   reviewers: Person[];
   /** An options stage's option documents, by letter (the stage's `documentId` is its overview). */
@@ -36,35 +64,37 @@ export interface Stage {
   chosenDocumentId: string | null;
 }
 
-/** An event the clean model has and `main` does not: the step records it as refused. */
-export class NotOnMainError extends Error {
-  constructor(feature: string) {
-    super(`not_on_main: ${feature}`);
-    this.name = "NotOnMainError";
-  }
-}
-
 type RunStatus = "pending" | "running" | "failed" | "succeeded";
 
 export class World {
   readonly suffix = randomUUID().slice(0, 8);
   readonly writer = `feature-writer-${this.suffix}`;
   readonly router = `feature-router-${this.suffix}`;
+  /** A writer whose own router is the feature router: its documents in no set route there (lineage.ts). */
+  readonly briefWriter = `brief-writer-${this.suffix}`;
   /** The router of the child projects (one per ticket), with no stage list. */
   readonly ticketRouter = `ticket-router-${this.suffix}`;
   owner!: Person;
   lee!: Person;
   priya!: Person;
+  /** The router run deciding now (the newest one the hook started, or the hand-off's), while it runs. */
   private routerRunId: string | null = null;
-  /** The project the router's first job created, and its newest stage. */
+  /** The project the router's first job created. */
   projectId: string | null = null;
-  private lastStage: { id: string; position: number } | null = null;
   /** The child projects made for tickets (childProject), in order. */
   readonly children: string[] = [];
+  /** The routing the hook started in the background for each action, awaited after it (settle). */
+  private pending: Promise<void>[] = [];
+  /** Whether the real review router hook is installed (setUp's `routing`). */
+  private routing = false;
 
   constructor(readonly db: PrismaClient) {}
 
-  async setUp(): Promise<void> {
+  /**
+   * `routing`: install the real review router hook (the scenarios). Other suites that borrow the world store their
+   * stages themselves and route nothing.
+   */
+  async setUp(options: { routing?: boolean } = {}): Promise<void> {
     const person = async (name: string): Promise<Person> => {
       const p = await this.db.principal.create({
         data: {
@@ -78,30 +108,51 @@ export class World {
     this.lee = await person("Lee");
     this.priya = await person("Priya");
     const base = { systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: this.owner.id };
-    await this.db.agent.create({
-      data: {
-        ...base,
-        id: this.writer,
-        name: this.writer,
-        reviewRouterId: null,
-        documentTools: { access: "write", reviewers: [this.lee.id, this.priya.id] },
-      },
-    });
+    const documentTools = { access: "write", reviewers: [this.lee.id, this.priya.id] };
     await this.db.agent.create({ data: { ...base, id: this.router, name: this.router, router: true } });
     await this.db.agent.create({ data: { ...base, id: this.ticketRouter, name: this.ticketRouter, router: true } });
+    await this.db.agent.create({
+      data: { ...base, id: this.writer, name: this.writer, reviewRouterId: null, documentTools },
+    });
+    await this.db.agent.create({
+      data: { ...base, id: this.briefWriter, name: this.briefWriter, reviewRouterId: this.router, documentTools },
+    });
+    this.routing = options.routing === true;
+    if (!this.routing) return;
+    // The real router hook. Its start records a router run working for the project, as the composed start does,
+    // left running: the scenario says when the router's run ends.
+    const startRouter: StartRouter = async (input) => {
+      const run = await this.db.run.create({
+        data: {
+          agentId: input.routerAgentId,
+          status: "running",
+          trigger: "manual",
+          projectId: input.projectId ?? null,
+        },
+      });
+      return { runId: run.id };
+    };
+    setReviewActionHook(
+      createReviewRouterHook({
+        startRouter,
+        secretValues: async () => [],
+        track: (work) => void this.pending.push(work),
+      }),
+    );
   }
 
   async tearDown(): Promise<void> {
-    const agents = [this.writer, this.router, this.ticketRouter];
+    setReviewActionHook(undefined);
+    const agents = [this.writer, this.briefWriter, this.router, this.ticketRouter];
     const people = [this.owner, this.lee, this.priya].filter(Boolean).map((p) => p.id);
-    await this.db.reviewJob.deleteMany({ where: { routerAgentId: this.router } });
+    await this.db.reviewJob.deleteMany({ where: { routerAgentId: { in: [this.router, this.ticketRouter] } } });
     if (this.owner) {
       await this.db.project.updateMany({ where: { ownerId: this.owner.id }, data: { parentProjectId: null } });
       await this.db.project.deleteMany({ where: { ownerId: this.owner.id } });
     }
     await this.db.workItem.deleteMany({ where: { scopeKey: this.ticketScope } });
     await this.db.document.deleteMany({ where: { ownerId: { in: people } } });
-    await this.db.documentSet.deleteMany({ where: { agentId: { in: agents } } });
+    await this.db.documentSet.deleteMany({ where: { OR: [{ agentId: { in: agents } }, { ownerId: { in: people } }] } });
     for (let i = 0; i < 4; i++) {
       await this.db.run.deleteMany({ where: { agentId: { in: agents }, childRuns: { none: {} } } });
     }
@@ -124,7 +175,51 @@ export class World {
     await this.db.run.update({ where: { id: runId }, data: { status, finishedAt: new Date() } });
   }
 
-  /** The writer starts the stage's first document (under the router's run once the loop is under way). */
+  /** Awaits the routing the hook started in the background for every action so far. */
+  private async settle(): Promise<void> {
+    while (this.pending.length) await Promise.all(this.pending.splice(0));
+  }
+
+  /**
+   * One routed action: the router's run deciding now ends first (it started nothing more), so the action reaches a
+   * router that is free, as it would in time; then the action, its routing, and what it made: the stage's project and
+   * stored stage, and the router run it started.
+   */
+  private async routed(stage: Stage, act: () => Promise<unknown>): Promise<void> {
+    await this.routerEnds({ finishProjects: false });
+    await retryWriteConflict(act);
+    await this.settle();
+    await this.pickUp(stage);
+  }
+
+  /** The stage's stored row and project, and the newest router run started for its set while it runs. */
+  private async pickUp(stage: Stage): Promise<void> {
+    const doc = await this.db.document.findUnique({ where: { id: stage.documentId }, select: { setId: true } });
+    if (doc?.setId) stage.setId = doc.setId;
+    const stored = await this.db.stage.findUnique({
+      where: { setId: stage.setId },
+      select: { id: true, projectId: true },
+    });
+    if (stored) {
+      stage.stageId = stored.id;
+      this.projectId ??= stored.projectId;
+    }
+    const job = await this.db.reviewJob.findFirst({
+      where: { setId: stage.setId, routerRunId: { not: null } },
+      orderBy: { createdAt: "desc" },
+      select: { routerRunId: true },
+    });
+    const run = job?.routerRunId
+      ? await this.db.run.findUnique({ where: { id: job.routerRunId }, select: { id: true, status: true } })
+      : null;
+    if (run?.status === "running") this.routerRunId = run.id;
+  }
+
+  /**
+   * The writer starts a set's first document in a set of its own with the feature router (under the router's run
+   * deciding now, if any). A loose set until a review action on it reaches the router; other suites store its stage
+   * themselves.
+   */
   async startStage(label: string): Promise<Stage> {
     const setId = (
       await this.db.documentSet.create({
@@ -146,6 +241,7 @@ export class World {
       setId,
       documentId: doc.id,
       writerRunId,
+      writerAgentId: this.writer,
       version: 1,
       reviewers: [],
       options: {},
@@ -156,29 +252,26 @@ export class World {
   }
 
   /**
-   * The owner hands the work to the router before anything is written (request_work), so the project and its first
-   * stage exist from the start, as createProject will make them. Later stages are stored by `routerStartsNext`.
+   * The owner hands the work to the router before anything is written (request_work): the project exists from the
+   * start (createProject, with no stage yet), and the router's run starts its writer, whose first set becomes the
+   * first stage (routerWritesFirst).
    */
-  async startFirstStage(label: string, shape: Stage["shape"] = "single"): Promise<Stage> {
+  async startFirstStage(label: string): Promise<Stage> {
     if (this.projectId) throw new Error("the project already started");
     this.projectId = (
-      await this.db.project.create({
-        data: { ownerId: this.owner.id, routerAgentId: this.router, triggerKind: "request" },
-        select: { id: true },
-      })
-    ).id;
-    const stage = await this.startStage(label);
-    stage.shape = shape;
-    this.lastStage = await this.storeStage(stage);
-    return stage;
+      await createProject(this.db, { ownerId: this.owner.id, routerAgentId: this.router, triggerKind: "request" })
+    ).projectId;
+    return this.routerWritesFirst(label);
   }
 
   /**
-   * An options stage: the writer writes an overview and one document per option, in the same set and run; each option
-   * points to its overview through createDocument's partOf (spec section 2), as doc_create and create_document do.
+   * An options stage, from the router's stage list (its Directions entry is an options stage): the writer writes an
+   * overview and one document per option, in the same set and run; each option points to its overview through
+   * createDocument's partOf (spec section 2), as doc_create and create_document do.
    */
   async startOptionsStage(label: string, letters: string[]): Promise<Stage> {
-    const stage = await this.startFirstStage(label, "options");
+    await this.useStageList();
+    const stage = await this.startFirstStage(label);
     const family = label.toLowerCase();
     for (const letter of letters) {
       const doc = await createDocument(this.db, cipher, {
@@ -193,7 +286,36 @@ export class World {
       });
       stage.options[letter] = doc.id;
     }
+    stage.shape = "options";
     return stage;
+  }
+
+  /**
+   * A document in no set: the brief writer (whose own router is the feature router) writes it in a run of its own.
+   * Nothing is in a project until a review action on it reaches the router.
+   */
+  async writeLoneDocument(title: string): Promise<Stage> {
+    const writerRunId = await this.run(this.briefWriter, "running");
+    const doc = await createDocument(this.db, cipher, {
+      ownerId: this.owner.id,
+      title,
+      markdown: `# ${title}\n`,
+      agentId: this.briefWriter,
+      runId: writerRunId,
+    });
+    return {
+      label: title,
+      setId: doc.id,
+      documentId: doc.id,
+      writerRunId,
+      writerAgentId: this.briefWriter,
+      version: 1,
+      reviewers: [],
+      options: {},
+      shape: "single",
+      stageId: null,
+      chosenDocumentId: null,
+    };
   }
 
   /**
@@ -203,33 +325,15 @@ export class World {
   async choose(stage: Stage, letter: string): Promise<void> {
     const chosen = stage.options[letter];
     if (!chosen) throw new Error(`no option ${letter}`);
-    await chooseOption(this.db, cipher, {
-      documentId: chosen,
-      viewer: { kind: "principal", principalId: this.owner.id },
-      versionNumber: 1,
-      reject: [],
-    });
+    await this.routed(stage, () =>
+      chooseOption(this.db, cipher, {
+        documentId: chosen,
+        viewer: { kind: "principal", principalId: this.owner.id },
+        versionNumber: 1,
+        reject: [],
+      }),
+    );
     stage.chosenDocumentId = chosen;
-  }
-
-  /** The stored `Stage` for this stage's set, next in the project (as createProject and the router will write it). */
-  private async storeStage(stage: Stage): Promise<{ id: string; position: number }> {
-    if (!this.projectId) throw new Error("no project yet");
-    const position = this.lastStage ? this.lastStage.position + 1 : 0;
-    const row = await this.db.stage.create({
-      data: {
-        projectId: this.projectId,
-        position,
-        label: stage.label,
-        shape: stage.shape,
-        setId: stage.setId,
-        currentDocumentId: stage.documentId,
-        chosenDocumentId: stage.chosenDocumentId,
-      },
-      select: { id: true },
-    });
-    stage.stageId = row.id;
-    return { id: row.id, position };
   }
 
   /** The owner stops the stage's project with a reason (spec sections 6 and 13): the project action Stop. */
@@ -251,6 +355,29 @@ export class World {
   async park(until: Date): Promise<void> {
     if (!this.projectId) throw new Error("no project yet");
     await updateProject(this.db, cipher, { projectId: this.projectId, action: "park", until, who: this.owner.id });
+  }
+
+  /** The owner reopens a done or ended project (the project action Reopen). */
+  async reopenProject(): Promise<void> {
+    if (!this.projectId) throw new Error("no project yet");
+    await updateProject(this.db, cipher, { projectId: this.projectId, action: "reopen", who: this.owner.id });
+  }
+
+  /** The owner reopens the stage's approved document for review (a new version, back in review). */
+  async reopen(stage: Stage): Promise<void> {
+    await this.routed(stage, () =>
+      reopenDocument(this.db, cipher, {
+        documentId: stage.documentId,
+        viewer: { kind: "principal", principalId: this.owner.id },
+      }),
+    );
+    stage.version += 1;
+  }
+
+  /** The owner says a stage's Update marker is not needed. */
+  async notNeeded(stage: Stage): Promise<void> {
+    if (!stage.stageId) throw new Error("the stage is in no project");
+    await dismissStageUpdate(this.db, { stageId: stage.stageId, who: this.owner.id });
   }
 
   /** The tracker project the scenario's tickets are in. */
@@ -307,15 +434,15 @@ export class World {
     if (!this.projectId) throw new Error("no project yet");
     const row = await this.db.stage.findFirst({
       where: { projectId: this.projectId, shape: "children" },
-      select: { id: true, position: true, label: true },
+      select: { id: true, label: true },
     });
     if (!row || row.label !== label) throw new Error(`no children stage ${label}`);
-    this.lastStage = { id: row.id, position: row.position };
     return {
       label,
       setId: "",
       documentId: "",
       writerRunId: "",
+      writerAgentId: "",
       version: 1,
       reviewers: [],
       options: {},
@@ -339,7 +466,7 @@ export class World {
    */
   async startAt(label: string): Promise<void> {
     if (this.projectId) throw new Error("the project already started");
-    await this.db.agent.update({ where: { id: this.router }, data: { stages: World.STAGES } });
+    await this.useStageList();
     const startStage = await resolveStartStage(this.db, this.router, label);
     this.projectId = (
       await createProject(this.db, {
@@ -352,14 +479,24 @@ export class World {
   }
 
   /**
-   * The router's run starts its writer, which makes the project's first set (named `name`) and writes its first
-   * document: the set becomes a stage through the real path (ensureNamedSet, addStageForRunSet), so the router's
-   * stage list decides which one.
+   * The router's run (the hand-off's) starts its writer, which makes the project's first set (named `name`) and writes
+   * its first document: the set becomes a stage through the real path (ensureNamedSet, addStageForRunSet), so the
+   * router's stage list decides which one.
    */
   async routerWritesFirst(name: string): Promise<Stage> {
     if (!this.projectId) throw new Error("no project yet");
     this.routerRunId = await this.run(this.router, "running");
     await this.db.run.update({ where: { id: this.routerRunId }, data: { projectId: this.projectId } });
+    return this.writeUnderRouter(name);
+  }
+
+  /** The router's run deciding now starts its writer on the next set: it becomes the next stage (addStageForRunSet). */
+  async routerStartsNext(name: string): Promise<Stage> {
+    if (!this.routerRunId) throw new Error("no router run is deciding");
+    return this.writeUnderRouter(name);
+  }
+
+  private async writeUnderRouter(name: string): Promise<Stage> {
     const writerRunId = await this.run(this.writer, "running", this.routerRunId);
     const setId = await ensureNamedSet(this.db, {
       agentId: this.writer,
@@ -377,14 +514,14 @@ export class World {
     });
     const stored = await this.db.stage.findUniqueOrThrow({
       where: { setId },
-      select: { id: true, position: true, label: true, shape: true },
+      select: { id: true, label: true, shape: true },
     });
-    this.lastStage = { id: stored.id, position: stored.position };
     return {
       label: stored.label,
       setId,
       documentId: doc.id,
       writerRunId,
+      writerAgentId: this.writer,
       version: 1,
       reviewers: [],
       options: {},
@@ -396,80 +533,106 @@ export class World {
 
   /** The writer finishes and asks the reviewers; its run ends. */
   async submit(stage: Stage, reviewers: Person[]): Promise<void> {
-    await submitForReview(this.db, cipher, {
-      documentId: stage.documentId,
-      viewer: { kind: "agent", agentId: this.writer, runId: stage.writerRunId },
-      reviewers: reviewers.map((r) => r.id),
+    await this.routed(stage, async () => {
+      await submitForReview(this.db, cipher, {
+        documentId: stage.documentId,
+        viewer: { kind: "agent", agentId: stage.writerAgentId, runId: stage.writerRunId },
+        reviewers: reviewers.map((r) => r.id),
+      });
+      await this.finish(stage.writerRunId);
     });
-    await this.finish(stage.writerRunId);
     stage.reviewers = reviewers;
   }
 
   async approve(stage: Stage, who: Person): Promise<void> {
-    await reviewDocument(this.db, cipher, {
-      documentId: stage.documentId,
-      viewer: { kind: "principal", principalId: who.id },
-      verdict: "approve",
-      versionNumber: stage.version,
-    });
+    await this.routed(stage, () =>
+      reviewDocument(this.db, cipher, {
+        documentId: stage.documentId,
+        viewer: { kind: "principal", principalId: who.id },
+        verdict: "approve",
+        versionNumber: stage.version,
+      }),
+    );
   }
 
   async requestChanges(stage: Stage, who: Person): Promise<void> {
-    await reviewDocument(this.db, cipher, {
-      documentId: stage.documentId,
-      viewer: { kind: "principal", principalId: who.id },
-      verdict: "request_changes",
-      versionNumber: stage.version,
-      note: "One more pass, please.",
-    });
+    await this.routed(stage, () =>
+      reviewDocument(this.db, cipher, {
+        documentId: stage.documentId,
+        viewer: { kind: "principal", principalId: who.id },
+        verdict: "request_changes",
+        versionNumber: stage.version,
+        note: "One more pass, please.",
+      }),
+    );
   }
 
   /**
-   * The router hook claims a job for the stage's last action and starts the router run. The first hand-off creates
-   * the project and the stage for this set before the run starts (spec section 6), as createProject will.
+   * The router's run picks the revision up: its writer writes the stage's next version, answering the changes asked
+   * (a `revised` event), and its run ends.
+   */
+  async revise(stage: Stage): Promise<void> {
+    if (!this.routerRunId) throw new Error("no router run is deciding");
+    const runId = await this.run(stage.writerAgentId, "running", this.routerRunId);
+    // The router's run ends once it has started the writer; the writer carries on.
+    await this.routerEnds({ finishProjects: false });
+    await publishVersion(this.db, cipher, {
+      documentId: stage.documentId,
+      markdown: `# ${stage.label}\n\nRevised.\n`,
+      via: "agent",
+      runId,
+    });
+    await this.settle();
+    await this.finish(runId);
+    await this.pickUp(stage);
+    stage.version += 1;
+    stage.writerRunId = runId;
+  }
+
+  /**
+   * The router reads the documents and acts on the newest action: here it starts nothing new yet (it already started
+   * what it would at the action, or will next). The run the hook started for that action is the one deciding.
    */
   async routerStarts(stage: Stage): Promise<void> {
-    // A test may have put the set in a stage of its own already; then there is nothing to create.
-    const stored = await this.db.stage.findUnique({ where: { setId: stage.setId }, select: { id: true } });
-    if (!this.projectId && !stored) {
-      this.projectId = (
-        await this.db.project.create({
-          data: { ownerId: this.owner.id, routerAgentId: this.router, triggerKind: "request" },
-          select: { id: true },
-        })
-      ).id;
-      this.lastStage = await this.storeStage(stage);
-    }
-    this.routerRunId = await this.run(this.router, "running");
-    await this.db.reviewJob.create({
-      data: {
-        reviewEventId: `ev-${randomUUID()}`,
-        setId: stage.setId,
-        routerAgentId: this.router,
-        routerRunId: this.routerRunId,
-      },
-    });
-  }
-
-  /** The router's child run starts writing the next stage (the router's own run is still live). */
-  async routerStartsNext(label: string): Promise<Stage> {
-    const stage = await this.startStage(label);
-    // The next stage is stored first, then the previous stage's outcome and its pointer to it.
-    const previous = this.lastStage;
-    const next = await this.storeStage(stage);
-    if (previous) {
-      await this.db.stage.update({
-        where: { id: previous.id },
-        data: { outcome: "moved_on", nextStageId: next.id },
+    if (!this.routing) {
+      // Without the hook (other suites): the hand-off as the hook makes it, createProject with the set, then the
+      // router run and the job the hook would record.
+      if (!(await this.db.stage.findUnique({ where: { setId: stage.setId }, select: { id: true } }))) {
+        await createProject(this.db, {
+          ownerId: this.owner.id,
+          routerAgentId: this.router,
+          triggerKind: "document",
+          setId: stage.setId,
+        });
+      }
+      await this.pickUp(stage);
+      this.routerRunId = await this.run(this.router, "running");
+      await this.db.run.update({ where: { id: this.routerRunId }, data: { projectId: this.projectId } });
+      await this.db.reviewJob.create({
+        data: {
+          reviewEventId: `ev-${randomUUID()}`,
+          setId: stage.setId,
+          routerAgentId: this.router,
+          routerRunId: this.routerRunId,
+          outcome: "started",
+        },
       });
+      return;
     }
-    this.lastStage = next;
-    return stage;
+    await this.settle();
+    await this.pickUp(stage);
+    if (!this.routerRunId) throw new Error("no router run started for the stage");
   }
 
-  /** The router's own run ends; its child run carries on. */
-  async routerEnds(): Promise<void> {
+  /**
+   * The router's run deciding now ends; its child runs carry on. Then the scheduler leader's sweep runs for this
+   * project (finishIdleProjects): a project whose last stage is approved and whose router started nothing more is done.
+   */
+  async routerEnds(options: { finishProjects?: boolean } = {}): Promise<void> {
     if (this.routerRunId) await this.finish(this.routerRunId);
     this.routerRunId = null;
+    if (options.finishProjects !== false && this.projectId) {
+      await finishIdleProjects(this.db, { projectIds: [this.projectId] });
+    }
   }
 }

@@ -35,7 +35,10 @@ export interface CreateProjectInput {
   triggerRef?: string | null;
   /** The set handed over: it becomes the first stage's set. */
   setId?: string | null;
-  /** A document in no set handed over: it becomes the first stage's current document. */
+  /**
+   * A document in no set handed over: it is put in a new set of its own first (every stage with documents has a set),
+   * and that set becomes the first stage, with the document as its current one.
+   */
   documentId?: string | null;
   /**
    * The router stage list entry it starts at (request_work's `startAt`, checked against the list by the caller):
@@ -45,9 +48,10 @@ export interface CreateProjectInput {
 }
 
 /**
- * The project for this hand-off: the one the set (or the document in no set) is already a stage of, else a new one
- * with that set or document as its first stage, or with no stage yet (request_work, a router's own run).
- * Concurrent hand-offs of one set agree on one project (the set is unique to a stage).
+ * The project for this hand-off: the one the set (or the document's set) is already a stage of, else a new one with
+ * that set as its first stage (a document in no set is put in a new set of its own first), or with no stage yet
+ * (request_work, a router's own run). Concurrent hand-offs of one set agree on one project (the set is unique to a
+ * stage); concurrent hand-offs of one document agree on one set (its row is locked while the set is made).
  */
 export async function createProject(
   db: PrismaClient,
@@ -84,18 +88,46 @@ export async function createEmptyProjectIn(
 }
 
 async function existingProject(db: Db, input: CreateProjectInput): Promise<string | null> {
-  if (input.setId) {
-    const s = await db.stage.findUnique({ where: { setId: input.setId }, select: { projectId: true } });
-    return s?.projectId ?? null;
-  }
-  if (input.documentId) {
-    const s = await db.stage.findUnique({
-      where: { currentDocumentId: input.documentId },
-      select: { projectId: true },
-    });
-    return s?.projectId ?? null;
-  }
-  return null;
+  const setId =
+    input.setId ??
+    (input.documentId
+      ? (await db.document.findUnique({ where: { id: input.documentId }, select: { setId: true } }))?.setId
+      : null);
+  if (!setId) return null;
+  const s = await db.stage.findUnique({ where: { setId }, select: { projectId: true } });
+  return s?.projectId ?? null;
+}
+
+/**
+ * Puts a document in no set into a new set of its own (spec: a document in a project is always in a set), inside the
+ * caller's transaction: the set has the document's owner and agent and the project's router, is named after the
+ * document, and takes over the document's issue links. The document's row is locked first, so a concurrent hand-off
+ * of the same document finds the set this one made. Returns the document's set (the new one, or the one it already
+ * had); null for a document that does not exist.
+ */
+export async function setForDocument(tx: Tx, documentId: string, routerAgentId: string | null): Promise<string | null> {
+  const locked = await tx.$queryRaw<{ setId: string | null }[]>`
+    SELECT "setId" FROM "Document" WHERE "id" = ${documentId} FOR UPDATE`;
+  if (locked.length === 0) return null;
+  if (locked[0].setId) return locked[0].setId;
+  const doc = await tx.document.findUniqueOrThrow({
+    where: { id: documentId },
+    select: { title: true, ownerId: true, agentId: true, routerAgentId: true },
+  });
+  const set = await tx.documentSet.create({
+    data: {
+      agentId: doc.agentId,
+      ownerId: doc.ownerId,
+      name: doc.title || "Untitled",
+      routerAgentId: routerAgentId ?? doc.routerAgentId,
+    },
+    select: { id: true },
+  });
+  await tx.document.update({ where: { id: documentId }, data: { setId: set.id } });
+  // The document's issue links become the set's (as a document joining a set, set-membership.ts addToSet): a fresh
+  // set has none, so no link collides.
+  await tx.workIssueLink.updateMany({ where: { documentId }, data: { setId: set.id, documentId: null } });
+  return set.id;
 }
 
 async function insertProject(tx: Tx, input: CreateProjectInput): Promise<string> {
@@ -119,30 +151,31 @@ async function insertProject(tx: Tx, input: CreateProjectInput): Promise<string>
     } else {
       log.info({ projectId: project.id, setId: input.setId }, "set matches no entry of the router's stage list");
     }
-  } else if (input.documentId) {
+  }
+  let documentSetId: string | null = null;
+  if (!input.setId && input.documentId) {
     const doc = await tx.document.findUnique({
       where: { id: input.documentId },
       select: { title: true, reviewState: true },
     });
     // An archived document is never made current (spec section 8: unarchive first): the project starts with no stage.
     const first = doc && doc.reviewState !== "archived" ? await listedStage(tx, doc.title || "Untitled", plan) : null;
-    if (first) {
+    documentSetId = first ? await setForDocument(tx, input.documentId, input.routerAgentId) : null;
+    if (first && documentSetId) {
       await tx.stage.create({
         data: {
           projectId: project.id,
           position: 0,
           label: first.label,
-          ...(first.shape ? { shape: first.shape } : {}),
+          shape: first.shape ?? "single",
+          setId: documentSetId,
           currentDocumentId: input.documentId,
         },
       });
     }
   }
-  const work: WorkTarget | null = input.setId
-    ? { setId: input.setId }
-    : input.documentId
-      ? { documentId: input.documentId }
-      : null;
+  const settledSet = input.setId ?? documentSetId;
+  const work: WorkTarget | null = settledSet ? { setId: settledSet } : null;
   // Only work that became the first stage settles its issue (an archived document, or a set the list has no
   // entry for, did not).
   if (work && (await tx.stage.count({ where: { projectId: project.id } })) > 0) {
@@ -357,10 +390,14 @@ async function actedOnStage(db: Db, projectId: string, runId: string): Promise<S
       select: { setId: true, documentId: true },
     });
     if (job) {
-      const where = job.setId ? { setId: job.setId } : job.documentId ? { currentDocumentId: job.documentId } : null;
-      if (!where) return null;
-      const stage = await db.stage.findFirst({ where: { ...where, projectId }, select: LINK });
-      return stage;
+      // A job on a document in no set: the document's set now (create.ts put it in one when it became a stage).
+      const setId =
+        job.setId ??
+        (job.documentId
+          ? (await db.document.findUnique({ where: { id: job.documentId }, select: { setId: true } }))?.setId
+          : null);
+      if (!setId) return null;
+      return db.stage.findFirst({ where: { setId, projectId }, select: LINK });
     }
     const row: { parentRunId: string | null } | null = await db.run.findUnique({
       where: { id },
@@ -427,19 +464,14 @@ export async function owningProjectOfWork(
   return projectForRun(db, madeBy ?? null);
 }
 
-/** The project a piece of work (a set, or a document in no set) is a stage of, if any. */
+/**
+ * The project a piece of work (a set) is a stage of, if any. A document in no set is never a stage (a stage's
+ * documents are always in its set), so only a set is looked up.
+ */
 export async function projectOfWork(
   db: Pick<Db, "stage">,
   work: { setId: string | null; documentId: string | null },
 ): Promise<string | null> {
-  if (work.setId)
-    return (
-      (await db.stage.findUnique({ where: { setId: work.setId }, select: { projectId: true } }))?.projectId ?? null
-    );
-  if (work.documentId)
-    return (
-      (await db.stage.findUnique({ where: { currentDocumentId: work.documentId }, select: { projectId: true } }))
-        ?.projectId ?? null
-    );
-  return null;
+  if (!work.setId) return null;
+  return (await db.stage.findUnique({ where: { setId: work.setId }, select: { projectId: true } }))?.projectId ?? null;
 }

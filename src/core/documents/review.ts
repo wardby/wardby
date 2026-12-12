@@ -1,7 +1,8 @@
 /**
  * Document review actions (spec "States", "Roles", "Concurrency"). Every action runs in one
  * transaction that first locks the document's row (document-lock.ts, as publishVersion), reads
- * the document row, the current version number, the reviewers and the latest force event,
+ * the document row (with its newest event's time and its latest force approval), the current version
+ * number and the reviewers,
  * checks the action, writes, recomputes the state with the pure rule (review-state.ts) and
  * appends one event. Live pages are told after the commit (`review`; a reopen, which also writes a version,
  * sends `version` too).
@@ -9,7 +10,9 @@
  * Time: the events are the document's history, read in timestamp order, so one action takes its verdict
  * time and its event time from one clock, the database's, read inside the transaction after its reads, and
  * always later than the document's newest review event. An action that saw an earlier one in its snapshot is
- * therefore always stamped after it.
+ * therefore always stamped after it. The newest event's time and the latest force approval are kept on the
+ * document row as each event is written (record), so an action never reads the event index: every action inserts
+ * into it, and a read of it took a predicate lock that made actions on unrelated documents conflict.
  *
  * Access: each action checks access once early (to fail fast and to find the agent for redaction) and again
  * inside its transaction, so a grant or share link revoked in between is seen.
@@ -46,7 +49,6 @@ import {
   overriddenReviewerIds,
   overrideSentence,
   reviewerCounts,
-  type Mark,
   type ReviewEventKind,
   type ReviewState,
   type RuleInput,
@@ -239,6 +241,9 @@ async function readReview(tx: Tx, documentId: string) {
       setId: true,
       option: true,
       removedFromPlan: true,
+      lastReviewEventAt: true,
+      forceApprovedVersion: true,
+      forceApprovedAt: true,
     },
   });
   if (!doc) throw new Error("document_not_found");
@@ -247,14 +252,6 @@ async function readReview(tx: Tx, documentId: string) {
     where: { documentId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
-  const latest = async (kind?: ReviewEventKind): Promise<Mark | null> => {
-    const e = await tx.documentReviewEvent.findFirst({
-      where: { documentId, ...(kind ? { kind } : {}) },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { versionNumber: true, createdAt: true },
-    });
-    return e ? { versionNumber: e.versionNumber, at: e.createdAt } : null;
-  };
   const rule: RuleInput = {
     currentVersion: last._max.number ?? 0,
     reviewers: reviewers.map((r) => ({
@@ -263,9 +260,12 @@ async function readReview(tx: Tx, documentId: string) {
       versionNumber: r.versionNumber,
       verdictAt: r.verdictAt,
     })),
-    force: await latest("force_approved"),
+    force:
+      doc.forceApprovedAt !== null && doc.forceApprovedVersion !== null
+        ? { versionNumber: doc.forceApprovedVersion, at: doc.forceApprovedAt }
+        : null,
   };
-  return { doc, reviewers, rule, lastEventAt: (await latest())?.at ?? null };
+  return { doc, reviewers, rule, lastEventAt: doc.lastReviewEventAt };
 }
 
 /**
@@ -295,9 +295,17 @@ async function record(
     extra?: Prisma.DocumentUpdateInput;
   },
 ): Promise<string> {
-  if (input.from !== input.to || input.extra) {
-    await tx.document.update({ where: { id: input.documentId }, data: { reviewState: input.to, ...input.extra } });
-  }
+  // The row keeps the newest event's time and the latest force approval (readReview reads them from here).
+  await tx.document.update({
+    where: { id: input.documentId },
+    data: {
+      ...(input.from !== input.to || input.extra ? { reviewState: input.to, ...input.extra } : {}),
+      lastReviewEventAt: input.at,
+      ...(input.kind === "force_approved"
+        ? { forceApprovedVersion: input.versionNumber, forceApprovedAt: input.at }
+        : {}),
+    },
+  });
   const event = await tx.documentReviewEvent.create({
     select: { id: true },
     data: {
@@ -382,8 +390,22 @@ async function requireOffered(
   viewer: Viewer,
   offered: (stage: ReviewStage) => boolean,
 ): Promise<void> {
+  await requireProjectNotClosed(db, documentId);
   const stage = await reviewStage(db, documentId, viewer);
   if (stage && !offered(stage)) invalid();
+}
+
+/**
+ * A done or ended project takes no review action on its documents (a late change of mind, a reopen, a verdict, a
+ * choice): project_closed. Its owner reopens the project first. Fixed words only.
+ */
+async function requireProjectNotClosed(db: PrismaClient | Tx, documentId: string): Promise<void> {
+  const doc = await db.document.findUnique({
+    where: { id: documentId },
+    select: { set: { select: { stage: { select: { project: { select: { state: true } } } } } } },
+  });
+  const state = doc?.set?.stage?.project.state;
+  if (state === "done" || state === "ended") throw new Error("project_closed");
 }
 
 /**

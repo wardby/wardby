@@ -516,6 +516,7 @@ const MESSAGES: Record<string, string> = {
   project_owner_only: "Only the project's owner can change the project or its issue.",
   project_action_invalid: "That can't be done in the project's current state. Reload to see it.",
   project_not_open: "The project is parked, done or ended, so nothing starts on it. Unpark or reopen it first.",
+  project_closed: "The project is done or ended, so its documents take no review actions. Reopen the project first.",
   project_issue_taken:
     "That issue already belongs to another project. A project has one issue, and an issue one project.",
   project_issue_not_pending: "There is no issue to confirm here any more. Reload to see the project's issue.",

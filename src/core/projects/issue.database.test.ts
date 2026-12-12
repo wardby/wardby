@@ -13,6 +13,7 @@ import { attachIssue, detachIssue, issueOfSet } from "../work/issue-links.js";
 import { resolveProjectIssue } from "./issue.js";
 import { addToSet } from "../documents/set-membership.js";
 import { crumbsFor } from "../work/crumbs.js";
+import { createProject } from "./create.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("project issue (database)", { timeout: 60_000 }, () => {
   const db = createPrismaClient();
@@ -287,15 +288,18 @@ describe.skipIf(!process.env.DATABASE_URL)("project issue (database)", { timeout
     expect(await issueOf(rival)).toBe(contested);
   });
 
-  it("a document in no set that is a stage shows its project's issue in the breadcrumb", async () => {
+  it("a document handed to a router on its own is in its stage's set, under its project's issue in the breadcrumb", async () => {
     const projectIssue = await item(920);
     const lone = (await createDocument(db, cipher, { ownerId, title: "Lone crumb", markdown: "# x\n" })).id;
-    const projectId = (
-      await db.project.create({
-        data: { ownerId, routerAgentId: writer, triggerKind: "document", workItemId: projectIssue },
-      })
-    ).id;
-    await db.stage.create({ data: { projectId, position: 0, label: "Lone crumb", currentDocumentId: lone } });
+    const { projectId } = await createProject(db, {
+      ownerId,
+      routerAgentId: writer,
+      triggerKind: "document",
+      documentId: lone,
+    });
+    await db.project.update({ where: { id: projectId }, data: { workItemId: projectIssue } });
+    const { setId } = await db.document.findUniqueOrThrow({ where: { id: lone }, select: { setId: true } });
+    expect((await db.stage.findFirstOrThrow({ where: { projectId } })).setId).toBe(setId);
     const labels = (await crumbsFor(db, lone, { kind: "principal", principalId: ownerId }, null)).map((c) => c.label);
     expect(labels.some((l) => l.startsWith(`${jira}-920`))).toBe(true);
   });

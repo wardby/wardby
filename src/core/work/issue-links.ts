@@ -310,7 +310,7 @@ export async function issueOfSet(
   db: Pick<PrismaClient, "workIssueLink" | "stage">,
   setId: string,
 ): Promise<string | null> {
-  const fromProject = (await projectIssuesOf(db, { setIds: [setId] })).bySet.get(setId);
+  const fromProject = (await projectIssuesOf(db, [setId])).get(setId);
   if (fromProject) return fromProject;
   const row = await db.workIssueLink.findFirst({
     where: { setId, ...COUNTED_LINK },
@@ -334,9 +334,6 @@ export async function issuesOfDocument(
   if (doc.setId) {
     const fromSet = await issueOfSet(db, doc.setId);
     if (fromSet) ids.push(fromSet);
-  } else {
-    const fromProject = (await projectIssuesOf(db, { documentIds: [documentId] })).byDocument.get(documentId);
-    if (fromProject) ids.push(fromProject);
   }
   const own = await db.workIssueLink.findMany({
     where: { documentId, ...COUNTED_LINK },
