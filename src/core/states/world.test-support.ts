@@ -666,6 +666,17 @@ export class World {
     stage.writerRunId = runId;
   }
 
+  /**
+   * The router's run deciding starts an agent on a later stage to bring it up to date with the earlier stage's new
+   * version: the stage's writer agent, under the router's run. The stage's earlier writer run, if live, ends first.
+   */
+  async routerUpdates(stage: Stage): Promise<void> {
+    if (!this.routerRunId) throw new Error("no router run is deciding");
+    await this.finish(stage.writerRunId);
+    stage.writerRunId = await this.run(stage.writerAgentId, "running", this.routerRunId);
+    await this.settle();
+  }
+
   /** The revising writer publishes the next version (its run still live: it sends it for review next). */
   async publishRevision(stage: Stage): Promise<void> {
     await publishVersion(this.db, cipher, {

@@ -175,6 +175,37 @@ const CHANGE_OF_MIND: Scenario = {
         },
       ],
     },
+    {
+      name: "Lee and Priya approve the Directions v2",
+      act: async (w, s) => {
+        await w.approve(stage(s, "Directions"), w.lee);
+        await w.approve(stage(s, "Directions"), w.priya);
+      },
+      expect: [
+        {
+          stage: "Critique",
+          row: "Being written",
+          markers: ["Update incoming"],
+          context: () => ({ ...fresh(), update: { from: "Directions", version: 2 } }),
+        },
+      ],
+    },
+    {
+      name: "the router starts an agent on the Critique",
+      act: async (w, s) => {
+        await w.routerStarts(stage(s, "Directions"));
+        await w.routerUpdates(stage(s, "Critique"));
+      },
+      expect: [
+        {
+          stage: "Critique",
+          row: "Being written",
+          markers: ["Being updated"],
+          context: () => ({ ...fresh(), update: { from: "Directions", version: 2 } }),
+        },
+      ],
+      covers: ["Markers › Being updated", "The Update marker, step by step › 3"],
+    },
   ],
 };
 

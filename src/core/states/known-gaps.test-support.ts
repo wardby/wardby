@@ -22,7 +22,7 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   // Task 9: Update incoming names the version
   "9": [],
   // Task 10: Being updated
-  "10": ["coverage › Markers › Being updated"],
+  "10": [],
   // Task 11: The router is told to update later stages
   "11": ["coverage › The Update marker, step by step › 3"],
   // Task 12: The notice goes away when the update is done
