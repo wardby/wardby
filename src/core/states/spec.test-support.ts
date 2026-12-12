@@ -1,7 +1,8 @@
 /**
- * The agreed states as data, for the scenario test: the words every surface shows and the three facts every surface
- * must agree on (done, who has it, is someone working). This is the target the clean state model is built to; on
- * `main` most rows fail, and the scenario test lists those as known gaps (known-gaps.test-support.ts).
+ * The agreed states as data, for the scenario test: the words every surface shows, the three facts every surface
+ * must agree on (done, who has it, is someone working), and the actions offered to the owner and to a reviewer. This
+ * is the target the clean state model is built to; on `main` most rows fail, and the scenario test lists those as
+ * known gaps (known-gaps.test-support.ts).
  *
  * The words are templates: names come from the scenario world, so a row reads "feature-writer-ab12 is writing v1".
  */
@@ -30,6 +31,7 @@ export interface Facts {
 /** What a step knows about the stage it describes. */
 export interface StageContext {
   stage: string;
+  owner: string;
   writer: string;
   router: string;
   version: number;
@@ -41,6 +43,10 @@ export interface StageContext {
   next?: string;
   /** Who asked for changes. */
   askedBy?: string;
+  /** How many options an options stage offers. */
+  options?: number;
+  /** Who ended the stage, how, and why. */
+  ended?: { by: string; kind: "stopped" | "marked_done"; reason: string | null };
 }
 
 export interface Expected {
@@ -49,6 +55,8 @@ export interface Expected {
   page: { headline: string; line: string | null };
   work: string;
   projects: string;
+  /** Spec section 13: what the owner, and the reviewer the step names, are offered. Sorted. */
+  actions: { owner: string[]; reviewer: string[] };
 }
 
 /** "Lee", "Lee and Priya", "Dana, Lee and Priya". */
@@ -57,7 +65,10 @@ export function namesList(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-/** The expected words and facts for a stage in this state. */
+const sorted = (a: string[]) => [...a].sort();
+const actions = (owner: string[], reviewer: string[]) => ({ owner: sorted(owner), reviewer: sorted(reviewer) });
+
+/** The expected words, facts and actions for a stage in this state. */
 export function expected(code: StateCode, c: StageContext): Expected {
   switch (code) {
     case "being_written":
@@ -67,6 +78,7 @@ export function expected(code: StateCode, c: StageContext): Expected {
         page: { headline: "Being written", line: `${c.writer} is writing v${c.version}` },
         work: `${c.stage} · being written · ${c.writer}`,
         projects: `${c.stage} · writing`,
+        actions: actions(["End stage"], []),
       };
     case "in_review":
       return {
@@ -78,6 +90,7 @@ export function expected(code: StateCode, c: StageContext): Expected {
         },
         work: `${c.stage} · in review · waiting for ${c.waitingFor.join(", ")}`,
         projects: `${c.stage} · in review`,
+        actions: actions(["Change reviewers", "End stage"], ["Approve", "Request changes"]),
       };
     case "changes_asked": {
       if (!c.askedBy) throw new Error("changes_asked needs who asked");
@@ -94,8 +107,19 @@ export function expected(code: StateCode, c: StageContext): Expected {
           ? `${c.stage} · changes asked · waiting for ${c.waitingFor.join(", ")}`
           : `${c.stage} · changes asked · going back for v${c.version + 1}`,
         projects: `${c.stage} · changes`,
+        // The reviewer here is the one who asked: they may take it back until v2 starts.
+        actions: actions(["End stage"], ["Change my verdict"]),
       };
     }
+    case "choosing":
+      return {
+        code,
+        facts: { done: false, holder: c.owner, working: false },
+        page: { headline: "Choosing", line: `Pick one of ${c.options ?? 0} directions` },
+        work: `${c.stage} · choosing · waiting for ${c.owner}`,
+        projects: `${c.stage} · choosing`,
+        actions: actions(["Choose an option", "Ask for new options", "End stage"], []),
+      };
     case "approved":
       return {
         code,
@@ -103,6 +127,7 @@ export function expected(code: StateCode, c: StageContext): Expected {
         page: { headline: "Approved · picking next step", line: `${c.router} is choosing what comes next` },
         work: `${c.stage} · approved · ${c.router} choosing`,
         projects: `${c.stage} ✓ · next…`,
+        actions: actions([], ["Change my verdict"]),
       };
     case "moved_on":
       if (!c.next) throw new Error("moved_on needs the next stage");
@@ -112,7 +137,20 @@ export function expected(code: StateCode, c: StageContext): Expected {
         page: { headline: `Approved · moved on to ${c.next} →`, line: null },
         work: `Done: ${c.stage} · moved on to ${c.next}`,
         projects: `${c.stage} ✓ → ${c.next}`,
+        actions: actions(["Reopen"], ["Change my verdict"]),
       };
+    case "ended": {
+      if (!c.ended) throw new Error("ended needs who ended it");
+      const how = c.ended.kind === "stopped" ? `stopped by ${c.ended.by}` : `project marked done by ${c.ended.by}`;
+      return {
+        code,
+        facts: { done: true, holder: null, working: false },
+        page: { headline: `Ended · ${how}`, line: c.ended.reason },
+        work: `Done: ${c.stage} · ${how}`,
+        projects: `${c.stage} · ended`,
+        actions: actions(["Reopen"], []),
+      };
+    }
     default:
       throw new Error(`state ${code} is not in the scenario test yet`);
   }

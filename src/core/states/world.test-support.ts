@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "#prisma";
-import { reviewDocument, submitForReview } from "../documents/review.js";
+import { chooseOption, reviewDocument, submitForReview } from "../documents/review.js";
 import { createDocument } from "../documents/service.js";
 
 const cipher = { keyId: () => "test", encrypt: async (s: string) => s, decrypt: async (s: string) => s };
@@ -22,6 +22,16 @@ export interface Stage {
   writerRunId: string;
   version: number;
   reviewers: Person[];
+  /** An options stage's option documents, by letter (the stage's `documentId` is its overview). */
+  options: Record<string, string>;
+}
+
+/** An event the clean model has and `main` does not: the step records it as refused. */
+export class NotOnMainError extends Error {
+  constructor(feature: string) {
+    super(`not_on_main: ${feature}`);
+    this.name = "NotOnMainError";
+  }
 }
 
 type RunStatus = "pending" | "running" | "failed" | "succeeded";
@@ -108,7 +118,60 @@ export class World {
       runId: writerRunId,
       setId,
     });
-    return { label, setId, documentId: doc.id, writerRunId, version: 1, reviewers: [] };
+    return { label, setId, documentId: doc.id, writerRunId, version: 1, reviewers: [], options: {} };
+  }
+
+  /** An options stage: the writer writes an overview and one document per option, in the same set and run. */
+  async startOptionsStage(label: string, letters: string[]): Promise<Stage> {
+    const stage = await this.startStage(label);
+    const family = label.toLowerCase();
+    for (const letter of letters) {
+      const doc = await createDocument(this.db, cipher, {
+        ownerId: this.owner.id,
+        title: `${label} ${letter.toUpperCase()}`,
+        markdown: `# ${label} ${letter.toUpperCase()}\n`,
+        agentId: this.writer,
+        runId: stage.writerRunId,
+        setId: stage.setId,
+        option: `${family}-${letter}`,
+      });
+      stage.options[letter] = doc.id;
+    }
+    return stage;
+  }
+
+  /** The owner picks one option; the others are not chosen. */
+  async choose(stage: Stage, letter: string): Promise<void> {
+    const chosen = stage.options[letter];
+    if (!chosen) throw new Error(`no option ${letter}`);
+    await chooseOption(this.db, cipher, {
+      documentId: chosen,
+      viewer: { kind: "principal", principalId: this.owner.id },
+      versionNumber: 1,
+      reject: Object.entries(stage.options)
+        .filter(([l]) => l !== letter)
+        .map(([, id]) => id),
+    });
+  }
+
+  /** The owner stops the stage (spec section 6). Not on `main`. */
+  async stop(_stage: Stage, _reason: string): Promise<void> {
+    throw new NotOnMainError("Stop");
+  }
+
+  /** The owner marks the project done while a stage is open (spec section 6). Not on `main`. */
+  async markProjectDone(): Promise<void> {
+    throw new NotOnMainError("Mark project done");
+  }
+
+  /** The owner parks the project until a date (spec section 5). Not on `main`. */
+  async park(_until: Date): Promise<void> {
+    throw new NotOnMainError("Park");
+  }
+
+  /** A loop handed to the router starting at a later stage (spec section 6). Not on `main`. */
+  async startAt(_label: string): Promise<void> {
+    throw new NotOnMainError("Start at a stage");
   }
 
   /** The writer finishes and asks the reviewers; its run ends. */
@@ -118,6 +181,14 @@ export class World {
       viewer: { kind: "agent", agentId: this.writer, runId: stage.writerRunId },
       reviewers: reviewers.map((r) => r.id),
     });
+    // On `main` an option is chosen through review, so the writer also sends each option to the owner to pick from.
+    for (const optionId of Object.values(stage.options)) {
+      await submitForReview(this.db, cipher, {
+        documentId: optionId,
+        viewer: { kind: "agent", agentId: this.writer, runId: stage.writerRunId },
+        reviewers: [this.owner.id],
+      });
+    }
     await this.finish(stage.writerRunId);
     stage.reviewers = reviewers;
   }

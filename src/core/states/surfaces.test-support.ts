@@ -20,6 +20,8 @@ export interface ObservedFacts {
 
 export interface Observed {
   page: { headline: string; line: string | null; facts: ObservedFacts };
+  /** What the document page offers the owner and the step's reviewer, by the spec's action names. Sorted. */
+  actions: { owner: string[]; reviewer: string[] };
   work: { words: string; facts: ObservedFacts };
   projects: { words: string; facts: ObservedFacts };
   mcp: { code: string; facts: ObservedFacts };
@@ -129,8 +131,31 @@ async function observeMcp(db: PrismaClient, stage: Stage, owner: Person): Promis
   return { code: "(not in list_work)", facts: { done: null, holder: null, working: null } };
 }
 
-export async function observe(db: PrismaClient, stage: Stage, owner: Person): Promise<Observed> {
+/**
+ * The review actions `main`'s page offers this person, under the spec's names. `main` has one Approve / Request
+ * changes pair whatever the person did before; it has no End stage, Change my verdict or Ask for new options. A person
+ * who cannot open the page is offered nothing. Archive and comments are left out (always available where allowed).
+ */
+async function observeActions(db: PrismaClient, stage: Stage, who: Person): Promise<string[]> {
+  let can: ReviewView["can"];
+  try {
+    can = (await getReviewView(db, stage.documentId, { kind: "principal", principalId: who.id })).can;
+  } catch {
+    return [];
+  }
+  const names: string[] = [];
+  if (can.review) names.push("Approve", "Request changes");
+  if (can.force) names.push("Approve without waiting");
+  if (can.reopen) names.push("Reopen");
+  if (can.choose) names.push("Choose an option");
+  if (can.reject) names.push("Reject");
+  if (can.submit) names.push("Change reviewers");
+  return names.sort();
+}
+
+export async function observe(db: PrismaClient, stage: Stage, owner: Person, reviewer: Person): Promise<Observed> {
   return {
+    actions: { owner: await observeActions(db, stage, owner), reviewer: await observeActions(db, stage, reviewer) },
     page: await observePage(db, stage, owner),
     work: await observeWork(db, stage, owner),
     projects: await observeProjects(db, stage, owner),
