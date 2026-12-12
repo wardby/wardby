@@ -480,6 +480,72 @@ const CHANGES_IN_REVIEW: Scenario = {
   ],
 };
 
+/** Priya comments and asks for changes; the writer revises: who asked and how many comments go with it. */
+const revision = (comments: number): Scenario => ({
+  name: `revised with ${comments} comment${comments === 1 ? "" : "s"}`,
+  steps: [
+    WRITE_DIRECTIONS,
+    ASK_LEE_AND_PRIYA,
+    {
+      name: `Priya leaves ${comments} comment${comments === 1 ? "" : "s"} and asks for changes`,
+      act: async (w, s) => {
+        await w.comment(stage(s, "Directions"), w.priya, comments);
+        await w.requestChanges(stage(s, "Directions"), w.priya);
+      },
+      expect: [
+        {
+          stage: "Directions",
+          row: "Changes asked",
+          context: (w) => ({ ...awaiting(w, [], 0), askers: [w.priya.name], role: "asker" }),
+        },
+      ],
+    },
+    {
+      name: "the router's writer starts v2",
+      act: (w, s) => w.startRevision(stage(s, "Directions")),
+      expect: [
+        {
+          stage: "Directions",
+          row: "Being revised",
+          context: (w) => ({ ...awaiting(w, [], 0), version: 2, askers: [w.priya.name], threads: comments }),
+        },
+      ],
+      covers: ["Document states › Being revised", "When a reviewer asks for changes › That reviewer's comments"],
+    },
+    {
+      name: "the writer publishes v2 and asks Lee and Priya again",
+      act: async (w, s) => {
+        await w.publishRevision(stage(s, "Directions"));
+        await w.submit(stage(s, "Directions"), [w.lee, w.priya]);
+      },
+      expect: [
+        {
+          stage: "Directions",
+          row: "In review",
+          context: (w) => ({ ...awaiting(w, ["lee", "priya"], 0), version: 2 }),
+        },
+      ],
+      covers: ["Document rules › a document is revised"],
+    },
+  ],
+});
+
+/** The writer publishes v2 of its draft before sending it, and its run ends: nobody is writing; the owner has it. */
+const REVISION_STOPS: Scenario = {
+  name: "revision stops",
+  steps: [
+    WRITE_DIRECTIONS,
+    {
+      name: "the writer publishes v2 before sending it, and its run ends",
+      act: async (w, s) => {
+        await w.publishRevision(stage(s, "Directions"));
+        await w.writerStops(stage(s, "Directions"));
+      },
+      expect: [{ stage: "Directions", row: "Being revised, no live run", context: () => ({ ...fresh(), version: 2 }) }],
+    },
+  ],
+};
+
 /** The writer's run fails while it writes: the Run failed marker; the owner may retry or stop. */
 const RUN_FAILED: Scenario = {
   name: "run failed",
@@ -705,6 +771,10 @@ const SCENARIOS: Scenario[] = [
   WRITER_STOPS,
   REJECTED,
   APPROVED_WITHOUT_WAITING,
+  revision(3),
+  revision(1),
+  revision(0),
+  REVISION_STOPS,
   STOP,
   MARK_DONE,
   PARK,

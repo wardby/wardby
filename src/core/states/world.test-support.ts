@@ -19,6 +19,7 @@ import {
   setArchived,
   submitForReview,
 } from "../documents/review.js";
+import { createThread } from "../documents/comments.js";
 import { createDocument, publishVersion } from "../documents/service.js";
 import { ensureNamedSet } from "../documents/sets.js";
 import { createProject } from "../projects/create.js";
@@ -642,6 +643,39 @@ export class World {
         note: "One more pass, please.",
       }),
     );
+  }
+
+  /** A person opens `n` comment threads on the stage's current version (the real comments path). */
+  async comment(stage: Stage, who: Person, n: number): Promise<void> {
+    for (let i = 0; i < n; i++) {
+      await createThread(this.db, cipher, {
+        documentId: stage.documentId,
+        viewer: { kind: "principal", principalId: who.id },
+        anchor: { type: "text", quote: stage.label, prefix: "# ", suffix: "" },
+        body: `Note ${i + 1}`,
+      });
+    }
+  }
+
+  /** The router's run starts its writer on the stage's next version; the router's run ends, the writer carries on. */
+  async startRevision(stage: Stage): Promise<void> {
+    if (!this.routerRunId) throw new Error("no router run is deciding");
+    const runId = await this.run(stage.writerAgentId, "running", this.routerRunId);
+    await this.routerEnds({ finishProjects: false });
+    await this.settle();
+    stage.writerRunId = runId;
+  }
+
+  /** The revising writer publishes the next version (its run still live: it sends it for review next). */
+  async publishRevision(stage: Stage): Promise<void> {
+    await publishVersion(this.db, cipher, {
+      documentId: stage.documentId,
+      markdown: `# ${stage.label}\n\nRevised.\n`,
+      via: "agent",
+      runId: stage.writerRunId,
+    });
+    await this.settle();
+    stage.version += 1;
   }
 
   /**
