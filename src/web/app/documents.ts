@@ -41,7 +41,7 @@ import {
   statusConnected,
   versionAction,
 } from "./live.js";
-import { isReopenCopy, lockedSaveWord } from "./review-model.js";
+import { defaultSideTab, isReopenCopy, lockedSaveWord } from "./review-model.js";
 import { inputLinkTargets, mergeLinkTargets, planLinkTargets } from "./extensions.js";
 import { addFrontmatter } from "./frontmatter-view.js";
 import {
@@ -369,7 +369,10 @@ async function mount(
     style: "comments",
     settings: "comments",
   });
-  if (askedTray && askedTray !== "comments") showTray(askedTray);
+  // No tab asked for: Review when the work waits on this viewer (a verdict owed, or the owner after a send-back or a
+  // failed run); otherwise Comments, as before.
+  const startTray = askedTray ?? defaultSideTab(payload.review) ?? "comments";
+  if (startTray !== "comments") showTray(startTray);
   // The step the work index's Choose… asked for (opened once the Review panel exists).
   const askedStep = requestedStep();
 

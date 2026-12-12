@@ -122,7 +122,7 @@ Under the set's documents, **Inputs · not counted** lists what the set's work w
 
 When you can approve a document of a set while others in it are not approved yet, the Review tab says so under **Approve**, for example "Not approved yet in this set: Wireframes (Draft). Approving approves only this document."
 
-The top bar shows the review status beside the title; clicking it opens the Review tab. The Review tab runs in this order:
+The top bar shows the review status beside the title; clicking it opens the Review tab. A page opens on Review when you owe a verdict on the current version, or when you own it and changes were asked or the writer's run failed (an address with `?tab=review` always does); otherwise it opens on its usual tab. The Review tab runs in this order:
 
 1. What to do next: give your review, or on a plan option choose it. The card has one filled button (for example **Approve v3**); the other verdict is outlined. **ⓘ What each does** folds an explanation of the buttons.
 2. The state's words.

@@ -439,3 +439,22 @@ export function pendingLines(r: ReviewPayload): string[] {
         : `${x.name} has not reviewed v${r.currentVersion}`,
     );
 }
+
+/**
+ * The side-panel tab a page opens on when its address names none ("Open to review" lands on Review): Review when the
+ * viewer owes a verdict on the current version, or is the owner and the work came back to them (changes asked, or the
+ * writer's run failed). Null: the page's usual default. Read from the review view alone.
+ */
+export function defaultSideTab(r: ReviewPayload): "review" | null {
+  const inReview = r.state === "in_review" || r.state === "changes_requested";
+  const me = r.reviewers.find((x) => x.me);
+  // A reviewer asked on this version who has not given it a verdict (an older verdict does not count).
+  const owes = inReview && r.can.review && me !== undefined && (!me.current || me.verdict === "none");
+  if (owes) return "review";
+  const actions = r.stage?.actions ?? [];
+  // The stage's owner actions are offered to its owner only: Retry after a failed run, End stage while changes are asked.
+  if (actions.includes("retry")) return "review";
+  const sentBack = r.stage ? r.stage.state === "changes_asked" : r.state === "changes_requested";
+  const owner = r.stage ? actions.includes("end_stage") : r.can.submit;
+  return sentBack && owner ? "review" : null;
+}

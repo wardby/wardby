@@ -1213,7 +1213,11 @@ nothing and records no event.
   read-only must be reloaded to edit. An agent edit that finishes after the lock
   is not applied; each thread gets a reply naming the branch with the edit.
 
-Open pages update live (the `review` event). The top bar shows the state and
+Open pages update live (the `review` event). A page opens on the side-panel tab
+its address names (`?tab=review`, `comments` or `history`); with none, it opens
+on Review when the viewer owes a verdict on the current version, or is the owner
+after changes were asked or the writer's run failed, and otherwise on its usual
+tab. The top bar shows the state and
 approval count beside the title (it opens the Review tab), and a **Review** tab with reviewers, verdicts, history
 and the actions you may take. The desktop Viewer's Documents tab shows the state
 as a chip. An agent session can wait for approval with `wait_for_review`: create

@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { submitForReview } from "../core/documents/review.js";
 import { createDocument } from "../core/documents/service.js";
 import { startTestWebServer, TEST_CIPHER, type BrowserCookie, type TestWebServer } from "./test-server.test-support.js";
 
@@ -53,6 +54,13 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     /** Whether the focused element is inside `selector`. */
     const focusIn = (p: Page, selector: string) =>
       p.locator("html").evaluate((el, sel) => el.ownerDocument.activeElement?.closest(sel) != null, selector);
+    /** The side panel's selected tab, by its words ("Comments 0" reads as "Comments"). */
+    const selectedTab = (p: Page) =>
+      p
+        .locator('[role="tab"][aria-selected="true"]')
+        .first()
+        .textContent()
+        .then((t) => (t ?? "").replace(/\s*\d+$/, "").trim());
     const parts = (p: Page) => p.getByRole("navigation", { name: "Parts of this feature" });
     const stageLabels = (p: Page) => parts(p).locator(".parts-stage-label").allTextContents();
 
@@ -227,6 +235,58 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await expect
           .poll(() => p.getByRole("tab", { name: "Review" }).getAttribute("aria-selected"), { timeout: 20_000 })
           .toBe("true");
+      } finally {
+        await w.cleanup();
+      }
+    }, 90_000);
+
+    for (const kind of ["document", "design"] as const) {
+      it(`Open to review lands on Review on a ${kind}: ?tab=review, or a verdict owed; others keep the usual tab`, async () => {
+        const d = await server.design({
+          title: `Landing ${kind}`,
+          access: "comment",
+          ...(kind === "document" ? { kind: "document" as const, markdown: "# L\n\nx\n" } : { files: files() }),
+        });
+        try {
+          const owner = { kind: "principal" as const, principalId: d.principalIds.owner };
+          await submitForReview(server.db, TEST_CIPHER, {
+            documentId: d.documentId,
+            viewer: owner,
+            reviewers: [d.principalIds.first],
+          });
+          const usual = kind === "document" ? "Comments" : "Style";
+          // The reviewer owes a verdict: the bare address opens on Review, the verdict card in view.
+          const reviewer = await open(d.cookie, `/d/${d.documentId}`);
+          await expect.poll(() => selectedTab(reviewer), { timeout: 20_000 }).toBe("Review");
+          const approve = reviewer.locator(".rv-card").getByRole("button", { name: "Approve v1", exact: true });
+          expect(await approve.isVisible()).toBe(true);
+          // The owner owes nothing: the usual tab; with ?tab=review, Review (and the parameter leaves the address).
+          const plain = await open(d.ownerCookie, `/d/${d.documentId}`);
+          await expect.poll(() => selectedTab(plain), { timeout: 20_000 }).toBe(usual);
+          const asked = await open(d.ownerCookie, `/d/${d.documentId}?tab=review`);
+          await expect.poll(() => selectedTab(asked), { timeout: 20_000 }).toBe("Review");
+          expect(await asked.locator(".rv-card").isVisible()).toBe(true);
+          expect(new URL(asked.url()).search).toBe("");
+          // Any tab the page has, by name.
+          const history = await open(d.cookie, `/d/${d.documentId}?tab=history`);
+          await expect.poll(() => selectedTab(history), { timeout: 20_000 }).toBe("History");
+        } finally {
+          await server.db.document.deleteMany({ where: { id: d.documentId } });
+        }
+      }, 90_000);
+    }
+
+    it("the design viewer's list keeps the open tab when moving to another document", async () => {
+      const w = await project("design");
+      try {
+        const p = await open(w.d.ownerCookie, `/d/${w.d.documentId}`);
+        await expect.poll(() => stageLabels(p), { timeout: 20_000 }).toContain("Directions");
+        await p.getByRole("tab", { name: "History" }).click();
+        const next = parts(p).locator(`a.plan-chip[href^="/d/${w.b}"]`);
+        await expect.poll(() => next.getAttribute("href")).toBe(`/d/${w.b}?tab=history`);
+        await next.click();
+        await p.waitForURL(new RegExp(`/d/${w.b}$`));
+        await expect.poll(() => selectedTab(p), { timeout: 20_000 }).toBe("History");
       } finally {
         await w.cleanup();
       }

@@ -71,7 +71,7 @@ import {
   setPlanBarTab,
 } from "./plan-bar.js";
 import { ReviewPanel } from "./review-ui.js";
-import { isLockedState, isReopenCopy, lockedSaveWord } from "./review-model.js";
+import { defaultSideTab, isLockedState, isReopenCopy, lockedSaveWord } from "./review-model.js";
 
 const SAVE_DELAY_MS = 1500;
 /** After a writer's own save, the new version's fidelity check waits for this long with no edits. */
@@ -528,7 +528,8 @@ async function mount(
   // Arriving from another document of the plan: open the tab that was open there; Style and Settings
   // only for someone who can edit.
   const askedTab = requestedTab(canEdit ? TABS : (["comments", "review", "history"] as const));
-  showTab(askedTab ?? (canEdit ? "style" : "comments"));
+  // No tab asked for: Review when the work waits on this viewer (review-model.ts defaultSideTab), else as before.
+  showTab(askedTab ?? defaultSideTab(payload.review) ?? (canEdit ? "style" : "comments"));
   // The step the work index's Choose… asked for (opened once the Review panel exists).
   const askedStep = requestedStep();
 

@@ -32,6 +32,7 @@ import {
   lockBannerText,
   lockedSaveWord,
   readOnlyBannerText,
+  defaultSideTab,
 } from "./review-model.js";
 
 const rv = (over: Partial<ReviewerPayload>): ReviewerPayload => ({
@@ -557,5 +558,52 @@ describe("a document in a set: the server's stage words", () => {
     expect(projectButtons(review({ stage: ended }))).toEqual([{ action: "reopen", label: "Reopen project" }]);
     expect(projectButtons(review({ stage: stage({}) }))).toEqual([]);
     expect(projectButtons(review({}))).toEqual([]);
+  });
+});
+
+describe("defaultSideTab: where a page opens with no ?tab=", () => {
+  const can = (over: Partial<ReviewPayload["can"]>) => ({ ...review({}).can, ...over });
+  const stage = (state: string, actions: string[]): ReviewPayload["stage"] => ({
+    of: "stage",
+    label: "Plan",
+    state,
+    headline: "x",
+    line: null,
+    markers: [],
+    facts: { done: false, holder: [], working: false },
+    actions,
+  });
+
+  it("opens Review for a reviewer who owes a verdict on the current version", () => {
+    const owes = review({ can: can({ review: true }), reviewers: [rv({ me: true, current: true })] });
+    expect(defaultSideTab(owes)).toBe("review");
+    // A verdict on an older version is owed again.
+    const older = review({
+      can: can({ review: true }),
+      reviewers: [rv({ me: true, current: false, verdict: "approved", versionNumber: 3 })],
+    });
+    expect(defaultSideTab(older)).toBe("review");
+  });
+
+  it("keeps the usual default for a reviewer who gave their verdict, someone not asked, or an approved document", () => {
+    const given = review({
+      can: can({ review: true }),
+      reviewers: [rv({ me: true, current: true, verdict: "approved", versionNumber: 4 })],
+    });
+    expect(defaultSideTab(given)).toBeNull();
+    expect(defaultSideTab(review({ reviewers: [rv({ current: true })] }))).toBeNull();
+    expect(
+      defaultSideTab(review({ state: "approved", can: can({ review: true }), reviewers: [rv({ me: true })] })),
+    ).toBeNull();
+  });
+
+  it("opens Review for the owner after a send-back or a failed run", () => {
+    expect(defaultSideTab(review({ state: "changes_requested", can: can({ submit: true }) }))).toBe("review");
+    expect(defaultSideTab(review({ state: "changes_requested" }))).toBeNull();
+    expect(defaultSideTab(review({ stage: stage("changes_asked", ["end_stage"]) }))).toBe("review");
+    // Someone else on a stage with changes asked: no owner action, the usual default.
+    expect(defaultSideTab(review({ stage: stage("changes_asked", []) }))).toBeNull();
+    expect(defaultSideTab(review({ stage: stage("being_revised", ["end_stage", "retry"]) }))).toBe("review");
+    expect(defaultSideTab(review({ stage: stage("being_revised", ["end_stage"]) }))).toBeNull();
   });
 });
