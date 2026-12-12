@@ -1,11 +1,18 @@
 /**
- * The work index (spec §2): Recently opened by you, search and the agent and repository filters (all in the
- * address), the tabs (Waiting for me, Active, Projects, Approved), Gone quiet and Done, Approved paged as you scroll.
- * Rows and dialogs are work-rows.ts.
+ * The work index's main area (spec §2). The sidebar (work-sidebar.ts) picks the view; the address carries it
+ * (`?tab=`), with the search and the agent and repository filters:
  *
- * The tab buttons, the filters and the fold toggles are built once and updated in place, and every redraw keeps
- * focus (work-rows.ts keepFocus), so a live refresh never takes focus away. Each load carries a generation: a
- * response that arrives after a newer load started (another tab, another query, a later refresh) is dropped.
+ * - Waiting for me (`waiting`): a list in three groups (Others wait on you, Only you, the uncounted Coming to you),
+ *   in an order the viewer picks and this browser remembers (work-cards.ts).
+ * - Active (`active`): a board of five lanes (Your turn, Waiting for others, Working, Parked, Done in the last 14
+ *   days), decided by the state model's facts (work-cards.ts laneOf). Gone quiet folds open work with no change for
+ *   14 days.
+ * - Done (`approved`): the approved work, paged as you scroll.
+ * - Projects (`projects`): the open projects, and Done folds the finished ones.
+ *
+ * The heading, the filters and the fold toggles are built once and updated in place, and every redraw keeps focus
+ * (work-rows.ts keepFocus), so a live refresh never takes focus away. Each load carries a generation: a response that
+ * arrives after a newer load started (another view, another query, a later refresh) is dropped.
  */
 import { append, clear, h } from "./dom.js";
 import {
@@ -20,32 +27,30 @@ import {
   type WorkQuery,
   type WorkRowView,
 } from "./work-api.js";
-import { indexHref, keepExisting, NO_QUERY, pageKey, type PageState, type SavedView } from "./work-view-state.js";
+import {
+  boardLanes,
+  readOrder,
+  recentlyDone,
+  renderBoard,
+  renderCards,
+  renderWaitingList,
+  waitingGroups,
+  writeOrder,
+  type CardContext,
+  type WaitingOrder,
+} from "./work-cards.js";
+import { NAV } from "./work-sidebar.js";
+import { indexHref, NO_QUERY, pageKey, type PageState, type SavedView } from "./work-view-state.js";
 import {
   keepFocus,
   renderProjectRow,
-  renderRows,
   settleStatuses,
   startRefresh,
-  type RowContext,
   type RowStatus,
   type WorkNav,
 } from "./work-rows.js";
 
-/** The tabs in order, each in its group: Documents (Waiting for me, Active, Approved), then Projects. */
-export const TABS: readonly { id: Tab; label: string; group: "documents" | "projects" }[] = [
-  { id: "waiting", label: "Waiting for me", group: "documents" },
-  { id: "active", label: "Active", group: "documents" },
-  { id: "approved", label: "Approved", group: "documents" },
-  { id: "projects", label: "Projects", group: "projects" },
-];
-
-const TAB_GROUPS = [
-  { id: "documents", caption: "Documents" },
-  { id: "projects", caption: "Projects" },
-] as const;
-
-export const isTab = (v: string | null): v is Tab => TABS.some((t) => t.id === v);
+export const isTab = (v: string | null): v is Tab => NAV.some((t) => t.id === v);
 
 export { indexHref, NO_QUERY };
 
@@ -58,17 +63,25 @@ const EMPTY: Record<Tab, string> = {
   waiting: "Nothing is waiting for you.",
   active: "No active work in the last 14 days.",
   projects: "No open projects.",
-  approved: "Nothing approved yet.",
+  approved: "Nothing done yet.",
 };
 
-const monthOf = (iso: string) => new Date(iso).toLocaleString("en", { month: "long", year: "numeric" });
+const TITLE: Record<Tab, string> = {
+  waiting: "Waiting for me",
+  active: "Active",
+  approved: "Done",
+  projects: "Projects",
+};
+
 const sameQuery = (a: WorkQuery, b: WorkQuery) => a.q === b.q && a.agent === b.agent && a.repo === b.repo;
 const narrowed = (q: WorkQuery) => !!(q.q || q.agent || q.repo);
 
 type MoreKind = "approved" | "projects" | "done";
 
-/** How often a live refresh may refetch the Projects count on another tab. */
+/** How often a live refresh may refetch the Projects count on another view. */
 const PROJECT_COUNT_MS = 30_000;
+/** The board's Done lane reads at most this many Approved pages to cover its 14 days. */
+const DONE_LANE_PAGES = 4;
 
 /**
  * `fn` at most once per `ms`: a call in a quiet window runs at once; calls during a window fold into one run at its
@@ -103,38 +116,42 @@ interface Fold {
   open: boolean;
 }
 
-/** The index: owns its state (tab, narrowing, lists, what is open) and redraws from it. */
+/** What the index tells the page around it each time it loads: the counts and Recently opened (for the sidebar). */
+export interface IndexSide {
+  counts?: WorkCounts;
+  recent?: RecentView[];
+}
+
+/** The index: owns its state (view, narrowing, lists, what is open) and redraws from it. */
 export class WorkIndex {
   readonly el = h("section", { class: "work-index" });
   private tab: Tab = "active";
   private query: WorkQuery = NO_QUERY;
   private counts: WorkCounts | null = null;
   private filters: WorkFilters = { agents: [], repositories: [] };
-  private recent: RecentView[] = [];
-  private list: WorkListView | null = null;
-  private listTab: Tab | null = null;
+  private waitingList: WorkListView | null = null;
+  private activeList: WorkListView | null = null;
+  /** The board's Done lane: approved rows of the last 14 days. */
+  private doneRecent: WorkRowView[] | null = null;
   private approved: Paged<WorkRowView> | null = null;
   private projects: Paged<ProjectRowView> | null = null;
   private done: Paged<ProjectRowView> | null = null;
+  private order: WaitingOrder;
   /** Bumped by every load: a response from an older generation is dropped. */
   private gen = 0;
   private moreLoading = false;
   private error: string | null = null;
-  private readonly expanded = new Set<string>();
-  /** Rows' open Archive confirms and status lines, kept across refetches (work-rows.ts RowContext). */
-  private readonly confirming = new Set<string>();
+  /** Rows' status lines, kept across refetches (work-rows.ts RowStatus). */
   private readonly rowStatus = new Map<string, RowStatus>();
   private observer: IntersectionObserver | null = null;
-  /** A restored view's open rows wait for the tab's rows, then keep only those still there. */
-  private pruneExpanded = false;
 
-  private readonly recentHost = h("div");
-  private readonly searchInput: HTMLInputElement;
+  private readonly title = h("h1", { class: "view-title", attrs: { id: "view-title" } });
+  private readonly summary = h("span", { class: "view-summary muted" });
+  private readonly orderSelect: HTMLSelectElement;
+  private readonly orderField: HTMLElement;
   private readonly agentSelect: HTMLSelectElement;
   private readonly repoSelect: HTMLSelectElement;
   private readonly filterBar: HTMLElement;
-  private readonly tablist: HTMLElement;
-  private readonly tabButtons = new Map<Tab, { button: HTMLButtonElement; count: HTMLElement }>();
   private readonly panel: HTMLElement;
   private readonly errorHost = h("div");
   private readonly content = h("div", { class: "panel-content" });
@@ -146,41 +163,34 @@ export class WorkIndex {
     private readonly nav: WorkNav,
     /** Told the Waiting for me count each time counts load (the page's icon carries a dot while it is above 0). */
     private readonly onWaiting: (waiting: number) => void = () => undefined,
-    /** A page's remembered open rows, folds and scroll (work-view-state.ts readPage), or null. */
+    /** A page's remembered folds and scroll (work-view-state.ts readPage), or null. */
     private readonly readPage: (key: string) => PageState | null = () => null,
+    /** The counts and Recently opened, for the sidebar, each time they load. */
+    private readonly onSide: (side: IndexSide) => void = () => undefined,
+    /** Where the Waiting for me order is remembered (localStorage: per browser). */
+    private readonly orderStorage: () => Storage = () => localStorage,
   ) {
-    this.searchInput = h("input", {
-      type: "search",
-      aria: { label: "Search work" },
-      attrs: { placeholder: "Search titles, sets and issue keys", maxlength: "200" },
-    });
-    const search = h(
-      "form",
-      { class: "work-search", role: "search" },
-      this.searchInput,
-      h("button", { type: "submit" }, "Search"),
+    this.order = readOrder(this.orderStorage);
+    this.orderSelect = h(
+      "select",
+      {
+        attrs: { id: "waiting-order" },
+        onChange: () => {
+          this.order = this.orderSelect.value === "newest" ? "newest" : "oldest";
+          writeOrder(this.order, this.orderStorage);
+          this.redraw();
+        },
+      },
+      h("option", { attrs: { value: "oldest" } }, "Oldest wait first"),
+      h("option", { attrs: { value: "newest" } }, "Newest first"),
     );
-    search.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const q = this.searchInput.value.trim();
-      const tab = this.tab === "projects" && q ? "active" : this.tab;
-      this.nav.go(indexHref(tab, { ...this.query, q }));
-    });
-    // Emptying the box while a search is applied (its ✕, Escape, or deleting the text) drops the search at once, as
-    // submitting it empty does. Typing text still waits for Search or Enter.
-    const cleared = () => {
-      if (this.searchInput.value.trim() === "" && this.query.q !== "")
-        this.nav.go(indexHref(this.tab, { ...this.query, q: "" }));
-    };
-    this.searchInput.addEventListener("input", cleared);
-    this.searchInput.addEventListener("search", cleared);
-    // Escape empties the box and clears, in every browser (Firefox fires no search event for it).
-    this.searchInput.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape" || this.searchInput.value === "") return;
-      e.preventDefault();
-      this.searchInput.value = "";
-      cleared();
-    });
+    this.orderSelect.value = this.order;
+    this.orderField = h(
+      "label",
+      { class: "work-filter wl-order" },
+      h("span", { class: "muted" }, "Order"),
+      this.orderSelect,
+    );
     const select = (label: string, id: string, onPick: (v: string) => void) => {
       const el: HTMLSelectElement = h("select", { attrs: { id }, onChange: () => onPick(el.value) });
       return { el, field: h("label", { class: "work-filter" }, h("span", { class: "muted" }, label), el) };
@@ -193,44 +203,6 @@ export class WorkIndex {
     this.repoSelect = repo.el;
     this.filterBar = h("div", { class: "work-filters" }, agent.field, repo.field);
 
-    // One tablist, shown as two groups. The group wrappers are presentational (the tabs stay the tablist's own),
-    // and the captions are hidden from assistive tech, which hears each one as its tabs' description instead.
-    this.tablist = h("div", { class: "work-tabs", role: "tablist", aria: { label: "Work" } });
-    this.tablist.addEventListener("keydown", (e) => this.onTabKey(e));
-    const groupEls = new Map<string, HTMLElement>();
-    for (const g of TAB_GROUPS) {
-      const captionId = `tab-group-${g.id}`;
-      const el = h(
-        "div",
-        { class: `work-tab-group group-${g.id}`, role: "presentation" },
-        h("span", { class: "work-tab-caption", attrs: { id: captionId }, aria: { hidden: "true" } }, g.caption),
-        h("div", { class: "work-tab-row", role: "presentation" }),
-      );
-      groupEls.set(g.id, el);
-      this.tablist.append(el);
-    }
-    for (const t of TABS) {
-      const count = h("span", { class: "count", hidden: true });
-      const button = h(
-        "button",
-        {
-          type: "button",
-          role: "tab",
-          class: "work-tab",
-          aria: { controls: "work-panel", describedby: `tab-group-${t.group}` },
-          attrs: { id: `tab-${t.id}` },
-          data: { focusKey: `tab:${t.id}` },
-          onClick: () => {
-            if (t.id !== this.tab) this.nav.go(indexHref(t.id, this.query));
-          },
-        },
-        t.label,
-        count,
-      );
-      this.tabButtons.set(t.id, { button, count });
-      groupEls.get(t.group)!.querySelector(".work-tab-row")!.append(button);
-    }
-
     this.quiet = this.fold("quiet", "Gone quiet", "Open work with no change for 14 days or more.", () => this.redraw());
     this.doneFold = this.fold("done-group", "Done", "", () => {
       if (this.doneFold.open && !this.done) void this.loadDone();
@@ -238,13 +210,22 @@ export class WorkIndex {
     });
     this.panel = h(
       "div",
-      { class: "work-panel", role: "tabpanel", attrs: { id: "work-panel", tabindex: "0" } },
+      { class: "work-panel", role: "region", aria: { labelledby: "view-title" } },
       this.errorHost,
       this.content,
       this.quiet.el,
       this.doneFold.el,
     );
-    append(this.el, this.recentHost, search, this.filterBar, this.tablist, this.panel);
+    append(
+      this.el,
+      h(
+        "div",
+        { class: "view-head" },
+        h("div", { class: "view-heading" }, this.title, this.summary),
+        h("div", { class: "view-tools" }, this.orderField, this.filterBar),
+      ),
+      this.panel,
+    );
   }
 
   private fold(cls: string, label: string, note: string, onToggle: () => void): Fold {
@@ -285,54 +266,48 @@ export class WorkIndex {
     work: WorkListView | { redirect: string };
     recent: { rows: RecentView[] };
   }): void {
-    this.recent = initial.recent.rows;
+    this.onSide({ recent: initial.recent.rows });
     if ("rows" in initial.work) {
-      this.tab = initial.tab;
-      this.listTab = initial.tab;
-      this.list = initial.work;
+      if (initial.tab === "waiting") this.waitingList = initial.work;
+      else this.activeList = initial.work;
       this.setCounts(initial.work.counts);
       this.filters = initial.work.filters;
     }
   }
 
-  /** Shows the tab and narrowing the address asks for; `tab` null means the default (Waiting for me when it has rows). */
+  /** Shows the view and narrowing the address asks for; `tab` null means the default (Waiting for me when it has rows). */
   async show(tab: Tab | null, query: WorkQuery): Promise<void> {
     if (!sameQuery(query, this.query)) {
       this.query = query;
       this.gen++; // a load for the old query must not land
-      this.list = null;
-      this.listTab = null;
+      this.waitingList = null;
+      this.activeList = null;
+      this.doneRecent = null;
       this.approved = null;
     }
-    this.searchInput.value = query.q;
     if (tab === null) {
-      if (!this.counts || !this.list) {
+      if (!this.counts) {
         const gen = ++this.gen;
         const res = await this.fetchList("waiting");
         if (gen !== this.gen) return;
         const waiting = this.applyList(res);
         if (!waiting) return;
-        this.list = waiting;
-        this.listTab = "waiting";
+        this.waitingList = waiting;
       }
       tab = (this.counts?.waiting ?? 0) > 0 ? "waiting" : "active";
     }
     const switched = tab !== this.tab;
     this.tab = tab;
-    // Every arrival at a tab puts back that tab's own open rows and folds.
+    // Every arrival at a view puts back that view's own folds.
     this.applyPage();
-    // A tab never seen shows Loading…; a tab seen before shows what it had while it refetches (another tab's data
-    // is not kept live: only the visible tab follows live changes).
+    // A view never seen shows Loading…; a view seen before shows what it had while it refetches (another view's data
+    // is not kept live: only the visible view follows live changes).
     if (!this.hasData(tab) || switched) {
       this.redraw();
       await this.load();
-    }
-    const ids = this.pruneExpanded ? this.shownRowIds() : null;
-    if (ids) {
-      this.pruneExpanded = false;
-      const keep = keepExisting([...this.expanded], ids);
-      this.expanded.clear();
-      for (const id of keep) this.expanded.add(id);
+      // A refresh that started meanwhile (a live change) overtook this load: wait for it, so the view is drawn with
+      // its data before the page puts the scroll back.
+      await this.settled();
     }
     this.redraw();
     if (this.tab !== "projects") this.refreshProjectCount();
@@ -348,7 +323,8 @@ export class WorkIndex {
   private hasData(tab: Tab): boolean {
     if (tab === "projects") return this.projects !== null;
     if (tab === "approved") return this.approved !== null;
-    return this.list !== null && this.listTab === tab;
+    if (tab === "waiting") return this.waitingList !== null && this.activeList !== null;
+    return this.waitingList !== null && this.activeList !== null && this.doneRecent !== null;
   }
 
   /**
@@ -362,6 +338,22 @@ export class WorkIndex {
     } catch (err) {
       return { error: workErrorMessage(err) };
     }
+  }
+
+  /** The board's Done lane: Approved pages, newest first, until one reaches past 14 days (at most a few pages). */
+  private async fetchRecentDone(): Promise<ListResult | { rows: WorkRowView[] }> {
+    const rows: WorkRowView[] = [];
+    let cursor: string | undefined;
+    const now = this.nav.now();
+    for (let i = 0; i < DONE_LANE_PAGES; i++) {
+      const res = await this.fetchList("approved", cursor);
+      if (!("list" in res)) return res;
+      const fresh = res.list.rows.filter((r) => recentlyDone(r, now));
+      rows.push(...fresh);
+      if (!res.list.next || fresh.length < res.list.rows.length) break;
+      cursor = res.list.next;
+    }
+    return { rows };
   }
 
   /** A current result's effects: counts, filter choices and the error line; a bare-key search opens its issue. */
@@ -382,15 +374,16 @@ export class WorkIndex {
 
   /**
    * New counts. A list leaves `projects` null (only the Projects list computes it): the last count the Projects list
-   * brought is kept, so the tab shows a count only once it has one.
+   * brought is kept, so the sidebar shows a count only once it has one.
    */
   private setCounts(counts: WorkCounts, projects?: number): void {
     this.counts = { ...counts, projects: projects ?? counts.projects ?? this.counts?.projects ?? null };
     this.onWaiting(this.counts.waiting);
+    this.onSide({ counts: this.counts });
   }
 
   /**
-   * The Projects count on a tab other than Projects: its own light request (the list never computes it), at most
+   * The Projects count on a view other than Projects: its own light request (the list never computes it), at most
    * once per 30 s however many live changes arrive. A failure leaves the badge as it was.
    */
   private readonly refreshProjectCount = throttle(() => {
@@ -400,46 +393,32 @@ export class WorkIndex {
         (r) => {
           if (this.tab === "projects" || !this.counts) return;
           this.counts = { ...this.counts, projects: r.projects };
-          this.drawTabs();
+          this.onSide({ counts: this.counts });
         },
         () => undefined,
       );
   }, PROJECT_COUNT_MS);
 
-  /** The saved view (work-view-state.ts): the tab and its narrowing. */
+  /** The saved view (work-view-state.ts): the view and its narrowing. */
   snapshot(): SavedView {
     return { tab: this.tab, query: this.query };
   }
 
-  /** The page key of the visible tab (`index:<tab>`), for its open rows, folds and scroll. */
+  /** The page key of the visible view (`index:<tab>`), for its folds and scroll. */
   get pageKey(): string {
     return pageKey({ kind: "index", tab: this.tab });
   }
 
-  /** The visible tab's open rows and folds; the page adds the scroll. */
+  /** The visible view's folds; the page adds the scroll. Cards do not open in place, so no rows are open. */
   pageState(): Omit<PageState, "scrollY"> {
-    return { expanded: [...this.expanded], folds: { quiet: this.quiet.open, done: this.doneFold.open } };
+    return { expanded: [], folds: { quiet: this.quiet.open, done: this.doneFold.open } };
   }
 
-  /**
-   * Arriving at a tab: its own remembered open rows and folds (nothing open when it has none). Rows no longer on the
-   * tab are dropped once it has loaded.
-   */
+  /** Arriving at a view: its own remembered folds (closed when it has none). */
   private applyPage(): void {
     const page = this.readPage(this.pageKey);
-    this.expanded.clear();
-    for (const id of page?.expanded ?? []) this.expanded.add(id);
     this.quiet.open = page?.folds.quiet ?? false;
     this.doneFold.open = page?.folds.done ?? false;
-    this.pruneExpanded = page !== null;
-  }
-
-  /** The ids of the rows the visible tab shows now (null while it has none loaded, or on Projects). */
-  private shownRowIds(): string[] | null {
-    if (!this.hasData(this.tab)) return null;
-    if (this.tab === "approved") return this.approved?.rows.map((r) => r.id) ?? null;
-    if (this.tab === "projects") return null;
-    return [...(this.list?.rows ?? []), ...(this.list?.quiet ?? [])].map((r) => r.id);
   }
 
   /** The Waiting for me count last loaded, or null before any. */
@@ -447,21 +426,50 @@ export class WorkIndex {
     return this.counts?.waiting ?? null;
   }
 
-  /** Loads the visible tab; false when a newer load started meanwhile (its result is dropped). */
-  private async load(): Promise<boolean> {
+  /** The load started last. */
+  private latest: Promise<boolean> = Promise.resolve(true);
+
+  /** Waits until the load started last has landed (loads started while waiting included). */
+  private async settled(): Promise<void> {
+    let p: Promise<boolean>;
+    do {
+      p = this.latest;
+      await p;
+    } while (p !== this.latest);
+  }
+
+  /** Loads the visible view; false when a newer load started meanwhile (its result is dropped). */
+  private load(): Promise<boolean> {
+    const p = this.loadNow();
+    this.latest = p;
+    return p;
+  }
+
+  private async loadNow(): Promise<boolean> {
     const gen = ++this.gen;
     const started = startRefresh();
     const current = () => gen === this.gen;
     const tab = this.tab;
     const recent = this.api.recent().catch(() => null);
     if (tab === "waiting" || tab === "active") {
-      const res = await this.fetchList(tab);
+      const [w, a, d] = await Promise.all([
+        this.fetchList("waiting"),
+        this.fetchList("active"),
+        tab === "active" ? this.fetchRecentDone() : Promise.resolve(null),
+      ]);
       if (!current()) return false;
-      const r = this.applyList(res);
-      if (r) {
-        this.list = r;
-        this.listTab = tab;
-        settleStatuses(this.rowStatus, [...r.rows, ...(r.quiet ?? [])], started);
+      const rw = this.applyList(w);
+      const ra = rw ? this.applyList(a) : null;
+      let rd: WorkRowView[] | null = null;
+      if (ra && d) {
+        if ("rows" in d) rd = d.rows;
+        else this.applyList(d);
+      }
+      if (rw && ra && (tab === "waiting" || rd)) {
+        this.waitingList = rw;
+        this.activeList = ra;
+        if (rd) this.doneRecent = rd;
+        settleStatuses(this.rowStatus, [...rw.rows, ...ra.rows, ...(ra.quiet ?? []), ...(rd ?? [])], started);
       }
     } else if (tab === "approved") {
       // Keep as many rows as were loaded (a live refresh must not drop the pages scrolled to).
@@ -502,11 +510,14 @@ export class WorkIndex {
       const c = await counts;
       if (!current()) return false;
       if (c && "counts" in c) this.setCounts(c.counts, openCount);
-      else if (openCount !== undefined && this.counts) this.counts = { ...this.counts, projects: openCount };
+      else if (openCount !== undefined && this.counts) {
+        this.counts = { ...this.counts, projects: openCount };
+        this.onSide({ counts: this.counts });
+      }
     }
     const r = await recent;
     if (!current()) return false;
-    if (r) this.recent = r.rows;
+    if (r) this.onSide({ recent: r.rows });
     return true;
   }
 
@@ -551,16 +562,8 @@ export class WorkIndex {
     if (gen === this.gen) this.redraw();
   }
 
-  /** Rows' context: Gone quiet rows (`quiet`) have Open and Archive; Active rows (`archive`) have Archive. */
-  private rowContext(opts: { quiet?: boolean; archive?: boolean } = {}): RowContext {
-    return {
-      api: this.api,
-      nav: this.nav,
-      expanded: this.expanded,
-      confirming: this.confirming,
-      status: this.rowStatus,
-      ...opts,
-    };
+  private cardContext(): CardContext {
+    return { api: this.api, nav: this.nav, status: this.rowStatus };
   }
 
   // ---- drawing ----
@@ -568,44 +571,27 @@ export class WorkIndex {
   /** Redraws everything from state, keeping focus where it was. */
   private redraw(): void {
     keepFocus(this.el, () => {
-      this.drawRecent();
+      this.drawHead();
       this.drawFilters();
-      this.drawTabs();
       this.drawPanel();
     });
   }
 
-  private drawRecent(): void {
-    clear(this.recentHost);
-    if (this.recent.length === 0) return;
-    append(
-      this.recentHost,
-      h(
-        "section",
-        { class: "recent", aria: { labelledby: "recent-h" } },
-        h("h2", { attrs: { id: "recent-h" } }, "Recently opened by you"),
-        h(
-          "ul",
-          {},
-          ...this.recent.map((r) =>
-            h(
-              "li",
-              {},
-              h(
-                "a",
-                {
-                  class: "recent-item",
-                  attrs: { href: `/d/${encodeURIComponent(r.documentId)}` },
-                  data: { focusKey: `recent:${r.documentId}` },
-                },
-                h("span", { class: "recent-title" }, r.title),
-                r.issueKey ? h("span", { class: "badge" }, r.issueKey) : null,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+  private drawHead(): void {
+    this.title.textContent = TITLE[this.tab];
+    this.summary.textContent = this.summaryText();
+    this.orderField.hidden = this.tab !== "waiting";
+    if (this.orderSelect.value !== this.order) this.orderSelect.value = this.order;
+  }
+
+  /** "· 3 need you", "· 12 open": the view's count beside its heading (none while it loads). */
+  private summaryText(): string {
+    const c = this.counts;
+    if (!c || !this.hasData(this.tab)) return "";
+    if (this.tab === "waiting") return `· ${c.waiting} need${c.waiting === 1 ? "s" : ""} you`;
+    if (this.tab === "active") return `· ${c.waiting + c.active} open`;
+    if (this.tab === "approved") return `· ${c.approved}`;
+    return c.projects === null ? "" : `· ${c.projects} open`;
   }
 
   /** The options (from the viewer's readable rows) and the address's choice; a choice no longer offered is kept. */
@@ -635,30 +621,6 @@ export class WorkIndex {
       this.filters.repositories.map((r) => ({ value: r, label: r })),
       this.query.repo,
     );
-  }
-
-  private drawTabs(): void {
-    for (const t of TABS) {
-      const { button, count } = this.tabButtons.get(t.id)!;
-      const selected = t.id === this.tab;
-      button.setAttribute("aria-selected", String(selected));
-      button.tabIndex = selected ? 0 : -1;
-      const n = this.counts?.[t.id] ?? null;
-      count.hidden = n === null;
-      count.textContent = n === null ? "" : String(n);
-    }
-    this.panel.setAttribute("aria-labelledby", `tab-${this.tab}`);
-  }
-
-  private onTabKey(e: KeyboardEvent): void {
-    const keys: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1 };
-    if (!(e.key in keys) && e.key !== "Home" && e.key !== "End") return;
-    e.preventDefault();
-    const i = TABS.findIndex((t) => t.id === this.tab);
-    const n = TABS.length;
-    const to = TABS[e.key === "Home" ? 0 : e.key === "End" ? n - 1 : (i + keys[e.key] + n) % n];
-    this.tabButtons.get(to.id)?.button.focus();
-    this.nav.go(indexHref(to.id, this.query));
   }
 
   private sentinel(kind: MoreKind): HTMLElement {
@@ -702,10 +664,10 @@ export class WorkIndex {
     if (this.error) append(this.errorHost, h("p", { class: "w-error", role: "alert" }, this.error));
     const tab = this.tab;
     const loaded = this.hasData(tab);
-    const list = (tab === "waiting" || tab === "active") && loaded ? this.list : null;
-    const quietRows = tab === "active" ? (list?.quiet ?? []) : [];
+    const ctx = this.cardContext();
+    const quietRows = tab === "active" && loaded ? (this.activeList?.quiet ?? []) : [];
     this.drawFold(this.quiet, quietRows.length > 0, quietRows.length, (body) =>
-      append(body, renderRows(quietRows, this.rowContext({ quiet: true }))),
+      append(body, renderCards(quietRows, ctx)),
     );
     this.drawFold(this.doneFold, tab === "projects" && loaded, null, (body) => {
       if (!this.done) append(body, h("p", { class: "muted loading" }, "Loading…"));
@@ -721,28 +683,30 @@ export class WorkIndex {
     }
     if (narrowed(this.query) && tab !== "projects")
       append(this.content, h("p", { class: "muted w-query" }, this.queryText()));
-    if (list) {
+    if (tab === "waiting") {
+      const waiting = this.waitingList as WorkListView;
+      const active = this.activeList as WorkListView;
+      const groups = waitingGroups(waiting.rows, [...active.rows, ...(active.quiet ?? [])], this.order);
+      if (groups.every((g) => g.rows.length === 0))
+        append(this.content, h("p", { class: "empty muted" }, EMPTY.waiting));
+      else append(this.content, renderWaitingList(groups, ctx));
+      return;
+    }
+    if (tab === "active") {
+      const waiting = this.waitingList as WorkListView;
+      const active = this.activeList as WorkListView;
       append(
         this.content,
-        list.rows.length
-          ? renderRows(list.rows, this.rowContext({ archive: tab === "active" }))
-          : h("p", { class: "empty muted" }, EMPTY[tab]),
+        renderBoard(boardLanes(waiting.rows, active.rows, this.doneRecent ?? [], this.nav.now()), ctx),
       );
       return;
     }
     if (tab === "approved") {
       const paged = this.approved as Paged<WorkRowView>;
-      if (paged.rows.length === 0) append(this.content, h("p", { class: "empty muted" }, EMPTY.approved));
-      const groups = new Map<string, WorkRowView[]>();
-      for (const r of paged.rows) {
-        const m = monthOf(r.approvedAt ?? r.updatedAt);
-        groups.set(m, [...(groups.get(m) ?? []), r]);
-      }
-      for (const [month, rows] of groups)
-        append(
-          this.content,
-          h("div", { class: "month-group" }, h("h3", { class: "month" }, month), renderRows(rows, this.rowContext())),
-        );
+      append(
+        this.content,
+        paged.rows.length ? renderCards(paged.rows, ctx, "done") : h("p", { class: "empty muted" }, EMPTY.approved),
+      );
       if (paged.next) append(this.content, this.sentinel("approved"));
       return;
     }

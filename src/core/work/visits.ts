@@ -50,7 +50,16 @@ export async function recentFor(
   db: PrismaClient,
   who: WorkWho,
 ): Promise<
-  { documentId: string; setId: string | null; title: string; kind: string; issueKey: string | null; visitedAt: Date }[]
+  {
+    documentId: string;
+    setId: string | null;
+    title: string;
+    /** The feature the document is part of: its set's name (a stored title, as `title`), or null outside a set. */
+    feature: string | null;
+    kind: string;
+    issueKey: string | null;
+    visitedAt: Date;
+  }[]
 > {
   const person = workViewer(who);
   const viewer = accessViewer(person);
@@ -60,7 +69,7 @@ export async function recentFor(
     take: VISITS_KEPT,
     select: {
       visitedAt: true,
-      document: { select: { id: true, title: true, kind: true, setId: true } },
+      document: { select: { id: true, title: true, kind: true, setId: true, set: { select: { name: true } } } },
     },
   });
   const shown: (typeof visits)[number][] = [];
@@ -103,6 +112,7 @@ export async function recentFor(
     documentId: v.document.id,
     setId: v.document.setId,
     title: v.document.title,
+    feature: v.document.set?.name ?? null,
     kind: v.document.kind === "design" ? "design" : "document",
     issueKey: keyOf(v.document),
     visitedAt: v.visitedAt,

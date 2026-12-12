@@ -165,6 +165,8 @@ export interface RecentView {
   documentId: string;
   setId: string | null;
   title: string;
+  /** The set's name (the feature the document is part of), or null outside a set. */
+  feature?: string | null;
   kind: string;
   issueKey: string | null;
   visitedAt: string;

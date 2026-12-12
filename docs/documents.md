@@ -352,33 +352,46 @@ Documents a team the person belongs to owns or was granted are listed like
 their own, with the same ownership (Archive) as on their pages. A deleted
 agent is not named on rows or offered as a filter; its documents stay.
 
-The tabs are grouped as **Documents** (Waiting for me, Active, Approved) and
-**Projects**; on a phone the groups stack.
+A sidebar picks the view (the address keeps it as `?tab=`), with each view's
+count; on a phone it is a bar above the page.
 
-| Tab            | Shows                                                                                    |
-| -------------- | ---------------------------------------------------------------------------------------- |
-| Waiting for me | Work that is with the viewer: a review they owe, or their own work waiting on its owner. |
-| Active         | The rest of the open work. Work untouched for 14 days is listed under **Gone quiet**.    |
-| Approved       | Finished work, 25 rows a page.                                                           |
-| Projects       | One entry per project, with its stages; done and ended projects are under **Done**.      |
+| View (`tab`)               | Shows                                                                                                                                                                                                                               |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Waiting for me (`waiting`) | Work that is with the viewer, as a list in three groups: **Others wait on you** (the stage waits on the viewer alone), **Only you**, and **Coming to you** (not counted: a document they review is still being written or revised). |
+| Active (`active`)          | A board of five lanes: **Your turn**, **Waiting for others**, **Working**, **Parked**, and **Done** (the last 14 days). Work untouched for 14 days is listed under **Gone quiet**.                                                  |
+| Done (`approved`)          | Finished work, 25 rows a page.                                                                                                                                                                                                      |
+| Projects (`projects`)      | One entry per project, with its stages; done and ended projects are under **Done**.                                                                                                                                                 |
 
-Each row is on one Documents tab, decided by the review state model: finished
-work (a set in no project once approved, or a project stage that moved on,
-finished the project or was ended) is on Approved; work whose holders include
-the viewer (a reviewer who still owes a verdict on the current version, or the
-owner while the owner has it: choosing an option, or after a failed run) is on
-Waiting for me; the rest is on Active. An approved project stage stays on
+Each row has one place, decided by the review state model: finished work (a set
+in no project once approved, or a project stage that moved on, finished the
+project or was ended) is Done; work whose holders include the viewer (a
+reviewer who still owes a verdict on the current version, or the owner while
+the owner has it: choosing an option, or after a failed run) is Waiting for me
+(and the board's Your turn); the rest is Active. On the board, a parked
+project's stage is in Parked, work someone is writing or that nobody holds yet
+(an agent or a router has it next) in Working, and work a person other than
+the viewer holds in Waiting for others. An approved project stage stays on
 Active, held by its router, until the router stores the next step. Parked work
 is out of Waiting for me. Each row shows one state line, the same words the
 document page and `list_work` use (for example `Directions · in review ·
 waiting for Lee, Priya` or `Done: Directions · moved on to Critique`), with
 markers such as `· run failed` or `· parked until <date>` after it.
 
-**Recently opened by you** shows the last 5 documents a person opened. It is
-private to that person; Wardby keeps their latest 200 and records an open at
-most once a minute per document. The filters are issue, agent and repository;
-the search matches titles and issues, and a search for an issue key opens the
-issue view.
+Every card and row has the same parts: a title link, "feature · stage", to the
+document; the state words; the issue key; a live time ("waiting 2 days" since
+the viewer was asked, "started 4 min ago" while an agent works, else the last
+change); and, in fixed places, one lead button (**Choose…** for an open choice,
+else **Open to review**) and a **⋯** menu with only what the viewer may do
+(**Approve v`n`**, **Attach to issue…** or **Detach**, **Archive…**). On
+Waiting for me, Approve is a second button. Waiting for me's **Order** (oldest
+wait first, or newest first) is remembered in the browser.
+
+**Recently opened** (in the sidebar) shows the last 5 documents a person
+opened, each as its title and then its set's name, which is cut short before
+the title is. It is private to that person; Wardby keeps their latest 200 and
+records an open at most once a minute per document. The filters are issue, agent
+and repository; the sidebar's search box (**Ctrl K** or **⌘ K** focuses it)
+matches titles and issues, and a search for an issue key opens the issue view.
 
 **Projects.** A project starts when work is handed to a router (`request_work`,
 a router's own run, or the first routed review action); a person creating a
@@ -451,7 +464,7 @@ A parent's state never depends on its children unless its router's stage list
 has a `children` stage (see **Stage list** under Review routing).
 
 A set in no project is a **loose set**: it is listed on Waiting for me, Active
-and Approved but not under Projects.
+and Done but not under Projects.
 
 **Upgrading to stored projects.** The upgrade's migrations (`prisma migrate
 deploy`, the Helm chart's migrate Job) add the project and stage records and

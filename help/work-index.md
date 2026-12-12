@@ -1,7 +1,7 @@
 ---
 id: work-index
 title: The work index (find work, projects and what is waiting for you)
-summary: The /d/ page lists the documents, designs and sets you can read as work to do, with tabs Waiting for me, Active, Approved and Projects, filters and search by issue key, row actions (Approve, Open to review, Choose…, Archive), a project view with stage chips, a state line per row, an agent-working marker, and Attach to issue or Detach. list_work, list_projects, get_project, attach_issue, detach_issue and resolve_project_issue do the same over MCP.
+summary: The /d/ page lists the documents, designs and sets you can read as work to do. A sidebar picks the view (Waiting for me, Active, Done, Projects) with counts, a Search or jump to box (Ctrl K) and Recently opened; Active is a board of five lanes, Waiting for me a grouped list with an Order you pick. Cards carry a lead button (Choose… or Open to review) and a ⋯ menu (Approve, Attach to issue, Detach, Archive). list_work, list_projects, get_project, attach_issue, detach_issue and resolve_project_issue do the same over MCP.
 audience: operator
 tags:
   [
@@ -10,6 +10,17 @@ tags:
     work,
     projects,
     waiting for me,
+    active board,
+    lanes,
+    your turn,
+    waiting for others,
+    coming to you,
+    others wait on you,
+    order,
+    sidebar,
+    search,
+    ctrl k,
+    done,
     gone quiet,
     recently opened,
     attach to issue,
@@ -43,18 +54,40 @@ Open `/d/` on your Wardby host. It lists the documents, designs and plan sets yo
 
 Documents a [team](teams.md) you belong to owns, or that were shared with the team, are listed like your own, with the same row actions their pages give you. A deleted agent is not named on rows or offered as a filter; its documents stay with their owner.
 
-## Tabs
+## The sidebar and views
 
-The tabs come in two groups: **Documents** (Waiting for me, Active, Approved) and **Projects**. On a phone the groups stack. Each tab shows its count; the Projects count is filled on every tab, refreshed at most every 30 seconds while you are on another tab.
+The sidebar on the left picks what the page shows; the address keeps it (`?tab=`), so a link opens the same view. Each view shows its count; **Waiting for me**'s count is filled while something waits for you. The Projects count is refreshed at most every 30 seconds while you are on another view. On a phone the sidebar is a bar above the page: the views in a row, and Recently opened in one row that scrolls sideways inside its own box.
 
-| Tab                | Shows                                                                                                                        |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| **Waiting for me** | Work that is with you: a review you still owe, or work you own that waits on you (choosing an option, or a run that failed). |
-| **Active**         | The rest of the open work. Work nobody touched for 14 days moves to **Gone quiet**, a collapsed list under the tab.          |
-| **Approved**       | Finished work, 25 rows at a time.                                                                                            |
-| **Projects**       | One entry per [project](projects.md), with its state and a chip per stage. Done and ended ones are under **Done**.           |
+| View                           | Shows                                                                                                                                                     |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Waiting for me** (`waiting`) | Work that is with you: a review you still owe, or work you own that waits on you (choosing an option, or a run that failed). A list in groups; see below. |
+| **Active** (`active`)          | A board of five lanes; see below. Work nobody touched for 14 days moves to **Gone quiet**, a collapsed list under the board.                              |
+| **Done** (`approved`)          | Finished work, 25 rows at a time, more as you scroll.                                                                                                     |
+| **Projects** (`projects`)      | One entry per [project](projects.md), with its state and a chip per stage. Done and ended ones are under **Done**.                                        |
 
-Each row is on exactly one of the Documents tabs. Work is finished when it has ended: a set in no project once it is approved, or a project stage that moved on, finished the project or was ended by a person. An approved stage stays on **Active**, with the router as the one who has it, until the router stores what comes next: work never reads as done while its router is still choosing.
+Work is finished when it has ended: a set in no project once it is approved, or a project stage that moved on, finished the project or was ended by a person. An approved stage stays open, with the router as the one who has it, until the router stores what comes next: work never reads as done while its router is still choosing.
+
+### The Active board
+
+| Lane                   | Holds                                                                                              |
+| ---------------------- | -------------------------------------------------------------------------------------------------- |
+| **Your turn**          | Everything on your Waiting for me.                                                                 |
+| **Waiting for others** | Open work a person other than you has (a reviewer who still owes a verdict, an owner choosing).    |
+| **Working**            | Work an agent is writing or revising, or that nobody has yet (a router or agent picks it up next). |
+| **Parked**             | Stages of a parked project.                                                                        |
+| **Done**               | Work finished in the last 14 days; the count says so.                                              |
+
+The lanes are decided by the state of each piece of work, never by its wording. They sit side by side on a wide screen and stack on a narrow one.
+
+### Waiting for me
+
+A list with the columns Work, What you are asked, State, Waiting and Action, in three groups:
+
+- **Others wait on you**: the next step starts when you act (the stage waits on you alone).
+- **Only you**: the rest of what is asked of you.
+- **Coming to you**: not counted. A document you review is still being written or revised; it comes to you once it is sent.
+
+**Order** sorts each group by how long it has waited (oldest first, or newest first). Your choice is remembered in this browser.
 
 ## Row state
 
@@ -71,24 +104,36 @@ Each row has one state line, the same words the document page and `list_work` us
 
 A marker can follow the line: `· run failed`, `· update incoming`, `· parked` (or `· parked until <date>`) and `· issue to confirm`. Parked work is out of **Waiting for me**.
 
-**Recently opened by you** lists the last 5 documents you opened. It is private to you: nobody else sees it, and Wardby keeps your latest 200.
+**Recently opened** (at the bottom of the sidebar) lists the last 5 documents you opened, each as its title and then the feature (set) it belongs to. When space is short the feature is cut, never the title; hover for the full text. It is private to you: nobody else sees it, and Wardby keeps your latest 200.
 
-Filter by issue, agent or repository, or search. A search for an issue key (`PROJ-123`, `owner/repo#12`) opens that issue's view. Clearing the search box shows everything again without pressing **Search**. You only ever see rows for documents you can read.
+Search with the sidebar's **Search or jump to…** box: press **Ctrl K** (**⌘ K** on a Mac) to get there from anywhere on the page, type, and press **Enter**. It narrows the view you are on (from Projects or a project page, it searches Active). A search for an issue key (`PROJ-123`, `owner/repo#12`) opens that issue's view. Clearing the box (or **Escape**) shows everything again. Filter by agent or repository with the selects beside the view's heading. You only ever see rows for documents you can read.
 
-The index remembers your tab, search and filters while the browser tab is open: the **Work** crumb or **Back** returns you there. A link that names a tab or search shows what it names. Each list (every tab) and each project view also remembers its own open rows, folded sections and scroll position, so it looks as you left it whenever you come back to it.
+The index remembers your view, search and filters while the browser tab is open: the **Work** crumb or **Back** returns you there. A link that names a view or search shows what it names. Each view and each project view also remembers its folded sections and scroll position, and a project view its open rows, so it looks as you left it whenever you come back to it.
 
 While something is waiting for you, the page's browser-tab icon carries a gold dot.
 
-## Row actions
+## Cards, rows and their actions
 
-A row offers only what the document's own page would offer you, with the same permission rules:
+Every card on the board, and every row on Waiting for me and Done, has the same parts in the same places:
 
-| Action             | Where                                 | Who sees it                                                                                                        |
-| ------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| **Approve v`n`**   | A document in an expanded row         | A reviewer asked on that document who has not approved its current version. It approves version `n` only.          |
-| **Open to review** | A document in an expanded row         | Someone who could request changes on it or reject it. It opens the document's Review tab; notes are written there. |
-| **Choose…**        | A row whose state is choosing         | Its owner. It opens the first option with the choice step open; nothing is chosen on the index.                    |
-| **Archive**        | Rows on **Active** and **Gone quiet** | The owner of every document in the row. It asks first, in the row; **Escape** or **Cancel** keeps the work.        |
+- A title, **feature · stage**, linking to the document, with a page or design icon. When the stage has the feature's name, only the feature is shown.
+- The state: the same words the document page and `list_work` use, with any markers on their own lines.
+- The issue key, linking to the issue's view.
+- A live time with the exact date on hover: `waiting 2 days` since you were asked, `started 4 min ago` while an agent works on it, else when it last changed.
+- One lead button and the **⋯** menu, always at the end of the last line: the lead never moves with the length of the text, and **⋯** is always last.
+
+A card offers only what the document's own page would offer you, with the same permission rules:
+
+| Action               | Where                                                    | Who sees it                                                                                                        |
+| -------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| **Choose…**          | The lead, where a choice is open                         | Its owner. It opens the first option with the choice step open; nothing is chosen on the index.                    |
+| **Open to review**   | The lead, otherwise                                      | Someone who could request changes on it or reject it. It opens the document's Review tab; notes are written there. |
+| **Approve v`n`**     | **⋯** on a card; a second button on a Waiting for me row | A reviewer asked on that document who has not approved its current version. It approves version `n` only.          |
+| **Attach to issue…** | **⋯**, on work with no issue                             | See [Put work on an issue](#put-work-on-an-issue).                                                                 |
+| **Detach**           | **⋯**, on work a person attached                         | As Attach.                                                                                                         |
+| **Archive…**         | **⋯**, on open work                                      | The owner of every document in the row. It asks first, in a dialog; **Escape** or **Cancel** keeps the work.       |
+
+The **⋯** menu opens with **Enter**, **Space** or the arrow keys; arrows move, **Escape** closes it and puts focus back on its button. Live updates never move focus or close an open menu.
 
 If a newer version was published before your approval, the approval is not recorded: the row says so and links the document so you can review what changed. Archived documents leave the index; unarchive one from its own page. A row of a project's stage that still needs one of its documents (the stage's current document, the chosen option, or an option while choosing) has no Archive; see [Archive](document-review.md#archive).
 
@@ -96,7 +141,7 @@ If a newer version was published before your approval, the approval is not recor
 
 A project starts when work is handed to a router; see [Projects](projects.md) for its states and stage chips. `/d/?issue=jira:PROJ-123` or `/d/?issue=github:owner/repo#12` shows the issue's project and any loose sets on that issue (sets in no project). `/d/?work=<setId>` shows the project a set belongs to, or the set alone when it is loose, and `/d/?project=<id>` a project by its id. Child projects are listed under their parent.
 
-A row shows an **agent working** marker while its state says someone is working (being written, being revised, or approved with the router choosing) and a run is live: the agent's name and minutes (`<agent> working · 5 min`), or `starting` before it begins. A finished row never shows it, even if a run is still live under it; a failed run shows as `· run failed` on the state line instead. It carries no run content.
+On the project view, a row shows an **agent working** marker while its state says someone is working (being written, being revised, or approved with the router choosing) and a run is live: the agent's name and minutes (`<agent> working · 5 min`), or `starting` before it begins. On a card the same run shows as its time, `started 5 min ago`. A finished row never shows it, even if a run is still live under it; a failed run shows as `· run failed` on the state line instead. It carries no run content.
 
 On a document or design page, breadcrumbs link back to the project and set. A guest sees only the title. On a phone the crumbs fold into one line. A set's document pages also show a bar, `<agent> is working on this set · started 5 min ago`, while one of its agents runs.
 

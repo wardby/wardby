@@ -3,6 +3,11 @@
 .work-page {
   min-height: 100%;
   display: flex;
+}
+.work-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
   flex-direction: column;
 }
 .work-page .topbar {
@@ -31,10 +36,14 @@
 }
 .work-main {
   width: 100%;
-  max-width: 980px;
+  max-width: 1440px;
   margin: 0 auto;
   padding: 1rem 16px 3rem;
   min-width: 0;
+}
+.project-view,
+.account-page {
+  max-width: 980px;
 }
 .work-main h1 {
   font-size: 1.3rem;
@@ -46,108 +55,6 @@
   margin: 1.4rem 0 0.5rem;
 }
 
-/* ---- Recently opened ---- */
-.recent h2 {
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-  margin: 0 0 0.4rem;
-}
-.recent ul {
-  list-style: none;
-  margin: 0 0 1rem;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-.recent-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  max-width: 100%;
-  padding: 0.3rem 0.6rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text);
-  text-decoration: none;
-}
-.recent-item:hover {
-  border-color: var(--accent);
-}
-.recent-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-/* ---- search and tabs ---- */
-.work-search {
-  display: flex;
-  gap: 0.4rem;
-  margin-bottom: 0.8rem;
-}
-.work-search input {
-  flex: 1;
-  min-width: 0;
-  font: inherit;
-  color: inherit;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.35rem 0.6rem;
-}
-.work-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 0 0.8rem;
-  border-bottom: 1px solid var(--border);
-}
-/* Two groups in one tablist: Documents, a divider, then Projects. */
-.work-tab-group {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.work-tab-group.group-projects {
-  border-left: 1px solid var(--border);
-  padding-left: 0.8rem;
-}
-.work-tab-caption {
-  font-size: 0.66rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-  padding: 0.2rem 0.7rem 0;
-  user-select: none;
-}
-.work-tab-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.2rem;
-}
-.work-tab {
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  padding: 0.5rem 0.7rem;
-  color: var(--muted);
-  white-space: nowrap;
-  display: inline-flex;
-  gap: 0.4rem;
-  align-items: center;
-}
-.work-tab[aria-selected="true"] {
-  color: var(--text);
-  border-bottom-color: var(--accent);
-  font-weight: 600;
-}
 .count {
   font-size: 0.72rem;
   font-weight: 500;
@@ -617,19 +524,6 @@ a.c-link:hover .c-title {
 }
 
 @media (max-width: 600px) {
-  /* The groups stack: Documents' tabs on one line, Projects on the next. */
-  .work-tabs {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .work-tab-group.group-projects {
-    border-left: 0;
-    border-top: 1px solid var(--border);
-    padding-left: 0;
-  }
-  .work-tab {
-    padding: 0.45rem 0.5rem;
-  }
   .w-line {
     padding-left: 0;
   }
@@ -830,5 +724,530 @@ a.c-link:hover .c-title {
   }
   .set-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- the sidebar (work-sidebar.ts) ---- */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.work-side {
+  flex: none;
+  width: 230px;
+  box-sizing: border-box;
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--side);
+  border-right: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  font-size: 13px;
+}
+.side-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 10px;
+}
+.side-brand {
+  font-size: 14px;
+  color: var(--tx);
+}
+.side-top .account {
+  margin-left: auto;
+}
+.side-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 6px 0 10px;
+  margin: 2px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--mu);
+}
+.side-search:focus-within {
+  border-color: var(--ac);
+  box-shadow: 0 0 0 1px var(--ac);
+}
+.side-search .icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.side-search-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--tx);
+  font: inherit;
+  padding: 0;
+  outline: none;
+}
+.side-search-input::placeholder {
+  color: var(--mu);
+}
+.side-kbd {
+  flex: none;
+  font:
+    11px/1 system-ui,
+    sans-serif;
+  color: var(--mu);
+  background: var(--hover);
+  border-radius: 4px;
+  padding: 4px 6px;
+}
+.side-nav-list,
+.side-recent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.side-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  min-height: 30px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  color: var(--tx2);
+  text-decoration: none;
+}
+.side-link .icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.side-link:hover {
+  background: var(--hover);
+}
+.side-link[aria-current="page"] {
+  background: var(--hover);
+  color: var(--tx);
+  font-weight: 600;
+}
+.side-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-count {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--mu);
+  border-radius: 999px;
+  padding: 0 6px;
+}
+.side-count.strong {
+  background: var(--ac);
+  color: var(--acink);
+  font-weight: 600;
+}
+.side-recent {
+  margin-top: auto;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  min-width: 0;
+}
+.side-heading {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--mu);
+  padding: 4px 10px;
+  margin: 0;
+}
+.recent-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  color: var(--tx2);
+  text-decoration: none;
+  font-size: 12.5px;
+  min-width: 0;
+}
+.recent-item:hover {
+  background: var(--hover);
+}
+.recent-item .icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+/* The stage is never cut; the feature is, with an ellipsis. */
+.recent-stage {
+  flex: none;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.recent-feature {
+  min-width: 24px;
+  color: var(--mu);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- the main area's heading ---- */
+.view-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 10px;
+}
+.view-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.work-main h1.view-title {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.view-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-left: auto;
+}
+.view-tools .work-filters {
+  margin: 0;
+}
+.view-tools [hidden] {
+  display: none;
+}
+
+/* ---- the Active board and cards (work-cards.ts) ---- */
+.board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+.lane {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.work-main h2.lane-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 26px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--mu);
+}
+.lane-name {
+  color: var(--tx);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+.lane-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid var(--mu);
+  box-sizing: border-box;
+  flex: none;
+}
+.lane-turn .lane-dot {
+  border-color: var(--ac);
+  background: var(--ac);
+}
+.lane-others .lane-dot {
+  border-color: var(--tx2);
+}
+.lane-parked .lane-dot {
+  background: var(--mu);
+}
+.lane-done .lane-dot {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+.lane-empty {
+  font-size: 12px;
+  margin: 0;
+  padding: 6px 2px;
+}
+.card-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fold-body .card-list,
+.work-panel > .panel-content > .card-list {
+  max-width: 720px;
+}
+.w-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.card-link {
+  display: inline;
+  color: var(--tx);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.card-link:hover .card-feature {
+  text-decoration: underline;
+}
+.card-link .icon {
+  width: 13px;
+  height: 13px;
+  margin-right: 5px;
+  vertical-align: -1px;
+  color: var(--mu);
+}
+.card-stage {
+  color: var(--mu);
+  margin-left: 4px;
+}
+.card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--mu);
+  min-height: 28px;
+}
+a.key-chip {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+  color: var(--tx2);
+  text-decoration: none;
+  font-size: 11px;
+  white-space: nowrap;
+}
+a.key-chip:hover {
+  border-color: var(--ac);
+}
+/* The lead and ⋯ sit at the end of the last line, in that order, whatever the text beside them. */
+.card-actions {
+  margin-left: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.card-actions .pill {
+  font-size: 12px;
+  min-height: 26px;
+  padding: 0 9px;
+  white-space: nowrap;
+}
+.card-actions .w-overflow {
+  position: relative;
+  display: inline-flex;
+}
+.w-more-slot {
+  display: inline-block;
+  width: 26px;
+}
+.card-actions button.w-more {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-color: transparent;
+  background: transparent;
+  color: var(--mu);
+}
+
+/* ---- Waiting for me (work-cards.ts renderWaitingList) ---- */
+.wl-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.wl-table th,
+.wl-table td {
+  text-align: left;
+  vertical-align: middle;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wl-table thead th {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--mu);
+  border-bottom-color: var(--line2);
+}
+.wl-table thead th:nth-child(1) {
+  width: 24%;
+}
+.wl-table thead th:nth-child(3) {
+  width: 14%;
+}
+.wl-table thead th:nth-child(4) {
+  width: 120px;
+}
+.wl-table thead th:nth-child(5) {
+  width: 300px;
+  text-align: right;
+}
+.wl-time {
+  font-size: 12px;
+}
+.wl-group-head th {
+  border-bottom: 0;
+  padding-top: 14px;
+  font-weight: 400;
+  font-size: 12.5px;
+}
+.wl-group-name {
+  font-weight: 600;
+  margin-right: 8px;
+}
+.wl-ask {
+  display: table-cell;
+  color: var(--tx2);
+}
+.wl-ask > * {
+  display: block;
+}
+.wl-work .key-chip {
+  margin-left: 6px;
+}
+.wl-act .card-actions {
+  justify-content: flex-end;
+  width: 100%;
+}
+.wl-coming {
+  color: var(--tx2);
+}
+
+/* ---- narrower: fewer lanes; on a phone the sidebar becomes a bar above the page ---- */
+@media (max-width: 1180px) {
+  .board {
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  }
+}
+@media (max-width: 767px) {
+  .work-page {
+    flex-direction: column;
+  }
+  .work-side {
+    width: auto;
+    height: auto;
+    position: static;
+    overflow: visible;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 8px 12px;
+  }
+  .side-top {
+    padding: 0 0 6px;
+  }
+  .side-search {
+    margin: 0 0 6px;
+  }
+  .side-kbd {
+    display: none;
+  }
+  .side-nav-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .side-link {
+    white-space: nowrap;
+    padding: 6px 8px;
+  }
+  .side-recent {
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+  /* Recently opened: one row that scrolls inside its own box, never the page. */
+  .side-recent-list {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .side-recent-list li {
+    flex: none;
+  }
+  .recent-item {
+    border: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .recent-feature {
+    max-width: 10em;
+  }
+  .board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* Waiting for me: each row a stacked card. */
+  .wl-table,
+  .wl-table tbody,
+  .wl-table tr,
+  .wl-table td,
+  .wl-table th {
+    display: block;
+    width: auto;
+  }
+  .wl-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .wl-table td {
+    border-bottom: 0;
+    padding: 2px 0;
+  }
+  .wl-table tr.wl-row {
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--panel);
+    padding: 8px 9px;
+    margin-bottom: 6px;
+  }
+  .wl-group-head th {
+    padding: 12px 0 4px;
+  }
+  .wl-act .card-actions {
+    justify-content: flex-end;
   }
 }

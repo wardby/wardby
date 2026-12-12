@@ -79,10 +79,10 @@ function byKey(key: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(key)}"]`);
 }
 
-/** Focuses the element with this key, else (for a row control that is gone) the row's toggle. */
+/** Focuses the element with this key, else (for a row control that is gone) the row's toggle or title link. */
 export function focusByKey(key: string): boolean {
   const row = /^(row:[^:]+):/.exec(key);
-  const el = byKey(key) ?? (row ? byKey(`${row[1]}:toggle`) : null);
+  const el = byKey(key) ?? (row ? (byKey(`${row[1]}:toggle`) ?? byKey(`${row[1]}:open`)) : null);
   if (!el) return false;
   el.focus();
   return true;
@@ -389,14 +389,14 @@ export function archiveConfirmText(n: number): string {
 }
 
 /** A same-origin page path with one query parameter set (`?tab=review`, `?step=choose`). */
-function withParam(path: string, name: string, value: string): string {
+export function withParam(path: string, name: string, value: string): string {
   const url = new URL(path, "http://x");
   url.searchParams.set(name, value);
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
 /** The issue key (to the issue view) and the tracker's name beside it. */
-function issueTag(issue: IssueView, nav: WorkNav): HTMLElement {
+export function issueTag(issue: IssueView, nav: WorkNav): HTMLElement {
   const href = issueHref(issue);
   return h(
     "span",
@@ -414,54 +414,82 @@ function issueTag(issue: IssueView, nav: WorkNav): HTMLElement {
   );
 }
 
-/** One set (or a document outside a set): title, issue, state, working, agent, waiting on, last change. */
-export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
-  const docsId = `docs-${row.id}`;
-  const key = (control: string) => ({ focusKey: `row:${row.id}:${control}` });
-  const open = ctx.expanded.has(row.id);
-  const confirming = ctx.confirming ?? new Set<string>();
-  const statuses = ctx.status ?? new Map<string, RowStatus>();
-  const status = h("span", { class: "w-error", role: "status" });
-  const showStatus = (next: ({ text: string } | { race: { documentId: string; read: number } }) | null) => {
-    // Kept by the refreshes in flight now and the one this action asks for next (startRefresh's next number).
-    if (next) statuses.set(row.id, { ...next, setAt: currentRefresh() + 1 });
-    else statuses.delete(row.id);
-    drawStatus();
-  };
-  const drawStatus = () => {
-    clear(status);
+type StatusNext = ({ text: string } | { race: { documentId: string; read: number } }) | null;
+
+/**
+ * A row's status line (an action's error, or a lost approval race), kept across refetches in `statuses`. `show` sets
+ * it (null clears it) and redraws the line.
+ */
+export function statusLine(
+  row: WorkRowView,
+  statuses: Map<string, RowStatus>,
+  key: (control: string) => Record<string, string>,
+): { el: HTMLElement; show: (next: StatusNext) => void } {
+  const el = h("span", { class: "w-error", role: "status" });
+  const draw = () => {
+    clear(el);
     const st = statuses.get(row.id);
     if (!st) return;
     if ("text" in st) {
-      status.textContent = st.text;
+      el.textContent = st.text;
       return;
     }
     // A lost race: said once the refetch brought the newer version (as the document page says it), with a way in.
     const d = row.documents.find((x) => x.id === st.race.documentId);
     if (!d || d.version <= st.race.read) return;
     append(
-      status,
+      el,
       raceNote("approve", d.version),
       " ",
       h("a", { attrs: { href: d.pagePath }, data: key(`race-open-${d.id}`) }, "Open"),
     );
   };
+  const show = (next: StatusNext) => {
+    // Kept by the refreshes in flight now and the one this action asks for next (startRefresh's next number).
+    if (next) statuses.set(row.id, { ...next, setAt: currentRefresh() + 1 });
+    else statuses.delete(row.id);
+    draw();
+  };
+  draw();
+  return { el, show };
+}
+
+/**
+ * Approve v<n> on one document: the version the row carries; the server refuses it if a newer one came first (a lost
+ * race, said on the row's status line). Refreshes either way.
+ */
+export function approveVersion(
+  api: WorkApi,
+  nav: WorkNav,
+  d: WorkRowView["documents"][number],
+  show: (next: StatusNext) => void,
+  btn?: HTMLButtonElement,
+): void {
+  if (btn) btn.disabled = true;
+  show(null);
+  api.approve(d.id, d.version).then(
+    () => nav.refresh(),
+    (err: unknown) => {
+      if (btn) btn.disabled = false;
+      if (err instanceof ApiError && err.code === "document_version_conflict")
+        show({ race: { documentId: d.id, read: d.version } });
+      else show({ text: workErrorMessage(err) });
+      nav.refresh();
+    },
+  );
+}
+
+/** One set (or a document outside a set): title, issue, state, working, agent, waiting on, last change. */
+export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
+  const docsId = `docs-${row.id}`;
+  const key = (control: string) => ({ focusKey: `row:${row.id}:${control}` });
+  const open = ctx.expanded.has(row.id);
+  const confirming = ctx.confirming ?? new Set<string>();
+  const { el: status, show: showStatus } = statusLine(row, ctx.status ?? new Map<string, RowStatus>(), key);
 
   /** Approve v<n> on one document: the version the row carries; the server refuses it if a newer one came first. */
-  const approve = (d: WorkRowView["documents"][number], btn: HTMLButtonElement) => {
-    btn.disabled = true;
-    showStatus(null);
-    ctx.api.approve(d.id, d.version).then(
-      () => ctx.nav.refresh(),
-      (err: unknown) => {
-        btn.disabled = false;
-        if (err instanceof ApiError && err.code === "document_version_conflict")
-          showStatus({ race: { documentId: d.id, read: d.version } });
-        else showStatus({ text: workErrorMessage(err) });
-        ctx.nav.refresh();
-      },
-    );
-  };
+  const approve = (d: WorkRowView["documents"][number], btn: HTMLButtonElement) =>
+    approveVersion(ctx.api, ctx.nav, d, showStatus, btn);
   const docActions = (d: WorkRowView["documents"][number]) => {
     const out: HTMLElement[] = [];
     if (d.canApprove) {
@@ -672,7 +700,6 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
   };
 
   drawActions();
-  drawStatus();
   return h(
     "li",
     { class: "w-row", ...(ctx.anchors ? { attrs: { id: `stage-${row.id}` } } : {}) },
