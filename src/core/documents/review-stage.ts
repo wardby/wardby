@@ -27,6 +27,8 @@ import {
   type Verdict,
 } from "../states/model.js";
 import { stageWords } from "../states/words.js";
+import { actsForOwner } from "../grants.js";
+import { issueRef } from "../work/issue-refs.js";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -46,6 +48,11 @@ export interface ReviewStageView {
    * Retry and so on); the page shows buttons only for those it can carry out.
    */
   actions: Action[];
+  /**
+   * The two issues of an "issue to confirm" marker, as refs (`jira:KEY`), for the project's owner only: the project's
+   * (null when it has none any more) and the set's. Keys only, never titles.
+   */
+  issueChoice?: { project: string | null; set: string };
 }
 
 export interface ReviewStage {
@@ -134,6 +141,10 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
     const theirs = actionsFor(mineView, { isOwner: false, reviewer: { verdict: null, finalApprover: true } });
     actions.push(...theirs.filter((a) => a === "approve_without_waiting"));
   }
+  // The issue to confirm is the project owner's to settle (spec section 9), whoever owns the document.
+  const issueChoice = full.markers.issueToConfirm ? await issueChoiceFor(db, doc.setId, viewer) : null;
+  const offered: Action[] = actions.filter((a) => a !== "use_project_issue" && a !== "switch_project_issue");
+  if (issueChoice) offered.push("use_project_issue", "switch_project_issue");
   const words = stageWords(loaded.label, full).page;
   return {
     view: {
@@ -144,7 +155,8 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
       line: words.line,
       markers: words.markers,
       facts: full.facts,
-      actions: [...new Set(actions)],
+      actions: [...new Set(offered)],
+      ...(issueChoice ? { issueChoice } : {}),
     },
     stageState: full.state,
     loose,
@@ -197,6 +209,27 @@ function documentWords(state: DocumentState, chosen: string | null): { headline:
     case "approved":
       return { headline: "Approved", line: null };
   }
+}
+
+/** The issue to confirm on a stage's set, when the viewer owns the stage's project; else null. */
+async function issueChoiceFor(
+  db: Db,
+  setId: string,
+  viewer: Viewer,
+): Promise<{ project: string | null; set: string } | null> {
+  if (viewer.kind !== "principal") return null;
+  const stage = await db.stage.findUnique({
+    where: { setId },
+    select: { project: { select: { ownerId: true, workItem: { select: { provider: true, key: true } } } } },
+  });
+  if (!stage || !actsForOwner(viewer.actsFor ?? [viewer.principalId], stage.project.ownerId)) return null;
+  const pending = await db.workIssueLink.findFirst({
+    where: { setId, detachedAt: null, pending: true },
+    orderBy: { createdAt: "asc" },
+    select: { workItem: { select: { provider: true, key: true } } },
+  });
+  if (!pending) return null;
+  return { project: stage.project.workItem ? issueRef(stage.project.workItem) : null, set: issueRef(pending.workItem) };
 }
 
 /** The chosen option's label, else its title. */

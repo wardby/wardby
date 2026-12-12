@@ -5,6 +5,7 @@ import {
   bannerTitle,
   changeOnly,
   forceLabel,
+  issueChoiceButtons,
   stageLines,
   isReopenCopy,
   myCurrentVerdict,
@@ -523,5 +524,21 @@ describe("a document in a set: the server's stage words", () => {
   it("names force approve Approve without waiting in a set", () => {
     expect(forceLabel(review({ stage: stage({}) }))).toBe("Approve without waiting");
     expect(forceLabel(review({}))).toBe("Force approve");
+  });
+
+  it("offers the issue to confirm as Use KEY and Switch project to KEY, only when both actions are offered", () => {
+    const choice = { project: "jira:PROJ-123", set: "jira:PROJ-9" };
+    const offered = stage({ actions: ["use_project_issue", "switch_project_issue"], issueChoice: choice });
+    expect(issueChoiceButtons(review({ stage: offered }))).toEqual([
+      { use: "project", label: "Use PROJ-123" },
+      { use: "set", label: "Switch project to PROJ-9" },
+    ]);
+    const none = stage({
+      actions: ["use_project_issue", "switch_project_issue"],
+      issueChoice: { ...choice, project: null },
+    });
+    expect(issueChoiceButtons(review({ stage: none }))[0].label).toBe("Keep the project without an issue");
+    expect(issueChoiceButtons(review({ stage: stage({ issueChoice: choice }) }))).toEqual([]);
+    expect(issueChoiceButtons(review({}))).toEqual([]);
   });
 });

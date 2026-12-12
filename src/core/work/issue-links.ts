@@ -19,6 +19,7 @@ import { LIVE_AGENT } from "../live-agent.js";
 import { logger } from "../logger.js";
 import { requestBlockWrite } from "./block-writer.js";
 import { COUNTED_LINK, projectIssuesOf } from "./project-issue.js";
+import { attachProjectIssue, detachProjectIssue, requireProjectOwner, stageOfWork } from "../projects/issue.js";
 import { accessViewer, workViewer, type WorkViewer, type WorkWho } from "./loader.js";
 import { grantedIds, ownedByWhere } from "../grants.js";
 
@@ -253,30 +254,49 @@ async function trackedKey(db: PrismaClient, provider: string, rawKey: string, vi
  * Rule 5: a person attaches the target to an issue tracked for them. Needs write on the target's documents
  * (document_access_denied); the key must be in a project or repository an agent they can read links (trackedKey,
  * else issue_not_tracked). The link is `person`: it moves a set's
- * live issue and no automatic rule undoes it.
+ * live issue and no automatic rule undoes it. On a project's stage (a set, or a document in no set) the issue becomes
+ * the project's instead, by the project's owner only (project_owner_only), and never one another project holds
+ * (project_issue_taken).
  */
 export async function attachIssue(
   db: PrismaClient,
   trackers: IssueTrackerRegistry | undefined,
   input: { target: WorkTarget; provider: string; key: string; viewer: WorkWho },
-): Promise<{ workItemId: string }> {
+): Promise<{ workItemId: string; projectId?: string }> {
   const viewer = workViewer(input.viewer);
   await requireWorkWrite(db, input.target, viewer);
   const key = await trackedKey(db, input.provider, input.key, viewer);
+  // A project's stage takes the project's issue (spec section 9): only the project's owner changes it.
+  const stage = await stageOfWork(db, input.target);
+  if (stage) await requireProjectOwner(db, { stageId: stage.id }, viewer);
   const item = await resolveWorkItem(db, trackers, input.provider, key, RESPONSE_PATH_SNAPSHOT_BUDGET);
   const workItemId = await db.$transaction((tx) => upsertWorkItemFor(tx, item, new Date()));
+  if (stage) {
+    const { projectId } = await attachProjectIssue(db, { stage, workItemId, who: viewer });
+    return { workItemId, projectId };
+  }
   // The link records the person who attached it.
   await linkWork(db, input.target, workItemId, "person", { principalId: viewer.principalId });
   return { workItemId };
 }
 
-/** Rule 5: a person detaches the issue; the tombstone keeps rules 1–4 from adding it back. Same write check. */
+/**
+ * Rule 5: a person detaches the issue; the tombstone keeps rules 1–4 from adding it back. Same write check. On a
+ * project's stage the project's issue is cleared instead (detachProjectIssue).
+ */
 export async function detachIssue(
   db: PrismaClient,
   input: { target: WorkTarget; workItemId: string; viewer: WorkWho },
 ): Promise<void> {
   const viewer = workViewer(input.viewer);
   await requireWorkWrite(db, input.target, viewer);
+  // On a project's stage it is the project's issue that goes (spec section 9), by its owner only.
+  const stage = await stageOfWork(db, input.target);
+  if (stage) {
+    await requireProjectOwner(db, { stageId: stage.id }, viewer);
+    await detachProjectIssue(db, { stage, workItemId: input.workItemId, who: viewer });
+    return;
+  }
   const { count } = await db.workIssueLink.updateMany({
     where: { ...whereTarget(input.target), workItemId: input.workItemId, detachedAt: null },
     data: { detachedAt: new Date(), createdById: viewer.principalId },

@@ -202,6 +202,71 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expect((await asOwner("list_documents", { issue: ref(2) })).json.documents).toEqual([]);
   });
 
+  it("resolve_project_issue settles an issue to confirm for the project's owner, with ids and refs only", async () => {
+    const item = async (n: number) =>
+      (
+        await db.workItem.create({
+          data: { provider: "jira", key: `${project}-${n}`, scopeKey: project, title: SECRET },
+        })
+      ).id;
+    const x = await item(50);
+    const y = await item(51);
+    const stageSet = (await db.documentSet.create({ data: { agentId: writer, ownerId: owner.id, name: SECRET } })).id;
+    const inStage = (
+      await createDocument(db, cipher, { ownerId: owner.id, title: SECRET, markdown: `# ${SECRET}\n`, setId: stageSet })
+    ).id;
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: inStage,
+        granteeKind: "principal",
+        granteePrincipalId: reader.id,
+        granteeKey: `principal:${reader.id}`,
+        level: "read",
+      },
+    });
+    const proj = await db.project.create({ data: { ownerId: owner.id, triggerKind: "request", workItemId: x } });
+    const stageId = (
+      await db.stage.create({
+        data: { projectId: proj.id, position: 0, label: SECRET, shape: "bundle", setId: stageSet },
+      })
+    ).id;
+    await db.workIssueLink.create({ data: { workItemId: y, setId: stageSet, source: "run", pending: true } });
+    try {
+      const asOwner = await connect(owner);
+      expect((await asOwner("resolve_project_issue", { use: "set" })).text).toContain("invalid_request");
+      expect((await asOwner("resolve_project_issue", { stageId, setId: stageSet, use: "set" })).text).toContain(
+        "invalid_request",
+      );
+      const notOwner = await (await connect(reader))("resolve_project_issue", { setId: stageSet, use: "set" });
+      expect(notOwner.isError).toBe(true);
+      expect(notOwner.text).toContain("project_owner_only");
+      expect(notOwner.text).not.toContain(SECRET);
+      const hidden = await (await connect(stranger))("resolve_project_issue", { stageId, use: "set" });
+      expect(hidden.text).toContain("work_not_found");
+
+      const ok = await asOwner("resolve_project_issue", { stageId, use: "set" });
+      expect(ok.isError).toBe(false);
+      expect(ok.json).toEqual({
+        resolved: true,
+        use: "set",
+        projectId: proj.id,
+        stageId,
+        issue: `jira:${project}-51`,
+      });
+      expect(ok.text).not.toContain(SECRET);
+      const again = await asOwner("resolve_project_issue", { documentId: inStage, use: "project" });
+      expect(again.text).toContain("project_issue_not_pending");
+      expect(again.text).not.toContain(SECRET);
+    } finally {
+      // Its titles hold the secret value: the later tests' checks read every row.
+      await db.project.deleteMany({ where: { id: proj.id } });
+      await db.document.deleteMany({ where: { id: inStage } });
+      await db.documentSet.deleteMany({ where: { id: stageSet } });
+      await db.workItem.deleteMany({ where: { id: { in: [x, y] } } });
+    }
+  });
+
   it("list_documents filters by issue and rows carry set and issues", async () => {
     const asOwner = await connect(owner);
     const listed = await asOwner("list_documents", { issue: ref(1) });

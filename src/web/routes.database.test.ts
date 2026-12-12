@@ -2038,6 +2038,48 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect(saved.status).toBe(200);
     });
 
+    it("settles an issue to confirm from the page: the project owner's two buttons, codes for anyone else", async () => {
+      const key = `PG${s
+        .slice(0, 4)
+        .toUpperCase()
+        .replace(/[^A-Z]/g, "X")}`;
+      const item = async (n: number) =>
+        (await db.workItem.create({ data: { provider: "jira", key: `${key}-${n}`, scopeKey: key } })).id;
+      const x = await item(1);
+      const y = await item(2);
+      const setId = (await db.documentSet.create({ data: { ownerId: owner.id, name: `Page set ${s}` } })).id;
+      const id = (await createDocument(db, cipher, { ownerId: owner.id, title: "In stage", markdown: "x", setId })).id;
+      const project = await db.project.create({
+        data: { ownerId: owner.id, triggerKind: "request", workItemId: x },
+      });
+      await db.stage.create({ data: { projectId: project.id, position: 0, label: "Stage", shape: "bundle", setId } });
+      await db.workIssueLink.create({ data: { workItemId: y, setId, source: "run", pending: true } });
+      const o = await session(owner.id);
+      const out = await session(outsider.id);
+      try {
+        const page = (await (await call(`/d/api/${id}`, { jar: o.jar })).json()) as any;
+        expect(page.review.stage.actions).toEqual(
+          expect.arrayContaining(["use_project_issue", "switch_project_issue"]),
+        );
+        expect(page.review.stage.issueChoice).toEqual({ project: `jira:${key}-1`, set: `jira:${key}-2` });
+        expect((await post(id, o, { action: "project_issue", use: "neither" })).status).toBe(400);
+        expect((await post(id, out, { action: "project_issue", use: "set" })).status).toBe(404);
+        const switched = await post(id, o, { action: "project_issue", use: "set" });
+        expect(switched.status).toBe(200);
+        const after = ((await switched.json()) as any).review.stage;
+        expect(after.actions).not.toContain("switch_project_issue");
+        expect(after).not.toHaveProperty("issueChoice");
+        expect((await db.project.findUniqueOrThrow({ where: { id: project.id } })).workItemId).toBe(y);
+        const again = await post(id, o, { action: "project_issue", use: "project" });
+        expect([again.status, await again.json()]).toEqual([409, { error: "project_issue_not_pending" }]);
+      } finally {
+        await db.project.deleteMany({ where: { id: project.id } });
+        await db.document.deleteMany({ where: { id } });
+        await db.documentSet.deleteMany({ where: { id: setId } });
+        await db.workItem.deleteMany({ where: { scopeKey: key } });
+      }
+    });
+
     it("answers the review codes with their statuses and refuses malformed bodies", async () => {
       const id = await newDoc();
       const o = await session(owner.id);

@@ -175,11 +175,14 @@ const EXACT_STATUS: Record<string, number> = {
   document_transfer_set_name_taken: 409,
   issue_not_tracked: 400,
   work_not_found: 404,
+  project_owner_only: 403,
+  project_issue_taken: 409,
+  project_issue_not_pending: 409,
 };
 
 /** The HTTP status for a documents error code; undefined when it is not one. */
 export function documentErrorStatus(code: string): number | undefined {
-  if (!/^(document|share|comment|board|export|issue|work|dry_run)_[a-z_]+$/.test(code)) return undefined;
+  if (!/^(document|share|comment|board|export|issue|work|project|dry_run)_[a-z_]+$/.test(code)) return undefined;
   // The same statuses as the web routes (src/web/context.ts STATUS) for these codes.
   const exact = EXACT_STATUS[code];
   if (exact !== undefined) return exact;
