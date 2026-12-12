@@ -60,6 +60,9 @@ export async function loadSetStages(db: PrismaClient, setIds: string[]): Promise
               state: true,
               parkedUntil: true,
               parkedById: true,
+              endedById: true,
+              endKind: true,
+              endReason: true,
               routerAgent: { select: { name: true } },
               children: { select: { state: true } },
             },
@@ -90,6 +93,7 @@ export async function loadSetStages(db: PrismaClient, setIds: string[]): Promise
     const ownerId = s.stage?.project.ownerId ?? s.ownerId;
     if (ownerId) people.add(ownerId);
     if (s.stage?.project.parkedById) people.add(s.stage.project.parkedById);
+    if (s.stage?.project.endedById) people.add(s.stage.project.endedById);
     for (const d of s.documents) for (const r of d.reviewers) if (r.principalId) people.add(r.principalId);
   }
   const names = await principalNames(db, [...people]);
@@ -157,6 +161,14 @@ export async function loadSetStages(db: PrismaClient, setIds: string[]): Promise
         issueToConfirm: s.workIssueLinks.length > 0,
       },
       loose: !stage,
+      ended:
+        stage?.outcome === "ended" && project
+          ? {
+              by: nameOf(project.endedById),
+              kind: project.endKind === "marked_done" ? "marked_done" : "stopped",
+              reason: project.endReason,
+            }
+          : null,
     };
     out.set(s.id, {
       setId: s.id,

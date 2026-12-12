@@ -69,6 +69,8 @@ export interface StageFacts {
   markers: StageMarkerFacts;
   /** A set in no project (made before projects, or never handed to a router): approved is the end of it. */
   loose?: boolean;
+  /** Who ended the stage and how, when its outcome is `ended` (stored on the project). */
+  ended?: { by: string; kind: "stopped" | "marked_done"; reason: string | null } | null;
 }
 
 export interface Facts {
@@ -84,6 +86,19 @@ export interface StageView {
   markers: { runFailed: boolean } & StageMarkerFacts;
   nextStageLabel: string | null;
   optionCount: number;
+  /** The document the state is about (the first counted one in that state): its version and its reviews. */
+  version: number;
+  review: { approved: number; total: number };
+  /** Reviewers who asked for changes on that document's current version. */
+  askedBy: string[];
+  /** Reviewers who still owe a verdict on it. */
+  waitingFor: string[];
+  /** The agent writing it, when one is. */
+  writer: string | null;
+  owner: string;
+  router: string | null;
+  ended: StageFacts["ended"];
+  children: { done: number; total: number };
 }
 
 const LIVE = new Set(["pending", "running"]);
@@ -122,12 +137,27 @@ export function stageView(s: StageFacts): StageView {
   const writing = counted.find((c) => c.state === state && (state === "being_written" || state === "being_revised"));
   const runFailed = open && writing?.d.run?.status === "failed";
   const markers = { runFailed, ...(open ? s.markers : NO_MARKERS) };
+  const focus = (counted.find((c) => c.state === state) ?? counted[0])?.d ?? null;
+  const reviewers = focus?.reviewers ?? [];
   return {
     state,
     facts: facts(s, state, counted, writing?.d ?? null, markers),
     markers,
     nextStageLabel: s.nextStageLabel,
     optionCount: s.options.length,
+    // While revising, the version being written: the next one until the run publishes it.
+    version:
+      state === "being_revised" && focus?.reviewState === "changes_requested"
+        ? focus.version + 1
+        : (focus?.version ?? 1),
+    review: { approved: reviewers.filter((r) => r.verdict === "approved").length, total: reviewers.length },
+    askedBy: reviewers.filter((r) => r.verdict === "changes_requested").map((r) => r.name),
+    waitingFor: reviewers.filter((r) => r.verdict === null).map((r) => r.name),
+    writer: writing?.d.run?.agent ?? null,
+    owner: s.owner.name,
+    router: s.router,
+    ended: s.ended ?? null,
+    children: { done: s.children.filter((c) => c === "done" || c === "ended").length, total: s.children.length },
   };
 }
 
