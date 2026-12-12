@@ -12,6 +12,7 @@ import type { PrismaClient } from "#prisma";
 import { setReviewActionHook } from "../documents/review-hooks.js";
 import {
   chooseOption,
+  forceApprove,
   rejectDocument,
   reopenDocument,
   reviewDocument,
@@ -585,12 +586,13 @@ export class World {
   }
 
   /** The writer finishes and asks the reviewers; its run ends. */
-  async submit(stage: Stage, reviewers: Person[]): Promise<void> {
+  async submit(stage: Stage, reviewers: Person[], finalApprover?: Person): Promise<void> {
     await this.routed(stage, async () => {
       await submitForReview(this.db, cipher, {
         documentId: stage.documentId,
         viewer: { kind: "agent", agentId: stage.writerAgentId, runId: stage.writerRunId },
         reviewers: reviewers.map((r) => r.id),
+        ...(finalApprover ? { finalApproverId: finalApprover.id } : {}),
       });
       await this.finish(stage.writerRunId);
     });
@@ -604,6 +606,17 @@ export class World {
         viewer: { kind: "principal", principalId: who.id },
         verdict: "approve",
         versionNumber: stage.version,
+      }),
+    );
+  }
+
+  /** The final approver approves without waiting for the other reviewers, with a note (`forceApprove`). */
+  async forceApprove(stage: Stage, who: Person, note: string): Promise<void> {
+    await this.routed(stage, () =>
+      forceApprove(this.db, cipher, {
+        documentId: stage.documentId,
+        viewer: { kind: "principal", principalId: who.id },
+        note,
       }),
     );
   }

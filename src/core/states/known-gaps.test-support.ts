@@ -12,7 +12,7 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   // Task 4: A stored rejection reads Changes asked
   "4": [],
   // Task 5: Approved without waiting
-  "5": ["coverage › Words per state › Approved without waiting"],
+  "5": [],
   // Task 6: Changes go back at once
   "6": [
     "rejected › Dana rejects it › Directions › page.detail",
@@ -52,6 +52,7 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   ],
   // Task 8: Stop instead of End stage
   "8": [
+    "approved without waiting › the writer starts Directions › Directions › actions.owner",
     "rejected › Dana rejects it › Directions › actions.owner",
     "rejected › the writer starts Directions › Directions › actions.owner",
     "rejected › the writer asks Lee and Priya › Directions › actions.owner",

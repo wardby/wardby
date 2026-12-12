@@ -490,6 +490,34 @@ const RUN_FAILED: Scenario = {
   ],
 };
 
+const APPROVED_WITHOUT_WAITING: Scenario = {
+  name: "approved without waiting",
+  steps: [
+    WRITE_DIRECTIONS,
+    {
+      name: "the writer asks Lee and Priya, with Dana as final approver",
+      act: (w, s) => w.submit(stage(s, "Directions"), [w.lee, w.priya], w.owner),
+      expect: [],
+    },
+    {
+      name: "Lee approves, then Dana approves without waiting for Priya",
+      act: async (w, s) => {
+        await w.approve(stage(s, "Directions"), w.lee);
+        await w.forceApprove(stage(s, "Directions"), w.owner, "Ship it.");
+      },
+      expect: [
+        {
+          stage: "Directions",
+          row: "Approved without waiting",
+          // Lee approved: the reviewer whose Change my verdict is checked (a skipped reviewer gave no verdict).
+          reviewer: "lee",
+          context: (w) => ({ ...awaiting(w, [], 1), forced: { by: w.owner.name, skipped: [w.priya.name] } }),
+        },
+      ],
+    },
+  ],
+};
+
 const REJECTED: Scenario = {
   name: "rejected",
   steps: [
@@ -672,6 +700,7 @@ const SCENARIOS: Scenario[] = [
   RUN_FAILED,
   WRITER_STOPS,
   REJECTED,
+  APPROVED_WITHOUT_WAITING,
   STOP,
   MARK_DONE,
   PARK,
