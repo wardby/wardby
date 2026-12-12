@@ -7,13 +7,13 @@ status: stable
 generated: { by: wardby-architect/gpt-6.1-sol, at: 2026-10-17T08:22:32.722Z }
 sources:
   - id: runtime
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/providers/coding-proxy/runtime.ts#L83-L159
+    url: https://github.com/wardby/wardby/blob/8ce5715224621a02fd91ce674426db0df067dca7/src/providers/coding-proxy/runtime.ts#L369-L414
   - id: session
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/providers/coding-proxy/proxy.ts#L978-L1020
+    url: https://github.com/wardby/wardby/blob/8ce5715224621a02fd91ce674426db0df067dca7/src/providers/coding-proxy/proxy.ts#L1310-L1379
   - id: model
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/providers/coding-proxy/proxy.ts#L1041-L1094
+    url: https://github.com/wardby/wardby/blob/8ce5715224621a02fd91ce674426db0df067dca7/src/providers/coding-proxy/proxy.ts#L1408-L1490
   - id: plan
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/providers/coding-proxy/registry/service.ts#L585-L632
+    url: https://github.com/wardby/wardby/blob/8ce5715224621a02fd91ce674426db0df067dca7/src/providers/coding-proxy/registry/service.ts#L886-L950
 wardby:
   schema: 1
   roles: [planner, builder, reviewer]
@@ -22,31 +22,31 @@ wardby:
     - id: runtime
       repo: github:wardby/wardby
       path: src/providers/coding-proxy/runtime.ts
-      lines: [83, 159]
+      lines: [369, 414]
       symbol: startConfiguredCodingProxy
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
-      spanHash: sha256:e0c409bf7f5d1198dc24c3e98979f711519b4b3c0630ad841d87b27db4d11206
+      sha: 8ce5715224621a02fd91ce674426db0df067dca7
+      spanHash: sha256:0d64929793e763e3dde5f0f197c82d3ed80ed3a1ab9789993bf2b251a329f99d
     - id: session
       repo: github:wardby/wardby
       path: src/providers/coding-proxy/proxy.ts
-      lines: [978, 1020]
+      lines: [1310, 1379]
       symbol: CodingProxy.createSession
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
-      spanHash: sha256:976389493738ea51632f2dfbcf503b96f2506aa5105f82942efce825e075fb9e
+      sha: 8ce5715224621a02fd91ce674426db0df067dca7
+      spanHash: sha256:d93c6966ed33658c7738fa2e14d1c313c798bf0b155837890902d992a037ba62
     - id: model
       repo: github:wardby/wardby
       path: src/providers/coding-proxy/proxy.ts
-      lines: [1041, 1094]
+      lines: [1408, 1490]
       symbol: CodingProxy.execute
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
-      spanHash: sha256:b439b84431007b244f246836807cbae4b4a075c4bf1a1f618c11877e7d0082b7
+      sha: 8ce5715224621a02fd91ce674426db0df067dca7
+      spanHash: sha256:21d806d5b20879c18731c3bbc1c84b0018cd788aef1170113f8716da935a9d30
     - id: plan
       repo: github:wardby/wardby
       path: src/providers/coding-proxy/registry/service.ts
-      lines: [585, 632]
+      lines: [886, 950]
       symbol: RegistryService.planLockfile / runPlan
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
-      spanHash: sha256:f3a6b41a918c6c88275abf0f72536341483cdcd1d3aceaf8e3b7e4821513413d
+      sha: 8ce5715224621a02fd91ce674426db0df067dca7
+      spanHash: sha256:f78944feaacca43ce4e6d72e79bc94ba742f3426948670fb4c00aac6c95423cf
   confidence: high
 ---
 
@@ -63,10 +63,10 @@ The area owns model-session and request accounting, registry facts and approvals
 
 **What to do:** preserve [settlement versus reporting isolation](proxy-settlement-projections.md) and [blob absence semantics](blob-not-found-semantics.md). See [package policy](../coding-packages.md) and [worker isolation](../coding-worker-isolation.md) for operator guidance.
 
-[^runtime]: src/providers/coding-proxy/runtime.ts, lines 83-159.
+[^runtime]: src/providers/coding-proxy/runtime.ts, lines 369-414.
 
-[^session]: src/providers/coding-proxy/proxy.ts, lines 978-1020.
+[^session]: src/providers/coding-proxy/proxy.ts, lines 1310-1379.
 
-[^model]: src/providers/coding-proxy/proxy.ts, lines 1041-1094.
+[^model]: src/providers/coding-proxy/proxy.ts, lines 1408-1490.
 
-[^plan]: src/providers/coding-proxy/registry/service.ts, lines 585-632.
+[^plan]: src/providers/coding-proxy/registry/service.ts, lines 886-950.

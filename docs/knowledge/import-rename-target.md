@@ -11,7 +11,7 @@ sources:
   - id: abort
     url: https://github.com/wardby/wardby/blob/744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be/src/import/index.ts#L98-L106
   - id: upsert
-    url: https://github.com/wardby/wardby/blob/744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be/src/import/create.ts#L134-L155
+    url: https://github.com/wardby/wardby/blob/8ce5715224621a02fd91ce674426db0df067dca7/src/import/create.ts#L172-L194
 wardby:
   schema: 1
   roles: [builder, reviewer]
@@ -34,10 +34,10 @@ wardby:
     - id: upsert
       repo: github:wardby/wardby
       path: src/import/create.ts
-      lines: [134, 155]
+      lines: [172, 194]
       symbol: createFromBundle
-      sha: 744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be
-      spanHash: sha256:010d97c925923a101c0cedb4d148e39f6ba70aec7b0f4e1d2355fddb4855e6a8
+      sha: 8ce5715224621a02fd91ce674426db0df067dca7
+      spanHash: sha256:2c8d4798c792cd6933934ee698ca9f59147a2ae76f0943dc11579678b75ed549
   confidence: high
 ---
 
@@ -49,4 +49,4 @@ Preflight treats an occupied prefixed rename target as fatal even under the rena
 
 [^abort]: src/import/index.ts, lines 98-106.
 
-[^upsert]: src/import/create.ts, lines 134-155.
+[^upsert]: src/import/create.ts, lines 172-194.
