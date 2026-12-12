@@ -102,14 +102,17 @@ stateDiagram-v2
 | Not chosen    | an option of an options stage whose stage chose another option                       |
 | Archived      | `archived`; Unarchive returns the document to the state it was in                    |
 
-- Being written and Being revised say someone is writing only while a run is live. With no live run (the run ended,
-  or a person is drafting), the work is with the owner, and the page says so.
-- A revision is a new version of the same document, never a new document.
-- A reviewer who changes their mind on an approved document moves it to Changes asked, and later stages get the
-  Update marker.
-- A document can be archived from any state. Archived is off the board: it is not an outcome.
-- There is no separate rejected state. A rejected document goes back for a redo (Changes asked); to drop the work,
-  the owner stops it.
+Document rules:
+
+| When                                                                            | Then                                                                |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Being written or Being revised, with a live run                                 | someone is writing                                                  |
+| Being written or Being revised, no live run (it ended, or a person is drafting) | the owner has it, and the page says so                              |
+| a document is revised                                                           | it gets a new version of the same document, never a new document    |
+| a reviewer changes their mind on an approved document                           | it moves to Changes asked, and later stages get the Update marker   |
+| a document is archived (from any state)                                         | it is off the board: not an outcome                                 |
+| a document is rejected                                                          | it goes back for a redo (Changes asked); there is no rejected state |
+| the owner wants to drop the work                                                | the owner stops it                                                  |
 
 When a reviewer asks for changes:
 
@@ -246,11 +249,26 @@ The Update marker, step by step:
 | 4                      | —                                                       | the agent finishes, and the notice goes away                         |
 | any time before step 3 | —                                                       | Dana says Not needed: the notice goes away, and nothing is redone    |
 
-Update is the one mechanism for a change of mind, a Reopen, a re-chosen option, running a skipped stage, and a
-changed trigger. If the text did not change, there is no update.
+What puts the Update marker on later stages (it is the one mechanism for all of these):
 
-Parked work keeps its state, leaves Waiting for me, and no agent or router starts on it. On its date it returns to the
-owner's Waiting for me ("pick it up or extend"); it never restarts by itself.
+| An earlier stage has                   | Update |
+| -------------------------------------- | ------ |
+| a change of mind                       | yes    |
+| a Reopen                               | yes    |
+| a re-chosen option                     | yes    |
+| a skipped stage run                    | yes    |
+| a changed trigger                      | yes    |
+| any of these, but the text is the same | no     |
+
+Parked work:
+
+| While parked          | What happens                                                      |
+| --------------------- | ----------------------------------------------------------------- |
+| Its state             | stays as it was                                                   |
+| Waiting for me        | it leaves it                                                      |
+| Agents and the router | start nothing on it                                               |
+| On its date           | it returns to the owner's Waiting for me ("pick it up or extend") |
+| By itself             | it never restarts                                                 |
 
 ## Project states
 
@@ -261,9 +279,14 @@ owner's Waiting for me ("pick it up or extend"); it never restarts by itself.
 | Done   | the last stage is Last stage done                        |
 | Ended  | a person stopped it or marked it done                    |
 
-Reopen returns a done or ended project to open, with its history kept. Issue status in Jira or Linear never changes a
-project's state. A parent project's state does not depend on its child projects, except through a children stage; its
-page shows how many child projects are done.
+Project rules:
+
+| When                                         | Then                                                                |
+| -------------------------------------------- | ------------------------------------------------------------------- |
+| the owner reopens a done or ended project    | it is open again, with its history kept                             |
+| the issue's status changes in Jira or Linear | the project's state does not change                                 |
+| a child project changes state                | the parent's state does not change, except through a children stage |
+| someone opens a parent project's page        | it shows how many child projects are done                           |
 
 ## Words per state
 
@@ -367,4 +390,10 @@ Only the actions a viewer may use are offered.
 | Project parked      | —                                                                      | Unpark · Stop · Mark done                     | Park                                        |
 | Project done, ended | —                                                                      | Reopen                                        | Park, Stop, Mark done                       |
 
-Always available where allowed: comment, read history, and archive a document that no stage counts.
+Always available, where allowed:
+
+| Action                                  |
+| --------------------------------------- |
+| Comment                                 |
+| Read history                            |
+| Archive a document that no stage counts |
