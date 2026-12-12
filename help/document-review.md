@@ -24,6 +24,10 @@ tags:
     stage,
     reviewNote,
     publish_version,
+    archive,
+    unarchive,
+    archive_document,
+    archiveBlocked,
   ]
 appliesTo: ">=0.10.0"
 ---
@@ -78,6 +82,20 @@ The actions follow the stage, and the server refuses any action the page does no
 - While a new version is being written, or after a person ended the stage, reviewers are offered no verdict.
 
 A document in no set keeps the rules above.
+
+## Archive
+
+The owner archives a document from the Review tab (**Archive**, then confirm) or with `archive_document`. An archived document is locked and leaves the document lists and the work index; comments stay open. If it was out for review, its reviewers no longer owe a verdict: it leaves their **Waiting for me**, and their verdicts and the review history stay. An archived document cannot be chosen: unarchive it first.
+
+**Unarchive** is always allowed and returns the document to the state it had before, reviewers included.
+
+In a project, a stage keeps the documents it needs. Archive is refused with `document_archive_blocked` (HTTP 409) for:
+
+- **the stage's current document**: the document the stage counts (in a plan or other bundle stage, every document still in it);
+- **the chosen option** of an options stage;
+- **an option while choosing**: any option, while the overview is approved and no option is chosen yet.
+
+Everything else can be archived, such as an option that was not chosen or an earlier draft. The Review tab shows **Archive** disabled with the reason, `get_document` returns `archiveBlocked` (`current`, `chosen` or `choosing`), and the work index offers no Archive on the row. To take a document out of a plan in a project, reject it first; it can then be archived. Outside projects (a set of its own, or a document in no set) every document you own can be archived.
 
 ## Reject
 
@@ -154,6 +172,7 @@ Every document and design page shows a banner with the state and the approval co
 
 ## Errors
 
+- `document_archive_blocked` (409): a project's stage still needs the document (its current document, the chosen option, or an option while choosing); help article `errors/document-archive-blocked`.
 - [`document_locked`](errors/document-locked.md) (409): approved, rejected or archived.
 - [`document_reject_not_plan_document`](errors/document-reject-not-plan-document.md) (409): Reject on `plan.md`, or on a document that is not part of a plan.
 - [`document_review_forbidden`](errors/document-review-forbidden.md) (403): not a reviewer, not the owner or final approver, or a reopen without write access.

@@ -422,6 +422,8 @@ changes or reject there. **Choose…** on a row whose state is choosing opens th
 first option with its choice step open, for the work's owner. **Archive** on
 Active and Gone quiet rows, for the owner of all of the row's documents, asks in
 the row before archiving them; they are unarchived from each document's page.
+A row of a project's stage that still needs one of its documents (see
+**Archive** under the review rules) offers no Archive.
 
 The index remembers its tab, search and filters for the browser tab (session
 storage), so the **Work** crumb and **Back** return to them; an address that
@@ -996,8 +998,22 @@ nothing and records no event.
   changes requested and unlocks it. A force approval is final: reviewers cannot
   change it (`review_document` is refused with `document_review_state_invalid`),
   and a writer reopens it for review.
-- **Archive**: the owner archives and unarchives; unarchive returns the state it
-  had before.
+- **Archive**: the owner archives and unarchives (`archive_document`, or the
+  Review tab). Unarchive is always allowed and returns the state the document
+  had before, reviewers included. Archiving a document out for review means its
+  reviewers no longer owe a verdict: it leaves their Waiting for me, and their
+  verdicts and the review history stay. An archived document cannot be chosen;
+  unarchive it first.
+  - **In a project**, a stage keeps the documents it needs, and archiving them
+    is refused with `document_archive_blocked` (HTTP 409): the stage's current
+    document (in a plan or other bundle stage, every document still in it), its
+    chosen option, and any option while the stage is choosing. Everything else
+    can be archived. The Review tab shows **Archive** disabled with the reason,
+    `get_document` returns `archiveBlocked` (`current`, `chosen` or
+    `choosing`) to the owner, and the work index offers no Archive on such a
+    row. To take a document out of a plan in a project, reject it first.
+  - Outside projects (a set of its own, or a document in no set), every
+    document its owner holds can be archived, as before.
 - **Documents in a set follow their stage.** For a document in a set (a plan, an
   option set, or a stage of a project), the page's banner shows the stage's
   state, not the document's alone: for example "In review · 1 of 2 approved"

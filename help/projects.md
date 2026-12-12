@@ -84,6 +84,10 @@ A chip can carry a marker: `· failed` (the last run failed), `· update` (an ea
 
 Child projects are listed under their parent.
 
+## Archive in a project
+
+A stage keeps the documents it needs: its current document, its chosen option, and any option while choosing cannot be archived ([`document_archive_blocked`](errors/document-archive-blocked.md)). Everything else in the project can be. See [Archive](document-review.md#archive).
+
 ## MCP
 
 `list_projects` (`documents:read`) lists open and parked projects (`done: true` for done and ended ones). Each row has `state` (`open`, `parked`, `done`, `ended`) and `strip.stages`, each stage with `code` (the stage's state, for example `in_review`, `moved_on`, `last_stage_done`), `markers` (`run_failed`, `update`, `parked`, `issue_conflict`) and `facts` (`done`, `holder`, `working`).

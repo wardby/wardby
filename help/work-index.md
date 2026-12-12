@@ -89,7 +89,7 @@ A row offers only what the document's own page would offer you, with the same pe
 | **Choose…**        | A row whose state is choosing         | Its owner. It opens the first option with the choice step open; nothing is chosen on the index.                    |
 | **Archive**        | Rows on **Active** and **Gone quiet** | The owner of every document in the row. It asks first, in the row; **Escape** or **Cancel** keeps the work.        |
 
-If a newer version was published before your approval, the approval is not recorded: the row says so and links the document so you can review what changed. Archived documents leave the index; unarchive one from its own page.
+If a newer version was published before your approval, the approval is not recorded: the row says so and links the document so you can review what changed. Archived documents leave the index; unarchive one from its own page. A row of a project's stage that still needs one of its documents (the stage's current document, the chosen option, or an option while choosing) has no Archive; see [Archive](document-review.md#archive).
 
 ## The project view
 
