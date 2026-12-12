@@ -372,6 +372,11 @@ export class World {
     });
   }
 
+  /** The stage's writer run ends without sending the draft for review: no run is live on it. */
+  async writerStops(stage: Stage): Promise<void> {
+    await this.finish(stage.writerRunId, "succeeded");
+  }
+
   /** The stage's writer run fails (the executor ends it as failed). */
   async writerFails(stage: Stage): Promise<void> {
     await this.finish(stage.writerRunId, "failed");

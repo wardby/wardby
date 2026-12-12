@@ -490,6 +490,19 @@ const RUN_FAILED: Scenario = {
   ],
 };
 
+const WRITER_STOPS: Scenario = {
+  name: "writer stops",
+  steps: [
+    WRITE_DIRECTIONS,
+    {
+      name: "the writer's run ends without sending it",
+      act: (w, s) => w.writerStops(stage(s, "Directions")),
+      expect: [{ stage: "Directions", row: "Being written, no live run", context: fresh }],
+      covers: ["Document rules › Being written or Being revised, no live run (it ended, or a person is drafting)"],
+    },
+  ],
+};
+
 const STOP: Scenario = {
   name: "stop",
   steps: [
@@ -637,6 +650,7 @@ const SCENARIOS: Scenario[] = [
   CHANGE_OF_MIND_WHILE_APPROVED,
   CHANGES_IN_REVIEW,
   RUN_FAILED,
+  WRITER_STOPS,
   STOP,
   MARK_DONE,
   PARK,

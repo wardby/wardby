@@ -8,12 +8,7 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   // Task 2: One label per state on every surface
   "2": [],
   // Task 3: A draft with no live run
-  "3": [
-    "run failed › the writer's run fails › Directions › page.label",
-    "run failed › the writer's run fails › Directions › work.label",
-    "coverage › Words per state › Being revised, no live run",
-    "coverage › Document rules › Being written or Being revised, no live run (it ended, or a person is drafting)",
-  ],
+  "3": [],
   // Task 4: A stored rejection reads Changes asked
   "4": ["coverage › Document rules › a document is rejected"],
   // Task 5: Approved without waiting
@@ -38,6 +33,7 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   ],
   // Task 7: Being revised names who asked and counts comments
   "7": [
+    "coverage › Words per state › Being revised, no live run",
     "coverage › Words per state › Being revised",
     "coverage › Actions per state › Being revised",
     "coverage › Document states › Being revised",
@@ -49,6 +45,8 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   ],
   // Task 8: Stop instead of End stage
   "8": [
+    "writer stops › the writer starts Directions › Directions › actions.owner",
+    "writer stops › the writer's run ends without sending it › Directions › actions.owner",
     "smooth › the writer starts Directions › Directions › actions.owner",
     "smooth › the writer asks Lee and Priya › Directions › actions.owner",
     "smooth › Lee approves › Directions › actions.owner",
