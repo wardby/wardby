@@ -204,7 +204,7 @@ const CHANGE_OF_MIND: Scenario = {
           context: () => ({ ...fresh(), update: { from: "Directions", version: 2 } }),
         },
       ],
-      covers: ["Markers › Being updated", "The Update marker, step by step › 3"],
+      covers: ["Markers › Being updated"],
     },
   ],
 };

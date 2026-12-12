@@ -62,7 +62,8 @@ export function stageWords(label: string, v: StageView, now: Date = new Date()):
   }
   if (v.markers.update) {
     const { from, version } = v.markers.update;
-    shown += ` · Update incoming from ${from}${version === null ? "" : ` v${version}`}`;
+    const what = v.markers.update.applying ? "Being updated" : "Update incoming";
+    shown += ` · ${what} from ${from}${version === null ? "" : ` v${version}`}`;
     projects += " · Update";
     mcpMarkers.push("update");
   }

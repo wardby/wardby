@@ -36,7 +36,7 @@ export interface DocumentFacts {
   reviewState: string;
   version: number;
   /** The newest run writing this document, if any. */
-  run: { agent: string; status: "pending" | "running" | "succeeded" | "failed" } | null;
+  run: { agent: string; status: "pending" | "running" | "succeeded" | "failed"; startedAt?: Date } | null;
   /** The reviewers asked on the current version and their verdict on it, in the order they were asked. */
   reviewers: { id: string; name: string; verdict: Verdict | null }[];
   /**
@@ -53,9 +53,12 @@ export interface DocumentFacts {
 }
 
 export interface StageMarkerFacts {
-  /** An earlier stage changed after this one started. */
-  /** The earlier stage that changed, and its counted document's version (null when it has none). */
-  update: { from: string; version: number | null } | null;
+  /**
+   * An earlier stage changed after this one started: which, and its counted document's version (null when it has
+   * none). `approvedAt`: when that stage's new version was approved, if it has been since. `applying` (set by
+   * stageView): a live run on this stage started after that approval, bringing it up to date (Being updated).
+   */
+  update: { from: string; version: number | null; approvedAt?: Date | null; applying?: boolean } | null;
   /** The project is parked. */
   parked: { until: Date | null; by: string } | null;
   /** The stage's set joined the project with a different issue, and its owner has not confirmed which applies. */
@@ -179,6 +182,11 @@ export function stageView(s: StageFacts, now: Date = new Date()): StageView {
   const writing = counted.find((c) => c.state === state && (state === "being_written" || state === "being_revised"));
   const runFailed = open && writing?.d.run?.status === "failed";
   const markers = { runFailed, ...(open ? s.markers : NO_MARKERS) };
+  if (markers.update) {
+    const approvedAt = markers.update.approvedAt;
+    const run = counted.find((c) => c.d.run && LIVE.has(c.d.run.status))?.d.run;
+    markers.update = { ...markers.update, applying: !!(approvedAt && run?.startedAt && run.startedAt > approvedAt) };
+  }
   const focus = (counted.find((c) => c.state === state) ?? counted[0])?.d ?? null;
   const reviewers = focus?.reviewers ?? [];
   return {
@@ -387,7 +395,8 @@ export function actionsFor(target: StageView | { document: DocumentState }, view
       ...(target.state === "approved" && target.facts.done ? (["reopen"] as Action[]) : OWNER_ACTIONS[target.state]),
     );
     if (target.markers.runFailed) out.push("retry");
-    if (target.markers.update) out.push("not_needed");
+    // Not needed is offered only until an agent starts on the update (docs/states.md, step 3).
+    if (target.markers.update && !target.markers.update.applying) out.push("not_needed");
     if (target.markers.issueToConfirm) out.push("use_project_issue", "switch_project_issue");
     if (target.markers.parked) {
       for (const a of ["run_now", "retry"] as const) {

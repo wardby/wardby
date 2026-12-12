@@ -70,9 +70,11 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
           currentDocumentId: true,
           chosenDocumentId: true,
           nextStage: { select: { label: true } },
+          updateAt: true,
           updateFrom: {
             select: {
               label: true,
+              setId: true,
               // Its counted document's version, as loadSetStages counts it: the chosen option, else the stage's
               // current document, else the newest live top-level document of its set.
               chosenDocument: { select: { currentVersion: { select: { number: true } } } },
@@ -130,10 +132,17 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
 
   const docIds = sets.flatMap((s) => s.documents.map((d) => d.id));
   const versionIds = sets.flatMap((s) => s.documents.flatMap((d) => (d.currentVersion ? [d.currentVersion.id] : [])));
-  const [runsOfDoc, forcedOf, threadsOf] = await Promise.all([
-    writerRuns(db, docIds, setIds),
+  // A stage with the Update marker: the earlier stage's set, whose router runs may start an agent on this one.
+  const earlierOf = new Map<string, { setId: string; since: Date }>();
+  for (const s of sets) {
+    const from = s.stage?.updateFrom;
+    if (from?.setId && s.stage?.updateAt) earlierOf.set(s.id, { setId: from.setId, since: s.stage.updateAt });
+  }
+  const [runsOfDoc, forcedOf, threadsOf, approvedOf] = await Promise.all([
+    writerRuns(db, docIds, setIds, earlierOf),
     forcedApprovals(db, docIds),
     openThreads(db, versionIds),
+    earlierApprovals(db, earlierOf),
   ]);
   const people = new Set<string>();
   for (const f of forcedOf.values()) if (f.byId) people.add(f.byId);
@@ -195,6 +204,7 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
         update: stage?.updateFrom
           ? {
               from: stage.updateFrom.label,
+              approvedAt: approvedOf.get(s.id) ?? null,
               version:
                 (
                   stage.updateFrom.chosenDocument ??
@@ -252,6 +262,26 @@ interface ForcedApproval {
   byId: string | null;
   /** force_approved: the DocumentReviewer ids that had not approved when it was approved without waiting. */
   skipped: string[];
+}
+
+/**
+ * For each stage with the Update marker (by its set id): when the earlier stage's new version was approved, the
+ * newest approval on its set's documents since the marker was set. Ids and times only.
+ */
+async function earlierApprovals(
+  db: StateDb,
+  earlierOf: Map<string, { setId: string; since: Date }>,
+): Promise<Map<string, Date>> {
+  const out = new Map<string, Date>();
+  for (const [setId, e] of earlierOf) {
+    const ev = await db.documentReviewEvent.findFirst({
+      where: { document: { setId: e.setId }, toState: "approved", createdAt: { gt: e.since } },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    });
+    if (ev) out.set(setId, ev.createdAt);
+  }
+  return out;
 }
 
 /** The open comment threads on each version, by version id (counts only; no comment text is read). */
@@ -399,6 +429,7 @@ async function writerRuns(
   db: StateDb,
   docIds: string[],
   setIds: string[],
+  earlierOf: Map<string, { setId: string; since: Date }> = new Map(),
 ): Promise<Map<string, NonNullable<DocumentFacts["run"]>>> {
   const out = new Map<string, NonNullable<DocumentFacts["run"]>>();
   if (docIds.length === 0) return out;
@@ -418,7 +449,10 @@ async function writerRuns(
       },
     }),
     db.reviewJob.findMany({
-      where: { setId: { in: setIds }, routerRunId: { not: null } },
+      where: {
+        setId: { in: [...new Set([...setIds, ...[...earlierOf.values()].map((e) => e.setId)])] },
+        routerRunId: { not: null },
+      },
       select: { setId: true, routerRunId: true },
     }),
   ]);
@@ -471,17 +505,23 @@ async function writerRuns(
       runById.has(id) ? [runById.get(id) as RunRow] : [],
     );
     const ofSet = d.setId ? routerRunsOfSet.get(d.setId) : undefined;
+    // With the Update marker: the earlier stage's router runs, started after the marker, may update this stage.
+    const earlier = d.setId ? earlierOf.get(d.setId) : undefined;
+    const ofEarlier = earlier ? routerRunsOfSet.get(earlier.setId) : undefined;
     for (const r of revising) {
       // Started after the current version was written (not after any edit of the document's settings): a revision,
       // live or failed, of this document by its own agent under one of its set's router runs.
       const since = d.currentVersion?.createdAt ?? d.updatedAt;
       const other = [...(wroteOther.get(r.id) ?? [])].some((id) => id !== d.id);
-      if (ofSet?.has(r.parentRunId as string) && r.agentId === d.agentId && r.startedAt > since && !other) {
+      const underRouter =
+        ofSet?.has(r.parentRunId as string) ||
+        (!!earlier && !!ofEarlier?.has(r.parentRunId as string) && r.startedAt > earlier.since);
+      if (underRouter && r.agentId === d.agentId && r.startedAt > since && !other) {
         candidates.push(r);
       }
     }
     const pick = newest(candidates.filter((r) => LIVE.has(r.status))) ?? newest(candidates);
-    if (pick) out.set(d.id, { agent: pick.agent.name, status: asStatus(pick.status) });
+    if (pick) out.set(d.id, { agent: pick.agent.name, status: asStatus(pick.status), startedAt: pick.startedAt });
   }
   return out;
 }

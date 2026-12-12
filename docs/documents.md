@@ -404,7 +404,9 @@ stage changes after a later one started (a change of mind or a reopen on an
 approved document, or a new version of one), every later stage carries the
 **Update** marker (`· Update` on its chip; `· Update incoming from Directions v2`,
 the earlier stage and its current version, on its page and Work card) until the owner says **Not needed** (over MCP only:
-`update_project` `not_needed`; the page has no button for it yet). Its strip shows one chip per stage, in order,
+`update_project` `not_needed`; the page has no button for it yet). Once that version is approved and the router
+starts an agent on the later stage, the marker reads `· Being updated from Directions v2`, and Not needed is no
+longer offered. Its strip shows one chip per stage, in order,
 with that stage's name and state (`Directions · Moved on`, `Critique · In
 review`, `Plan · Not run` for a stage not run yet) and **You are here** on the current stage. A
 viewer sees a project they own, or whose stage documents they can read; a stage
