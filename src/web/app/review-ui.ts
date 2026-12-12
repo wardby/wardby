@@ -7,7 +7,15 @@
  * verdict loses the race the page says so inline, keeps the typed note, shows the changes and relabels
  * the buttons.
  */
-import { ApiError, errorMessage, type Api, type ReviewAction, type ReviewPayload, type ReviewState } from "./api.js";
+import {
+  ApiError,
+  errorMessage,
+  type Api,
+  type ProjectActionCode,
+  type ReviewAction,
+  type ReviewPayload,
+  type ReviewState,
+} from "./api.js";
 import { relativeTime } from "./comments.js";
 import { append, clear, h } from "./dom.js";
 import type { PlanSetPayload } from "../../core/plans/page-payload.js";
@@ -21,6 +29,7 @@ import {
   forcedText,
   stageLines,
   issueChoiceButtons,
+  projectButtons,
   EVENT_LABEL,
   ASK_TO_REOPEN,
   REJECT_EXPLAIN,
@@ -95,7 +104,28 @@ export interface ReviewHost {
   agentName?(): string | null;
 }
 
-type Form = "none" | "submit" | "force" | "reject" | "choose" | "reopen" | "archive";
+type Form =
+  | "none"
+  | "submit"
+  | "force"
+  | "reject"
+  | "choose"
+  | "reopen"
+  | "archive"
+  | "project_stop"
+  | "project_date"
+  | "project_done";
+
+/** The longest reason Stop takes (core/projects/actions.ts MAX_END_REASON_CHARS). */
+const MAX_STOP_REASON = 500;
+
+/** "YYYY-MM-DD" for a date input, `days` from today (local). */
+function dateInputValue(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
 
 export class ReviewPanel {
   private review: ReviewPayload;
@@ -105,6 +135,11 @@ export class ReviewPanel {
   private forceNote = "";
   /** The reject note as typed: kept across re-renders (a failed reject keeps it). */
   private rejectNote = "";
+  /** Stop's reason, and the park date as typed ("YYYY-MM-DD"), kept across re-renders. */
+  private stopReason = "";
+  private parkDate = "";
+  /** Which date step is open: Park (the date is optional) or Change date (it is needed). */
+  private dateAction: "park" | "change_date" = "park";
   /** The documents ticked in the "Choose this option" checklist (ids), and its optional note. */
   private chooseState: ChooseStepState = { ticks: new Set(), note: "" };
   /** What the last choice made here did, shown in the next-step card until the next action. */
@@ -370,6 +405,9 @@ export class ReviewPanel {
       if (this.form === "choose") panel.append(this.chooseForm());
       if (this.form === "reopen") panel.append(this.reopenForm());
       if (this.form === "archive") panel.append(this.archiveForm());
+      if (this.form === "project_stop") panel.append(this.stopForm());
+      if (this.form === "project_date") panel.append(this.dateForm());
+      if (this.form === "project_done") panel.append(this.doneForm());
       return;
     }
     panel.classList.remove("rv-focused");
@@ -621,6 +659,11 @@ export class ReviewPanel {
         this.button(b.label, () => void this.act({ action: "project_issue", use: b.use }), "neutral"),
       ),
     );
+    // The project's own actions (spec section 13), for its owner.
+    section(
+      "Project",
+      projectButtons(r).map((b) => this.button(b.label, () => this.projectAction(b.action), "neutral")),
+    );
     const manage: HTMLElement[] = [];
     if (can.submit && r.state !== "draft")
       manage.push(this.button(PICKER.edit, () => void this.openSubmit(), "neutral", "reviewers"));
@@ -675,6 +718,112 @@ export class ReviewPanel {
       "Reopen",
       () => void this.act({ action: "reopen" }),
       "reopen",
+    );
+  }
+
+  /** A project button: Unpark and Reopen act at once (each undoes itself); the others open their step. */
+  private projectAction(action: ProjectActionCode): void {
+    if (action === "unpark" || action === "reopen") {
+      void this.act({ action: "project", projectAction: action });
+      return;
+    }
+    if (action === "stop") this.form = "project_stop";
+    else if (action === "mark_done") this.form = "project_done";
+    else {
+      this.dateAction = action;
+      this.parkDate = action === "change_date" ? (this.review.stage?.project?.parkedUntil?.slice(0, 10) ?? "") : "";
+      this.form = "project_date";
+    }
+    this.render();
+  }
+
+  private cancelButton(): HTMLButtonElement {
+    return this.button("Cancel", () => {
+      this.form = "none";
+      this.render();
+    });
+  }
+
+  private stopForm(): HTMLElement {
+    const form = h("div", { class: "rv-form", role: "group", aria: { label: "Stop the project" } });
+    form.append(
+      h("h3", {}, "Stop the project"),
+      h(
+        "p",
+        {},
+        "The project ends, with its current stage. No router or agent starts on it. You can reopen it later; its history stays.",
+      ),
+    );
+    const reason = h("textarea", {
+      attrs: {
+        placeholder: "Why (optional), for example: Out of scope",
+        rows: "3",
+        maxlength: String(MAX_STOP_REASON),
+      },
+      aria: { label: "Reason for stopping" },
+      onInput: () => {
+        this.stopReason = reason.value;
+      },
+    });
+    reason.value = this.stopReason;
+    const run = () =>
+      void this.act({
+        action: "project",
+        projectAction: "stop",
+        ...(this.stopReason.trim() ? { reason: this.stopReason } : {}),
+      });
+    form.append(
+      reason,
+      h("div", { class: "rv-actions" }, this.button("Stop project", run, "danger"), this.cancelButton()),
+    );
+    return form;
+  }
+
+  private dateForm(): HTMLElement {
+    const park = this.dateAction === "park";
+    const title = park ? "Park the project" : "Change the park date";
+    const form = h("div", { class: "rv-form", role: "group", aria: { label: title } });
+    form.append(
+      h("h3", {}, title),
+      h(
+        "p",
+        {},
+        park
+          ? "It leaves everyone's Waiting for me and nothing starts on it. On the date you pick it comes back to your Waiting for me, to pick up or extend. With no date it waits until you unpark it."
+          : "On this date it comes back to your Waiting for me, to pick up or extend.",
+      ),
+    );
+    const confirm = this.button(
+      park ? "Park" : "Change date",
+      () => {
+        const until = this.parkDate ? new Date(`${this.parkDate}T00:00:00`).toISOString() : undefined;
+        void this.act({ action: "project", projectAction: this.dateAction, ...(until ? { until } : {}) });
+      },
+      "primary",
+    );
+    confirm.disabled = this.busy || (!park && this.parkDate === "");
+    const date = h("input", {
+      type: "date",
+      attrs: { min: dateInputValue(1), max: dateInputValue(365) },
+      aria: { label: park ? "Until (optional)" : "Until" },
+      onInput: () => {
+        this.parkDate = date.value;
+        confirm.disabled = this.busy || (!park && date.value === "");
+      },
+    });
+    date.value = this.parkDate;
+    form.append(date, h("div", { class: "rv-actions" }, confirm, this.cancelButton()));
+    return form;
+  }
+
+  private doneForm(): HTMLElement {
+    return this.confirmStep(
+      "Mark the project done",
+      "Mark the project done",
+      "The project ends as done, with its current stage. No router or agent starts on it. You can reopen it later; its history stays.",
+      "Mark done",
+      () => void this.act({ action: "project", projectAction: "mark_done" }),
+      "approve",
     );
   }
 
@@ -1048,6 +1197,8 @@ export class ReviewPanel {
       this.newLink = null;
       this.forceNote = "";
       this.rejectNote = "";
+      this.stopReason = "";
+      this.parkDate = "";
       this.chooseState = { ticks: new Set(), note: "" };
       this.busy = false;
       this.apply(out.review);

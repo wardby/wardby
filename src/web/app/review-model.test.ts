@@ -6,6 +6,7 @@ import {
   changeOnly,
   forceLabel,
   issueChoiceButtons,
+  projectButtons,
   stageLines,
   isReopenCopy,
   myCurrentVerdict,
@@ -540,5 +541,21 @@ describe("a document in a set: the server's stage words", () => {
     expect(issueChoiceButtons(review({ stage: none }))[0].label).toBe("Keep the project without an issue");
     expect(issueChoiceButtons(review({ stage: stage({ issueChoice: choice }) }))).toEqual([]);
     expect(issueChoiceButtons(review({}))).toEqual([]);
+  });
+
+  it("offers the project's own buttons to its owner, in the server's order", () => {
+    const parked = stage({
+      project: { id: "p", state: "parked", actions: ["unpark", "change_date", "stop", "mark_done"], parkedUntil: null },
+    });
+    expect(projectButtons(review({ stage: parked })).map((b) => b.label)).toEqual([
+      "Unpark",
+      "Change date",
+      "Stop",
+      "Mark done",
+    ]);
+    const ended = stage({ project: { id: "p", state: "ended", actions: ["reopen"], parkedUntil: null } });
+    expect(projectButtons(review({ stage: ended }))).toEqual([{ action: "reopen", label: "Reopen project" }]);
+    expect(projectButtons(review({ stage: stage({}) }))).toEqual([]);
+    expect(projectButtons(review({}))).toEqual([]);
   });
 });

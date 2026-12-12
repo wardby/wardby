@@ -113,6 +113,10 @@ export interface StageView {
 
 const LIVE = new Set(["pending", "running"]);
 
+/** Whether a parked stage's date has come: then its owner has it again. No date: never. */
+export const parkDue = (parked: { until: Date | null }, now: Date): boolean =>
+  parked.until !== null && parked.until.getTime() <= now.getTime();
+
 /** A document's state. `stage.chosenDocumentId` is passed for an options stage's options only. */
 export function documentState(d: DocumentFacts, stage?: { chosenDocumentId: string | null }): DocumentState {
   if (d.reviewState === "archived") return "archived";
@@ -137,8 +141,11 @@ const WORST_FIRST: DocumentState[] = ["being_written", "being_revised", "changes
 const CLOSED = new Set<StageState>(["moved_on", "last_stage_done", "ended"]);
 const NO_MARKERS: StageMarkerFacts = { update: null, parked: null, issueToConfirm: false };
 
-/** The stage's state, facts and markers. */
-export function stageView(s: StageFacts): StageView {
+/**
+ * The stage's state, facts and markers. `now` decides only whether a parked stage's date has come (spec section 5):
+ * then it is back with its owner.
+ */
+export function stageView(s: StageFacts, now: Date = new Date()): StageView {
   const counted = s.counted
     .map((d) => ({ d, state: documentState(d) }))
     .filter((c) => c.state !== "archived" && c.state !== "not_chosen");
@@ -151,7 +158,7 @@ export function stageView(s: StageFacts): StageView {
   const reviewers = focus?.reviewers ?? [];
   return {
     state,
-    facts: facts(s, state, counted, writing?.d ?? null, markers),
+    facts: facts(s, state, counted, writing?.d ?? null, markers, now),
     markers,
     nextStageLabel: s.nextStageLabel,
     optionCount: s.options.length,
@@ -223,10 +230,13 @@ function facts(
   counted: { d: DocumentFacts; state: DocumentState }[],
   writing: DocumentFacts | null,
   markers: StageView["markers"],
+  now: Date,
 ): Facts {
   if (CLOSED.has(state) || (s.loose && state === "approved")) return { done: true, ...NOBODY, working: false };
-  if (markers.parked) return { done: false, ...NOBODY, working: false };
   const owner: Holders = { holder: [s.owner.name], holderIds: [s.owner.id] };
+  // Parked work leaves everyone's Waiting for me; on or after its date it comes back to the owner ("pick it up or
+  // extend"). It never restarts by itself.
+  if (markers.parked) return { done: false, ...(parkDue(markers.parked, now) ? owner : NOBODY), working: false };
   if (markers.runFailed) return { done: false, ...owner, working: false };
   const router: Holders = s.router ? { holder: [s.router], holderIds: [s.router] } : NOBODY;
   switch (state) {

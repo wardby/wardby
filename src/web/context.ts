@@ -232,6 +232,8 @@ const STATUS = {
   project_owner_only: 403,
   project_issue_taken: 409,
   project_issue_not_pending: 409,
+  project_action_invalid: 409,
+  project_not_open: 409,
   document_version_conflict: 409,
   document_base_unavailable: 409,
   document_version_is_latest: 409,

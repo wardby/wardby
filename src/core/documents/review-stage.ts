@@ -8,8 +8,9 @@
  * review.ts narrows its `can` flags and refuses its actions by this list, so the server never allows what the page
  * does not offer. It only ever narrows: the access checks stay in review.ts.
  *
- * Output: names (people's display names; agent names for members only), states and counts. No document text, notes
- * or run output reach it, so no secret value can.
+ * Output: names (people's display names; agent names for members only), states and counts, and an ended project's
+ * reason in the stage line: text a person wrote, redacted by exact value before it was stored (projects/actions.ts),
+ * shown to people who can read the stage. No document text, notes or run output reach it.
  */
 import type { Prisma, PrismaClient } from "#prisma";
 import { documentAccess, type Viewer } from "./access.js";
@@ -17,15 +18,18 @@ import { loadSetStages, readableFacts } from "../states/load.js";
 import {
   actionsFor,
   documentState,
+  projectActions,
   stageView,
   type Action,
   type DocumentFacts,
   type DocumentState,
   type Facts,
   type StageFacts,
+  type ProjectState,
   type StageState,
   type Verdict,
 } from "../states/model.js";
+import type { ProjectActionKind } from "../projects/actions.js";
 import { stageWords } from "../states/words.js";
 import { actsForOwner } from "../grants.js";
 import { issueRef } from "../work/issue-refs.js";
@@ -53,6 +57,19 @@ export interface ReviewStageView {
    * (null when it has none any more) and the set's. Keys only, never titles.
    */
   issueChoice?: { project: string | null; set: string };
+  /**
+   * The project's own actions (spec section 13: Park · Stop · Mark done, Unpark · Change date, Reopen), for the
+   * project's owner only: its id, state, the actions offered and the park date. Ids, enums and a date only.
+   */
+  project?: ReviewProject;
+}
+
+export interface ReviewProject {
+  id: string;
+  state: ProjectState;
+  actions: ProjectActionKind[];
+  /** ISO date-time, or null (not parked, or parked with no date). */
+  parkedUntil: string | null;
 }
 
 export interface ReviewStage {
@@ -90,11 +107,13 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
   const readable = new Set([documentId]);
   for (const id of new Set(others)) if ((await documentAccess(db, id, viewer)) !== "none") readable.add(id);
   const visible = readableFacts(loaded.facts, (id) => readable.has(id));
-  // A share-link guest is outside the instance: no agent names (as review.ts routingView and the lock banner).
-  const facts = guest ? withoutAgentNames(visible) : visible;
+  // A share-link guest is outside the instance: no agent names (as review.ts routingView and the lock banner), and no
+  // end reason (it was written for the project's people).
+  const facts = guest ? forGuest(visible) : visible;
 
   const full = stageView(facts);
   const loose = facts.loose === true;
+  const project = loaded.projectId ? await projectFor(db, loaded.projectId, viewer) : null;
   const counted = facts.counted.find((d) => d.id === documentId);
   if (!counted) {
     const own = facts.options.find((d) => d.id === documentId) ?? {
@@ -118,6 +137,7 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
         markers: [],
         facts: { done: state === "not_chosen", holder: [], holderIds: [], working: false },
         actions,
+        ...(project ? { project } : {}),
       },
       stageState: full.state,
       loose,
@@ -157,6 +177,7 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
       facts: full.facts,
       actions: [...new Set(offered)],
       ...(issueChoice ? { issueChoice } : {}),
+      ...(project ? { project } : {}),
     },
     stageState: full.state,
     loose,
@@ -232,6 +253,21 @@ async function issueChoiceFor(
   return { project: stage.project.workItem ? issueRef(stage.project.workItem) : null, set: issueRef(pending.workItem) };
 }
 
+/** What the project's owner may do to the project itself; null for anyone else. */
+async function projectFor(db: Db, projectId: string, viewer: Viewer): Promise<ReviewProject | null> {
+  if (viewer.kind !== "principal") return null;
+  const row = await db.project.findUnique({
+    where: { id: projectId },
+    select: { ownerId: true, state: true, parkedUntil: true },
+  });
+  if (!row || !actsForOwner(viewer.actsFor ?? [viewer.principalId], row.ownerId)) return null;
+  const state = row.state as ProjectState;
+  const actions: ProjectActionKind[] = projectActions(state).flatMap((a): ProjectActionKind[] =>
+    a === "attach_issue" ? [] : a === "unpark" ? ["unpark", "change_date"] : [a],
+  );
+  return { id: projectId, state, actions, parkedUntil: row.parkedUntil?.toISOString() ?? null };
+}
+
 /** The chosen option's label, else its title. */
 async function chosenName(db: Db, id: string | null): Promise<string | null> {
   if (!id) return null;
@@ -239,8 +275,9 @@ async function chosenName(db: Db, id: string | null): Promise<string | null> {
   return d ? (d.option ?? d.title) : null;
 }
 
-/** The facts with the router and every writer's agent name left out (the words then say "the writer"). */
-function withoutAgentNames(f: StageFacts): StageFacts {
+/** The facts with the router, every writer's agent name and the end reason left out (the words then say "the writer"). */
+function forGuest(f: StageFacts): StageFacts {
   const strip = (d: DocumentFacts): DocumentFacts => (d.run ? { ...d, run: { ...d.run, agent: "the writer" } } : d);
-  return { ...f, router: null, counted: f.counted.map(strip), options: f.options.map(strip) };
+  const ended = f.ended ? { ...f.ended, reason: null } : f.ended;
+  return { ...f, router: null, ended, counted: f.counted.map(strip), options: f.options.map(strip) };
 }

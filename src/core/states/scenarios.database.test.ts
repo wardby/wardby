@@ -189,7 +189,8 @@ const MARK_DONE: Scenario = {
   ],
 };
 
-/** Parking keeps the stage's state (the Parked marker is checked once markers are in the spec data). */
+/** Parking keeps the stage's state and adds the Parked marker: out of everyone's Waiting for me until its date. */
+const PARK_UNTIL = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
 const PARK: Scenario = {
   name: "park",
   steps: [
@@ -197,8 +198,14 @@ const PARK: Scenario = {
     ASK_LEE_AND_PRIYA,
     {
       name: "Dana parks the project until Monday",
-      act: (w) => w.park(new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)),
-      expect: [{ stage: "Directions", code: "in_review", context: (w) => awaiting(w, ["lee", "priya"], 0) }],
+      act: (w) => w.park(PARK_UNTIL),
+      expect: [
+        {
+          stage: "Directions",
+          code: "in_review",
+          context: (w) => ({ ...awaiting(w, ["lee", "priya"], 0), parked: { by: w.owner.name, until: PARK_UNTIL } }),
+        },
+      ],
     },
   ],
 };

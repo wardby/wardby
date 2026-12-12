@@ -41,6 +41,12 @@ describe("work index help articles", () => {
     ["project_issue_taken", "errors/project-issue-taken"],
     ["project_owner_only", "errors/project-owner-only"],
     ["project_issue_not_pending", "errors/project-issue-not-pending"],
+    ["update_project", "projects"],
+    ["park a project", "projects"],
+    ["stop project", "projects"],
+    ["reopen project", "projects"],
+    ["project_action_invalid", "errors/project-action-invalid"],
+    ["project_not_open", "errors/project-not-open"],
   ])("finds %s", (query, id) => {
     expect(top3(query)).toContain(id);
   });

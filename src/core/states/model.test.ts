@@ -237,6 +237,24 @@ describe("stageView: markers", () => {
     expect(v.facts).toEqual({ done: false, holder: [], holderIds: [], working: false });
   });
 
+  it("parked: on or after its date the owner has it again (pick it up or extend); before it, nobody", () => {
+    const until = new Date("2026-12-14T12:00:00Z");
+    const parked = stage({
+      counted: [doc({ reviewState: "in_review", run: null })],
+      markers: { update: null, parked: { until, by: "Dana" }, issueToConfirm: false },
+    });
+    const before = stageView(parked, new Date("2026-12-14T11:59:59Z"));
+    expect(before.facts).toEqual({ done: false, holder: [], holderIds: [], working: false });
+    for (const now of [until, new Date("2026-12-20T00:00:00Z")]) {
+      const due = stageView(parked, now);
+      expect(due.state).toBe("in_review");
+      expect(due.facts).toEqual({ done: false, holder: ["Dana"], holderIds: ["dana"], working: false });
+    }
+    // No date: nobody, whenever it is read.
+    const open = stage({ markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: false } });
+    expect(stageView(open, new Date("2030-01-01T00:00:00Z")).facts.holder).toEqual([]);
+  });
+
   it("markers sit on open states only", () => {
     const v = stageView(
       stage({

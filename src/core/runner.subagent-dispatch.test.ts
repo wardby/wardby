@@ -692,6 +692,44 @@ describe("delegate_to_<boundName> dispatch tool", () => {
     expect(childRuns).toHaveLength(0);
   });
 
+  it("starts no sub-agent for a run whose project is parked, done or ended: the model is told project_not_open", async () => {
+    for (const state of ["parked", "done", "ended"]) {
+      const orchestrator: FakeAgent = {
+        id: "parent-agent",
+        name: "o",
+        systemPrompt: "s",
+        model: "m",
+        budgetUsd: 10,
+        maxTurns: 10,
+      };
+      const child: FakeAgent = {
+        id: "child-agent",
+        name: "c",
+        systemPrompt: "s",
+        model: "m",
+        budgetUsd: 10,
+        maxTurns: 10,
+      };
+      const db = fakeDb(
+        [orchestrator, child],
+        [{ parentAgentId: "parent-agent", childAgentId: "child-agent", boundName: "writer" }],
+      );
+      (db as unknown as Record<string, unknown>).project = {
+        findUnique: async ({ where }: { where: { id: string } }) => (where.id === "proj-1" ? { state } : null),
+      };
+      const parentRun = await db.run.create({ data: { agentId: "parent-agent", projectId: "proj-1" } });
+      const llm = scriptedLlm([
+        toolCall("delegate_to_writer", JSON.stringify({ task: "write" })),
+        finalAnswer("stopped"),
+      ]);
+      const result = await executeRun(parentRun.id, providers(llm), db);
+      expect(result.status).toBe("succeeded");
+      expect(await db.run.findMany({ where: { parentRunId: { in: [parentRun.id] } } })).toHaveLength(0);
+      // The second model call carries the tool result.
+      expect(JSON.stringify(llm.calls[1]?.messages)).toContain("project_not_open");
+    }
+  });
+
   it("bounds the child's budget by the run tree's shared ceiling, not just its own budgetUsd", async () => {
     const orchestrator: FakeAgent = {
       id: "parent-agent",

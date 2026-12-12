@@ -8,7 +8,7 @@ export {
   type ChooseCandidate,
   type SetKind,
 } from "../../core/documents/choose-candidates.js";
-import type { ReviewPayload, ReviewerPayload, ReviewState } from "./api.js";
+import type { ProjectActionCode, ReviewPayload, ReviewerPayload, ReviewState } from "./api.js";
 
 export const STATE_LABEL: Record<ReviewState, string> = {
   draft: "Draft",
@@ -83,6 +83,20 @@ export function issueChoiceButtons(r: ReviewPayload): { use: "project" | "set"; 
     { use: "set", label: `Switch project to ${refKey(choice.set)}` },
   ];
 }
+
+/** The project's own buttons (spec section 13), in the server's order, by label; empty for anyone but its owner. */
+export function projectButtons(r: ReviewPayload): { action: ProjectActionCode; label: string }[] {
+  return (r.stage?.project?.actions ?? []).map((action) => ({ action, label: PROJECT_ACTION_LABEL[action] }));
+}
+
+export const PROJECT_ACTION_LABEL: Record<ProjectActionCode, string> = {
+  park: "Park",
+  stop: "Stop",
+  mark_done: "Mark done",
+  unpark: "Unpark",
+  change_date: "Change date",
+  reopen: "Reopen project",
+};
 
 /** Force approve's name: in a set it is the final approver's "Approve without waiting" (spec section 7). */
 export const forceLabel = (r: ReviewPayload): string => (r.stage ? "Approve without waiting" : "Force approve");
