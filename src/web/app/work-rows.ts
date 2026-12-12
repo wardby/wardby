@@ -19,7 +19,7 @@ import {
   type WorkApi,
   type WorkRowView,
 } from "./work-api.js";
-import { renderStrip, workingMarker } from "./work-strip.js";
+import { holderText, renderStrip, workingMarker } from "./work-strip.js";
 
 /** What the page around a view does: in-page navigation, the page's coalesced refresh, the clock. */
 export interface WorkNav {
@@ -554,7 +554,8 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         );
     }
     // Choose…: the first option the viewer may choose, its page opened on the choice step.
-    const choice = row.state.code === "choosing" ? row.documents.find((d) => d.canChoose) : undefined;
+    // A choosing stage, or a loose option set with an open choice (the server only sets canChoose where one is open).
+    const choice = row.documents.find((d) => d.canChoose);
     if (choice)
       append(
         actions,
@@ -693,9 +694,12 @@ export function renderRows(rows: readonly WorkRowView[], ctx: RowContext): HTMLU
   return h("ul", { class: "rows" }, ...rows.map((r) => renderRow(r, ctx)));
 }
 
-/** A Projects row: name (opens the project view), issue key and tracker, the strip, what it waits on, last change. */
+/**
+ * A Projects row: name (opens the project view), issue key and tracker, the strip, the project's state line, who has
+ * the current stage, last change.
+ */
 export function renderProjectRow(p: ProjectRowView, nav: WorkNav): HTMLLIElement {
-  const meta = [p.waitingOn ? `waiting on ${p.waitingOn}` : null, relativeTime(p.updatedAt, nav.now())].filter(
+  const meta = [p.line, holderText(p.holder, p.working), relativeTime(p.updatedAt, nav.now())].filter(
     (x): x is string => !!x,
   );
   return h(
@@ -723,7 +727,7 @@ export function renderProjectRow(p: ProjectRowView, nav: WorkNav): HTMLLIElement
           )
         : null,
     ),
-    renderStrip(p.strip.stages, nav.now(), (href, e) => navClick(nav, href)(e)),
+    renderStrip(p.strip.stages, (href, e) => navClick(nav, href)(e)),
     h("div", { class: "w-meta muted" }, meta.join(" · ")),
   );
 }

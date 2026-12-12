@@ -6,7 +6,8 @@
  * each adapter shrinks to reading that function's result; the expectations in spec.test-support.ts do not change.
  */
 import type { PrismaClient } from "#prisma";
-import { getReviewView, type ReviewView } from "../documents/review.js";
+import { getReviewView } from "../documents/review.js";
+import type { Action } from "./model.js";
 import { listProjects } from "../work/projects.js";
 import { listWork, type WorkRow } from "../work/rows.js";
 import { namesList } from "./spec.test-support.js";
@@ -27,37 +28,19 @@ export interface Observed {
   mcp: { code: string; facts: ObservedFacts };
 }
 
-/**
- * The page's review headline on `main`, built as src/web/app/review-model.ts bannerText builds it from the same view
- * (core code cannot import the browser app). Replaced by the state function's words when the page moves to it.
- */
-const MAIN_STATE_LABEL: Record<ReviewView["state"], string> = {
-  draft: "Draft",
-  in_review: "In review",
-  changes_requested: "Changes requested",
-  approved: "Approved",
-  rejected: "Rejected",
-  archived: "Archived",
-};
-function mainHeadline(v: ReviewView): string {
-  if (v.state === "approved" && v.forced)
-    return `Approved (forced by ${v.forced.byName}) · ${v.forced.notes.join(" · ")}`;
-  const head = `${MAIN_STATE_LABEL[v.state]} · v${v.currentVersion}`;
-  if (v.state === "draft" || v.state === "archived" || v.state === "rejected" || v.progress.total === 0) return head;
-  return `${head} · ${v.progress.approved} of ${v.progress.total} approved`;
-}
-
-/** The document page, as its owner sees it: the review headline, and who still owes a verdict. */
+/** The document page, as its owner sees it: the stage's headline and line, and its three facts. */
 async function observePage(db: PrismaClient, stage: Stage, owner: Person): Promise<Observed["page"]> {
   const view = await getReviewView(db, stage.documentId, { kind: "principal", principalId: owner.id });
-  const owing = view.reviewers.filter((r) => !(r.current && r.verdict === "approved")).map((r) => r.name);
+  if (!view.stage) {
+    return { headline: "(no stage on the page)", line: null, facts: { done: null, holder: null, working: null } };
+  }
   return {
-    headline: mainHeadline(view),
-    line: null,
+    headline: view.stage.headline,
+    line: view.stage.line,
     facts: {
-      done: view.state === "approved",
-      holder: view.state === "in_review" || view.state === "changes_requested" ? namesList(owing) || null : null,
-      working: null,
+      done: view.stage.facts.done,
+      holder: namesList(view.stage.facts.holder) || null,
+      working: view.stage.facts.working,
     },
   };
 }
@@ -85,16 +68,9 @@ async function observeProjects(db: PrismaClient, stage: Stage, owner: Person): P
     for (const project of rows) {
       const chip = project.strip.stages.find((s) => s.setId === stage.setId);
       if (!chip) continue;
-      const words = [chip.label, chip.mark === "done" ? "✓" : null, chip.sub, chip.working?.agentName]
-        .filter((w): w is string => typeof w === "string" && w.length > 0)
-        .join(" · ");
       return {
-        words,
-        facts: {
-          done: chip.mark === "done",
-          holder: chip.working?.agentName ?? (chip.here ? project.waitingOn || null : null),
-          working: chip.working ? chip.working.status !== "failed" : false,
-        },
+        words: chip.chip ?? "(no chip)",
+        facts: { done: chip.facts.done, holder: namesList(chip.facts.holder) || null, working: chip.facts.working },
       };
     }
   }
@@ -121,26 +97,39 @@ async function observeMcp(db: PrismaClient, stage: Stage, owner: Person): Promis
   return { code: "(not in list_work)", facts: { done: null, holder: null, working: null } };
 }
 
+/** The spec's names for the actions the page offers (spec section 13). */
+const ACTION_LABEL: Record<Action, string> = {
+  run_now: "Run now",
+  end_stage: "End stage",
+  change_reviewers: "Change reviewers",
+  approve: "Approve",
+  request_changes: "Request changes",
+  approve_without_waiting: "Approve without waiting",
+  change_my_verdict: "Change my verdict",
+  choose_option: "Choose an option",
+  ask_for_new_options: "Ask for new options",
+  reopen: "Reopen",
+  choose_this_instead: "Choose this instead",
+  unarchive: "Unarchive",
+  retry: "Retry",
+  not_needed: "Not needed",
+  unpark: "Unpark",
+  change_park_date: "Change date",
+  use_project_issue: "Use the project's issue",
+  switch_project_issue: "Switch the project's issue",
+};
+
 /**
- * The review actions `main`'s page offers this person, under the spec's names. `main` has one Approve / Request
- * changes pair whatever the person did before; it has no End stage, Change my verdict or Ask for new options. A person
- * who cannot open the page is offered nothing. Archive and comments are left out (always available where allowed).
+ * The actions the document page offers this person, under the spec's names. A person who cannot open the page is
+ * offered nothing. Archive and comments are left out (always available where allowed).
  */
 async function observeActions(db: PrismaClient, stage: Stage, who: Person): Promise<string[]> {
-  let can: ReviewView["can"];
   try {
-    can = (await getReviewView(db, stage.documentId, { kind: "principal", principalId: who.id })).can;
+    const view = await getReviewView(db, stage.documentId, { kind: "principal", principalId: who.id });
+    return (view.stage?.actions ?? []).map((a) => ACTION_LABEL[a]).sort();
   } catch {
     return [];
   }
-  const names: string[] = [];
-  if (can.review) names.push("Approve", "Request changes");
-  if (can.force) names.push("Approve without waiting");
-  if (can.reopen) names.push("Reopen");
-  if (can.choose) names.push("Choose an option");
-  if (can.reject) names.push("Reject");
-  if (can.submit) names.push("Change reviewers");
-  return names.sort();
 }
 
 export async function observe(db: PrismaClient, stage: Stage, owner: Person, reviewer: Person): Promise<Observed> {

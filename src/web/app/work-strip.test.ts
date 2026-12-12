@@ -1,16 +1,19 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import type { StageView, WorkingView } from "./work-api.js";
-import { renderStrip, tickWorking, workingMarker, workingText } from "./work-strip.js";
+import { holderText, renderStrip, tickWorking, workingMarker, workingText } from "./work-strip.js";
 
 const stage = (over: Partial<StageView>): StageView => ({
+  stageId: "st",
+  setId: null,
   label: "Stage",
-  mark: "todo",
-  sub: "",
+  chip: "Stage · writing",
+  mark: "progress",
+  code: "being_written",
+  markers: [],
+  facts: { done: false, holder: [], working: false },
   here: false,
   href: null,
-  setId: null,
-  working: null,
   ...over,
 });
 
@@ -18,64 +21,63 @@ const NOW = Date.parse("2026-11-29T12:00:00Z");
 const at = (minutesAgo: number) => new Date(NOW - minutesAgo * 60_000).toISOString();
 
 describe("renderStrip", () => {
-  it("draws ✓ ● ◐ ○ with an accessible label for the whole strip and each mark", () => {
+  it("draws one chip per stage with the server's words, ✓ ● ○ marks and an accessible label", () => {
     const el = renderStrip([
-      stage({ label: "Concepts", mark: "done", setId: "a", href: "/d/?issue=jira:P-1#stage-a" }),
-      stage({ label: "Epic", mark: "done", setId: "b", href: "/d/?issue=jira:P-1#stage-b" }),
-      stage({ label: "Stories", mark: "partial", sub: "Approved 1 of 2", here: true, setId: "c" }),
-      stage({ label: "Review", mark: "progress", setId: "d" }),
-      stage({ label: "Children", mark: "todo" }),
+      stage({ chip: "Directions ✓ → Critique", mark: "done", code: "moved_on", href: "/d/?project=p#stage-a" }),
+      stage({ chip: "Critique · in review", mark: "progress", code: "in_review", here: true }),
+      stage({ chip: "○ Plan", mark: "todo", code: "not_run" }),
     ]);
     expect(el.getAttribute("aria-label")).toBe(
-      "Concepts done, Epic done, Stories partly done, Review in progress, Children not started",
+      "Directions ✓ → Critique done, Critique · in review in progress, ○ Plan not started",
     );
-    const marks = [...el.querySelectorAll(".stage-mark")];
-    expect(marks.map((m) => m.textContent)).toEqual(["✓", "✓", "◐", "●", "○"]);
-    expect(marks.map((m) => m.getAttribute("aria-label"))).toEqual([
-      "done",
-      "done",
-      "partly done",
-      "in progress",
-      "not started",
+    expect([...el.querySelectorAll(".stage-mark")].map((m) => m.textContent)).toEqual(["✓", "●", "○"]);
+    expect([...el.querySelectorAll("li")].map((li) => (li as HTMLElement).dataset.code)).toEqual([
+      "moved_on",
+      "in_review",
+      "not_run",
     ]);
     const links = [...el.querySelectorAll("a")];
     expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["Concepts", "/d/?issue=jira:P-1#stage-a"],
-      ["Epic", "/d/?issue=jira:P-1#stage-b"],
+      ["Directions ✓ → Critique", "/d/?project=p#stage-a"],
     ]);
   });
 
-  it("puts the You are here pill on the here stage only, with what it waits on", () => {
+  it("puts the You are here pill on the here stage only", () => {
     const el = renderStrip([
-      stage({ label: "Concepts", mark: "done" }),
-      stage({ label: "Stories", mark: "progress", sub: "In review 0 of 2", here: true }),
-      stage({ label: "Plan", mark: "todo" }),
+      stage({ chip: "Directions ✓ → Critique", mark: "done" }),
+      stage({ chip: "Critique · in review", here: true }),
     ]);
     const pills = [...el.querySelectorAll(".here-pill")];
     expect(pills).toHaveLength(1);
-    expect(pills[0].textContent).toBe("You are here");
     const here = pills[0].closest("li");
-    expect(here?.textContent).toContain("Stories");
-    expect(here?.textContent).toContain("In review 0 of 2");
+    expect(here?.textContent).toContain("Critique · in review");
     expect(here?.getAttribute("aria-current")).toBe("step");
   });
 
   it("draws an unreadable stage as its mark alone: no text, no link", () => {
     const el = renderStrip([
-      stage({ label: "Concepts", mark: "done", href: "/d/?work=a#stage-a" }),
-      stage({ label: null, mark: "done", sub: "", href: null, setId: "hidden" }),
+      stage({ chip: "Directions ✓ → Critique", mark: "done", href: "/d/?project=p#stage-a" }),
+      stage({ label: null, chip: null, mark: "done", href: null, setId: "hidden" }),
     ]);
     const hidden = el.querySelectorAll("li")[1];
     expect(hidden.querySelector("a")).toBeNull();
     expect(hidden.textContent).toBe("✓");
-    expect(el.getAttribute("aria-label")).toBe("Concepts done, Another stage done");
+    expect(el.getAttribute("aria-label")).toBe("Directions ✓ → Critique done, Another stage done");
   });
 
   it("sets every server string as text, never markup", () => {
-    const el = renderStrip([stage({ label: "<img src=x onerror=alert(1)>", mark: "todo", sub: "<b>x</b>" })]);
+    const el = renderStrip([stage({ chip: "<img src=x onerror=alert(1)>" })]);
     expect(el.querySelector("img")).toBeNull();
-    expect(el.querySelector("b")).toBeNull();
     expect(el.textContent).toContain("<img src=x onerror=alert(1)>");
+  });
+});
+
+describe("holderText", () => {
+  it("names who has the current stage, and says when they are working", () => {
+    expect(holderText([], false)).toBe("");
+    expect(holderText(["Lee", "Priya"], false)).toBe("Lee and Priya");
+    expect(holderText(["Dana", "Lee", "Priya"], false)).toBe("Dana, Lee and Priya");
+    expect(holderText(["feature-writer"], true)).toBe("feature-writer · working");
   });
 });
 
@@ -98,10 +100,5 @@ describe("the working marker", () => {
     expect(host.textContent).toBe("pm-stories working · 4 min");
     tickWorking(host, NOW + 3 * 60_000);
     expect(host.textContent).toBe("pm-stories working · 7 min");
-  });
-
-  it("shows on a stage", () => {
-    const el = renderStrip([stage({ label: "Stories", mark: "progress", working: mark("working", 2) })], NOW);
-    expect(el.querySelector(".working")?.textContent).toBe("pm-stories working · 2 min");
   });
 });

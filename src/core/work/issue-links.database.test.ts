@@ -8,7 +8,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import { createDocument, publishVersion } from "../documents/service.js";
 import { ensureNamedSet } from "../documents/sets.js";
-import { walkChains } from "./chains.js";
 import {
   attachIssue,
   detachIssue,
@@ -276,8 +275,6 @@ describe.skipIf(!process.env.DATABASE_URL)("issue links (database)", { timeout: 
       })
     ).id;
     await doc(epicSet, `# Epic\n\n[concept](/d/${conceptDoc}) and [reference](/d/${referenceDoc})\n`);
-    // The project walk (chains.ts) joins by the same rule before any issue: the concept set, not the reference.
-    expect((await walkChains(db, [epicSet])).get(epicSet)?.reached.sort()).toEqual([epicSet, conceptSet].sort());
     expect(await linkWork(db, { setId: epicSet }, workItemId, "person", { principalId: ownerId })).toBe("linked");
     expect(await joinInputsChain(db, epicSet, workItemId)).toEqual([conceptSet]);
     expect(await issueOfSet(db, referenceSet)).toBeNull();

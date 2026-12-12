@@ -395,7 +395,7 @@ describe.skipIf(!process.env.DATABASE_URL)("issue documents block writer (databa
     }
   });
 
-  it("a child's change requests the parent's block too, which lists the child", async () => {
+  it("a child's change requests the parent's block too", async () => {
     const parent = await issue({ title: "The epic" });
     const child = await issue({ parentKey: parent.key, by: otherAgent, title: "The child" });
     await setWithDoc(child.id, "Plan", "Plan doc");
@@ -404,8 +404,8 @@ describe.skipIf(!process.env.DATABASE_URL)("issue documents block writer (databa
     expect((await block(parent.id))?.pendingSince).toBeInstanceOf(Date);
     await drain(later(BLOCK_COMBINE_MS + 1000));
     const text = adfText(jira.writes[0]);
-    expect(text).toContain("Child tickets");
-    expect(text).toContain(`${child.key} The child`);
+    // Child tickets are no longer listed: projects come from stored rows, not from issue parents.
+    expect(text).not.toContain(`${child.key} The child`);
   });
 
   it("a child's pull request recorded, then merged, queues the child's block and its parent's (the bridge)", async () => {
@@ -464,11 +464,10 @@ describe.skipIf(!process.env.DATABASE_URL)("issue documents block writer (databa
 
     await requestBlockWrite(db, it1.id);
     await drain(later(BLOCK_COMBINE_MS + 1000));
-    // The issue's block and its parent's (which lists the issue as a child).
+    // The issue's block and its parent's.
     expect(jira.writes).toHaveLength(2);
     const bodies = jira.writes.map(adfText).join("\n");
     expect(bodies).toContain("Part of");
-    expect(bodies).toContain("Child tickets");
     expect(bodies).toContain("Alone ");
     expect(bodies).toContain("Set ");
     expect(bodies).not.toContain(FAKE_SECRET);

@@ -24,7 +24,6 @@ import {
   type Facts,
   type StageFacts,
   type StageState,
-  type StageView,
   type Verdict,
 } from "../states/model.js";
 import { stageWords } from "../states/words.js";
@@ -99,7 +98,7 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
         state,
         ...documentWords(state, chosen),
         markers: [],
-        facts: { done: state === "not_chosen", holder: [], working: false },
+        facts: { done: state === "not_chosen", holder: [], holderIds: [], working: false },
         actions,
       },
       mine: null,
@@ -115,9 +114,7 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
   // and markers, so a draft elsewhere in the bundle never takes this document's review away.
   const mineView =
     facts.shape === "bundle" && facts.counted.length > 1 ? stageView({ ...facts, counted: [counted] }) : full;
-  // A loose set ends at Approved (no router comes next): its owner may reopen it, as at the last stage of a project.
-  const ownerView: StageView = facts.loose && full.state === "approved" ? { ...full, state: "last_stage_done" } : full;
-  const actions: Action[] = [...actionsFor(ownerView, { isOwner: owner })];
+  const actions: Action[] = [...actionsFor(full, { isOwner: owner })];
   if (listed) {
     actions.push(...actionsFor(mineView, { isOwner: false, reviewer: { verdict: listed.verdict, finalApprover } }));
   } else if (finalApprover) {

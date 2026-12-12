@@ -53,7 +53,8 @@ const SAFE_KEYS = new Set([
   "reviewState",
   "access",
   "here",
-  // The state model's codes (states/words.ts McpCode, McpMarker) and the row's tab; a document's stored review state.
+  // The state model's codes (states/words.ts McpCode, McpMarker), the row's tab and a stage id.
+  "stageId",
   "state",
   "code",
   "markers",
@@ -134,7 +135,11 @@ const listWorkArgs = z.object({
   cursor: z.string().min(1).max(200).optional(),
 });
 const listProjectsArgs = z.object({ done: z.boolean().optional(), cursor: z.string().min(1).max(200).optional() });
-const getProjectArgs = z.object({ issue: z.string().min(1).max(200).optional(), work: id.optional() });
+const getProjectArgs = z.object({
+  issue: z.string().min(1).max(200).optional(),
+  work: id.optional(),
+  project: id.optional(),
+});
 const attachArgs = z.object({ setId: id.optional(), documentId: id.optional(), issue: z.string().min(1).max(200) });
 
 const targetOf = (a: { setId?: string; documentId?: string }): WorkTarget => {
@@ -236,7 +241,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "list_projects",
     permission: "documents:read",
-    description: `The work index's Projects: open projects (done: true lists the finished ones), newest change first, each with its issue ref, stage strip and who it waits on, and openCount (how many open projects you can see). Paged: pass next as cursor. ${UNTRUSTED_NOTE}`,
+    description: `The work index's Projects: projects started by handing work to a router, open and parked ones (done: true lists the done and ended ones), newest change first. Each has its state (open, parked, done, ended), its issue ref, and its stages in order, each with its state code (e.g. in_review, moved_on), its marker codes (run_failed, update, parked, issue_conflict) and its facts (done, holder, working); plus openCount (how many open or parked projects you can see). Sets in no project are not listed: list_work has them. Paged: pass next as cursor. ${UNTRUSTED_NOTE}`,
     inputSchema: { type: "object", properties: { done: { type: "boolean" }, cursor: { type: "string" } } },
     handler: async (args: unknown, ctx) => {
       const input = listProjectsArgs.parse(args ?? {});
@@ -253,16 +258,29 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "get_project",
     permission: "documents:read",
-    description: `One project: its stage strip, its sets (rows as in list_work) and its child tickets. Give issue (a ref) or work (a set id, for issue-less work), not both. work_not_found when you can read none of it. ${UNTRUSTED_NOTE}`,
-    inputSchema: { type: "object", properties: { issue: ISSUE_PROP, work: { type: "string" } } },
+    description: `One project: its state, its stages (state code, marker codes, facts), its sets (rows as in list_work) and its child projects. Give exactly one of issue (a ref: the issue's project, plus the loose sets on that issue), work (a set id: its project, or the set alone when it is in none) or project (a project id). project is null when there is no project; loose has the loose sets. work_not_found when you can see none of it. ${UNTRUSTED_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: { issue: ISSUE_PROP, work: { type: "string" }, project: { type: "string" } },
+    },
     handler: async (args: unknown, ctx) => {
       const input = getProjectArgs.parse(args ?? {});
-      if (!!input.issue === !!input.work)
-        throw new McpError(400, "invalid_request: give exactly one of issue and work");
-      const ref = input.issue ? { issue: refOf(input.issue) } : { work: input.work! };
+      if ([input.issue, input.work, input.project].filter(Boolean).length !== 1)
+        throw new McpError(400, "invalid_request: give exactly one of issue, work and project");
+      const ref = input.issue
+        ? { issue: refOf(input.issue) }
+        : input.work
+          ? { work: input.work }
+          : { project: input.project! };
       const found = await mapped(() => getProject(ctx.db, viewerOf(ctx), ref));
       if (!found) throw new McpError(404, "work_not_found");
-      return textResult(present({ ...found, sets: found.sets.map(mcpRow) }));
+      return textResult(
+        present({
+          ...found,
+          project: found.project ? { ...found.project, sets: found.project.sets.map(mcpRow) } : null,
+          loose: found.loose.map(mcpRow),
+        }),
+      );
     },
   });
 

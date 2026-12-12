@@ -186,8 +186,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     expect(row).toBeDefined();
     expect(row?.state).toMatchObject({ code: "in_review", done: false, tab: "waiting" });
     expect(row?.state.line).toMatch(/^Reopened choice · in review · waiting for /);
-    // Choose is the state model's, offered in a choosing stage only: a loose set has none.
-    expect(row?.documents.find((d) => d.id === optA)).toMatchObject({ canChoose: false });
+    // A loose option set keeps main's Choose… until it is an options stage in a project.
+    expect(row?.documents.find((d) => d.id === optA)).toMatchObject({ canChoose: true });
 
     const approved = await list(viewerId, { tab: "approved" });
     expect(approved.rows.map((r) => r.id)).not.toContain(setId);
@@ -273,8 +273,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
             id: d.id,
             canApprove: page.canApprove,
             canOpenReview: page.canOpenReview,
-            // Choose is the state model's action (a choosing stage's owner): a loose set never offers it.
-            canChoose: false,
+            // A loose option set offers Choose… as the page does (main's rule, until it is an options stage).
+            canChoose: rowId === choice ? page.canChoose : false,
           });
         }
         expect(row!.canArchive).toBe(archive.length > 0 && archive.every(Boolean));
@@ -284,7 +284,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     // Spot checks, so the comparison above cannot pass by both sides being false.
     const viewerRows = await rowsOf(viewerId);
     const flagsOf = (id: string) => viewerRows.flatMap((r) => r.documents).find((d) => d.id === id)!;
-    expect(flagsOf(optA)).toMatchObject({ canApprove: true, canOpenReview: true, canChoose: false, version: 1 });
+    expect(flagsOf(optA)).toMatchObject({ canApprove: true, canOpenReview: true, canChoose: true, version: 1 });
     expect(flagsOf(approvedByMe)).toMatchObject({ canApprove: false, canOpenReview: true });
     expect(flagsOf(changesByMe)).toMatchObject({ canApprove: true, canOpenReview: true });
     expect(flagsOf(forced)).toMatchObject({ canApprove: false, canOpenReview: true });

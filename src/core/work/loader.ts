@@ -8,6 +8,7 @@ import type { PrismaClient } from "#prisma";
 import { actsForOwner, atLeast, type Acting } from "../grants.js";
 import { documentAccess, type DocumentAccess } from "../documents/access.js";
 import { listDocumentsFor } from "../documents/list.js";
+import { optionGroup } from "../documents/option-family.js";
 import { rejectablePlacement } from "../documents/review.js";
 import { isReviewState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
@@ -435,7 +436,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       ? mine.verdict
       : "none";
   };
-  const actionsOf = (d: LoadedDoc, canChooseOption: boolean) => {
+  const actionsOf = (d: LoadedDoc, canChooseOption: boolean, looseChoice: Set<string>) => {
     const can = canFor(d);
     const mine = myVerdict(d);
     return {
@@ -443,7 +444,8 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       canApprove: can.review && d.state !== "approved" && mine !== "approved",
       // Request changes (unless that is the viewer's current verdict), or Reject.
       canOpenReview: (can.review && mine !== "changes_requested") || can.reject,
-      canChoose: canChooseOption && d.option !== null && d.state !== "archived",
+      canChoose:
+        (canChooseOption || (looseChoice.has(d.id) && can.choose)) && d.option !== null && d.state !== "archived",
     };
   };
 
@@ -463,6 +465,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     if (!loaded) continue;
     const archived = members.every((d) => d.state === "archived");
     const { state, canChooseOption } = rowState(loaded, viewer, archived);
+    const looseChoice = loaded.facts.loose ? openLooseChoice(members) : new Set<string>();
     const issue = setId ? (setIssue.get(setId) ?? null) : (docIssues.get(first.id)?.[0] ?? null);
 
     let updatedAt = members.reduce((a, d) => (d.updatedAt > a ? d.updatedAt : a), first.updatedAt);
@@ -519,7 +522,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
           option: d.option,
           version: d.version,
           pagePath: `/d/${d.id}`,
-          ...actionsOf(d, canChooseOption),
+          ...actionsOf(d, canChooseOption, looseChoice),
         })),
       rejectedCount: members.length - visible.length,
       canArchive: canArchiveAll(members, viewer.actsFor),
@@ -600,4 +603,23 @@ export function pageByTime<T>(
   const page = after.slice(0, limit);
   const last = page[page.length - 1];
   return { page, next: after.length > limit && last ? encodeCursor(timeOf(last), idOf(last)) : null };
+}
+
+/**
+ * The options of a loose set (no project, so no options stage yet) still in an open choice, as `main` offered them:
+ * an option group with two or more live alternatives and none approved. An options stage in a project offers its
+ * choice through the state model instead.
+ */
+function openLooseChoice(members: LoadedDoc[]): Set<string> {
+  const groups = new Map<string, LoadedDoc[]>();
+  for (const d of members) {
+    if (d.option === null || d.state === "archived" || d.state === "rejected") continue;
+    const g = optionGroup(d.option);
+    groups.set(g, [...(groups.get(g) ?? []), d]);
+  }
+  const out = new Set<string>();
+  for (const group of groups.values()) {
+    if (group.length >= 2 && !group.some((d) => d.state === "approved")) for (const d of group) out.add(d.id);
+  }
+  return out;
 }

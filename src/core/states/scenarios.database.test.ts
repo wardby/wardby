@@ -48,7 +48,7 @@ const stage = (s: Map<string, Stage>, label: string): Stage => {
 
 const WRITE_DIRECTIONS: Step = {
   name: "the writer starts Directions",
-  act: async (w, s) => void s.set("Directions", await w.startStage("Directions")),
+  act: async (w, s) => void s.set("Directions", await w.startFirstStage("Directions")),
   expect: [{ stage: "Directions", code: "being_written", context: fresh }],
 };
 

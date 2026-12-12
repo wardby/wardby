@@ -74,8 +74,8 @@ describe("stageView: the combine rule", () => {
   it("stage facts override in order: not run, then outcome, then choosing", () => {
     const approved = doc({ reviewState: "approved", run: null });
     expect(stageView(stage({ started: false, outcome: "moved_on" })).state).toBe("not_run");
-    expect(stageView(stage({ outcome: "moved_on", nextStageLabel: "Critique" })).state).toBe("moved_on");
-    expect(stageView(stage({ outcome: "last_done" })).state).toBe("last_stage_done");
+    expect(stageView(stage({ counted: [approved], outcome: "moved_on", nextStageLabel: "C" })).state).toBe("moved_on");
+    expect(stageView(stage({ counted: [approved], outcome: "last_done" })).state).toBe("last_stage_done");
     expect(stageView(stage({ outcome: "ended", counted: [doc()] })).state).toBe("ended");
     expect(stageView(stage({ shape: "options", counted: [approved] })).state).toBe("choosing");
     expect(stageView(stage({ shape: "options", counted: [approved], chosenDocumentId: "b" })).state).toBe("approved");
@@ -85,6 +85,24 @@ describe("stageView: the combine rule", () => {
     const children = stage({ shape: "children", counted: [], children: ["done", "open", "ended"] });
     expect(stageView(children).state).toBe("waiting_on_children");
     expect(stageView({ ...children, children: ["done", "ended"] }).state).toBe("approved");
+  });
+});
+
+describe("stageView: a late change of mind", () => {
+  it("a moved-on stage whose document went back to changes asked reads changes asked, not done", () => {
+    const asked = doc({ reviewState: "changes_requested", run: null });
+    const v = stageView(stage({ counted: [asked], outcome: "moved_on", nextStageLabel: "Critique" }));
+    expect(v.state).toBe("changes_asked");
+    expect(v.facts.done).toBe(false);
+  });
+
+  it("a reopened last stage reads in review", () => {
+    const reopened = doc({ reviewState: "in_review", run: null });
+    expect(stageView(stage({ counted: [reopened], outcome: "last_done" })).state).toBe("in_review");
+  });
+
+  it("an ended stage stays ended whatever its documents do", () => {
+    expect(stageView(stage({ counted: [doc()], outcome: "ended" })).state).toBe("ended");
   });
 });
 
@@ -199,7 +217,7 @@ describe("stageView: markers", () => {
       stage({
         outcome: "moved_on",
         nextStageLabel: "Critique",
-        counted: [doc({ run: { agent: "writer", status: "failed" } })],
+        counted: [doc({ reviewState: "approved", run: null })],
         markers: { update: { from: "Directions" }, parked: { until: null, by: "Dana" }, issueToConfirm: true },
       }),
     );
@@ -256,15 +274,20 @@ describe("actionsFor (spec section 13)", () => {
   });
 
   it("moved on: the owner may reopen; a reviewer may change their verdict", () => {
-    const moved = view({ outcome: "moved_on", nextStageLabel: "Critique" });
+    const moved = view({
+      counted: [doc({ reviewState: "approved", run: null })],
+      outcome: "moved_on",
+      nextStageLabel: "Critique",
+    });
     expect(actionsFor(moved, owner)).toEqual(["reopen"]);
     expect(actionsFor(moved, lee("approved"))).toEqual(["change_my_verdict"]);
   });
 
   it("last stage done and ended: only Reopen, for the owner", () => {
     for (const outcome of ["last_done", "ended"] as const) {
-      expect(actionsFor(view({ outcome }), owner)).toEqual(["reopen"]);
-      expect(actionsFor(view({ outcome }), lee("approved"))).toEqual([]);
+      const closed = view({ counted: [doc({ reviewState: "approved", run: null })], outcome });
+      expect(actionsFor(closed, owner)).toEqual(["reopen"]);
+      expect(actionsFor(closed, lee("approved"))).toEqual([]);
     }
   });
 

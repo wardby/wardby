@@ -260,7 +260,7 @@ export interface ChainKey {
 }
 
 /**
- * The Inputs chain's join rule (spec §1 rule 3), shared by rule 3 here and the project walk (chains.ts walkChains):
+ * The Inputs chain's join rule (spec §1 rule 3):
  * the same router (both set and equal), or work under the same root review-job chain.
  */
 export function sameWorkChain(a: ChainKey, b: ChainKey): boolean {

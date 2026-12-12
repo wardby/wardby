@@ -30,6 +30,12 @@ describe("work index help articles", () => {
     ["issue_link_forbidden", "errors/issue-link-forbidden"],
     ["issue_link_repo_access_denied", "errors/issue-link-repo-access-denied"],
     ["issue_link_unavailable", "errors/issue-link-unavailable"],
+    ["projects", "projects"],
+    ["list_projects", "projects"],
+    ["get_project", "projects"],
+    ["loose sets", "projects"],
+    ["project state parked", "projects"],
+    ["stage chips", "projects"],
   ])("finds %s", (query, id) => {
     expect(top3(query)).toContain(id);
   });

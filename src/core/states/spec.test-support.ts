@@ -147,7 +147,7 @@ export function expected(code: StateCode, c: StageContext): Expected {
         facts: { done: true, holder: null, working: false },
         page: { headline: `Ended · ${how}`, line: c.ended.reason },
         work: `Done: ${c.stage} · ${how}`,
-        projects: `${c.stage} · ended`,
+        projects: "Ended",
         actions: actions(["Reopen"], []),
       };
     }

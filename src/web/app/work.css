@@ -411,9 +411,6 @@ a.stage-name:hover {
   color: var(--accent);
   text-decoration: underline;
 }
-.stage-sub {
-  color: var(--muted);
-}
 .stage-mark {
   font-size: 0.85rem;
   line-height: 1;
@@ -454,12 +451,21 @@ a.stage-name:hover {
   padding: 0.3rem 0.8rem 0.7rem;
 }
 .p-waiting,
-.p-done {
+.p-state,
+.p-none {
   font-size: 0.82rem;
   margin: 0.5rem 0 0;
 }
-.p-done {
+.p-state {
+  margin: 0 0 0.4rem;
+  font-weight: 600;
+}
+.p-state-done {
   color: var(--ok);
+}
+.p-state-parked,
+.p-state-ended {
+  color: var(--muted);
 }
 .c-link {
   display: inline-flex;
@@ -484,8 +490,7 @@ a.c-link:hover .c-title {
   border-radius: 999px;
   padding: 0 0.45rem;
 }
-.c-state.coarse-merged {
-  color: var(--ok);
+.c-state.p-state-done {
   border-color: var(--ok);
 }
 .w-row:target {

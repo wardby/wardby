@@ -1,7 +1,7 @@
 ---
 id: document-sets
 title: Document sets over MCP - group documents with create_document set, add_to_set and remove_from_set
-summary: Group documents you make from an MCP client into one document set (one piece of work in the work index, one stage on its issue's progress strip, one router run per review action) with create_document set, add_to_set, and take one out with remove_from_set. Covers set names, routers, issue links and what is refused.
+summary: Group documents you make from an MCP client into one document set (one piece of work in the work index, one stage of its project once a router takes it, one router run per review action) with create_document set, add_to_set, and take one out with remove_from_set. Covers set names, routers, issue links and what is refused.
 audience: operator
 tags:
   [
@@ -24,7 +24,7 @@ appliesTo: ">=0.12.0"
 
 A **document set** is one piece of work made of several documents or designs, each reviewed on its own: for example a problem statement, a request, research and a design discussion for one ticket. A set gives the documents:
 
-- one row in the [work index](work-index.md) and one stage on its issue's progress strip;
+- one row in the [work index](work-index.md) and, once a router takes the work, one stage of its [project](projects.md);
 - one router run per review action for the whole set, instead of one router link per document;
 - one rail on every document page of the set, and agents and routers that read the set's documents together.
 

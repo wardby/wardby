@@ -86,7 +86,7 @@ describe("stageWords", () => {
       projects: "Directions ✓ → Critique",
       mcp: { code: "moved_on" },
     });
-    expect(words({ outcome: "last_done" }).projects).toBe("Done");
+    expect(words({ counted: [approved], outcome: "last_done" }).projects).toBe("Done");
   });
 
   it("a loose approved set is simply done", () => {

@@ -11,10 +11,10 @@ import { mountAccountMenu } from "./account-menu.js";
 import { append, clear, h } from "./dom.js";
 import { coalesce, HiddenStopper, LiveConnection, type LiveState } from "./live.js";
 import { workFaviconHref } from "../favicon.js";
-import { readWorkBootstrap, WorkApi, type WorkBootstrap, type WorkQuery } from "./work-api.js";
+import { readWorkBootstrap, WorkApi, type ProjectRef, type WorkBootstrap, type WorkQuery } from "./work-api.js";
 import { isTab, WorkIndex } from "./work-index.js";
 import { readPage, readSaved, restorePlan, writePage, writeSaved, type PageState } from "./work-view-state.js";
-import { WorkProject, type ProjectRef } from "./work-project.js";
+import { WorkProject } from "./work-project.js";
 import { navClick, type WorkNav } from "./work-rows.js";
 import { tickWorking } from "./work-strip.js";
 
@@ -35,6 +35,8 @@ function routeOf(loc: Location): Route {
   const work = q.get("work");
   if (issue) return { kind: "project", ref: { issue } };
   if (work) return { kind: "project", ref: { work } };
+  const project = q.get("project");
+  if (project) return { kind: "project", ref: { project } };
   const param = (name: string, max: number) => (q.get(name) ?? "").slice(0, max);
   return {
     kind: "index",

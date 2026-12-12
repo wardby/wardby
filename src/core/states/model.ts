@@ -168,16 +168,21 @@ export function stageView(s: StageFacts): StageView {
 
 function combine(s: StageFacts, counted: { d: DocumentFacts; state: DocumentState }[]): StageState {
   if (!s.started) return "not_run";
-  if (s.outcome === "moved_on") return "moved_on";
-  if (s.outcome === "last_done") return "last_stage_done";
   if (s.outcome === "ended") return "ended";
+  let worst: StageState;
   if (s.shape === "children") {
-    return s.children.every((c) => c === "done" || c === "ended") ? "approved" : "waiting_on_children";
+    worst = s.children.every((c) => c === "done" || c === "ended") ? "approved" : "waiting_on_children";
+  } else if (counted.length === 0) {
+    worst = "being_written";
+  } else {
+    worst = (WORST_FIRST.find((w) => counted.some((c) => c.state === w)) ?? "being_written") as StageState;
   }
-  if (counted.length === 0) return "being_written";
-  const worst = WORST_FIRST.find((w) => counted.some((c) => c.state === w)) ?? "being_written";
+  // A stored moved-on or last-done outcome holds while the stage is still approved. A late change of mind or a
+  // reopen brings its document back into review, and the stage reads that open state again (spec section 3).
+  if (worst === "approved" && s.outcome === "moved_on") return "moved_on";
+  if (worst === "approved" && s.outcome === "last_done") return "last_stage_done";
   if (worst === "approved" && s.shape === "options" && s.chosenDocumentId === null) return "choosing";
-  return worst as StageState;
+  return worst;
 }
 
 function owing(counted: { d: DocumentFacts; state: DocumentState }[], state: DocumentState): Holders {
@@ -307,7 +312,10 @@ export function actionsFor(target: StageView | { document: DocumentState }, view
   }
   const out: Action[] = [];
   if (viewer.isOwner) {
-    out.push(...OWNER_ACTIONS[target.state]);
+    // A loose set ends at Approved (no router comes next): its owner may reopen it, as at a project's last stage.
+    out.push(
+      ...(target.state === "approved" && target.facts.done ? (["reopen"] as Action[]) : OWNER_ACTIONS[target.state]),
+    );
     if (target.markers.runFailed) out.push("retry");
     if (target.markers.update) out.push("not_needed");
     if (target.markers.issueToConfirm) out.push("use_project_issue", "switch_project_issue");
