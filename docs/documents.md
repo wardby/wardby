@@ -831,6 +831,10 @@ setting. The choice is kept in that browser only (local storage, never sent to
 the server), applies at once to every open Wardby page in that browser, and is
 applied before the page first paints. A browser that blocks local storage shows
 System. Share-link guests have no Account page; their pages follow the device.
+When an admin has set up Slack mention messages, a **Notifications** section
+below offers **Connect Slack**, or once connected the mention switch and
+**Disconnect Slack**, the same as the account menu (see
+[Slack notifications](slack-notifications.md#mention-messages-direct-messages)).
 Both themes keep text at a contrast of at least 4.5:1.
 
 ## Live updates

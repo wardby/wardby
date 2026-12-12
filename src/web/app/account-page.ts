@@ -2,7 +2,12 @@
  * The Account page (`/d/?view=account`): who is signed in, and Appearance, Light / Dark / System, remembered in this
  * browser (theme.ts). The choice is a radio group: arrow keys move and pick, as a native radio group does; each choice
  * has a small preview. Picking one applies at once, here and on every other open page of this browser.
+ *
+ * Notifications: the same personal-notification providers as the account menu (account-menu.ts), from the same
+ * route. One row per provider an admin has set up: Connect, or the connected account, the mention on/off switch and
+ * Disconnect. With none set up (or when the server cannot say) the section is not shown at all.
  */
+import type { AccountNotifyApi, NotifyProviderState } from "./account-menu.js";
 import { h } from "./dom.js";
 import { readTheme, setTheme, THEME_CHOICES, type ThemeChoice } from "./theme.js";
 
@@ -67,8 +72,111 @@ export function appearanceSetting(storage: () => Storage = () => localStorage): 
   return h("div", { class: "appearance" }, group, h("div", { class: "theme-tiles" }, ...tiles));
 }
 
+/** What the Notifications section calls: the account menu's API (account-menu.ts AccountNotifyApi). */
+export type NotifyApi = Pick<AccountNotifyApi, "state" | "connect" | "disconnect" | "setMentions">;
+
+/**
+ * The Notifications section: hidden until the server lists a ready provider, then one row each. Every change asks
+ * the server again; a failed change says so in the section and keeps the rows.
+ */
+export function notificationsSetting(
+  api: NotifyApi,
+  returnTo: () => string = () => location.pathname + location.search,
+): HTMLElement {
+  const box = h("div", { class: "set-box notify-box", hidden: true, aria: { labelledby: "notify-h" } });
+  const section = h(
+    "section",
+    { class: "account-notify", hidden: true },
+    h("h2", { attrs: { id: "notify-h" } }, "Notifications"),
+    box,
+  );
+  let providers: NotifyProviderState[] = [];
+  let problem: string | null = null;
+  const failed = "Could not change that. Try again.";
+  const fail = () => {
+    problem = failed;
+    draw();
+  };
+  const mentionBox = (p: NotifyProviderState): HTMLInputElement => {
+    const box = h("input", {
+      type: "checkbox",
+      onChange: () => void api.setMentions(p.provider, box.checked).then(refresh, fail),
+    });
+    box.checked = p.mentions;
+    return box;
+  };
+  const row = (p: NotifyProviderState): HTMLElement => {
+    if (!p.account) {
+      return h(
+        "div",
+        { class: "set-row" },
+        h(
+          "div",
+          {},
+          h("strong", {}, p.label),
+          h(
+            "div",
+            { class: "set-info" },
+            `Connect your ${p.label} account to get a message when someone @-mentions you.`,
+          ),
+        ),
+        h(
+          "div",
+          { class: "set-value" },
+          h(
+            "button",
+            {
+              type: "button",
+              class: "primary",
+              onClick: () => void api.connect(p.provider, returnTo()).then((url) => location.assign(url), fail),
+            },
+            `Connect ${p.label}`,
+          ),
+        ),
+      );
+    }
+    return h(
+      "div",
+      { class: "set-row" },
+      h("div", {}, h("strong", {}, p.label), h("div", { class: "set-info" }, `Connected as @${p.account.name}.`)),
+      h(
+        "div",
+        { class: "set-value notify-actions" },
+        h("label", { class: "notify-switch" }, mentionBox(p), ` ${p.label} message when mentioned`),
+        h(
+          "button",
+          { type: "button", onClick: () => void api.disconnect(p.provider).then(refresh, fail) },
+          `Disconnect ${p.label}`,
+        ),
+      ),
+    );
+  };
+  function draw(): void {
+    const shown = providers.length > 0;
+    section.hidden = !shown;
+    box.hidden = !shown;
+    box.replaceChildren(
+      ...providers.map(row),
+      ...(problem ? [h("p", { class: "set-info notify-problem", role: "alert" }, problem)] : []),
+    );
+  }
+  function refresh(): void {
+    api.state().then(
+      (next) => {
+        providers = next;
+        problem = null;
+        draw();
+      },
+      // Not set up, or the server could not say: nothing is shown.
+      () => undefined,
+    );
+  }
+  refresh();
+  return section;
+}
+
 /** The whole page. */
-export function accountPage(viewer: { name: string | null }): HTMLElement {
+export function accountPage(viewer: { name: string | null }, notify?: NotifyApi): HTMLElement {
   return h(
     "section",
     { class: "account-page" },
@@ -94,5 +202,6 @@ export function accountPage(viewer: { name: string | null }): HTMLElement {
         appearanceSetting(),
       ),
     ),
+    notify ? notificationsSetting(notify) : null,
   );
 }

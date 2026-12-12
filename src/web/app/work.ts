@@ -9,7 +9,7 @@
  */
 import "./styles.css";
 import "./work.css";
-import { mountAccountMenu } from "./account-menu.js";
+import { AccountNotifyApi, mountAccountMenu } from "./account-menu.js";
 import { accountPage } from "./account-page.js";
 import { append, clear, h } from "./dom.js";
 import { coalesce, HiddenStopper, LiveConnection, type LiveState } from "./live.js";
@@ -168,7 +168,7 @@ function main(): void {
     pageOf,
   );
 
-  const accountView = accountPage({ name: boot.viewer.name ?? null });
+  const accountView = accountPage({ name: boot.viewer.name ?? null }, new AccountNotifyApi(() => boot.csrf));
 
   // The server's first frame, so the first paint needs no request.
   const initial = boot.initial;

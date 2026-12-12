@@ -1719,3 +1719,26 @@ a.key-chip:hover {
 .w-pin.on svg {
   color: var(--ac);
 }
+
+/* ---- Account page: Notifications (account-page.ts notificationsSetting) ---- */
+.account-notify h2 {
+  font-size: 15px;
+  margin: 20px 0 8px;
+}
+.notify-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.notify-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.notify-problem {
+  color: var(--bad);
+  padding: 8px 14px;
+  margin: 0;
+}
