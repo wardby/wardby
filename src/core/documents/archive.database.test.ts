@@ -138,8 +138,9 @@ describe.skipIf(!process.env.DATABASE_URL)("archive in a project (database)", { 
     });
     expect((await refusal(archive(w, s.options.a))).rule).toBe("choosing");
 
-    // Unarchive returns it as it was (in review), and it is an option of the choice again.
-    expect((await archive(w, s.options.c, false)).state).toBe("in_review");
+    // Unarchive returns it as it was (a draft: options are read and compared, not reviewed), and it is an option of
+    // the choice again.
+    expect((await archive(w, s.options.c, false)).state).toBe("draft");
     expect(await archiveBlock(db, s.options.c)).toBe("choosing");
 
     await w.choose(s, "b");
@@ -148,9 +149,10 @@ describe.skipIf(!process.env.DATABASE_URL)("archive in a project (database)", { 
     expect((await getReviewView(db, s.options.b, as(w.owner))).can.archiveBlocked?.reason).toBe(
       "Archive is blocked for the chosen option.",
     );
-    // The options not chosen archive, and unarchive returns them as they were (main stores them rejected).
+    // The options not chosen archive, and unarchive returns them as they were (an options stage rejects nothing:
+    // they read Not chosen from the stage).
     expect((await archive(w, s.options.a)).state).toBe("archived");
-    expect((await archive(w, s.options.a, false)).state).toBe("rejected");
+    expect((await archive(w, s.options.a, false)).state).toBe("draft");
   });
 
   it("outside a project main's rules stay: a loose set's documents and a document in no set archive", async () => {

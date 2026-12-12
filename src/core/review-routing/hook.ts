@@ -134,8 +134,9 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
   if (!doc || events.length === 0) return;
   const firstEventId = events[0].id;
   const kinds = events.map((e) => e.kind);
-  // chooseOption rejects other documents of the set; rejectDocument rejects only its own.
-  const chose = events.some((e) => e.kind === "rejected" && e.documentId !== doc.id);
+  // chooseOption rejects other documents of the set (rejectDocument rejects only its own), or, on an options stage,
+  // records one `chosen` event on the overview.
+  const chose = events.some((e) => (e.kind === "rejected" && e.documentId !== doc.id) || e.kind === "chosen");
   const approvalsOnly = !chose && kinds.every((k) => k === "approved");
   const planSet = doc.planSet;
   // A plan set's shared set carries its router; a native option set is its own home.
@@ -259,7 +260,8 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       const row = byId.get(id);
       return { id, ...(row ? { title: label(row.title) ?? row.title, state: row.reviewState } : {}) };
     });
-    const chosenOption = chose ? label(doc.option ?? doc.planPath ?? null) : null;
+    // An option on an options stage may have no label of its own: its title names it.
+    const chosenOption = chose ? label(doc.option ?? doc.planPath ?? doc.title) : null;
     const rejectedEvents = events.filter((e) => e.kind === "rejected" && e.documentId !== doc.id);
     const rejected = chose
       ? (
@@ -277,6 +279,7 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     const chosenNote =
       events.find((e) => e.kind === "approved" && e.documentId === doc.id && e.note)?.note ??
       rejectedEvents.find((e) => e.note)?.note ??
+      events.find((e) => e.kind === "chosen" && e.note)?.note ??
       null;
     const note = chose ? choiceWords(chosenNote, chosenOption ?? "") : (events.find((e) => e.note)?.note ?? null);
     // The hand-off makes the project (spec section 6) in the step that queues the router's first job, before any

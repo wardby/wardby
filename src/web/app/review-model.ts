@@ -34,6 +34,7 @@ export const EVENT_LABEL: Record<string, string> = {
   unarchived: "unarchived",
   read_only_on: "made it read only",
   read_only_off: "made it editable",
+  chosen: "chose an option",
 };
 
 /** Who forced an approval and over whom (the notes are the server's). */

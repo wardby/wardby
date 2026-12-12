@@ -634,7 +634,7 @@ const rejectArgs = forceArgs;
 const chooseArgs = z.object({
   documentId: id,
   versionNumber: z.number().int().min(1),
-  reject: z.array(id).min(1).max(MAX_CHOOSE_REJECTS),
+  reject: z.array(id).max(MAX_CHOOSE_REJECTS).default([]),
   note: z.string().max(MAX_REVIEW_NOTE_CHARS).optional(),
 });
 const archiveArgs = z.object({ documentId: id, archived: z.boolean() });
@@ -1815,16 +1815,17 @@ function registerContentTools(mcp: WardbyMcpServer): void {
     name: "choose_plan_option",
     permission: "documents:write",
     description:
-      'Chooses one option of a plan in a single step: approves documentId as your verdict (as review_document approve: you must be a named reviewer; versionNumber is the version you read; skipped when it is already approved) and rejects every document in reject (as reject_document: the same rights, documents of the same plan, never plan.md), all in one transaction, so if any part is refused nothing changes. The approval of documentId and each rejected document get the note "Chose <path>" plus your note when given; the note also reaches a review router. Use it when a plan offers alternatives (for example option-a/, option-b/, option-c/) and one is picked; leave out documents that are not alternatives (shared screens). Returns the chosen document\'s review and the rejected ids.',
+      'Chooses one option of a plan in a single step: approves documentId as your verdict (as review_document approve: you must be a named reviewer; versionNumber is the version you read; skipped when it is already approved) and rejects every document in reject (as reject_document: the same rights, documents of the same plan, never plan.md), all in one transaction, so if any part is refused nothing changes. The approval of documentId and each rejected document get the note "Chose <path>" plus your note when given; the note also reaches a review router. Use it when a plan offers alternatives (for example option-a/, option-b/, option-c/) and one is picked; leave out documents that are not alternatives (shared screens). Returns the chosen document\'s review and the rejected ids. ' +
+      "On a project's options stage (a router stage list entry of shape options), documentId is an option of the stage's overview (create_document partOf): once the overview is approved, the project's owner chooses it, the choice is stored on the stage, the other options read Not chosen, reject is ignored and nothing is rejected (rejected is empty). Refused with document_review_state_invalid unless the stage is Choosing, and document_choice_not_alternative for a document that is not an option of the overview.",
     inputSchema: {
       type: "object",
       properties: {
         documentId: { type: "string" },
         versionNumber: { type: "integer", minimum: 1 },
-        reject: { type: "array", items: { type: "string" }, minItems: 1, maxItems: MAX_CHOOSE_REJECTS },
+        reject: { type: "array", items: { type: "string" }, maxItems: MAX_CHOOSE_REJECTS },
         note: { type: "string" },
       },
-      required: ["documentId", "versionNumber", "reject"],
+      required: ["documentId", "versionNumber"],
     },
     handler: async (args: unknown, ctx) => {
       const input = chooseArgs.parse(args);

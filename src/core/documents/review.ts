@@ -28,6 +28,7 @@ import { documentAccess, requireDocumentAccess, type Viewer } from "./access.js"
 import { mentionCandidates, principalNames } from "./comments.js";
 import { resolveRouter } from "../review-routing/lineage.js";
 import { notifyDocumentChange } from "./events.js";
+import { loadSetStages } from "../states/load.js";
 import { runReviewHooks } from "./review-hooks.js";
 import { loadContent } from "./files.js";
 import { formatFor } from "./formats/index.js";
@@ -764,6 +765,9 @@ export async function chooseOption(
   // An agent never chooses (it would approve): denied as approve denies it.
   if (viewer.kind === "agent") return denyAgent(db, input.documentId, viewer);
   if (viewer.kind !== "principal") throw new Error("document_review_forbidden");
+  // On a project's options stage the choice is the stage's (spec section 4): stored there, nothing is rejected.
+  const optionsStage = await optionsStageOf(db, input.documentId);
+  if (optionsStage) return chooseOnOptionsStage(db, cipher, { ...input, viewer }, optionsStage);
   const rejectIds = [...new Set(input.reject)];
   if (rejectIds.length === 0 || rejectIds.length > MAX_CHOOSE_REJECTS || rejectIds.includes(input.documentId)) {
     invalid();
@@ -819,6 +823,83 @@ export async function chooseOption(
   for (const id of [input.documentId, ...rejectIds]) await notifyDocumentChange(db, id, "review");
   await runReviewHooks(db, { documentId: input.documentId, eventIds, actorId: viewer.principalId });
   return { view: await getReviewView(db, input.documentId, viewer, cipher), rejected: rejectIds };
+}
+
+/** The options stage the document's set is, when it is a project's stage of the options shape; else null. */
+async function optionsStageOf(
+  db: PrismaClient | Tx,
+  documentId: string,
+): Promise<{ stageId: string; setId: string } | null> {
+  const doc = await db.document.findUnique({ where: { id: documentId }, select: { setId: true } });
+  if (!doc?.setId) return null;
+  const stage = await db.stage.findUnique({ where: { setId: doc.setId }, select: { id: true, shape: true } });
+  return stage?.shape === "options" ? { stageId: stage.id, setId: doc.setId } : null;
+}
+
+/**
+ * The owner chooses an option on an options stage (spec sections 4 and 13): refused unless the stage offers Choose an
+ * option (it is Choosing: its overview approved and nothing chosen yet; its project's owner) and the document is an
+ * option of the counted overview. Stores `Stage.chosenDocumentId` and one `chosen` event on the overview, with the
+ * option's label in its note (redacted against the overview's writer); the other options read Not chosen from the
+ * stage, so nothing is rejected and `reject` is ignored. Choosing again on a stage that moved on is Reopen, then
+ * choose. The review router is told as for any choice (option_chosen).
+ */
+async function chooseOnOptionsStage(
+  db: PrismaClient,
+  cipher: Cipher,
+  input: { documentId: string; viewer: Viewer & { kind: "principal" }; note?: string },
+  stage: { stageId: string; setId: string },
+): Promise<{ view: ReviewView; rejected: string[] }> {
+  const viewer = input.viewer;
+  await requireDocumentAccess(db, input.documentId, viewer, "comment");
+  const chosen = await db.document.findUniqueOrThrow({
+    where: { id: input.documentId },
+    select: { option: true, title: true, partOfId: true },
+  });
+  const overview = chosen.partOfId
+    ? await db.document.findUnique({ where: { id: chosen.partOfId }, select: { id: true, agentId: true } })
+    : null;
+  if (!overview) throw new Error("document_choice_not_alternative");
+  const userNote = input.note === undefined || input.note.trim() === "" ? null : input.note.trim();
+  const note = await storedNote(db, cipher, overview.agentId, choiceNote(chosen.option ?? chosen.title, userNote));
+  const eventIds: string[] = [];
+  await inReviewTx(
+    db,
+    async (tx) => {
+      // The stage's own snapshot: the overview counted now, its options, and what the viewer is offered.
+      const loaded = (await loadSetStages(tx as unknown as PrismaClient, [stage.setId])).get(stage.setId);
+      const counted = loaded?.facts.counted[0];
+      if (!loaded || !counted || counted.id !== overview.id) throw new Error("document_choice_not_alternative");
+      // An archived option is never chosen (spec section 8): unarchive it first.
+      const now = await tx.document.findUniqueOrThrow({
+        where: { id: input.documentId },
+        select: { reviewState: true },
+      });
+      if (now.reviewState === "archived") invalid();
+      if (!loaded.facts.options.some((o) => o.id === input.documentId)) {
+        throw new Error("document_choice_not_alternative");
+      }
+      await requireOffered(tx, overview.id, viewer, (s) => s.view.actions.includes("choose_option"));
+      const { lastEventAt } = await readReview(tx, overview.id);
+      await tx.stage.update({ where: { id: stage.stageId }, data: { chosenDocumentId: input.documentId } });
+      eventIds.push(
+        await record(tx, {
+          documentId: overview.id,
+          viewer,
+          kind: "chosen",
+          from: "approved",
+          to: "approved",
+          versionNumber: counted.version,
+          at: await actionTime(tx, lastEventAt),
+          note,
+        }),
+      );
+    },
+    eventIds,
+  );
+  for (const id of [overview.id, input.documentId]) await notifyDocumentChange(db, id, "review");
+  await runReviewHooks(db, { documentId: input.documentId, eventIds, actorId: viewer.principalId });
+  return { view: await getReviewView(db, input.documentId, viewer, cipher), rejected: [] };
 }
 
 /**
