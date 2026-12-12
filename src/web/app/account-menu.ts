@@ -9,6 +9,10 @@
  * setting and Disconnect. A provider the server does not list (not set up by an admin) adds nothing at all.
  */
 import { overflowMenu, type OverflowItem } from "./overflow-menu.js";
+import { followThemeChanges } from "./theme.js";
+
+/** The Account page (account-page.ts), on the work page. */
+export const ACCOUNT_HREF = "/d/?view=account";
 
 /** "Dana Owner" → "DO": the first letters of the first and last words; one letter for one word; "?" for none. */
 export function initialsOf(name: string): string {
@@ -87,7 +91,13 @@ export function accountMenu(o: {
     focusKey: "account-menu",
     button: { content: initialsOf(o.name), className: "account-button", title: header },
     header: [header, ...parts.lines, ...problem],
-    items: [...parts.items, { label: "Sign out", key: "sign-out", onChoose: o.onSignOut }],
+    items: [
+      ...parts.items,
+      ...(o.guest
+        ? []
+        : [{ label: "Account and appearance", key: "account", onChoose: () => location.assign(ACCOUNT_HREF) }]),
+      { label: "Sign out", key: "sign-out", onChoose: o.onSignOut },
+    ],
   })!;
 }
 
@@ -142,6 +152,8 @@ export function mountAccountMenu(
   const draw = (notify?: Parameters<typeof accountMenu>[0]["notify"]) =>
     slot.replaceChildren(accountMenu({ name: o.name, guest: o.guest, onSignOut: o.onSignOut, notify }));
   draw();
+  // Every page mounts this menu once: it also keeps the page's theme in step with the Account page's choice.
+  followThemeChanges();
   if (o.guest) return;
   const api = new AccountNotifyApi(o.csrf);
   let providers: NotifyProviderState[] = [];

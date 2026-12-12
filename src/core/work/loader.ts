@@ -117,6 +117,9 @@ export interface WorkRow {
   askedAt: Date | null;
 }
 
+/** The stage states that wait on people's verdicts or choice (Waiting for me's "Others wait on you"). */
+const WAITS_ON_PEOPLE = new Set(["in_review", "changes_asked", "choosing"]);
+
 /**
  * The row's state for a viewer from its loaded stage. Waiting for me is matched by id (Facts.holderIds): the person
  * themself among the holders, or one of the principals they act for being the owner while the owner holds it.
@@ -134,8 +137,29 @@ export function rowState(
   const isOwner = ownerId !== "" && actsForOwner(viewer.actsFor, ownerId);
   const mine = holderIds.includes(viewer.principalId) || (isOwner && holderIds.includes(ownerId));
   const tab = archived ? null : done ? "approved" : mine ? "waiting" : "active";
+  const blocking = mine && holderIds.length === 1 && WAITS_ON_PEOPLE.has(view.state);
+  const writing = view.state === "being_written" || view.state === "being_revised";
+  const comingToYou =
+    !mine && writing && loaded.facts.counted.some((d) => d.reviewers.some((r) => r.id === viewer.principalId));
   return {
-    state: { code: words.mcp.code, markers: words.mcp.markers, line: words.work, done, holder, working, archived, tab },
+    state: {
+      code: words.mcp.code,
+      markers: words.mcp.markers,
+      line: words.work,
+      done,
+      holder,
+      working,
+      archived,
+      tab,
+      words: {
+        stage: loaded.label,
+        headline: words.page.headline,
+        sentence: words.page.line,
+        markers: words.page.markers,
+      },
+      blocking,
+      comingToYou,
+    },
     canChooseOption: actionsFor(view, { isOwner }).includes("choose_option"),
   };
 }

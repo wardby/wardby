@@ -8,6 +8,7 @@
 import "./styles.css";
 import "./work.css";
 import { mountAccountMenu } from "./account-menu.js";
+import { accountPage } from "./account-page.js";
 import { append, clear, h } from "./dom.js";
 import { coalesce, HiddenStopper, LiveConnection, type LiveState } from "./live.js";
 import { workFaviconHref } from "../favicon.js";
@@ -27,10 +28,12 @@ declare global {
 /** How often the working markers' minutes are redrawn. */
 const TICK_MS = 30_000;
 
-type Route = { kind: "index"; tab: string | null; query: WorkQuery } | { kind: "project"; ref: ProjectRef };
+type Route =
+  { kind: "index"; tab: string | null; query: WorkQuery } | { kind: "project"; ref: ProjectRef } | { kind: "account" };
 
 function routeOf(loc: Location): Route {
   const q = new URLSearchParams(loc.search);
+  if (q.get("view") === "account") return { kind: "account" };
   const issue = q.get("issue");
   const work = q.get("work");
   if (issue) return { kind: "project", ref: { issue } };
@@ -98,7 +101,10 @@ function main(): void {
     // The trail starts at Work, as the document and design pages' trails do.
     clear(crumbs);
     if (route.kind === "index") append(crumbs, h("b", { class: "title" }, "Work"));
-    else {
+    else if (route.kind === "account") {
+      append(crumbs, h("a", { attrs: { href: "/d/" }, onClick: navClick(nav, "/d/") }, "Work"));
+      append(crumbs, h("span", { class: "muted" }, "/"), h("b", { class: "title" }, "Account"));
+    } else {
       append(crumbs, h("a", { attrs: { href: "/d/" }, onClick: navClick(nav, "/d/") }, "Work"));
       if (project) append(crumbs, h("span", { class: "muted" }, "/"), h("b", { class: "title" }, project));
     }
@@ -124,6 +130,8 @@ function main(): void {
     pageOf,
   );
 
+  const accountView = accountPage({ name: boot.viewer.name ?? null });
+
   // The server's first frame, so the first paint needs no request.
   const initial = boot.initial;
   if (initial && "tab" in initial) index.seed(initial);
@@ -148,6 +156,7 @@ function main(): void {
   /** The visible page's key and its open rows and folds. */
   const currentPage = (): { key: string; state: Omit<PageState, "scrollY"> } | null => {
     if (route.kind === "index") return { key: index.pageKey, state: index.pageState() };
+    if (route.kind === "account") return null;
     const key = project.pageKey;
     return key ? { key, state: project.pageState() } : null;
   };
@@ -236,6 +245,9 @@ function main(): void {
         document.title = "Work · Wardby";
         mount(index.el);
         await index.show(isTab(route.tab) ? route.tab : null, route.query);
+      } else if (route.kind === "account") {
+        document.title = "Account · Wardby";
+        mount(accountView);
       } else {
         mount(project.el);
         await project.show(route.ref);
@@ -261,7 +273,9 @@ function main(): void {
   });
 
   // Live changes, reconnects and the rows' own actions (attach, detach, archive) all refetch through here.
-  const refresh = coalesce(() => (route.kind === "index" ? index.refresh() : project.refresh()));
+  const refresh = coalesce(() =>
+    route.kind === "index" ? index.refresh() : route.kind === "project" ? project.refresh() : Promise.resolve(),
+  );
 
   // ---- live ----
   const setLive = (state: LiveState) => {

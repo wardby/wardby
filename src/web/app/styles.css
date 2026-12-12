@@ -1,22 +1,101 @@
 /* Document page and the shared comment dialog, on the Wardby Viewer tokens (apps/viewer/src/styles.css). */
 
-:root {
+/* The theme (the design canvas's tokens). Light is the default; dark applies when the person picked Dark on the Account
+   page, or picked System (no data-theme) on a device that prefers dark. theme.ts writes data-theme on <html>, from
+   this browser's saved choice, before the first paint (page.ts). The older names below alias the tokens, so every
+   rule reads one set of colours. Every text colour meets 4.5:1 on --bg, --side and --panel in its theme. */
+:root,
+:root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f6f7f9;
-  --surface: #ffffff;
-  --border: #d6dae1;
-  --text: #1b1f27;
-  --muted: #5d6675;
-  --accent: #2f6fed;
-  --accent-text: #ffffff;
-  --ok: #1a7f4b;
-  --warn: #b26a00;
-  --bad: #c62828;
-  --pin: #e8590c;
+  --bg: #f7f8fa;
+  --side: #eef0f4;
+  --panel: #ffffff;
+  --hover: #e3e7ee;
+  --line: #d8dce3;
+  --line2: #c4cad4;
+  --tx: #171a20;
+  --tx2: #343a46;
+  --mu: #596273;
+  --ac: #2b5cc8;
+  --acbg: #e8eefc;
+  --acink: #ffffff;
+  --warn: #9a5600;
+  --ok: #1d7347;
+  --bad: #b3261e;
+  --vio: #6a4bbf;
+  --sel: #c9d7f7;
+  --pin: #c2410c;
   --hl: #ffe3c2;
   --hl-on: #ffc98a;
   --ins-bg: #d8f5e2;
   --del-bg: #fde2e1;
+  --shadow: rgb(0 0 0 / 14%);
+  --scrim: rgb(0 0 0 / 40%);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #14171c;
+  --side: #171a20;
+  --panel: #1c2027;
+  --hover: #232833;
+  --line: #2f3541;
+  --line2: #3a4150;
+  --tx: #e6e9ef;
+  --tx2: #c3c9d4;
+  --mu: #9aa3b2;
+  --ac: #6c9bff;
+  --acbg: #1d2638;
+  --acink: #0c1018;
+  --warn: #f0a33a;
+  --ok: #4cc38a;
+  --bad: #ff8a80;
+  --vio: #b48cff;
+  --sel: #2c4a8a;
+  --pin: #ff9a5c;
+  --hl: #5a3a17;
+  --hl-on: #7a4a14;
+  --ins-bg: #123d26;
+  --del-bg: #4a1b1b;
+  --shadow: rgb(0 0 0 / 40%);
+  --scrim: rgb(0 0 0 / 55%);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --bg: #14171c;
+    --side: #171a20;
+    --panel: #1c2027;
+    --hover: #232833;
+    --line: #2f3541;
+    --line2: #3a4150;
+    --tx: #e6e9ef;
+    --tx2: #c3c9d4;
+    --mu: #9aa3b2;
+    --ac: #6c9bff;
+    --acbg: #1d2638;
+    --acink: #0c1018;
+    --warn: #f0a33a;
+    --ok: #4cc38a;
+    --bad: #ff8a80;
+    --vio: #b48cff;
+    --sel: #2c4a8a;
+    --pin: #ff9a5c;
+    --hl: #5a3a17;
+    --hl-on: #7a4a14;
+    --ins-bg: #123d26;
+    --del-bg: #4a1b1b;
+    --shadow: rgb(0 0 0 / 40%);
+    --scrim: rgb(0 0 0 / 55%);
+  }
+}
+:root {
+  /* The older names, kept as aliases of the tokens. */
+  --surface: var(--panel);
+  --border: var(--line);
+  --text: var(--tx);
+  --muted: var(--mu);
+  --accent: var(--ac);
+  --accent-text: var(--acink);
   font-family:
     system-ui,
     -apple-system,
@@ -24,21 +103,8 @@
     sans-serif;
   font-size: 14px;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --bg: #14171c;
-    --surface: #1c2027;
-    --border: #2f3541;
-    --text: #e6e9ef;
-    --muted: #9aa3b2;
-    --accent: #6c9bff;
-    --accent-text: #0c1018;
-    --hl: #5a3a17;
-    --hl-on: #7a4a14;
-    --ins-bg: #123d26;
-    --del-bg: #4a1b1b;
-  }
+::selection {
+  background: var(--sel);
 }
 
 /* `hidden` must win over every display rule below. */
@@ -199,9 +265,9 @@ a {
   flex-direction: column;
   padding: 0.25rem;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--line2);
   border-radius: 8px;
-  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+  box-shadow: 0 10px 28px var(--shadow);
 }
 .w-menu[hidden] {
   display: none;
@@ -215,12 +281,15 @@ button.w-menu-item {
   padding: 0.35rem 0.6rem;
   font: inherit;
   font-size: 0.85rem;
-  min-height: 28px;
+  min-height: 32px;
   white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 button.w-menu-item:hover,
 button.w-menu-item:focus-visible {
-  background: var(--bg);
+  background: var(--hover);
   outline: none;
   box-shadow: inset 0 0 0 2px var(--accent);
 }
@@ -679,8 +748,20 @@ img.ProseMirror-separator {
   --code-deleted: #8f1d14;
   --code-added: #14562c;
 }
+:root[data-theme="dark"] {
+  --code-keyword: #ff7ab2;
+  --code-string: #7fd18f;
+  --code-number: #79b8ff;
+  --code-comment: #8b94a3;
+  --code-title: #c4a5ff;
+  --code-type: #f0b37a;
+  --code-attr: #79b8ff;
+  --code-meta: #9aa3b2;
+  --code-deleted: #ffb3ab;
+  --code-added: #9be3ae;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     --code-keyword: #ff7ab2;
     --code-string: #7fd18f;
     --code-number: #79b8ff;
@@ -2712,4 +2793,149 @@ pre.mermaid-src:not(.is-shown) {
   .dv-stage:not(.is-dragging) .dv-layer {
     transition: transform 120ms ease-out;
   }
+}
+
+/* ---- shared pieces (ui-parts.ts): the state chip and sentence, live times, icon buttons, the dialog ---- */
+.tone-review {
+  --tone: var(--ac);
+}
+.tone-changes {
+  --tone: var(--warn);
+}
+.tone-choose {
+  --tone: var(--vio);
+}
+.tone-ok {
+  --tone: var(--ok);
+}
+.tone-end {
+  --tone: var(--mu);
+}
+.tone-work {
+  --tone: var(--tx2);
+}
+.tone-bad {
+  --tone: var(--bad);
+}
+.st-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.st-chip {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tone, var(--tx2));
+  overflow-wrap: anywhere;
+}
+.st-chip.pill {
+  align-self: flex-start;
+  border: 1px solid var(--tone, var(--line2));
+  border-radius: 999px;
+  padding: 1px 9px;
+  white-space: nowrap;
+}
+.st-sentence {
+  font-size: 12px;
+  color: var(--tx2);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.st-marker {
+  font-size: 12px;
+  color: var(--tone, var(--warn));
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.rel-time {
+  color: var(--mu);
+  white-space: nowrap;
+}
+.rel-time.over {
+  color: var(--warn);
+}
+button.with-icon,
+a.with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.with-icon .icon,
+.w-menu-item .icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+button.tonal-bad {
+  background: color-mix(in srgb, var(--bad) 16%, transparent);
+  border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+  color: var(--bad);
+  font-weight: 600;
+}
+.w-dialog {
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--tx);
+  padding: 18px;
+  width: min(440px, calc(100vw - 32px));
+  box-shadow: 0 14px 40px var(--shadow);
+}
+.w-dialog::backdrop {
+  background: var(--scrim);
+}
+.dlg-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dlg-title {
+  margin: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.dlg-what {
+  margin: 0;
+  color: var(--tx2);
+}
+.dlg-note {
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: var(--tx2);
+  font-size: 13px;
+  margin: 0;
+}
+.dlg-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dlg-label-text {
+  font-size: 12px;
+  color: var(--mu);
+}
+.dlg-field {
+  font: inherit;
+  color: var(--tx);
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  background: var(--bg);
+  padding: 8px;
+  width: 100%;
+}
+.dlg-problem {
+  margin: 0;
+  color: var(--bad);
+  font-size: 13px;
+}
+.dlg-buttons {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.dlg-buttons button {
+  min-height: 32px;
 }

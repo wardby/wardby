@@ -631,8 +631,19 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       expect(owner?.row.state.holder).not.toContain(writer);
       expect(owner?.row.state.line).toBe("Critique · in review · waiting for Priya");
       expect(owner?.row.working).toBeNull();
+      // The page's words are the state model's: the stage label, the chip (headline) and the sentence.
+      expect(owner?.row.state.words).toEqual({
+        stage: "Critique",
+        headline: "In review · 1 of 2 approved",
+        sentence: "Waiting for Priya",
+        markers: [],
+      });
       // Waiting for me is the holder's tab: Priya's, not Lee's (who has answered).
-      expect((await rowIn(named.Priya, setId))?.tab).toBe("waiting");
+      const priya = await rowIn(named.Priya, setId);
+      expect(priya?.tab).toBe("waiting");
+      // Priya is the last verdict owed: the next step starts when she acts.
+      expect(priya?.row.state.blocking).toBe(true);
+      expect(owner?.row.state.blocking).toBe(false);
       expect((await rowIn(named.Lee, setId))?.tab).toBe("active");
     });
 

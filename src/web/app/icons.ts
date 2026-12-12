@@ -97,6 +97,32 @@ const SHAPES = {
     ["path", DESIGN_SHAPE.outline],
     ["path", DESIGN_SHAPE.cutout],
   ],
+  /** Park: pause. */
+  park: [["path", "M8.5 5v14M15.5 5v14"]],
+  /** Unpark: carry on. */
+  unpark: [["path", "M6 5v14M10.5 5l9 7-9 7z"]],
+  /** Stop: a square. */
+  stop: [["rect", 6, 6, 12, 12, 1.5]],
+  /** Mark done: a tick. */
+  done: [["path", "M4.5 12.5l4.5 4.5 10.5-10.5"]],
+  /** Search or jump to. */
+  search: [
+    ["circle", 10.5, 10.5, 6.5],
+    ["path", "M15.5 15.5 21 21"],
+  ],
+  /** Waiting for me: an inbox. */
+  inbox: [["path", "M3 13.5 6.75 4.5h10.5L21 13.5v6H3zM3 13.5h5.25l1.5 3h4.5l1.5-3H21"]],
+  /** Active: board columns. */
+  board: [["path", "M3.75 4.5h4.5v15h-4.5zM9.75 4.5h4.5V15h-4.5zM15.75 4.5h4.5V12h-4.5z"]],
+  /** Projects: a folder. */
+  folder: [["path", "M3 6h6l2.25 2.25H21V19.5H3z"]],
+  /** Attach to issue: a link. */
+  attach: [
+    [
+      "path",
+      "M9.75 14.25l4.5-4.5M10.5 6.75l1.8-1.8a3.75 3.75 0 0 1 5.25 5.25L15.75 12M13.5 17.25l-1.8 1.8a3.75 3.75 0 0 1-5.25-5.25L8.25 12",
+    ],
+  ],
 } satisfies Record<string, Shape[]>;
 
 export type IconName = keyof typeof SHAPES;

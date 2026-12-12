@@ -34,6 +34,9 @@ const row = (over: Partial<WorkRowView> = {}): WorkRowView => ({
     working: true,
     archived: false,
     tab: "active",
+    words: { stage: "Stage", headline: "Headline", sentence: null, markers: [] },
+    blocking: false,
+    comingToYou: false,
   },
   updatedAt: "2026-11-29T11:00:00Z",
   approvedAt: null,
@@ -208,6 +211,9 @@ describe("row actions: Choose…", () => {
     working: false,
     archived: false,
     tab: "waiting",
+    words: { stage: "Stage", headline: "Headline", sentence: null, markers: [] },
+    blocking: false,
+    comingToYou: false,
   };
   it("links the first option the viewer may choose, with the choice step asked for", () => {
     const { host } = mount(
@@ -346,6 +352,9 @@ describe("row looks", () => {
       working: false,
       archived: false,
       tab: "waiting",
+      words: { stage: "Stage", headline: "Headline", sentence: null, markers: [] },
+      blocking: false,
+      comingToYou: false,
     };
     const { host } = mount(
       row({
@@ -383,6 +392,9 @@ describe("row state line", () => {
           working: false,
           archived: false,
           tab: "active",
+          words: { stage: "Stage", headline: "Headline", sentence: null, markers: [] },
+          blocking: false,
+          comingToYou: false,
         },
       }),
     );

@@ -687,3 +687,148 @@ a.c-link:hover .c-title {
   font-size: 0.8rem;
   padding: 0.15rem 0.5rem;
 }
+
+/* ---- the Account page (account-page.ts) ---- */
+.account-page {
+  max-width: 860px;
+  padding: 20px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.account-page h1 {
+  margin: 0;
+  font-size: 20px;
+}
+.set-box {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.set-row {
+  display: grid;
+  grid-template-columns: minmax(0, 240px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.set-row:last-child {
+  border-bottom: 0;
+}
+.set-info {
+  font-size: 12px;
+  color: var(--mu);
+}
+.appearance {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.seg-group {
+  display: inline-flex;
+  width: max-content;
+  max-width: 100%;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.seg-group .seg {
+  height: 30px;
+  border: 0;
+  border-radius: 0;
+  padding: 0 14px;
+  background: transparent;
+  color: var(--tx2);
+}
+.seg-group .seg + .seg {
+  border-left: 1px solid var(--line2);
+}
+.seg-group .seg[aria-checked="true"],
+.seg-group .seg[aria-pressed="true"] {
+  background: var(--acbg);
+  color: var(--tx);
+  font-weight: 600;
+}
+.theme-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 160px));
+  gap: 10px;
+}
+.theme-tile {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--panel);
+  text-align: left;
+}
+.theme-tile.on {
+  border: 2px solid var(--ac);
+}
+.theme-tile-art {
+  height: 64px;
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+}
+.theme-tile-art .a {
+  width: 30px;
+  border-radius: 3px;
+}
+.theme-tile-art .b {
+  flex: 1;
+  border-radius: 3px;
+}
+/* The previews show each theme's own colours, whichever theme the page is in. */
+.theme-tile-light .theme-tile-art {
+  background: #f7f8fa;
+}
+.theme-tile-light .a {
+  background: #eef0f4;
+}
+.theme-tile-light .b {
+  background: #ffffff;
+  border: 1px solid #d8dce3;
+}
+.theme-tile-dark .theme-tile-art {
+  background: #14171c;
+}
+.theme-tile-dark .a {
+  background: #171a20;
+}
+.theme-tile-dark .b {
+  background: #1c2027;
+  border: 1px solid #2f3541;
+}
+.theme-tile-system .theme-tile-art {
+  padding: 0;
+  gap: 0;
+}
+.theme-tile-system .a,
+.theme-tile-system .b {
+  width: auto;
+  flex: 1;
+  border-radius: 0;
+}
+.theme-tile-system .a {
+  background: #f7f8fa;
+}
+.theme-tile-system .b {
+  background: #14171c;
+}
+.theme-tile-note {
+  font-size: 12px;
+  color: var(--mu);
+  padding: 6px 8px;
+}
+@media (max-width: 640px) {
+  .account-page {
+    padding: 14px;
+  }
+  .set-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

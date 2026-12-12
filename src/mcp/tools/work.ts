@@ -22,6 +22,7 @@ import { resolveProjectIssue } from "../../core/projects/issue.js";
 import { setProjectParent } from "../../core/projects/parent.js";
 import { PROJECT_ACTION_KINDS, projectActionArgsProblem, updateProject } from "../../core/projects/actions.js";
 import { listWork, type WorkRow } from "../../core/work/rows.js";
+import type { RowState } from "../../core/work/state.js";
 import { mapped } from "./documents.js";
 import { textResult } from "./text-result.js";
 import { DOCUMENT_CARD_URI } from "../apps/document-card.js";
@@ -184,9 +185,12 @@ const UNTRUSTED_NOTE =
  * `tab`; `line`, the Work card words, is display text and goes to titlesText with the names in `holder`.
  */
 export function mcpRow(row: WorkRow): Omit<WorkRow, "canArchive" | "archiveIds"> {
-  const { canArchive: _a, archiveIds: _ids, documents, ...rest } = row;
+  const { canArchive: _a, archiveIds: _ids, documents, state, ...rest } = row;
+  // The web page's words and grouping facts (state.ts RowState words, blocking, comingToYou) are not the tools'.
+  const { words: _w, blocking: _b, comingToYou: _c, ...mcpState } = state;
   return {
     ...rest,
+    state: mcpState as RowState,
     documents: documents.map(
       ({ canApprove: _ap, canOpenReview: _or, canChoose: _ch, ...d }) => d,
     ) as WorkRow["documents"],
