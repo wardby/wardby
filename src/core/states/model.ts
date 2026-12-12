@@ -180,7 +180,8 @@ export function stageView(s: StageFacts, now: Date = new Date()): StageView {
     review: { approved: reviewers.filter((r) => r.verdict === "approved").length, total: reviewers.length },
     askedBy: reviewers.filter((r) => r.verdict === "changes_requested").map((r) => r.name),
     waitingFor: reviewers.filter((r) => r.verdict === null).map((r) => r.name),
-    writer: writing?.d.run?.agent ?? null,
+    // A writer only while its run is live: a run that ended (or a person drafting) leaves nobody writing.
+    writer: writing?.d.run && LIVE.has(writing.d.run.status) ? writing.d.run.agent : null,
     owner: s.owner.name,
     router: s.router,
     ended: s.ended ?? null,
@@ -261,8 +262,11 @@ function facts(
   switch (state) {
     case "being_written":
     case "being_revised": {
-      const agent = writing?.run?.agent;
-      return { done: false, ...(agent ? { holder: [agent], holderIds: [agent] } : NOBODY), working: true };
+      // No live run (it ended, or a person is drafting): the owner has it and nobody is working.
+      const agent = writing?.run && LIVE.has(writing.run.status) ? writing.run.agent : null;
+      return agent
+        ? { done: false, holder: [agent], holderIds: [agent], working: true }
+        : { done: false, ...owner, working: false };
     }
     case "in_review":
       return { done: false, ...owing(counted, "in_review"), working: false };

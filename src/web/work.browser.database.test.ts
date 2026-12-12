@@ -71,8 +71,32 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
   };
   const set = async (ownerId: string, agentId: string, name: string) =>
     (await server.db.documentSet.create({ data: { agentId, ownerId, name }, select: { id: true } })).id;
+  /**
+   * A writer's live run, shared by the drafts made below: a draft an agent is writing is on Active (a draft with no
+   * live run is its owner's, on Waiting for me: docs/states.md "Being written, no live run").
+   */
+  let liveRun: string | undefined;
+  const writing = async (ownerId: string) => {
+    if (!liveRun) {
+      const w = await agent(ownerId, `pm-writer-${run}`);
+      liveRun = (
+        await server.db.run.create({
+          data: { agentId: w.id, status: "running", trigger: "manual", startedAt: new Date() },
+        })
+      ).id;
+    }
+    return liveRun;
+  };
   const doc = async (ownerId: string, title: string, opts: { agentId?: string; setId?: string; runId?: string } = {}) =>
-    (await createDocument(server.db, TEST_CIPHER, { ownerId, title, markdown: `# ${title}\n`, ...opts })).id;
+    (
+      await createDocument(server.db, TEST_CIPHER, {
+        ownerId,
+        title,
+        markdown: `# ${title}\n`,
+        ...opts,
+        runId: opts.runId ?? (await writing(ownerId)),
+      })
+    ).id;
   const approve = (id: string) => server.db.document.update({ where: { id }, data: { reviewState: "approved" } });
   const grant = (documentId: string, principalId: string, level: string) =>
     server.db.resourceGrant.create({
@@ -406,25 +430,24 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
-  it("a review elsewhere updates the row live; the working marker appears when a run starts and clears when it ends", async () => {
+  it("a review elsewhere updates the row live; the working marker shows while a run is live and clears when it ends", async () => {
     const me = await person("Liv Live");
     const other = await person("Ota Other");
     const a = await agent(me.principalId, `pm-live-${run}`);
-    const r = await server.db.run.create({ data: { agentId: a.id, status: "succeeded", trigger: "manual" } });
+    // The writer's run is live: it has the draft and the working marker shows.
+    const r = await server.db.run.create({
+      data: { agentId: a.id, status: "running", trigger: "manual", startedAt: new Date() },
+    });
     const s = await set(me.principalId, a.id, "Live stories");
     const d = await doc(me.principalId, "Live story", { agentId: a.id, setId: s, runId: r.id });
     await grant(d, other.principalId, "comment");
     const p = await open(me.cookie, "/d/?tab=active");
     const row = p.locator(".w-row", { hasText: "Live stories" });
     expect(await row.locator(".w-state").textContent()).toBe(`Being written · pm-live-${run} is writing v1`);
-    expect(await row.locator(".working").count()).toBe(0);
+    expect(await row.locator(".working").textContent()).toBe(`pm-live-${run} working · 0 min`);
     await p.locator(".live-state.live").waitFor({ timeout: 10_000 });
 
-    // The writer's run starts again while the document is being written: the marker appears, and clears when it ends.
-    await server.db.run.update({ where: { id: r.id }, data: { status: "running", startedAt: new Date() } });
-    await expect
-      .poll(() => row.locator(".working").textContent(), { timeout: 10_000 })
-      .toBe(`pm-live-${run} working · 0 min`);
+    // The run ends: the marker clears (nobody is writing now; the draft is its owner's).
     await server.db.run.update({ where: { id: r.id }, data: { status: "succeeded", finishedAt: new Date() } });
     await expect.poll(() => row.locator(".working").count(), { timeout: 10_000 }).toBe(0);
 
@@ -586,6 +609,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       markdown: "# By two\n",
       agentId: two.id,
       repository: "acme/web",
+      runId: await writing(me.principalId),
     });
     const p = await open(me.cookie, "/d/?tab=active");
     expect((await rowTitles(p)).sort()).toEqual(["By one", "By two"]);
@@ -898,6 +922,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
             agentId: a.id,
             setId: s,
             option: `opt-${letter}`,
+            runId: await writing(me.principalId),
           })
         ).id,
       );

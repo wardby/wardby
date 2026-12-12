@@ -40,6 +40,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
   let setId: string;
   let docId: string;
   let lone: string;
+  /** The writer's live run: the drafts it is writing are on Active (a draft with no live run is its owner's). */
+  let liveRun: string;
   const principals: string[] = [];
 
   async function connect(
@@ -110,6 +112,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       data: { agentId: writer, provider: "jira", projectKey: project, access: "read", authorizedById: owner.id },
     });
     setId = (await db.documentSet.create({ data: { agentId: writer, ownerId: owner.id, name: "Wm set" } })).id;
+    liveRun = (await db.run.create({ data: { agentId: writer, status: "running", trigger: "manual" } })).id;
     const mk = async (title: string, extra: { setId?: string } = {}) =>
       (
         await createDocument(db, cipher, {
@@ -117,6 +120,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
           title,
           markdown: `# ${title}\n`,
           agentId: writer,
+          runId: liveRun,
           ...extra,
         })
       ).id;
@@ -141,6 +145,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     await db.resourceGrant.deleteMany({ where: { granteePrincipalId: { in: principals } } });
     await db.agentSecret.deleteMany({ where: { agentId: writer } });
     await db.secret.deleteMany({ where: { ownerId: owner.id } });
+    await db.run.deleteMany({ where: { agentId: writer } });
     await db.agent.deleteMany({ where: { id: writer } });
     await db.principal.deleteMany({ where: { id: { in: principals } } });
     await db.$disconnect();
@@ -664,9 +669,18 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       const asMate = await connect(mate, undefined, (await resolveStanding(db, mate.id)).actsFor);
       const asStranger = await connect(stranger, undefined, (await resolveStanding(db, stranger.id)).actsFor);
 
-      const ids = (await asMate("list_work", { tab: "active" })).json.rows.map((r: any) => r.id);
+      // Each row is on one tab: the team's own draft waits on the team (its owner), the shared one is on Active.
+      const rowIds = async (call: typeof asMate) =>
+        (
+          await Promise.all(
+            (["waiting", "active"] as const).map(async (tab) => (await call("list_work", { tab })).json.rows),
+          )
+        )
+          .flat()
+          .map((r: any) => r.id);
+      const ids = await rowIds(asMate);
       expect(ids).toEqual(expect.arrayContaining([teamSet, shared]));
-      const theirs = (await asStranger("list_work", { tab: "active" })).json.rows.map((r: any) => r.id);
+      const theirs = await rowIds(asStranger);
       expect(theirs).not.toContain(teamSet);
       expect(theirs).not.toContain(shared);
 
@@ -744,8 +758,10 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       }
     }
     expect(sawBlock).toBe(true);
+    // The new draft's writer run is not live, so it waits on its owner; the issue's set is still being written.
+    const waiting = await asOwner("list_work", { tab: "waiting" });
+    expect(waiting.json.titlesText).toContain("Wm secret set");
     const active = await asOwner("list_work", { tab: "active" });
-    expect(active.json.titlesText).toContain("Wm secret set");
     expect(active.json.titlesText).toContain("Wm issue title");
   });
 

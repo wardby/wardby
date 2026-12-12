@@ -47,12 +47,12 @@ Documents a [team](teams.md) you belong to owns, or that were shared with the te
 
 The tabs come in two groups: **Documents** (Waiting for me, Active, Approved) and **Projects**. On a phone the groups stack. Each tab shows its count; the Projects count is filled on every tab, refreshed at most every 30 seconds while you are on another tab.
 
-| Tab                | Shows                                                                                                                        |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| **Waiting for me** | Work that is with you: a review you still owe, or work you own that waits on you (choosing an option, or a run that failed). |
-| **Active**         | The rest of the open work. Work nobody touched for 14 days moves to **Gone quiet**, a collapsed list under the tab.          |
-| **Approved**       | Finished work, 25 rows at a time.                                                                                            |
-| **Projects**       | One entry per [project](projects.md), with its state and a chip per stage. Done and ended ones are under **Done**.           |
+| Tab                | Shows                                                                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Waiting for me** | Work that is with you: a review you still owe, or work you own that waits on you (choosing an option, a run that failed, or a draft nobody is writing). |
+| **Active**         | The rest of the open work. Work nobody touched for 14 days moves to **Gone quiet**, a collapsed list under the tab.                                     |
+| **Approved**       | Finished work, 25 rows at a time.                                                                                                                       |
+| **Projects**       | One entry per [project](projects.md), with its state and a chip per stage. Done and ended ones are under **Done**.                                      |
 
 Each row is on exactly one of the Documents tabs. Work is finished when it has ended: a set in no project once it is approved, or a project stage that moved on, finished the project or was ended by a person. An approved stage stays on **Active**, with the router as the one who has it, until the router stores what comes next: work never reads as done while its router is still choosing.
 

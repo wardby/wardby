@@ -26,6 +26,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
   let ownerId: string;
   let viewerId: string;
   let pagerId: string;
+  /** The writer's live run: a draft it is writing is on Active (a draft with no live run is the owner's). */
+  let liveRun: string;
   const principals: string[] = [];
 
   beforeAll(async () => {
@@ -36,6 +38,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     await db.agent.create({
       data: { id: writer, name: writer, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId },
     });
+    liveRun = (await db.run.create({ data: { agentId: writer, status: "running", trigger: "manual" } })).id;
   });
 
   afterAll(async () => {
@@ -43,6 +46,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     await db.documentSet.deleteMany({ where: { agentId: writer } });
     await db.resourceGrant.deleteMany({ where: { granteePrincipalId: { in: principals } } });
     await db.workItem.deleteMany({ where: { scopeKey: project } });
+    await db.run.deleteMany({ where: { agentId: writer } });
     await db.agent.deleteMany({ where: { id: writer } });
     await db.principal.deleteMany({ where: { id: { in: principals } } });
     await db.$disconnect();
@@ -57,6 +61,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
         title,
         markdown: `# ${title}\n`,
         agentId: writer,
+        runId: liveRun,
         ...(opts.setId ? { setId: opts.setId } : {}),
         ...(opts.option ? { option: opts.option } : {}),
       })
@@ -72,7 +77,11 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
         level,
       },
     });
-  const setReview = (id: string, reviewState: string) => db.document.update({ where: { id }, data: { reviewState } });
+  /** A document leaves its draft: the writer's run that wrote it is no longer on it (else it reads Being revised). */
+  const setReview = async (id: string, reviewState: string) => {
+    await db.documentVersion.updateMany({ where: { documentId: id }, data: { runId: null } });
+    return db.document.update({ where: { id }, data: { reviewState } });
+  };
   const reviewer = (
     documentId: string,
     principalId: string,
@@ -200,13 +209,16 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     const readerId = (await db.principal.create({ data: { subject: `wr-readonly-${s}` } })).id;
     principals.push(outsiderId, approverId, readerId);
     const as = (principalId: string) => ({ kind: "principal" as const, principalId });
-    const submit = (documentId: string) =>
-      submitForReview(db, cipher, {
+    // Sent for review once its writer's run is done (a live run under changes asked reads Being revised).
+    const submit = async (documentId: string) => {
+      await db.documentVersion.updateMany({ where: { documentId }, data: { runId: null } });
+      return submitForReview(db, cipher, {
         documentId,
         viewer: as(ownerId),
         reviewers: [viewerId, readerId],
         finalApproverId: approverId,
       });
+    };
     const verdict = (documentId: string, v: "approve" | "request_changes") =>
       reviewDocument(db, cipher, { documentId, viewer: as(viewerId), verdict: v, versionNumber: 1 });
 
@@ -425,14 +437,14 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       const lone = await mk("Ghost lone", false);
       // A run makes the delete soft (main's delete_agent): the agent row stays as its runs' FK target.
       await db.run.create({ data: { agentId: ghost, status: "succeeded", trigger: "manual" } });
-      const before = await list(ownerId, { tab: "active" });
+      const before = await list(ownerId, { tab: "waiting" });
       expect(before.rows.find((r) => r.id === setId)).toMatchObject({ agentId: ghost, agentName: ghost });
       expect(before.filters.agents.some((a) => a.id === ghost)).toBe(true);
 
       await db.$transaction((tx) => deleteAgentInTx(tx, { id: ghost, name: ghost }));
       // A stale link (the delete clears Document.agentId): the loader still treats the agent as gone.
       await db.document.update({ where: { id: lone }, data: { agentId: ghost } });
-      const after = await list(ownerId, { tab: "active" });
+      const after = await list(ownerId, { tab: "waiting" });
       const setRow = after.rows.find((r) => r.id === setId);
       const loneRow = after.rows.find((r) => r.id === lone);
       expect(setRow).toMatchObject({ kind: "set", agentId: null, agentName: null });
@@ -440,7 +452,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       expect(JSON.stringify(setRow?.state)).not.toContain(ghost);
       expect(after.filters.agents.some((a) => a.id === ghost)).toBe(false);
       expect(JSON.stringify(after)).not.toContain(ghost);
-      expect((await list(ownerId, { tab: "active", agentId: ghost })).rows).toEqual([]);
+      expect((await list(ownerId, { tab: "waiting", agentId: ghost })).rows).toEqual([]);
     } finally {
       await db.document.deleteMany({ where: { OR: [{ agentId: ghost }, { set: { agentId: ghost } }] } });
       await db.documentSet.deleteMany({ where: { agentId: ghost } });
@@ -570,7 +582,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
     afterAll(async () => {
       await db.project.deleteMany({ where: { ownerId } });
       await db.document.deleteMany({ where: { ownerId } });
-      await db.run.deleteMany({ where: { agentId: { in: [writer, router] } } });
+      await db.run.deleteMany({ where: { agentId: { in: [writer, router] }, id: { not: liveRun } } });
       await db.agent.deleteMany({ where: { id: router } });
       await db.principalProfile.deleteMany({ where: { principalId: { in: Object.values(named) } } });
     });

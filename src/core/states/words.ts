@@ -106,7 +106,6 @@ export function documentWords(state: DocumentState, chosen: string | null): { la
 }
 
 function baseWords(label: string, v: StageView): { label: string; detail: string | null; code: McpCode } {
-  const writer = v.writer ?? "the writer";
   switch (v.state) {
     case "not_run":
       return {
@@ -116,14 +115,16 @@ function baseWords(label: string, v: StageView): { label: string; detail: string
       };
     case "being_written":
       return {
-        label: `Being written · ${writer} is writing v${v.version}`,
-        detail: null,
+        label: v.writer ? `Being written · ${v.writer} is writing v${v.version}` : "Being written · nobody is writing",
+        detail: v.writer ? null : "Send it for review, or start a run.",
         code: "being_written",
       };
     case "being_revised": {
       return {
-        label: `Being revised · ${writer} is writing v${v.version}`,
-        detail: null,
+        label: v.writer
+          ? `Being revised · ${v.writer} is writing v${v.version}`
+          : `Being revised · v${v.version} · nobody is writing`,
+        detail: v.writer ? null : "Send it for review, or start a run.",
         code: "being_revised",
       };
     }
