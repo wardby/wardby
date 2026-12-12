@@ -158,19 +158,23 @@ function baseWords(label: string, v: StageView): { label: string; detail: string
         code: "waiting_on_children",
       };
     }
-    case "approved":
+    case "approved": {
+      const approved = v.forced
+        ? `Approved without waiting by ${v.forced.by} (${v.forced.skipped.join(", ")} skipped)`
+        : "Approved";
       if (v.facts.done) {
         return {
-          label: "Approved",
+          label: approved,
           detail: null,
           code: "approved",
         };
       }
       return {
-        label: `Approved · ${v.router ?? "the router"} is choosing what comes next`,
+        label: `${approved} · ${v.router ?? "the router"} is choosing what comes next`,
         detail: null,
         code: "approved",
       };
+    }
     case "moved_on":
       return {
         label: `Moved on · to ${v.nextStageLabel ?? "the next stage"}`,

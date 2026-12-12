@@ -34,6 +34,7 @@ export type StateDb = Pick<
   | "document"
   | "documentVersion"
   | "reviewJob"
+  | "documentReviewEvent"
   | "run"
   | "principal"
   | "principalProfile"
@@ -97,7 +98,7 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
           option: true,
           planSetId: true,
           currentVersion: { select: { number: true } },
-          reviewers: { select: { principalId: true, guestId: true, verdict: true, versionNumber: true } },
+          reviewers: { select: { id: true, principalId: true, guestId: true, verdict: true, versionNumber: true } },
         },
         orderBy: { createdAt: "asc" },
       },
@@ -105,8 +106,9 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
   });
 
   const docIds = sets.flatMap((s) => s.documents.map((d) => d.id));
-  const runsOfDoc = await writerRuns(db, docIds, setIds);
+  const [runsOfDoc, forcedOf] = await Promise.all([writerRuns(db, docIds, setIds), forcedApprovals(db, docIds)]);
   const people = new Set<string>();
+  for (const f of forcedOf.values()) if (f.byId) people.add(f.byId);
   for (const s of sets) {
     const ownerId = s.stage?.project.ownerId ?? s.ownerId;
     if (ownerId) people.add(ownerId);
@@ -119,7 +121,7 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
 
   for (const s of sets) {
     const docs = s.documents.map((d) => ({
-      ...documentFacts(d, runsOfDoc, nameOf),
+      ...documentFacts(d, runsOfDoc, nameOf, forcedOf),
       partOfId: d.partOfId,
       removedFromPlan: d.removedFromPlan,
     }));
@@ -197,17 +199,61 @@ interface DocumentRow {
   option?: string | null;
   planSetId?: string | null;
   currentVersion: { number: number } | null;
-  reviewers: { principalId: string | null; guestId: string | null; verdict: string; versionNumber: number | null }[];
+  reviewers: {
+    id?: string;
+    principalId: string | null;
+    guestId: string | null;
+    verdict: string;
+    versionNumber: number | null;
+  }[];
 }
 
-/** A document's facts: its state, version, newest writing run and its reviewers' verdicts on the current version. */
+interface ForcedApproval {
+  version: number;
+  byId: string | null;
+  /** The DocumentReviewer ids that had not approved when it was approved without waiting. */
+  skipped: string[];
+}
+
+/** Each document's newest approval without waiting (its `force_approved` review event). */
+async function forcedApprovals(db: StateDb, docIds: string[]): Promise<Map<string, ForcedApproval>> {
+  const out = new Map<string, ForcedApproval>();
+  if (docIds.length === 0) return out;
+  const events = await db.documentReviewEvent.findMany({
+    where: { documentId: { in: docIds }, kind: "force_approved" },
+    orderBy: { createdAt: "desc" },
+    select: { documentId: true, versionNumber: true, actorPrincipalId: true, overridden: true },
+  });
+  for (const e of events) {
+    if (out.has(e.documentId)) continue;
+    const skipped = Array.isArray(e.overridden) ? e.overridden.filter((x): x is string => typeof x === "string") : [];
+    out.set(e.documentId, { version: e.versionNumber, byId: e.actorPrincipalId, skipped });
+  }
+  return out;
+}
+
+/**
+ * A document's facts: its state, version, newest writing run, its reviewers' verdicts on the current version, and
+ * whether that version was approved without waiting.
+ */
 function documentFacts(
   d: DocumentRow,
   runsOfDoc: Map<string, NonNullable<DocumentFacts["run"]>>,
   nameOf: (id: string | null | undefined) => string,
+  forcedOf: Map<string, ForcedApproval> = new Map(),
 ): DocumentFacts {
   const version = d.currentVersion?.number ?? 1;
+  const forced = forcedOf.get(d.id);
+  const reviewerName = (r: DocumentRow["reviewers"][number]) => (r.principalId ? nameOf(r.principalId) : "a guest");
   return {
+    ...(forced && forced.version === version && d.reviewState === "approved"
+      ? {
+          forced: {
+            by: nameOf(forced.byId),
+            skipped: d.reviewers.filter((r) => r.id && forced.skipped.includes(r.id)).map(reviewerName),
+          },
+        }
+      : {}),
     id: d.id,
     reviewState: d.reviewState,
     version,
@@ -239,16 +285,14 @@ export async function loadDocumentStages(db: StateDb, documentIds: string[]): Pr
       ownerId: true,
       reviewState: true,
       currentVersion: { select: { number: true } },
-      reviewers: { select: { principalId: true, guestId: true, verdict: true, versionNumber: true } },
+      reviewers: { select: { id: true, principalId: true, guestId: true, verdict: true, versionNumber: true } },
       workIssueLinks: { where: { detachedAt: null, pending: true }, select: { id: true } },
     },
   });
-  const runsOfDoc = await writerRuns(
-    db,
-    docs.map((d) => d.id),
-    [],
-  );
+  const ids = docs.map((d) => d.id);
+  const [runsOfDoc, forcedOf] = await Promise.all([writerRuns(db, ids, []), forcedApprovals(db, ids)]);
   const people = new Set<string>();
+  for (const f of forcedOf.values()) if (f.byId) people.add(f.byId);
   for (const d of docs) {
     people.add(d.ownerId);
     for (const r of d.reviewers) if (r.principalId) people.add(r.principalId);
@@ -262,7 +306,7 @@ export async function loadDocumentStages(db: StateDb, documentIds: string[]): Pr
       outcome: null,
       nextStageLabel: null,
       chosenDocumentId: null,
-      counted: [documentFacts(d, runsOfDoc, nameOf)],
+      counted: [documentFacts(d, runsOfDoc, nameOf, forcedOf)],
       options: [],
       children: [],
       owner: { id: d.ownerId, name: nameOf(d.ownerId) },

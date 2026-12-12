@@ -77,7 +77,7 @@ A document in a set (a plan, an option set, or a stage of a project) follows its
 The actions follow the stage, and the server refuses any action the page does not offer (`document_review_state_invalid`):
 
 - A reviewer who already gave a verdict is offered **Change my verdict**: one button that gives the other verdict. On an approved document they are never offered a fresh Request changes, and nobody is told to ask someone to reopen it. Changing an approval after the stage moved on puts the document back to Changes requested.
-- **Approve without waiting** is force approve in a set. Only the final approver may use it, while the document is in review. The owner does not force approve a document in a set: name the owner as final approver if they should be able to.
+- **Approve without waiting** is force approve in a set. Only the final approver may use it, while the document is in review. The owner does not force approve a document in a set: name the owner as final approver if they should be able to. Afterwards the stage reads "Approved without waiting by Dana (Priya skipped)", naming who approved and the reviewers who had not answered.
 - **Reopen for review** is the owner's, once the stage is done: moved on, the project's last stage, or ended by a person. A set outside any project is done once approved. A rejected document comes back the same way.
 - While a new version is being written, or after a person ended the stage, reviewers are offered no verdict.
 

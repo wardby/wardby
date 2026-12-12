@@ -44,6 +44,8 @@ export interface DocumentFacts {
    * plan). Any other rejected document goes back for a redo.
    */
   option?: boolean;
+  /** The current version was approved without waiting: by whom, and the reviewers it skipped. */
+  forced?: { by: string; skipped: string[] };
 }
 
 export interface StageMarkerFacts {
@@ -115,6 +117,8 @@ export interface StageView {
   waitingFor: string[];
   /** The agent writing it, when one is. */
   writer: string | null;
+  /** An approved stage's document was approved without waiting: by whom, and who was skipped. */
+  forced: { by: string; skipped: string[] } | null;
   owner: string;
   router: string | null;
   ended: StageFacts["ended"];
@@ -188,6 +192,7 @@ export function stageView(s: StageFacts, now: Date = new Date()): StageView {
     waitingFor: reviewers.filter((r) => r.verdict === null).map((r) => r.name),
     // A writer only while its run is live: a run that ended (or a person drafting) leaves nobody writing.
     writer: writing?.d.run && LIVE.has(writing.d.run.status) ? writing.d.run.agent : null,
+    forced: state === "approved" ? (focus?.forced ?? null) : null,
     owner: s.owner.name,
     router: s.router,
     ended: s.ended ?? null,
