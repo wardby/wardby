@@ -223,12 +223,22 @@ Checked from the top; the first row that matches gives the state.
 
 Markers sit on open states. They are not states of their own.
 
-| Marker           | On                           | Means                                                                        |
-| ---------------- | ---------------------------- | ---------------------------------------------------------------------------- |
-| Run failed       | Being written, Being revised | the newest run on the current document failed                                |
-| Update           | later stages                 | an earlier stage changed: incoming, then being updated, or marked Not needed |
-| Parked           | the project and its stages   | the owner parked the project, until a date                                   |
-| Issue to confirm | a set that joined a project  | the set's issue and the project's issue differ                               |
+| Marker           | On                           | Means                                                                                                                                                    |
+| ---------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Run failed       | Being written, Being revised | the newest run on the current document failed                                                                                                            |
+| Update           | later stages                 | an earlier stage changed: incoming until the earlier stage's new version is approved, then being updated while an agent applies it, or marked Not needed |
+| Parked           | the project and its stages   | the owner parked the project, until a date                                                                                                               |
+| Issue to confirm | a set that joined a project  | the set's issue and the project's issue differ                                                                                                           |
+
+The Update marker, step by step:
+
+| Step                   | The earlier stage (Directions)                          | The later stage (Critique) shows                                     |
+| ---------------------- | ------------------------------------------------------- | -------------------------------------------------------------------- |
+| 1                      | changes: a change of mind, a Reopen, or a changed input | · Update incoming from Directions v2                                 |
+| 2                      | is being redone                                         | · Update incoming (its agent may keep writing)                       |
+| 3                      | its new version is approved                             | the router starts an agent on it: · Being updated from Directions v2 |
+| 4                      | —                                                       | the agent finishes, and the notice goes away                         |
+| any time before step 3 | —                                                       | Dana says Not needed: the notice goes away, and nothing is redone    |
 
 Update is the one mechanism for a change of mind, a Reopen, a re-chosen option, running a skipped stage, and a
 changed trigger. If the text did not change, there is no update.
