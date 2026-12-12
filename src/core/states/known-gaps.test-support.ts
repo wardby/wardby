@@ -20,14 +20,7 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   // Task 8: Stop instead of End stage
   "8": [],
   // Task 9: Update incoming names the version
-  "9": [
-    "change of mind › Priya changes her mind › Critique › page.label",
-    "change of mind › Priya changes her mind › Critique › work.label",
-    "change of mind › the router's writer revises the Directions › Critique › page.label",
-    "change of mind › the router's writer revises the Directions › Critique › work.label",
-    "reopen an earlier stage › Dana reopens the Directions › Critique › page.label",
-    "reopen an earlier stage › Dana reopens the Directions › Critique › work.label",
-  ],
+  "9": [],
   // Task 10: Being updated
   "10": ["coverage › Markers › Being updated"],
   // Task 11: The router is told to update later stages
