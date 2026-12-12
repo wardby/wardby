@@ -20,6 +20,7 @@ import { overflowMenu, type OverflowItem } from "./overflow-menu.js";
 import { verdictLabels } from "./review-model.js";
 import { openDialog, stateBlock, stateChip, timeEl } from "./ui-parts.js";
 import { workErrorMessage, type WorkApi, type WorkRowView } from "./work-api.js";
+import { LABEL, projectActions, runProjectAction } from "./work-projects.js";
 import {
   approveVersion,
   archiveConfirmText,
@@ -248,7 +249,10 @@ export function leadAction(row: WorkRowView): HTMLElement | null {
   const choice = row.documents.find((d) => d.canChoose);
   const reviewWork = (d: WorkRowView["documents"][number]) =>
     !row.state.done && (d.canApprove || (d.canOpenReview && row.state.tab === "waiting"));
-  const review = choice ? undefined : row.documents.find(reviewWork);
+  // The viewer's own verdict first (the document Approve would approve), then any other document to review.
+  const review = choice
+    ? undefined
+    : (row.documents.find((d) => reviewWork(d) && d.canApprove) ?? row.documents.find(reviewWork));
   if (review)
     return h(
       "a",
@@ -323,6 +327,32 @@ function moreItems(
       danger: true,
       onChoose: () => detachDialog(ctx.api, row, () => ctx.nav.refresh()),
     });
+  // The project's own actions (the owner's): Park… or Unpark, and Stop…, each with the Projects page's dialog.
+  const project = row.project;
+  if (project?.canAct) {
+    const target = {
+      id: project.id,
+      name: row.title,
+      state: project.parked ? ("parked" as const) : ("open" as const),
+      canAct: true,
+      strip: { stages: [], done: false, here: null },
+    };
+    for (const a of projectActions(target).filter((x) => x === "park" || x === "unpark" || x === "stop"))
+      items.push({
+        label: LABEL[a].label,
+        key: `project-${a}`,
+        icon: LABEL[a].icon,
+        ...(a === "stop" ? { danger: true } : {}),
+        onChoose: () =>
+          void runProjectAction(
+            ctx.api,
+            target,
+            a,
+            () => ctx.nav.refresh(),
+            (text) => show({ text }),
+          ),
+      });
+  }
   if (opts.archive && row.canArchive && row.archiveIds.length > 0 && !row.state.done)
     items.push({ label: "Archive…", key: "archive", icon: "archive", onChoose: () => archiveDialog(row, ctx) });
   return items;

@@ -65,6 +65,8 @@ export interface WorkRowView {
   archiveIds: string[];
   working: WorkingView | null;
   askedAt: string | null;
+  /** The project the row's stage is in, while open or parked: Park…, Unpark and Stop… in ⋯ when `canAct`. */
+  project?: { id: string; parked: boolean; canAct: boolean } | null;
 }
 
 export type WorkCounts = Record<Exclude<Tab, "projects">, number> & { projects: number | null };

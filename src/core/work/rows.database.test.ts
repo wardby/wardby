@@ -698,6 +698,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
 
       const choosing = await rowIn(ownerId, setId);
       expect(choosing?.tab).toBe("active");
+      // The row carries its project for the card's Park… / Stop…: the owner may act, a reviewer may not.
+      expect(choosing?.row.project).toEqual({ id: project.id, parked: false, canAct: true });
       expect(choosing?.row.state).toMatchObject({ code: "approved", done: false, holder: [router], working: true });
       expect(choosing?.row.state.line).toBe(`Directions · approved · ${router} choosing`);
       expect(choosing?.row.approvedAt).toBeNull();

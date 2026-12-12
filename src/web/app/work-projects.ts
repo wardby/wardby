@@ -68,7 +68,7 @@ export function projectErrorText(err: unknown): string {
   return workErrorMessage(err);
 }
 
-const LABEL: Record<"park" | "unpark" | "stop" | "mark_done" | "reopen", { label: string; icon: IconName }> = {
+export const LABEL: Record<"park" | "unpark" | "stop" | "mark_done" | "reopen", { label: string; icon: IconName }> = {
   park: { label: "Park…", icon: "park" },
   unpark: { label: "Unpark", icon: "unpark" },
   stop: { label: "Stop…", icon: "stop" },

@@ -230,6 +230,22 @@ describe("cards", () => {
     ).toEqual(["Approve v2", "Detach", "Archive…"]);
   });
 
+  it("⋯ lists the project's Park… and Stop… (Unpark when parked) for its owner only", () => {
+    const labels = (r: WorkRowView) =>
+      [...renderCard(r, ctx()).querySelectorAll<HTMLElement>(".w-menu-item")].map((b) => b.textContent);
+    expect(labels({ ...row("p"), project: { id: "pj", parked: false, canAct: true } })).toEqual([
+      "Attach to issue…",
+      "Park…",
+      "Stop…",
+    ]);
+    expect(labels({ ...row("q"), project: { id: "pj", parked: true, canAct: true } })).toEqual([
+      "Attach to issue…",
+      "Unpark",
+      "Stop…",
+    ]);
+    expect(labels({ ...row("r"), project: { id: "pj", parked: false, canAct: false } })).toEqual(["Attach to issue…"]);
+  });
+
   it("Approve in ⋯ posts the version the row carries, then refreshes", async () => {
     const approve = vi.fn(() => Promise.resolve({}));
     const refresh = vi.fn();
@@ -290,5 +306,19 @@ describe("Waiting for me as a board", () => {
     expect(board.querySelector('.wb-group-coming .wb-review [data-row-id="c"]')).not.toBeNull();
     // An empty cell holds nothing (so it folds away on a narrow screen).
     expect(board.querySelector(".wb-group-blocking .wb-decide")!.childElementCount).toBe(0);
+  });
+});
+
+describe("the lead button", () => {
+  it("opens the document the viewer owes a verdict on, not an earlier one they may only open", () => {
+    const r = row("v", { tab: "waiting" });
+    const two = {
+      ...r,
+      documents: [
+        { ...r.documents[0], id: "first", pagePath: "/d/first", canOpenReview: true, canApprove: false },
+        { ...r.documents[0], id: "mine", pagePath: "/d/mine", canOpenReview: true, canApprove: true },
+      ],
+    };
+    expect(leadAction(two)!.getAttribute("href")).toBe("/d/mine?tab=review");
   });
 });

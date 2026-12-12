@@ -117,6 +117,12 @@ export interface WorkRow {
   working: WorkingMark | null;
   /** When the work came to the viewer: set on the Waiting for me tab only, which sorts by it. */
   askedAt: Date | null;
+  /**
+   * The project the row's stage is in, while it is open or parked (null otherwise): its id, whether it is parked, and
+   * whether the viewer may park, unpark or stop it (one of the principals they act for owns it, as
+   * projects/actions.ts requires; the action checks again). For the page's card menu only; MCP strips it.
+   */
+  project: { id: string; parked: boolean; canAct: boolean } | null;
 }
 
 /** The stage states that wait on people's verdicts or choice (Waiting for me's "Others wait on you"). */
@@ -592,6 +598,14 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       archiveIds: members.filter((d) => d.state !== "archived" && !blocked.has(d.id)).map((d) => d.id),
       working: state.working && setId ? live(working.get(setId)) : null,
       askedAt,
+      project:
+        loaded.projectId && !state.done && !loaded.facts.ended
+          ? {
+              id: loaded.projectId,
+              parked: loaded.facts.markers.parked != null,
+              canAct: loaded.facts.owner.id !== "" && actsForOwner(viewer.actsFor, loaded.facts.owner.id),
+            }
+          : null,
     };
     out.push({
       row,

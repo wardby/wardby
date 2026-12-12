@@ -185,8 +185,8 @@ const UNTRUSTED_NOTE =
  * `state` is the state model's: `code` and `markers` (codes), `done`, `holder` and `working` (the three facts) and
  * `tab`; `line`, the Work card words, is display text and goes to titlesText with the names in `holder`.
  */
-export function mcpRow(row: WorkRow): Omit<WorkRow, "canArchive" | "archiveIds"> {
-  const { canArchive: _a, archiveIds: _ids, documents, state, ...rest } = row;
+export function mcpRow(row: WorkRow): Omit<WorkRow, "canArchive" | "archiveIds" | "project"> {
+  const { canArchive: _a, archiveIds: _ids, project: _p, documents, state, ...rest } = row;
   // The web page's words and grouping facts (state.ts RowState words, blocking, comingToYou) are not the tools'.
   const { words: _w, blocking: _b, comingToYou: _c, ...mcpState } = state;
   return {
