@@ -91,7 +91,7 @@ The router's task lists the stages in order with their shapes, which are started
 
 ## Not run on the strip
 
-On the Projects strip (`list_projects`, `get_project`), list entries the project has no stage for show as Not run (`○ Critique`, code `not_run`, no `stageId`): the entries before the start stage, entries passed over between stages, and the entries after the last stage while the project is open or parked. Optional entries show only once started, and nothing past the list is shown. When none of the project's stages is on the list (it started before the list was set), the list adds nothing.
+On the Projects strip (`list_projects`, `get_project`), list entries the project has no stage for show as Not run (`Critique · Not run`, code `not_run`, no `stageId`): the entries before the start stage, entries passed over between stages, and the entries after the last stage while the project is open or parked. Optional entries show only once started, and nothing past the list is shown. When none of the project's stages is on the list (it started before the list was set), the list adds nothing.
 
 ## Children stages
 
@@ -103,7 +103,7 @@ A `children` entry is a loop that waits for its tickets: a stage with no set of 
 
 Wardby checks when a review action on the project routes to its router, and when a child project gets the project as its parent (from the child's issue, or by hand with `update_project` `parent`). The stage before it then reads **moved on** to it.
 
-On the strip it reads `Waiting on 2 tickets` (code `waiting_on_children`; the project stays `open`), and the stage line `Wait for tickets · 1 of 3 done`. Once every child project is done or ended it reads approved (**picking next step**). A child project finishing does not start the parent's router by itself: the router picks the next step on the parent's next routed review action, or you mark the parent done. A stuck child is ended, or the parent is marked done.
+On the strip it reads `Wait for tickets · Waiting on children` (code `waiting_on_children`; the project stays `open`), and the stage line `Wait for tickets · 1 of 3 done`. Once every child project is done or ended it reads approved (**picking next step**). A child project finishing does not start the parent's router by itself: the router picks the next step on the parent's next routed review action, or you mark the parent done. A stuck child is ended, or the parent is marked done.
 
 ## Options stages
 

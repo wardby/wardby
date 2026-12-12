@@ -11,7 +11,6 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   "3": [
     "run failed › the writer's run fails › Directions › page.label",
     "run failed › the writer's run fails › Directions › work.label",
-    "run failed › the writer's run fails › Directions › projects.strip",
     "coverage › Words per state › Being revised, no live run",
     "coverage › Document rules › Being written or Being revised, no live run (it ended, or a person is drafting)",
   ],
@@ -127,8 +126,6 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   ],
   // Task 14: Waiting on children, the router asked after each child project
   "14": [
-    "wait for child projects › two tickets the Plan created get projects of their own › Wait for tickets › projects.strip",
-    "wait for child projects › Dana marks the first ticket's project done › Wait for tickets › projects.strip",
     "wait for child projects › Dana stops the second ticket's project › Wait for tickets › projects.strip",
     "wait for child projects › Dana stops the second ticket's project › Wait for tickets › projects.holder",
     "wait for child projects › Dana stops the second ticket's project › Wait for tickets › projects.working",

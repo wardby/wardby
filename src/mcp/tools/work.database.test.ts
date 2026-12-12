@@ -588,7 +588,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       expect(p.strip.stages[0].facts).toMatchObject({ done: false, working: false });
       expect(p.strip.stages[0].chip).toBeUndefined();
       expect(projects.json.titlesText).toContain(`${stored.id}.line: "Open"`);
-      expect(projects.json.titlesText).toContain("Directions · in review");
+      expect(projects.json.titlesText).toContain("Directions · In review");
       expect(projects.json.openCount).toBeGreaterThanOrEqual(1);
       expectWrapped(projects.json.titlesText);
       expect((await asOwner("list_projects", { done: true })).json.rows.some((r: any) => r.id === p.id)).toBe(false);

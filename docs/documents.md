@@ -405,8 +405,8 @@ approved document, or a new version of one), every later stage carries the
 **Update** marker (`· update` on its chip, **Update incoming from** the earlier
 stage on its page) until the owner says **Not needed** (over MCP only:
 `update_project` `not_needed`; the page has no button for it yet). Its strip shows one chip per stage, in order,
-with that stage's state (`Directions ✓ → Critique`, `Critique · in review`, `○
-Plan` for a stage not run yet) and **You are here** on the current stage. A
+with that stage's name and state (`Directions · Moved on`, `Critique · In
+review`, `Plan · Not run` for a stage not run yet) and **You are here** on the current stage. A
 viewer sees a project they own, or whose stage documents they can read; a stage
 they cannot read keeps its mark and loses its name.
 
@@ -1747,7 +1747,7 @@ it). With a list:
   gets no stage and stays loose;
 - `request_work` `startAt` stores the project's start stage
   (`Project.startStage`): the first set becomes that entry;
-- the Projects strip shows list entries with no stage as Not run (`○ Label`,
+- the Projects strip shows list entries with no stage as Not run (`Label · Not run`,
   code `not_run`, `stageId` null): before the start stage, passed over, and
   after the last stage while the project is open or parked; optional entries
   only once started, nothing past the list, and nothing when no stage of the
@@ -1758,7 +1758,7 @@ it). With a list:
   reached even with none). It is added when a routed review action reaches it,
   or when a child project gets the project as its parent (from its issue or by
   hand); the stage before it then reads **moved on**. The stage counts the
-  project's child projects: its chip reads `Waiting on 1 ticket` (code
+  project's child projects: its chip reads `Wait for tickets · Waiting on children` (code
   `waiting_on_children`, while the project stays `open`) until every child
   project is done or ended, then it reads approved. A child project finishing
   does not start the parent's router by itself: the router picks the next step
