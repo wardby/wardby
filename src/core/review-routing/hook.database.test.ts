@@ -199,7 +199,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     ]);
     expect(stages[0]).toMatchObject({ outcome: "moved_on", nextStageId: stages[1].id });
     // The router is told the children stage is the current one.
-    expect(calls[1].task).toContain("Wait for tickets");
+    expect(calls[1].task).toContain("Wait for tickets (children, current)");
     await db.project.deleteMany({ where: { id: first.projectId } });
   });
 

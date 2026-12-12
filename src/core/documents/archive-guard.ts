@@ -74,7 +74,7 @@ export async function archiveBlocks(
     if (s.chosenDocumentId) byDoc.set(s.chosenDocumentId, s);
   }
   const missing = [...bySet.keys()].filter((id) => !loaded?.has(id));
-  const fresh = missing.length ? await loadSetStages(db as PrismaClient, missing) : new Map<string, LoadedStage>();
+  const fresh = missing.length ? await loadSetStages(db, missing) : new Map<string, LoadedStage>();
   const factsOf = (setId: string) => (loaded?.get(setId) ?? fresh.get(setId))?.facts;
 
   for (const d of docs) {

@@ -98,7 +98,7 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
   });
   if (!doc?.setId) return null;
   // loadSetStages reads with the client's model API only, which a transaction client shares.
-  const loaded = (await loadSetStages(db as PrismaClient, [doc.setId])).get(doc.setId);
+  const loaded = (await loadSetStages(db, [doc.setId])).get(doc.setId);
   if (!loaded) return null;
   const owner = (await documentAccess(db, documentId, viewer)) === "owner";
   const guest = viewer.kind === "guest";

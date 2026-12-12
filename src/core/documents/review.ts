@@ -877,7 +877,7 @@ async function chooseOnOptionsStage(
     db,
     async (tx) => {
       // The stage's own snapshot: the overview counted now, its options, and what the viewer is offered.
-      const loaded = (await loadSetStages(tx as unknown as PrismaClient, [stage.setId])).get(stage.setId);
+      const loaded = (await loadSetStages(tx, [stage.setId])).get(stage.setId);
       const counted = loaded?.facts.counted[0];
       if (!loaded || !counted || counted.id !== overview.id) throw new Error("document_choice_not_alternative");
       // An archived option is never chosen (spec section 8): unarchive it first.
