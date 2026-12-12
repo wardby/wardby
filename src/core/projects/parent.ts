@@ -47,11 +47,25 @@ async function canBeParent(db: Db, projectId: string, parentId: string): Promise
 }
 
 /**
+ * Parent assignments run one at a time (a transaction-scoped advisory lock), so two assignments in opposite
+ * directions cannot both pass the cycle check.
+ */
+async function lockParents(tx: Tx): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('wardby:project-parent'))`;
+}
+
+/**
  * The project the issue names as `projectId`'s parent: the project of the work whose `created_ticket` link is on the
  * issue (oldest first), else the project holding the tracker's parent issue. Null when neither gives one that may be
  * its parent.
  */
 export async function parentFromIssue(db: Db, projectId: string, workItemId: string): Promise<string | null> {
+  // Only a project with the same owner: a parent decides when its children stage completes and gets a stage added,
+  // so another owner's project is never made one automatically (the hand-set path checks the same).
+  const child = await db.project.findUnique({ where: { id: projectId }, select: { ownerId: true } });
+  if (!child) return null;
+  const sameOwner = async (id: string) =>
+    (await db.project.findUnique({ where: { id }, select: { ownerId: true } }))?.ownerId === child.ownerId;
   const links = await db.workIssueLink.findMany({
     where: { workItemId, source: "created_ticket", detachedAt: null },
     orderBy: { createdAt: "asc" },
@@ -59,7 +73,7 @@ export async function parentFromIssue(db: Db, projectId: string, workItemId: str
   });
   for (const link of links) {
     const owner = await owningProjectOfWork(db, { setId: link.setId, documentId: link.documentId });
-    if (owner && (await canBeParent(db, projectId, owner))) return owner;
+    if (owner && (await sameOwner(owner)) && (await canBeParent(db, projectId, owner))) return owner;
   }
   const item = await db.workItem.findUnique({ where: { id: workItemId }, select: { provider: true, parentKey: true } });
   if (!item?.parentKey) return null;
@@ -68,7 +82,7 @@ export async function parentFromIssue(db: Db, projectId: string, workItemId: str
     select: { project: { select: { id: true } } },
   });
   const id = parent?.project?.id ?? null;
-  return id && (await canBeParent(db, projectId, id)) ? id : null;
+  return id && (await sameOwner(id)) && (await canBeParent(db, projectId, id)) ? id : null;
 }
 
 /**
@@ -82,6 +96,7 @@ export async function assignParentFromIssue(tx: Tx, projectId: string): Promise<
     select: { parentProjectId: true, workItemId: true },
   });
   if (!project || project.parentProjectId || !project.workItemId) return null;
+  await lockParents(tx);
   const parentId = await parentFromIssue(tx, projectId, project.workItemId);
   if (!parentId) return null;
   const set = await tx.project.updateMany({
@@ -111,6 +126,7 @@ export async function setProjectParent(
   const parentId = input.parent;
   const viewer = workViewer(input.who);
   await db.$transaction(async (tx) => {
+    await lockParents(tx);
     const parent = await tx.project.findUnique({ where: { id: parentId }, select: { ownerId: true } });
     if (!parent || !actsForOwner(viewer.actsFor, parent.ownerId)) throw new Error("project_parent_not_found");
     if (!(await canBeParent(tx, project.id, parentId))) throw new Error("project_parent_cycle");

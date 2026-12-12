@@ -438,7 +438,8 @@ it is made with one, when a joining set's issue becomes the project's, on a
 switch, and on attach): first from the issue's `created_ticket` link (the
 project of the set or document that created the ticket, or of the run that
 made it), else from the tracker's parent issue (`WorkItem.parentKey`, as Wardby last read it: a
-Jira epic or parent issue; GitHub issues carry none today) when a project holds that issue. A
+Jira epic or parent issue; GitHub issues carry none today) when a project holds that issue. Only a
+project with the same owner becomes a parent this way. A
 project is never its own parent or a parent of a project above it, and a parent
 once set is not changed by a later issue change. The project's owner sets or
 clears it with `update_project` `parent` (a project they own, or `null`);

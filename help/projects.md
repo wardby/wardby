@@ -162,7 +162,7 @@ A project can have a **parent**: the project whose work created its ticket. Chil
 1. The ticket's **created_ticket** link: the project of the set or document that created the ticket (its stage's project, or the project of the run that made it).
 2. Else the tracker's parent issue as Wardby last read it from the tracker (a Jira epic or parent issue), when a project holds that issue. Issues from a tracker Wardby reads no parent from (GitHub issues today) use the created_ticket link only.
 
-A project is never its own parent, never the parent of a project above it, and a parent once set is not changed by a later issue change.
+Only a project with the same owner becomes a parent this way: another owner's project is never made one. A project is never its own parent, never the parent of a project above it, and a parent once set is not changed by a later issue change.
 
 **By hand.** The project's owner sets or clears the parent with `update_project` `parent`: a project id you own, or `null` to clear it. A project that is the project itself or one below it is refused with [`project_parent_cycle`](errors/project-parent-cycle.md); a project that does not exist or is not yours with [`project_parent_not_found`](errors/project-parent-not-found.md). There is no web form for it yet.
 

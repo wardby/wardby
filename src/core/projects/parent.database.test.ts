@@ -57,7 +57,7 @@ describe.skipIf(!process.env.DATABASE_URL)("parent and child projects (database)
     await db.project.updateMany({ where: { ownerId: { in: [ownerId, otherId] } }, data: { parentProjectId: null } });
     await db.project.deleteMany({ where: { ownerId: { in: [ownerId, otherId] } } });
     await db.document.deleteMany({ where: { ownerId } });
-    await db.documentSet.deleteMany({ where: { ownerId } });
+    await db.documentSet.deleteMany({ where: { ownerId: { in: [ownerId, otherId] } } });
     await db.workItem.deleteMany({ where: { scopeKey: jira } });
     await db.agent.deleteMany({ where: { id: { in: [router, listed, writer] } } });
     await db.principal.deleteMany({ where: { id: { in: [ownerId, otherId, reviewerId] } } });
@@ -137,6 +137,21 @@ describe.skipIf(!process.env.DATABASE_URL)("parent and child projects (database)
     const story = await item(epic.key);
     const child = await project(story.id);
     expect(await parentOf(child.projectId)).toBe(parent.projectId);
+  });
+
+  it("never another owner's project: neither the tracker's parent issue nor a created_ticket link makes one a parent", async () => {
+    const epic = await item();
+    // Another owner's project holds the epic, and another owner's set created the story.
+    const theirs = (
+      await db.project.create({ data: { ownerId: otherId, triggerKind: "request", workItemId: epic.id } })
+    ).id;
+    const story = await item(epic.key);
+    const theirSet = (await db.documentSet.create({ data: { ownerId: otherId, agentId: writer, name: "Theirs" } })).id;
+    await db.stage.create({ data: { projectId: theirs, position: 0, label: "Theirs", setId: theirSet } });
+    await db.workIssueLink.create({ data: { workItemId: story.id, setId: theirSet, source: "created_ticket" } });
+    const child = await project(story.id);
+    expect(await parentOf(child.projectId)).toBeNull();
+    expect(await db.stage.count({ where: { projectId: theirs } })).toBe(1);
   });
 
   it("never itself: a ticket its own set created falls back to the tracker's parent", async () => {
