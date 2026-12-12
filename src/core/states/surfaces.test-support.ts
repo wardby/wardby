@@ -3,14 +3,14 @@
  * three facts. A surface that shows nothing for a fact reports null, which never matches the spec.
  *
  * On `main` these adapters read each surface's own word builders. When the surfaces move to the one state function,
- * each adapter shrinks to reading that function's result; the expectations in spec.test-support.ts do not change.
+ * each adapter shrinks to reading that function's result; the expectations, read from docs/states.md, do not change.
  */
 import type { PrismaClient } from "#prisma";
 import { getReviewView } from "../documents/review.js";
-import type { Action } from "./model.js";
+import { projectActions, type Action } from "./model.js";
 import { listProjects } from "../work/projects.js";
 import { listWork, type WorkRow } from "../work/rows.js";
-import { namesList } from "./spec.test-support.js";
+import { namesList } from "./doc-expect.test-support.js";
 import type { Person, Stage } from "./world.test-support.js";
 
 export interface ObservedFacts {
@@ -20,11 +20,14 @@ export interface ObservedFacts {
 }
 
 export interface Observed {
-  page: { headline: string; line: string | null; facts: ObservedFacts };
-  /** What the document page offers the owner and the step's reviewer, by the spec's action names. Sorted. */
+  page: { label: string; detail: string | null; facts: ObservedFacts };
+  /**
+   * What the document page offers the owner (the stage's actions and the project's own, which the page shows too)
+   * and the step's reviewer, by docs/states.md's action names. Sorted.
+   */
   actions: { owner: string[]; reviewer: string[] };
-  work: { words: string; facts: ObservedFacts };
-  projects: { words: string; facts: ObservedFacts };
+  work: { label: string; facts: ObservedFacts };
+  projects: { strip: string | null; facts: ObservedFacts };
   mcp: { code: string; facts: ObservedFacts };
 }
 
@@ -32,11 +35,11 @@ export interface Observed {
 async function observePage(db: PrismaClient, stage: Stage, owner: Person): Promise<Observed["page"]> {
   const view = await getReviewView(db, stage.documentId, { kind: "principal", principalId: owner.id });
   if (!view.stage) {
-    return { headline: "(no stage on the page)", line: null, facts: { done: null, holder: null, working: null } };
+    return { label: "(no stage on the page)", detail: null, facts: { done: null, holder: null, working: null } };
   }
   return {
-    headline: view.stage.headline,
-    line: view.stage.line,
+    label: view.stage.headline,
+    detail: view.stage.line,
     facts: {
       done: view.stage.facts.done,
       holder: namesList(view.stage.facts.holder) || null,
@@ -54,11 +57,11 @@ async function observeWork(db: PrismaClient, stage: Stage, owner: Person): Promi
     if (!row) continue;
     // The row's line and facts come from the state model (loader.ts rowState); the tab it sits on is the done fact.
     return {
-      words: row.state.line,
+      label: row.state.line,
       facts: { done: tab === "approved", holder: namesList(row.state.holder) || null, working: row.state.working },
     };
   }
-  return { words: "(not on the Work page)", facts: { done: null, holder: null, working: null } };
+  return { label: "(not on the Work page)", facts: { done: null, holder: null, working: null } };
 }
 
 /** The stage's chip on its project's strip, as its owner sees it (open projects, then done ones). */
@@ -69,12 +72,12 @@ async function observeProjects(db: PrismaClient, stage: Stage, owner: Person): P
       const chip = project.strip.stages.find((s) => s.setId === stage.setId);
       if (!chip) continue;
       return {
-        words: chip.chip ?? "(no chip)",
+        strip: chip.chip ?? "(no chip)",
         facts: { done: chip.facts.done, holder: namesList(chip.facts.holder) || null, working: chip.facts.working },
       };
     }
   }
-  return { words: "(not on Projects)", facts: { done: null, holder: null, working: null } };
+  return { strip: null, facts: { done: null, holder: null, working: null } };
 }
 
 /**
@@ -97,7 +100,7 @@ async function observeMcp(db: PrismaClient, stage: Stage, owner: Person): Promis
   return { code: "(not in list_work)", facts: { done: null, holder: null, working: null } };
 }
 
-/** The spec's names for the actions the page offers (spec section 13). */
+/** docs/states.md's names for the actions the page offers ("Actions per state"). */
 const ACTION_LABEL: Record<Action, string> = {
   run_now: "Run now",
   end_stage: "End stage",
@@ -115,8 +118,19 @@ const ACTION_LABEL: Record<Action, string> = {
   not_needed: "Not needed",
   unpark: "Unpark",
   change_park_date: "Change date",
-  use_project_issue: "Use the project's issue",
-  switch_project_issue: "Switch the project's issue",
+  use_project_issue: "Use <project issue>",
+  switch_project_issue: "Switch project to <set issue>",
+};
+
+/** docs/states.md's names for the project's own actions, which the page offers its owner beside the stage's. */
+const PROJECT_LABEL: Record<string, string> = {
+  park: "Park",
+  unpark: "Unpark",
+  stop: "Stop",
+  mark_done: "Mark done",
+  change_date: "Change date",
+  reopen: "Reopen",
+  attach_issue: "Attach issue",
 };
 
 /**
@@ -126,7 +140,14 @@ const ACTION_LABEL: Record<Action, string> = {
 async function observeActions(db: PrismaClient, stage: Stage, who: Person): Promise<string[]> {
   try {
     const view = await getReviewView(db, stage.documentId, { kind: "principal", principalId: who.id });
-    return (view.stage?.actions ?? []).map((a) => ACTION_LABEL[a]).sort();
+    const own = (view.stage?.actions ?? []).map((a) => ACTION_LABEL[a]);
+    // The project's own actions as the state model offers them (projectActions): the page shows Attach issue in its
+    // issue block rather than with the others, and Change date beside Unpark.
+    const state = view.stage?.project?.state;
+    const project = (state ? projectActions(state) : [])
+      .flatMap((a) => (a === "unpark" ? ["unpark", "change_date"] : [a]))
+      .map((a) => PROJECT_LABEL[a] ?? a);
+    return [...new Set([...own, ...project])].sort();
   } catch {
     return [];
   }
@@ -141,7 +162,7 @@ const NO_FACTS: ObservedFacts = { done: null, holder: null, working: null };
  * facts (the strip's, which get_project returns as is), found by its stage id.
  */
 async function observeSetless(db: PrismaClient, stage: Stage, owner: Person): Promise<Observed> {
-  const none = { headline: NONE, line: null, facts: NO_FACTS };
+  const none = { label: NONE, detail: null, facts: NO_FACTS };
   for (const done of [false, true]) {
     const { rows } = await listProjects(db, owner.id, { done, limit: 100 });
     for (const project of rows) {
@@ -155,8 +176,8 @@ async function observeSetless(db: PrismaClient, stage: Stage, owner: Person): Pr
       return {
         actions: { owner: [], reviewer: [] },
         page: none,
-        work: { words: NONE, facts: NO_FACTS },
-        projects: { words: chip.chip ?? "(no chip)", facts },
+        work: { label: NONE, facts: NO_FACTS },
+        projects: { strip: chip.chip ?? "(no chip)", facts },
         mcp: { code: chip.code, facts },
       };
     }
@@ -164,10 +185,29 @@ async function observeSetless(db: PrismaClient, stage: Stage, owner: Person): Pr
   return {
     actions: { owner: [], reviewer: [] },
     page: none,
-    work: { words: NONE, facts: NO_FACTS },
-    projects: { words: "(not on Projects)", facts: NO_FACTS },
+    work: { label: NONE, facts: NO_FACTS },
+    projects: { strip: null, facts: NO_FACTS },
     mcp: { code: "(not in get_project)", facts: NO_FACTS },
   };
+}
+
+export interface ObservedProject {
+  code: string;
+  line: string;
+}
+
+/** The project's row on Projects, as its owner sees it (open projects, then done ones). */
+export async function observeProject(
+  db: PrismaClient,
+  projectId: string | null,
+  owner: Person,
+): Promise<ObservedProject | null> {
+  for (const done of [false, true]) {
+    const { rows } = await listProjects(db, owner.id, { done, limit: 100 });
+    const row = rows.find((r) => r.id === projectId);
+    if (row) return { code: row.state, line: row.line };
+  }
+  return null;
 }
 
 export async function observe(db: PrismaClient, stage: Stage, owner: Person, reviewer: Person): Promise<Observed> {

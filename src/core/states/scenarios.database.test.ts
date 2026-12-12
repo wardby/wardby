@@ -1,28 +1,33 @@
 /**
- * The state scenarios (docs/private/restart-from-main/spec.md §12–13 and plan.md step 1), against real PostgreSQL.
- * Each scenario is a sequence of real events with the real gaps between them; after every event each surface is read
- * and checked against the agreed words, the three facts and the actions offered (spec.test-support.ts). Each step also
- * checks that the app allows its event. Checks that fail today are listed in known-gaps.test-support.ts and run as
- * expected failures.
+ * The state scenarios, against real PostgreSQL. docs/states.md is the source of truth (CLAUDE.md "State model"):
+ * every expected word, fact and action is read from its tables (doc-expect.test-support.ts), and the coverage checks
+ * at the end fail for any row of its tables, or arrow of its diagrams, that no scenario reaches. Each scenario is a
+ * sequence of real events; after every event each surface is read and checked. Each step also checks that the app
+ * allows its event. Checks that fail today are listed in known-gaps.test-support.ts, each with the plan task that
+ * fixes it, and run as expected failures.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
+import { actionRowFor, DOC, expectFromDoc, type Expected, type StageContext } from "./doc-expect.test-support.js";
 import { KNOWN_GAPS } from "./known-gaps.test-support.js";
-import { expected, type StageContext, type StateCode } from "./spec.test-support.js";
-import { observe, type Observed } from "./surfaces.test-support.js";
+import { observe, observeProject, type Observed, type ObservedProject } from "./surfaces.test-support.js";
 import { World, type Stage } from "./world.test-support.js";
 
 type Reviewer = "lee" | "priya";
+type Context = Omit<StageContext, "stage" | "owner" | "writer" | "router">;
 
 interface Expectation {
   stage: string;
-  code: StateCode;
-  context: (w: World) => Omit<StageContext, "stage" | "owner" | "writer" | "router">;
+  /** The row of docs/states.md's words table. */
+  row: string;
+  /** Rows of its markers table on this stage. */
+  markers?: string[];
+  context: (w: World) => Context;
   /** The reviewer whose actions are checked (default Priya). */
   reviewer?: Reviewer;
   /**
-   * "strip": a stage with no set or document (a children stage), on the Projects strip and get_project only; its
-   * document page, Work card and list_work checks do not apply.
+   * "strip": a stage with no set or document (a children stage, a stage not run), on the Projects strip and
+   * get_project only; its document page, Work card and list_work checks do not apply.
    */
   surfaces?: "strip";
 }
@@ -31,8 +36,15 @@ interface Step {
   name: string;
   act: (w: World, stages: Map<string, Stage>) => Promise<void>;
   expect: Expectation[];
+  /** The project's row of docs/states.md's project states table, checked after this step. */
+  project?: { row: "Open" | "Parked" | "Done" | "Ended" };
   /** The error code the app refuses this step's event with; absent: the app allows it. */
   refused?: string;
+  /**
+   * Rows of docs/states.md's rule tables this step shows, as "<table> › <first cell>": the step's own checks prove
+   * them (its words, facts, actions or refusal).
+   */
+  covers?: string[];
 }
 
 interface Scenario {
@@ -40,8 +52,8 @@ interface Scenario {
   steps: Step[];
 }
 
-const fresh = () => ({ version: 1, waitingFor: [], approved: 0, total: 0 });
-const awaiting = (w: World, names: Reviewer[], approved: number) => ({
+const fresh = (): Context => ({ version: 1, waitingFor: [], approved: 0, total: 0 });
+const awaiting = (w: World, names: Reviewer[], approved: number): Context => ({
   version: 1,
   waitingFor: names.map((n) => w[n].name),
   approved,
@@ -52,17 +64,19 @@ const stage = (s: Map<string, Stage>, label: string): Stage => {
   if (!found) throw new Error(`no stage ${label} yet`);
   return found;
 };
+const PROJECT_DONE = { project: "Project done, ended" as const };
+const ended = (w: World, reason: string | null) => ({ ...PROJECT_DONE, ended: { by: w.owner.name, reason } });
 
 const WRITE_DIRECTIONS: Step = {
   name: "the writer starts Directions",
   act: async (w, s) => void s.set("Directions", await w.startFirstStage("Directions")),
-  expect: [{ stage: "Directions", code: "being_written", context: fresh }],
+  expect: [{ stage: "Directions", row: "Being written", context: fresh }],
 };
 
 const ASK_LEE_AND_PRIYA: Step = {
   name: "the writer asks Lee and Priya",
   act: (w, s) => w.submit(stage(s, "Directions"), [w.lee, w.priya]),
-  expect: [{ stage: "Directions", code: "in_review", context: (w) => awaiting(w, ["lee", "priya"], 0) }],
+  expect: [{ stage: "Directions", row: "In review", context: (w) => awaiting(w, ["lee", "priya"], 0) }],
 };
 
 const SMOOTH: Scenario = {
@@ -73,32 +87,33 @@ const SMOOTH: Scenario = {
     {
       name: "Lee approves",
       act: (w, s) => w.approve(stage(s, "Directions"), w.lee),
-      expect: [{ stage: "Directions", code: "in_review", context: (w) => awaiting(w, ["priya"], 1) }],
+      expect: [{ stage: "Directions", row: "In review", context: (w) => awaiting(w, ["priya"], 1) }],
     },
     {
       name: "Priya approves",
       act: (w, s) => w.approve(stage(s, "Directions"), w.priya),
-      expect: [{ stage: "Directions", code: "approved", context: (w) => awaiting(w, [], 2) }],
+      expect: [{ stage: "Directions", row: "Approved", context: (w) => awaiting(w, [], 2) }],
     },
     {
       name: "the router starts",
       act: (w, s) => w.routerStarts(stage(s, "Directions")),
-      expect: [{ stage: "Directions", code: "approved", context: (w) => awaiting(w, [], 2) }],
+      expect: [{ stage: "Directions", row: "Approved", context: (w) => awaiting(w, [], 2) }],
+      project: { row: "Open" },
     },
     {
       name: "the router starts the Critique",
       act: async (w, s) => void s.set("Critique", await w.routerStartsNext("Critique")),
       expect: [
-        { stage: "Directions", code: "moved_on", context: (w) => ({ ...awaiting(w, [], 2), next: "Critique" }) },
-        { stage: "Critique", code: "being_written", context: fresh },
+        { stage: "Directions", row: "Moved on", context: (w) => ({ ...awaiting(w, [], 2), next: "Critique" }) },
+        { stage: "Critique", row: "Being written", context: fresh },
       ],
     },
     {
       name: "the router's run ends",
       act: (w) => w.routerEnds(),
       expect: [
-        { stage: "Directions", code: "moved_on", context: (w) => ({ ...awaiting(w, [], 2), next: "Critique" }) },
-        { stage: "Critique", code: "being_written", context: fresh },
+        { stage: "Directions", row: "Moved on", context: (w) => ({ ...awaiting(w, [], 2), next: "Critique" }) },
+        { stage: "Critique", row: "Being written", context: fresh },
       ],
     },
   ],
@@ -106,8 +121,7 @@ const SMOOTH: Scenario = {
 
 /**
  * After the smooth path, Priya changes her mind on the approved Directions while the Critique is being written: the
- * Critique is told (the Update marker) until Dana says it is not needed; the Directions' revision (a change to what the
- * Critique works from) tells it again.
+ * Critique gets the Update marker until Dana says it is not needed; the Directions' revision tells it again.
  */
 const CHANGE_OF_MIND: Scenario = {
   name: "change of mind",
@@ -119,21 +133,33 @@ const CHANGE_OF_MIND: Scenario = {
       expect: [
         {
           stage: "Directions",
-          code: "changes_asked",
-          context: (w) => ({ ...awaiting(w, [], 1), askedBy: w.priya.name }),
+          row: "Changes asked",
+          context: (w) => ({ ...awaiting(w, [], 1), askers: [w.priya.name], role: "asker" }),
         },
-        { stage: "Critique", code: "being_written", context: () => ({ ...fresh(), update: "Directions" }) },
+        {
+          stage: "Critique",
+          row: "Being written",
+          markers: ["Update incoming"],
+          context: () => ({ ...fresh(), update: { from: "Directions", version: 1 } }),
+        },
       ],
     },
     {
       name: "Dana says the update is not needed",
       act: (w, s) => w.notNeeded(stage(s, "Critique")),
-      expect: [{ stage: "Critique", code: "being_written", context: fresh }],
+      expect: [{ stage: "Critique", row: "Being written", context: fresh }],
     },
     {
       name: "the router's writer revises the Directions",
       act: (w, s) => w.revise(stage(s, "Directions")),
-      expect: [{ stage: "Critique", code: "being_written", context: () => ({ ...fresh(), update: "Directions" }) }],
+      expect: [
+        {
+          stage: "Critique",
+          row: "Being written",
+          markers: ["Update incoming"],
+          context: () => ({ ...fresh(), update: { from: "Directions", version: 2 } }),
+        },
+      ],
     },
   ],
 };
@@ -146,18 +172,28 @@ const REOPEN_EARLIER: Scenario = {
     {
       name: "Dana reopens the Directions",
       act: (w, s) => w.reopen(stage(s, "Directions")),
-      expect: [{ stage: "Critique", code: "being_written", context: () => ({ ...fresh(), update: "Directions" }) }],
+      expect: [
+        {
+          stage: "Critique",
+          row: "Being written",
+          markers: ["Update incoming"],
+          context: () => ({ ...fresh(), update: { from: "Directions", version: 1 } }),
+        },
+      ],
     },
   ],
 };
 
-const movedOn = (w: World, closed = false) => ({ ...awaiting(w, [], 2), next: "Critique", closed });
+const movedOn = (w: World, done = false): Context => ({
+  ...awaiting(w, [], 2),
+  next: "Critique",
+  ...(done ? PROJECT_DONE : {}),
+});
 
 /**
  * The project finishes: the Critique is the last stage; once it is approved and the router's run after the approval
- * starts nothing more, it reads Approved · project done and the project is done. A late change of mind is refused
- * (project_closed). Dana reopens the project: the Critique is the router's again, and the sweep does not finish it
- * again until the router has run since.
+ * starts nothing more, it reads Last stage done and the project is done. A late change of mind is refused
+ * (project_closed). Dana reopens the project: the Critique is the router's again.
  */
 const LAST_STAGE: Scenario = {
   name: "last stage done",
@@ -166,7 +202,7 @@ const LAST_STAGE: Scenario = {
     {
       name: "the Critique's writer asks Lee and Priya",
       act: (w, s) => w.submit(stage(s, "Critique"), [w.lee, w.priya]),
-      expect: [{ stage: "Critique", code: "in_review", context: (w) => awaiting(w, ["lee", "priya"], 0) }],
+      expect: [{ stage: "Critique", row: "In review", context: (w) => awaiting(w, ["lee", "priya"], 0) }],
     },
     {
       name: "Lee and Priya approve the Critique",
@@ -174,36 +210,38 @@ const LAST_STAGE: Scenario = {
         await w.approve(stage(s, "Critique"), w.lee);
         await w.approve(stage(s, "Critique"), w.priya);
       },
-      expect: [{ stage: "Critique", code: "approved", context: (w) => awaiting(w, [], 2) }],
+      expect: [{ stage: "Critique", row: "Approved", context: (w) => awaiting(w, [], 2) }],
     },
     {
       name: "the router starts nothing more and its run ends",
       act: (w) => w.routerEnds(),
       expect: [
-        { stage: "Critique", code: "last_stage_done", context: (w) => ({ ...awaiting(w, [], 2), closed: true }) },
-        { stage: "Directions", code: "moved_on", context: (w) => movedOn(w, true) },
+        { stage: "Critique", row: "Last stage done", context: (w) => ({ ...awaiting(w, [], 2), ...PROJECT_DONE }) },
+        { stage: "Directions", row: "Moved on", context: (w) => movedOn(w, true) },
       ],
+      project: { row: "Done" },
     },
     {
       name: "Priya changes her mind on the Critique",
       act: (w, s) => w.requestChanges(stage(s, "Critique"), w.priya),
       refused: "project_closed",
       expect: [
-        { stage: "Critique", code: "last_stage_done", context: (w) => ({ ...awaiting(w, [], 2), closed: true }) },
+        { stage: "Critique", row: "Last stage done", context: (w) => ({ ...awaiting(w, [], 2), ...PROJECT_DONE }) },
       ],
     },
     {
       name: "Dana reopens the project",
       act: (w) => w.reopenProject(),
       expect: [
-        { stage: "Critique", code: "approved", context: (w) => awaiting(w, [], 2) },
-        { stage: "Directions", code: "moved_on", context: (w) => movedOn(w) },
+        { stage: "Critique", row: "Approved", context: (w) => awaiting(w, [], 2) },
+        { stage: "Directions", row: "Moved on", context: (w) => movedOn(w) },
       ],
+      project: { row: "Open" },
     },
     {
       name: "the scheduler leader's sweep runs again",
       act: (w) => w.routerEnds(),
-      expect: [{ stage: "Critique", code: "approved", context: (w) => awaiting(w, [], 2) }],
+      expect: [{ stage: "Critique", row: "Approved", context: (w) => awaiting(w, [], 2) }],
     },
   ],
 };
@@ -217,7 +255,7 @@ const WRITE_BRIEF: Step = {
 const ASK_ON_BRIEF: Step = {
   name: "the brief writer asks Lee and Priya",
   act: (w, s) => w.submit(stage(s, "Brief"), [w.lee, w.priya]),
-  expect: [{ stage: "Brief", code: "in_review", context: (w) => awaiting(w, ["lee", "priya"], 0) }],
+  expect: [{ stage: "Brief", row: "In review", context: (w) => awaiting(w, ["lee", "priya"], 0) }],
 };
 
 const LONE_APPROVED: Scenario = {
@@ -231,10 +269,18 @@ const LONE_APPROVED: Scenario = {
         await w.approve(stage(s, "Brief"), w.lee);
         await w.approve(stage(s, "Brief"), w.priya);
       },
-      expect: [{ stage: "Brief", code: "approved", context: (w) => awaiting(w, [], 2) }],
+      expect: [{ stage: "Brief", row: "Approved", context: (w) => awaiting(w, [], 2) }],
     },
   ],
 };
+
+/** Parking keeps the stage's state and adds the Parked marker: out of everyone's Waiting for me until its date. */
+const PARK_UNTIL = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+const parkedContext = (w: World, names: Reviewer[]): Context => ({
+  ...awaiting(w, names, 0),
+  parked: { by: w.owner.name, until: PARK_UNTIL },
+  project: "Project parked",
+});
 
 const LONE_PARKED: Scenario = {
   name: "a document in no set is parked",
@@ -245,14 +291,7 @@ const LONE_PARKED: Scenario = {
       name: "Dana parks the brief's project until Monday",
       act: (w) => w.park(PARK_UNTIL),
       expect: [
-        {
-          stage: "Brief",
-          code: "in_review",
-          context: (w) => ({
-            ...awaiting(w, ["lee", "priya"], 0),
-            parked: { by: w.owner.name, until: PARK_UNTIL },
-          }),
-        },
+        { stage: "Brief", row: "In review", markers: ["Parked"], context: (w) => parkedContext(w, ["lee", "priya"]) },
       ],
     },
   ],
@@ -269,8 +308,8 @@ const LONE_STOPPED: Scenario = {
       expect: [
         {
           stage: "Brief",
-          code: "ended",
-          context: (w) => ({ ...awaiting(w, [], 0), ended: { by: w.owner.name, kind: "stopped", reason: "Not now" } }),
+          row: "Ended by a person, stopped",
+          context: (w) => ({ ...awaiting(w, [], 0), ...ended(w, "Not now") }),
         },
       ],
     },
@@ -284,7 +323,7 @@ const CHOOSE: Scenario = {
     {
       name: "the writer writes Directions with options A, B and C",
       act: async (w, s) => void s.set("Directions", await w.startOptionsStage("Directions", ["a", "b", "c"])),
-      expect: [{ stage: "Directions", code: "being_written", context: fresh }],
+      expect: [{ stage: "Directions", row: "Being written", context: fresh }],
     },
     ASK_LEE_AND_PRIYA,
     {
@@ -293,17 +332,17 @@ const CHOOSE: Scenario = {
         await w.approve(stage(s, "Directions"), w.lee);
         await w.approve(stage(s, "Directions"), w.priya);
       },
-      expect: [{ stage: "Directions", code: "choosing", context: (w) => ({ ...awaiting(w, [], 2), options: 3 }) }],
+      expect: [{ stage: "Directions", row: "Choosing", context: (w) => ({ ...awaiting(w, [], 2), options: 3 }) }],
     },
     {
       name: "Dana chooses B",
       act: (w, s) => w.choose(stage(s, "Directions"), "b"),
-      expect: [{ stage: "Directions", code: "approved", context: (w) => awaiting(w, [], 2) }],
+      expect: [{ stage: "Directions", row: "Approved", context: (w) => awaiting(w, [], 2) }],
     },
     {
       name: "the router starts",
       act: (w, s) => w.routerStarts(stage(s, "Directions")),
-      expect: [{ stage: "Directions", code: "approved", context: (w) => awaiting(w, [], 2) }],
+      expect: [{ stage: "Directions", row: "Approved", context: (w) => awaiting(w, [], 2) }],
     },
   ],
 };
@@ -319,13 +358,11 @@ const STOP: Scenario = {
       expect: [
         {
           stage: "Directions",
-          code: "ended",
-          context: (w) => ({
-            ...awaiting(w, [], 0),
-            ended: { by: w.owner.name, kind: "stopped", reason: "Out of scope" },
-          }),
+          row: "Ended by a person, stopped",
+          context: (w) => ({ ...awaiting(w, [], 0), ...ended(w, "Out of scope") }),
         },
       ],
+      project: { row: "Ended" },
     },
   ],
 };
@@ -341,16 +378,14 @@ const MARK_DONE: Scenario = {
       expect: [
         {
           stage: "Directions",
-          code: "ended",
-          context: (w) => ({ ...awaiting(w, [], 0), ended: { by: w.owner.name, kind: "marked_done", reason: null } }),
+          row: "Ended by a person, marked done",
+          context: (w) => ({ ...awaiting(w, [], 0), ...ended(w, null) }),
         },
       ],
     },
   ],
 };
 
-/** Parking keeps the stage's state and adds the Parked marker: out of everyone's Waiting for me until its date. */
-const PARK_UNTIL = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
 const PARK: Scenario = {
   name: "park",
   steps: [
@@ -362,18 +397,19 @@ const PARK: Scenario = {
       expect: [
         {
           stage: "Directions",
-          code: "in_review",
-          context: (w) => ({ ...awaiting(w, ["lee", "priya"], 0), parked: { by: w.owner.name, until: PARK_UNTIL } }),
+          row: "In review",
+          markers: ["Parked"],
+          context: (w) => parkedContext(w, ["lee", "priya"]),
         },
       ],
+      project: { row: "Parked" },
     },
   ],
 };
 
 /**
  * Starting at a later stage of the router's stage list: nothing exists before the hand-off; the router's first set
- * becomes the Critique stage, whatever it is called. (Directions before it reads Not run on the strip: a stage with no
- * set, checked in work/projects.database.test.ts.)
+ * becomes the Critique stage, whatever it is called.
  */
 const START_AT: Scenario = {
   name: "start at a later stage",
@@ -382,18 +418,17 @@ const START_AT: Scenario = {
     {
       name: "the router's writer starts the first set",
       act: async (w, s) => void s.set("Critique", await w.routerWritesFirst("Review of the checkout")),
-      expect: [{ stage: "Critique", code: "being_written", context: fresh }],
+      expect: [{ stage: "Critique", row: "Being written", context: fresh }],
     },
   ],
 };
 
 /**
- * A loop that waits for its tickets (spec sections 4 and 6): the router's list ends with an optional children stage.
- * Once the Plan is approved and its tickets get projects of their own (each finds the Plan's project as its parent
- * from the ticket's created_ticket link), the children stage is added and waits until both child projects are done
- * or ended; then it reads approved.
+ * A loop that waits for its tickets: the router's list ends with an optional children stage. Once the Plan is approved
+ * and its tickets get projects of their own, the children stage is added; it reads Waiting on children until the
+ * router, asked after each child project finishes, moves on.
  */
-const children = (done: number, total: number) => () => ({ ...fresh(), children: { done, total } });
+const children = (done: number, total: number) => (): Context => ({ ...fresh(), children: { done, total } });
 const CHILDREN: Scenario = {
   name: "wait for child projects",
   steps: [
@@ -403,12 +438,12 @@ const CHILDREN: Scenario = {
         await w.startAt("Plan");
         s.set("Plan", await w.routerWritesFirst("Plan"));
       },
-      expect: [{ stage: "Plan", code: "being_written", context: fresh }],
+      expect: [{ stage: "Plan", row: "Being written", context: fresh }],
     },
     {
       name: "the writer asks Lee and Priya",
       act: (w, s) => w.submit(stage(s, "Plan"), [w.lee, w.priya]),
-      expect: [{ stage: "Plan", code: "in_review", context: (w) => awaiting(w, ["lee", "priya"], 0) }],
+      expect: [{ stage: "Plan", row: "In review", context: (w) => awaiting(w, ["lee", "priya"], 0) }],
     },
     {
       name: "Lee and Priya approve the Plan",
@@ -416,7 +451,7 @@ const CHILDREN: Scenario = {
         await w.approve(stage(s, "Plan"), w.lee);
         await w.approve(stage(s, "Plan"), w.priya);
       },
-      expect: [{ stage: "Plan", code: "approved", context: (w) => awaiting(w, [], 2) }],
+      expect: [{ stage: "Plan", row: "Approved", context: (w) => awaiting(w, [], 2) }],
     },
     {
       name: "two tickets the Plan created get projects of their own",
@@ -426,19 +461,21 @@ const CHILDREN: Scenario = {
         s.set("Wait for tickets", await w.childrenStage("Wait for tickets"));
       },
       expect: [
-        { stage: "Plan", code: "moved_on", context: (w) => ({ ...awaiting(w, [], 2), next: "Wait for tickets" }) },
-        { stage: "Wait for tickets", code: "waiting_on_children", context: children(0, 2), surfaces: "strip" },
+        { stage: "Plan", row: "Moved on", context: (w) => ({ ...awaiting(w, [], 2), next: "Wait for tickets" }) },
+        { stage: "Wait for tickets", row: "Waiting on children", context: children(0, 2), surfaces: "strip" },
       ],
+      project: { row: "Open" },
     },
     {
       name: "Dana marks the first ticket's project done",
       act: (w) => w.endChild(0, "mark_done"),
-      expect: [{ stage: "Wait for tickets", code: "waiting_on_children", context: children(1, 2), surfaces: "strip" }],
+      expect: [{ stage: "Wait for tickets", row: "Waiting on children", context: children(1, 2), surfaces: "strip" }],
     },
     {
       name: "Dana stops the second ticket's project",
       act: (w) => w.endChild(1, "stop"),
-      expect: [{ stage: "Wait for tickets", code: "approved", context: fresh, surfaces: "strip" }],
+      expect: [{ stage: "Wait for tickets", row: "Waiting on children", context: children(2, 2), surfaces: "strip" }],
+      project: { row: "Open" },
     },
   ],
 };
@@ -459,22 +496,25 @@ const SCENARIOS: Scenario[] = [
   LONE_STOPPED,
 ];
 
-type Want = ReturnType<typeof expected>;
-
-/** Each check compares one observed value with the agreed one. */
-const CHECKS: { name: string; pick: (o: Observed) => unknown; want: (e: Want) => unknown }[] = [
-  { name: "page.headline", pick: (o) => o.page.headline, want: (e) => e.page.headline },
-  { name: "page.line", pick: (o) => o.page.line, want: (e) => e.page.line },
+/** Each check compares one observed value with the doc's; undefined in the doc ("—") is not checked. */
+const CHECKS: { name: string; pick: (o: Observed) => unknown; want: (e: Expected) => unknown }[] = [
+  { name: "page.label", pick: (o) => o.page.label, want: (e) => e.label },
+  { name: "page.detail", pick: (o) => o.page.detail, want: (e) => e.detail },
   { name: "page.done", pick: (o) => o.page.facts.done, want: (e) => e.facts.done },
   { name: "page.holder", pick: (o) => o.page.facts.holder, want: (e) => e.facts.holder },
   { name: "page.working", pick: (o) => o.page.facts.working, want: (e) => e.facts.working },
-  { name: "page.actions.owner", pick: (o) => o.actions.owner, want: (e) => e.actions.owner },
-  { name: "page.actions.reviewer", pick: (o) => o.actions.reviewer, want: (e) => e.actions.reviewer },
-  { name: "work.words", pick: (o) => o.work.words, want: (e) => e.work },
+  { name: "actions.owner", pick: (o) => o.actions.owner, want: (e) => e.actions.owner },
+  { name: "actions.reviewer", pick: (o) => o.actions.reviewer, want: (e) => e.actions.reviewer },
+  {
+    name: "actions.never",
+    pick: (o) => [...o.actions.owner, ...o.actions.reviewer],
+    want: (e) => e.actions.never,
+  },
+  { name: "work.label", pick: (o) => o.work.label, want: (e) => e.label },
   { name: "work.done", pick: (o) => o.work.facts.done, want: (e) => e.facts.done },
   { name: "work.holder", pick: (o) => o.work.facts.holder, want: (e) => e.facts.holder },
   { name: "work.working", pick: (o) => o.work.facts.working, want: (e) => e.facts.working },
-  { name: "projects.words", pick: (o) => o.projects.words, want: (e) => e.projects },
+  { name: "projects.strip", pick: (o) => o.projects.strip, want: (e) => e.strip },
   { name: "projects.done", pick: (o) => o.projects.facts.done, want: (e) => e.facts.done },
   { name: "projects.holder", pick: (o) => o.projects.facts.holder, want: (e) => e.facts.holder },
   { name: "projects.working", pick: (o) => o.projects.facts.working, want: (e) => e.facts.working },
@@ -487,6 +527,19 @@ const CHECKS: { name: string; pick: (o: Observed) => unknown; want: (e: Want) =>
 /** The checks a stage with no set has: its strip chip and get_project's code, each with the three facts. */
 const STRIP_CHECKS = new Set(CHECKS.filter((c) => /^(projects|mcp)\./.test(c.name)).map((c) => c.name));
 
+/** What the scenarios reached, for the coverage checks: "<table> › <row>" and "<diagram>: <from> → <to>". */
+const reached = new Set<string>();
+/** Per scenario, per stage: the codes observed, in order (for the arrows). */
+const paths: { scenario: string; stage: string; codes: string[] }[] = [];
+
+function arrowsIn(codes: string[]): string[] {
+  const out: string[] = [];
+  const steps = codes.filter((c, i) => i === 0 || c !== codes[i - 1]);
+  if (steps.length > 0) out.push(`start → ${steps[0]}`);
+  for (let i = 1; i < steps.length; i++) out.push(`${steps[i - 1]} → ${steps[i]}`);
+  return out;
+}
+
 describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeout: 120_000 }, () => {
   const db = createPrismaClient();
 
@@ -494,13 +547,15 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
     describe(scenario.name, () => {
       const world = new World(db);
       const stages = new Map<string, Stage>();
-      /** Per step, per expected stage: what the surfaces showed and what was agreed. */
-      const seen: { observed: Observed; want: Want }[][] = [];
+      /** Per step, per expected stage: what the surfaces showed and what the doc says. */
+      const seen: { observed: Observed; want: Expected }[][] = [];
+      const projects: (ObservedProject | null)[] = [];
       /** Per step: the error its event raised, when the app refused it. Later steps still run and are read. */
       const refused: (string | undefined)[] = [];
 
       beforeAll(async () => {
         await world.setUp({ routing: true });
+        const codes = new Map<string, string[]>();
         for (const step of scenario.steps) {
           try {
             await step.act(world, stages);
@@ -515,13 +570,32 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
               owner: world.owner.name,
               writer: world.writer,
               router: world.router,
+              role: "reviewer",
+              project: "Project open",
               ...e.context(world),
             };
+            const want = expectFromDoc(e.row, context, e.markers);
             const observed = await observe(db, stage(stages, e.stage), world.owner, world[e.reviewer ?? "priya"]);
-            row.push({ observed, want: expected(e.code, context) });
+            row.push({ observed, want });
+            reached.add(`Words per state › ${e.row}`);
+            for (const m of e.markers ?? []) reached.add(`Markers › ${m}`);
+            const ar = actionRowFor(e.row);
+            if (ar) reached.add(`Actions per state › ${ar.name}`);
+            for (const m of e.markers ?? []) {
+              const mr = actionRowFor(`+ ${m}`);
+              if (mr) reached.add(`Actions per state › ${mr.name}`);
+            }
+            if (context.project && context.project !== "none") reached.add(`Actions per state › ${context.project}`);
+            const list = codes.get(e.stage) ?? [];
+            list.push(observed.mcp.code);
+            codes.set(e.stage, list);
           }
           seen.push(row);
+          projects.push(step.project ? await observeProject(db, world.projectId, world.owner) : null);
+          if (step.project) reached.add(`Project states › ${step.project.row}`);
+          for (const c of step.covers ?? []) reached.add(c);
         }
+        for (const [label, list] of codes) paths.push({ scenario: scenario.name, stage: label, codes: list });
       }, 120_000);
 
       afterAll(async () => {
@@ -541,13 +615,60 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
             const key = `${scenario.name} › ${step.name} › ${e.stage} › ${check.name}`;
             (KNOWN_GAPS.has(key) ? it.fails : it)(key, () => {
               const { observed, want } = seen[i][j];
-              expect(check.pick(observed)).toEqual(check.want(want));
+              const expected = check.want(want);
+              if (expected === undefined) return;
+              if (check.name === "actions.never") {
+                const offered = check.pick(observed) as string[];
+                expect(offered.filter((a) => (expected as string[]).includes(a))).toEqual([]);
+                return;
+              }
+              expect(check.pick(observed)).toEqual(expected);
             });
           }
         });
+        if (step.project) {
+          const key = `${scenario.name} › ${step.name} › the project`;
+          (KNOWN_GAPS.has(key) ? it.fails : it)(key, () => {
+            const docRow = DOC.projectRows.find((r) => r.name === step.project?.row);
+            const observed = projects[i];
+            expect(observed?.code).toBe(docRow?.cells.Code.replace(/`/g, ""));
+          });
+        }
       });
     });
   }
+
+  describe("coverage: every row and arrow of docs/states.md is reached", () => {
+    const tables: [string, { name: string }[]][] = [
+      ["Words per state", DOC.stateRows],
+      ["Markers", DOC.markerRows],
+      ["Actions per state", DOC.actionRows],
+      ["Project states", DOC.projectRows],
+    ];
+    for (const [table, rows] of tables) {
+      for (const r of rows) {
+        const key = `coverage › ${table} › ${r.name}`;
+        (KNOWN_GAPS.has(key) ? it.fails : it)(key, () => {
+          expect(reached.has(`${table} › ${r.name}`), `no scenario reaches "${r.name}"`).toBe(true);
+        });
+      }
+    }
+    for (const t of DOC.ruleTables) {
+      for (const r of t.rows) {
+        const key = `coverage › ${t.name} › ${r.name}`;
+        (KNOWN_GAPS.has(key) ? it.fails : it)(key, () => {
+          expect(reached.has(`${t.name} › ${r.name}`), `no scenario covers "${t.name} › ${r.name}"`).toBe(true);
+        });
+      }
+    }
+    for (const a of DOC.arrows) {
+      const key = `coverage › ${a.diagram} diagram › ${a.from} → ${a.to}`;
+      (KNOWN_GAPS.has(key) ? it.fails : it)(key, () => {
+        const all = new Set(paths.flatMap((p) => arrowsIn(p.codes)));
+        expect(all.has(`${a.from} → ${a.to}`), `no scenario goes ${a.from} → ${a.to}`).toBe(true);
+      });
+    }
+  });
 
   afterAll(async () => {
     await db.$disconnect();
