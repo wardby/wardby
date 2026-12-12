@@ -35,7 +35,6 @@ import {
   renderBoard,
   renderCards,
   laneRowGroups,
-  renderCardGrid,
   renderRowTable,
   renderWaitingList,
   ROW_COLUMNS,

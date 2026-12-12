@@ -450,7 +450,11 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await layout("Cards").click();
     await expect.poll(() => p.locator(".wb .w-card").count()).toBeGreaterThan(0);
     // The board's columns are what you are asked to do; a verdict owed is under Review.
-    expect(await p.locator(".wb-col-head .lane-name").allTextContents()).toEqual(["Review", "Choose", "Send or decide"]);
+    expect(await p.locator(".wb-col-head .lane-name").allTextContents()).toEqual([
+      "Review",
+      "Choose",
+      "Send or decide",
+    ]);
     expect(await p.locator(`.wb-review [data-row-id="${s}"]`).count()).toBe(1);
     expect(await p.locator(".wl-table").count()).toBe(0);
     await expect
