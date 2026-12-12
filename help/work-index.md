@@ -1,7 +1,7 @@
 ---
 id: work-index
 title: The work index (find work, projects and what is waiting for you)
-summary: The /d/ page lists the documents, designs and sets you can read as work to do, with tabs Waiting for me, Active, Approved and Projects, filters and search by issue key, row actions (Approve, Open to review, Choose…, Archive), an issue view with a progress strip, an agent-working marker, and Attach to issue or Detach. list_work, list_projects, get_project, attach_issue and detach_issue do the same over MCP.
+summary: The /d/ page lists the documents, designs and sets you can read as work to do, with tabs Waiting for me, Active, Approved and Projects, filters and search by issue key, row actions (Approve, Open to review, Choose…, Archive), a project view with stage chips, an agent-working marker, and Attach to issue or Detach. list_work, list_projects, get_project, attach_issue and detach_issue do the same over MCP.
 audience: operator
 tags:
   [
@@ -17,6 +17,7 @@ tags:
     detach,
     issue view,
     progress strip,
+    loose sets,
     list_work,
     list_projects,
     get_project,
@@ -42,12 +43,12 @@ Documents a [team](teams.md) you belong to owns, or that were shared with the te
 
 The tabs come in two groups: **Documents** (Waiting for me, Active, Approved) and **Projects**. On a phone the groups stack. Each tab shows its count; the Projects count is filled on every tab, refreshed at most every 30 seconds while you are on another tab.
 
-| Tab                | Shows                                                                                                                             |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| **Waiting for me** | Work where a review, a choice or a reply is waiting on you.                                                                       |
-| **Active**         | Work in progress. Work nobody touched for 14 days moves to **Gone quiet**, a collapsed list under the tab.                        |
-| **Approved**       | Approved work, 25 rows at a time.                                                                                                 |
-| **Projects**       | One entry per issue (a Jira ticket or GitHub issue) that has work on it, with a progress strip. Finished ones are under **Done**. |
+| Tab                | Shows                                                                                                              |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| **Waiting for me** | Work where a review, a choice or a reply is waiting on you.                                                        |
+| **Active**         | Work in progress. Work nobody touched for 14 days moves to **Gone quiet**, a collapsed list under the tab.         |
+| **Approved**       | Approved work, 25 rows at a time.                                                                                  |
+| **Projects**       | One entry per [project](projects.md), with its state and a chip per stage. Done and ended ones are under **Done**. |
 
 **Recently opened by you** lists the last 5 documents you opened. It is private to you: nobody else sees it, and Wardby keeps your latest 200.
 
@@ -70,9 +71,9 @@ A row offers only what the document's own page would offer you, with the same pe
 
 If a newer version was published before your approval, the approval is not recorded: the row says so and links the document so you can review what changed. Archived documents leave the index; unarchive one from its own page.
 
-## The issue view
+## The project view
 
-`/d/?issue=jira:PROJ-123` or `/d/?issue=github:owner/repo#12` shows one issue's work: its documents and sets in order, and a **progress strip** with one stage per set (`✓` done, `●` in progress, `◐` partly done, `○` not started) and **You are here** on the stage you are in. Child tickets roll up under their parent: a parent is a project even when the work is only on its children. Work with no issue opens at `/d/?work=<setId>`.
+A project starts when work is handed to a router; see [Projects](projects.md) for its states and stage chips. `/d/?issue=jira:PROJ-123` or `/d/?issue=github:owner/repo#12` shows the issue's project and any loose sets on that issue (sets in no project). `/d/?work=<setId>` shows the project a set belongs to, or the set alone when it is loose, and `/d/?project=<id>` a project by its id. Child projects are listed under their parent.
 
 A row shows an **agent working** marker while a run is live: the agent's name and minutes (`<agent> working · 5 min`), `starting` before it begins, or `the last run failed`. It carries no run content.
 
@@ -99,8 +100,8 @@ Work made before an upgrade to a version with the work index is linked by the up
 | Tool            | Scope             | Does                                                                                                                     |
 | --------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `list_work`     | `documents:read`  | The tabs as rows; `tab`, `issue`, `agentId`, `repository`, `q`, `cursor`. `counts` per tab, with `counts.projects` null. |
-| `list_projects` | `documents:read`  | Open projects (`done: true` for finished ones), and `openCount`: the Projects count.                                     |
-| `get_project`   | `documents:read`  | One project by `issue` or `work`: strip, sets, child tickets.                                                            |
+| `list_projects` | `documents:read`  | Open and parked projects (`done: true` for done and ended ones), each with its state and stage codes, and `openCount`.   |
+| `get_project`   | `documents:read`  | One project by `issue`, `work` or `project`: stages, sets, child projects, and an issue's loose sets.                    |
 | `attach_issue`  | `documents:write` | Put a set (`setId`) or a document (`documentId`) on an `issue`.                                                          |
 | `detach_issue`  | `documents:write` | Take it off.                                                                                                             |
 
@@ -112,4 +113,4 @@ Work made before an upgrade to a version with the work index is linked by the up
 
 ## Related
 
-[Documents](documents.md) · [Issue documents block](issue-documents-block.md) · [Route work from reviews](route-work-from-reviews.md) · [Documents from native agents](native-agent-documents.md) · [Attribute agent spend to issues](cost-attribution.md)
+[Documents](documents.md) · [Projects](projects.md) · [Issue documents block](issue-documents-block.md) · [Route work from reviews](route-work-from-reviews.md) · [Documents from native agents](native-agent-documents.md) · [Attribute agent spend to issues](cost-attribution.md)

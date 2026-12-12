@@ -120,8 +120,8 @@ directory.
 | `request_work`                                               | `runs:trigger`    | Ask for work in plain words: ranks the routers you can run and the exposed tools you can call (`tools`), or starts a router (`router`) with your request                                                                                                                                             |
 | `export_document`                                            | `documents:read`  | Export a design (board HTML, prototype HTML, PNG, PDF) or a document as PDF or Markdown                                                                                                                                                                                                              |
 | `list_work`                                                  | `documents:read`  | The work index as rows (`tab`, `issue`, `agentId`, `repository`, `q`); see Work index                                                                                                                                                                                                                |
-| `list_projects`                                              | `documents:read`  | Open projects, or finished ones with `done: true`                                                                                                                                                                                                                                                    |
-| `get_project`                                                | `documents:read`  | One project (`issue` or `work`): strip, sets, child tickets                                                                                                                                                                                                                                          |
+| `list_projects`                                              | `documents:read`  | Open and parked projects, or done and ended ones with `done: true`; each with its state and its stages' state codes                                                                                                                                                                                  |
+| `get_project`                                                | `documents:read`  | One project (`issue`, `work` or `project`): stages, sets, child projects, and an issue's loose sets                                                                                                                                                                                                  |
 | `attach_issue`                                               | `documents:write` | Put a set or document on a tracked issue                                                                                                                                                                                                                                                             |
 | `detach_issue`                                               | `documents:write` | Take a set or document off its issue                                                                                                                                                                                                                                                                 |
 
@@ -353,12 +353,12 @@ agent is not named on rows or offered as a filter; its documents stay.
 The tabs are grouped as **Documents** (Waiting for me, Active, Approved) and
 **Projects**; on a phone the groups stack.
 
-| Tab            | Shows                                                                                            |
-| -------------- | ------------------------------------------------------------------------------------------------ |
-| Waiting for me | Work where a review, a choice or a reply waits on the viewer.                                    |
-| Active         | Work in progress. Work untouched for 14 days is listed under **Gone quiet**.                     |
-| Approved       | Approved work, 25 rows a page.                                                                   |
-| Projects       | One entry per issue with work on it, and a progress strip; finished projects are under **Done**. |
+| Tab            | Shows                                                                               |
+| -------------- | ----------------------------------------------------------------------------------- |
+| Waiting for me | Work where a review, a choice or a reply waits on the viewer.                       |
+| Active         | Work in progress. Work untouched for 14 days is listed under **Gone quiet**.        |
+| Approved       | Approved work, 25 rows a page.                                                      |
+| Projects       | One entry per project, with its stages; done and ended projects are under **Done**. |
 
 **Recently opened by you** shows the last 5 documents a person opened. It is
 private to that person; Wardby keeps their latest 200 and records an open at
@@ -366,12 +366,26 @@ most once a minute per document. The filters are issue, agent and repository;
 the search matches titles and issues, and a search for an issue key opens the
 issue view.
 
-**Issue view.** `/d/?issue=jira:KEY` or `/d/?issue=github:owner/repo#N` shows
-an issue's work, and `/d/?work=<setId>` a set that has no issue. A strip shows
-one stage per set (`✓` done, `●` in progress, `◐` partly done, `○` not
-started) with **You are here** on the stage the viewer is in. A parent issue
-is a project even when the work is only on its child tickets, which roll up
-under it. While a run on a set is pending or running, its rows show the
+**Projects.** A project starts when work is handed to a router (`request_work`,
+a router's own run, or the first routed review action); a person creating a
+document or set, or an agent run with no router, makes no project. Each project
+has a state: **Open**, **Parked**, **Done**, or **Ended · by** the person who
+stopped it or marked it done. Its strip shows one chip per stage, in order,
+with that stage's state (`Directions ✓ → Critique`, `Critique · in review`, `○
+Plan` for a stage not run yet) and **You are here** on the current stage. A
+viewer sees a project they own, or whose stage documents they can read; a stage
+they cannot read keeps its mark and loses its name.
+
+A set in no project is a **loose set**: it is listed on Waiting for me, Active
+and Approved but not under Projects. Work made before an upgrade to a version
+with stored projects appears as loose sets; it gets a project the next time it
+is handed to a router.
+
+**Project view.** `/d/?issue=jira:KEY` or `/d/?issue=github:owner/repo#N` shows
+the issue's project and any loose sets on that issue; `/d/?work=<setId>` shows
+the project a set belongs to (or the set alone when it is loose), and
+`/d/?project=<id>` a project by its id. Child projects are listed under their
+parent. While a run on a set is pending or running, its rows show the
 agent's name and minutes (`<agent> working · <n> min`), `starting`, or `the
 last run failed`, and nothing of the run itself. Document and design pages
 show breadcrumbs back to the project and set (a guest sees only the title; on
@@ -464,8 +478,8 @@ A Jira project link (`link_issue_project`) or a GitHub repository link
 (`link_repository`; GitHub repositories only) with `access: "write"` can set
 `issueDocumentsBlock: true` (default `false`; omitting it on a re-link turns
 it off). Wardby then keeps a **Wardby documents** section at the end of the
-description of the issues that agent works on, listing each document's title,
-review state and link. The deciding agent is the earliest agent whose run was
+description of the issues that agent works on, listing the issue's project
+stages with their state, then the loose sets on the issue, each with a link. The deciding agent is the earliest agent whose run was
 attributed to the issue (started by it, or its tool created it) and whose
 link has the flag.
 
