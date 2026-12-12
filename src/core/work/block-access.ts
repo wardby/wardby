@@ -7,20 +7,38 @@ import type { PrismaClient } from "#prisma";
 import { documentAccess } from "../documents/access.js";
 import { actsForOwner, atLeast } from "../grants.js";
 import { accessViewer, workViewer, type WorkWho } from "./loader.js";
+import { COUNTED_LINK } from "./project-issue.js";
 
 export type ShowAccess = "allowed" | "no_block" | "denied" | "hidden";
 
-/** The documents on an issue: those linked to it, and those of the sets linked to it. */
+/**
+ * The documents on an issue: those linked to it, those of the sets linked to it, and those of the stages of the
+ * project that holds it (spec section 9).
+ */
 async function issueDocumentIds(db: PrismaClient, workItemId: string): Promise<string[]> {
   const links = await db.workIssueLink.findMany({
-    where: { workItemId, detachedAt: null },
+    where: { workItemId, ...COUNTED_LINK },
     select: { documentId: true, setId: true },
   });
-  const setIds = links.flatMap((l) => (l.setId ? [l.setId] : []));
+  const stages = await db.stage.findMany({
+    where: { project: { workItemId } },
+    select: { setId: true, currentDocumentId: true },
+  });
+  const setIds = [
+    ...links.flatMap((l) => (l.setId ? [l.setId] : [])),
+    ...stages.flatMap((st) => (st.setId ? [st.setId] : [])),
+  ];
+  const stageDocs = stages.flatMap((st) => (!st.setId && st.currentDocumentId ? [st.currentDocumentId] : []));
   const inSets = setIds.length
     ? await db.document.findMany({ where: { setId: { in: setIds } }, select: { id: true } })
     : [];
-  return [...new Set([...links.flatMap((l) => (l.documentId ? [l.documentId] : [])), ...inSets.map((d) => d.id)])];
+  return [
+    ...new Set([
+      ...links.flatMap((l) => (l.documentId ? [l.documentId] : [])),
+      ...stageDocs,
+      ...inSets.map((d) => d.id),
+    ]),
+  ];
 }
 
 /**

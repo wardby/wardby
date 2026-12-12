@@ -3,16 +3,23 @@ Copyright 2026 Christopher Fields
 
 Third-party software in the browser bundles (dist/web-assets/)
 
-The two browser bundles (built by scripts/build-web.mjs) include the following
+The browser bundles (built by scripts/build-web.mjs) include the following
 packages. The document page bundle (documents.js) carries Tiptap, ProseMirror
-and their helpers (the MIT packages listed first). The design page bundle
+and their helpers (the MIT packages listed first), and highlight.js with
+lowlight for code highlighting (highlight.js under BSD 3-Clause, below), and
+yaml for reading document frontmatter (ISC, below). The
+design page bundle
 (designs.js) carries GrapesJS and its PostCSS parser (BSD 3-Clause, below) with
-the packages those bundle. MIT-licensed packages are covered by the MIT License
-reproduced after this list:
+the packages those bundle. The diagram bundle (mermaid.js, run only in the
+document page's diagram frame) carries Mermaid with the packages it bundles:
+the MIT ones in this list, then d3 (ISC and BSD 3-Clause), chevrotain and
+DOMPurify (Apache-2.0), and elkjs (EPL-2.0), each below. MIT-licensed packages are covered by the MIT License reproduced
+after this list:
 
 - @tiptap/core, @tiptap/pm, @tiptap/starter-kit, @tiptap/extensions,
   @tiptap/markdown, @tiptap/extension-blockquote, @tiptap/extension-bold,
-  @tiptap/extension-code, @tiptap/extension-code-block, @tiptap/extension-document,
+  @tiptap/extension-code, @tiptap/extension-code-block,
+  @tiptap/extension-code-block-lowlight, @tiptap/extension-document,
   @tiptap/extension-hard-break, @tiptap/extension-heading,
   @tiptap/extension-horizontal-rule, @tiptap/extension-italic,
   @tiptap/extension-link, @tiptap/extension-list, @tiptap/extension-paragraph,
@@ -28,6 +35,12 @@ reproduced after this list:
   Copyright (C) 2015-2016 by Marijn Haverbeke <marijnh@gmail.com> and others
 - rope-sequence
   Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin>
+- lowlight 3.3.0
+  Copyright (c) Titus Wormer <tituswormer@gmail.com>
+- devlop 1.1.0
+  Copyright (c) 2023 Titus Wormer <tituswormer@gmail.com>
+- dequal 2.0.3
+  Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)
 - marked
   Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/)
   Copyright (c) 2011-2018, Christopher Jeffrey (https://github.com/chjj/)
@@ -64,6 +77,54 @@ reproduced after this list:
   Copyright 2017 Andrey Sitnik <andrey@sitnik.ru>
 - zod 4.6.7 (design page: comment pin anchors)
   Copyright (c) 2025 Colin McDonnell
+- mermaid 12.4.1 (diagram bundle)
+  Copyright (c) 2014 - 2022 Knut Sveidqvist
+- @mermaid-js/parser 2.0.1
+  Copyright (c) 2023 Yokozuna59
+- marked 16.4.2 (bundled inside mermaid)
+  Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/)
+  Copyright (c) 2011-2018, Christopher Jeffrey (https://github.com/chjj/)
+- @braintree/sanitize-url 7.1.2
+  Copyright (c) 2017 Braintree
+- @iconify/utils 3.1.8
+  Copyright (c) 2021-PRESENT Vjacheslav Trushkin
+- @upsetjs/venn.js 2.0.0
+  Copyright (c) 2013 Ben Frederickson
+  Copyright (c) 2021 Samuel Gratzl
+- cytoscape 3.35.0
+  Copyright (c) 2016-2026, The Cytoscape Consortium.
+- cytoscape-cose-bilkent 4.1.0
+  Copyright (c) 2016-2018, The Cytoscape Consortium.
+- cytoscape-fcose 2.2.0
+  Copyright (c) 2018 - present, iVis-at-Bilkent.
+- cose-base 1.0.3 and 2.2.0
+  Copyright (c) 2019 - present, iVis@Bilkent.
+- layout-base 1.0.2 and 2.0.1
+  Copyright (c) 2019 iVis@Bilkent
+- dagre-d3-es 7.0.14
+  Copyright (c) 2013 Chris Pettitt (dagre-d3); Copyright (c) 2012-2014 Chris
+  Pettitt (dagre, graphlib)
+- dayjs 1.11.23
+  Copyright (c) 2018-present, iamkun
+- es-toolkit 1.53.2
+  Copyright (c) 2024 Viva Republica, Inc.
+  (Its compatibility layer derives from Lodash: Copyright OpenJS Foundation and
+  other contributors <https://openjsf.org/>; based on Underscore.js, copyright
+  Jeremy Ashkenas, DocumentCloud and Investigative Reporters & Editors.)
+- lodash-es 4.18.1
+  Copyright OpenJS Foundation and other contributors <https://openjsf.org/>
+  Based on Underscore.js, copyright Jeremy Ashkenas, DocumentCloud and
+  Investigative Reporters & Editors <http://underscorejs.org/>
+- katex 0.18.10
+  Copyright (c) 2013-2020 Khan Academy and other contributors
+- khroma 2.1.0
+  Copyright (c) 2019-present Fabio Spampinato, Andrew Maney
+- roughjs 4.6.6
+  Copyright (c) 2019 Preet Shihn
+- stylis 4.4.0
+  Copyright (c) 2016-present Sultan Tarimo
+- ts-dedent 2.3.0
+  Copyright (c) 2018 Tamino Martinius
 
 MIT License
 
@@ -145,6 +206,130 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+BSD 3-Clause License (d3-ease, d3-sankey and the d3 modules bundled inside it;
+diagram bundle)
+
+- d3-ease 3.0.2
+  Copyright 2010-2026 Mike Bostock
+  Copyright 2001 Robert Penner
+- d3-sankey 0.12.3
+  Copyright 2015, Mike Bostock
+- d3-array 2.12.1, d3-path 1.0.9, d3-shape 1.3.7 (bundled inside d3-sankey)
+  Copyright 2010-2020 Mike Bostock
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the author nor the names of contributors may be used to
+  endorse or promote products derived from this software without specific prior
+  written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+ISC License (d3 and its modules; diagram bundle)
+
+- d3 7.9.2, d3-array, d3-axis, d3-brush, d3-chord, d3-color, d3-contour,
+  d3-dispatch, d3-drag, d3-dsv, d3-fetch, d3-force, d3-format, d3-geo,
+  d3-hierarchy, d3-interpolate, d3-path, d3-polygon, d3-quadtree, d3-random,
+  d3-scale, d3-scale-chromatic, d3-selection, d3-shape, d3-time,
+  d3-time-format, d3-timer, d3-transition, d3-zoom, internmap
+  Copyright 2010-2026 Mike Bostock
+- d3-delaunay 6.0.6
+  Copyright 2018-2026 Observable, Inc.
+  Copyright 2021 Mapbox
+
+Permission to use, copy, modify, and/or distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright notice
+and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+
+Apache License, Version 2.0 (diagram bundle)
+
+- chevrotain, @chevrotain/cst-dts-gen, @chevrotain/gast,
+  @chevrotain/regexp-to-ast, @chevrotain/utils 13.2.0
+  (the parser toolkit @mermaid-js/parser uses)
+- dompurify 3.5.1 (MPL-2.0 OR Apache-2.0; used under Apache-2.0): sanitises
+  each drawing
+  (c) Cure53 and other contributors
+
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use
+these files except in compliance with the License. You may obtain a copy of the
+License at http://www.apache.org/licenses/LICENSE-2.0. Unless required by
+applicable law or agreed to in writing, software distributed under the License
+is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+KIND, either express or implied. See the License for the specific language
+governing permissions and limitations under the License.
+
+BSD 3-Clause License (highlight.js 11.11.2, in the document page bundle)
+
+Copyright (c) 2006, Ivan Sagalaev.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the copyright holder nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+ISC License (yaml 2.9.1, in the document page bundle)
+
+Copyright Eemeli Aro <eemeli@gmail.com>
+
+Permission to use, copy, modify, and/or distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright notice
+and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+
 ISC License (picocolors 1.1.1, bundled inside grapesjs-parser-postcss)
 
 Copyright (c) 2021-2024 Oleksii Raspopov, Kostiantyn Denysov, Anton Verinov
@@ -161,6 +346,16 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+Eclipse Public License 2.0 (elkjs; diagram bundle)
+
+- elkjs 0.12.2 (bundled inside mermaid; Mermaid's default layout), from the
+  Eclipse Layout Kernel (ELK) project; the package states no copyright line.
+  Licensed EPL-2.0 OR GPL-3.0-or-later; used under the Eclipse Public License
+  2.0, https://www.eclipse.org/legal/epl-2.0/ . Wardby distributes it
+  unmodified. Its source code is available at
+  https://github.com/kieler/elkjs/tree/0.12.2 (and the ELK source at
+  https://github.com/eclipse/elk).
+
 Third-party software used by the server (documents, designs and exports)
 
 These packages run in the control plane and the renderer, not in the browser
@@ -169,7 +364,7 @@ own licence file:
 
 - marked 17.0.6 (MIT): Markdown for PDF export
   Copyright (c) 2018+, MarkedJS; Copyright (c) 2011-2018, Christopher Jeffrey
-- dompurify 3.4.17 (MPL-2.0 OR Apache-2.0; used under Apache-2.0): board
+- dompurify 3.5.1 (MPL-2.0 OR Apache-2.0; used under Apache-2.0): board
   HTML sanitising. Copyright Cure53 and other contributors
 - jsdom 31.0.0 (MIT): server-side board parsing
   Copyright (c) 2010 Elijah Insua

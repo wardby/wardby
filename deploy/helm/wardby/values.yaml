@@ -228,6 +228,10 @@ codingRuns:
   diskMb: ""
   # -- CODING_MAX_DISK_MB: the most disk an agent may request, 64-32768 [diskMb].
   maxDiskMb: ""
+  # -- CODING_MAX_MEMORY_MB: the most memory (MiB) an agent may request, 128-65536 [memoryMb].
+  maxMemoryMb: ""
+  # -- CODING_MAX_CPUS: the most CPUs an agent may request, 0.1-32 [cpus].
+  maxCpus: ""
   # -- CODING_PIDS: process limit per run [128].
   pids: ""
   # -- KUBERNETES_PLATFORM: the admission rules run pods are conformed to.
@@ -285,7 +289,7 @@ controlPlane:
   # Changing the order restarts the pods, so match it when adopting an existing Deployment.
   envOrder: []
   envFromSecret: wardby-control-plane-env
-  # -- Optional Secrets/ConfigMaps loaded with envFrom after `envFromSecret`.
+  # -- Optional Secrets/ConfigMaps loaded with envFrom after `envFromSecret`. `wardby-slack-env` holds `WARDBY_SLACK_BOT_TOKEN` and, for Slack mention messages, `WARDBY_SLACK_CLIENT_ID` and `WARDBY_SLACK_CLIENT_SECRET` (both or neither, only with the bot token).
   extraEnvFrom:
     - secretRef: { name: wardby-jira-env, optional: true }
     - secretRef: { name: wardby-slack-env, optional: true }

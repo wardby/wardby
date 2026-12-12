@@ -78,17 +78,18 @@ agent you own (or one whose owner allows task text from others with
 `allowWebhookTaskOverride`, with execute access for you); `local:` repositories must be inside the trusted roots, else
 `document_repo_link_invalid` or the usual repository errors), `link_document` (the owner
 links, relinks or, with `unlink: true`, clears that link later; `document_link_busy` while threads are with the
-agent), `publish_version`
+agent), `add_to_set` and `remove_from_set` (group documents into a set, or take one out; `create_document` `set` creates one in a set; see `document-sets`), `publish_version`
 (needs write access and a `baseNumber`, the version you read: `document_version_conflict` if a newer one was published; open threads whose text is gone become outdated),
 `get_document` (current or a `versionNumber`; the title and Markdown, or a design's files as `--- <path> ---` sections, come in one `documentText` field, wrapped as untrusted tool output), `search_document` (plain text in a document or every file of a design; see `document-search`) and
 `list_documents` (each with its `kind`). A design version is at most 2 MiB, a board at most 512 KB, and the MCP request body at most 1 MiB. `publish_version` sends a design's files in that one request: a design over about 1 MiB cannot be sent whole, so use `merge: true` with only the changed files (it returns `changedFiles`), or change it in the editor or send its threads to the agent (a larger design can still be created from a repository). In clients that support MCP Apps, `get_document` and `list_work` also return interactive cards; see `documents-in-claude`. `document_format_mismatch` means Markdown was sent for a design or files for a document; `board_format_invalid` and `board_too_large` refuse files that break the board format.
 
-Review tools: `submit_for_review`, `review_document`, `force_approve_document`, `reject_document`, `choose_plan_option`, `reopen_document`, `archive_document` (scope `documents:write`) and `wait_for_review` (scope `documents:read`); `get_document` and `list_documents` include `reviewState`. See `document-review`. Work index tools: `list_work`, `list_projects`, `get_project` (`documents:read`), `attach_issue`, `detach_issue` (`documents:write`); `list_documents` takes an `issue` filter. See `work-index`. In clients that support MCP Apps, `get_document` and `list_work` show cards: see `documents-in-claude`.
+Review tools: `submit_for_review`, `review_document`, `force_approve_document`, `reject_document`, `choose_plan_option`, `reopen_document`, `archive_document` (scope `documents:write`) and `wait_for_review` (scope `documents:read`); `get_document` and `list_documents` include `reviewState`. See `document-review`. `set_document_read_only` (`documents:write`) keeps people from editing a document on its page while agents still publish; `get_document` and `list_documents` include `readOnly`. See `read-only-documents`. Work index tools: `list_work`, `list_projects`, `get_project` (`documents:read`), `attach_issue`, `detach_issue`, `resolve_project_issue`, `update_project` (`documents:write`; stop, mark done, park, change the date, unpark or reopen a project: see `projects`); `list_documents` takes an `issue` filter. See `work-index`. In clients that support MCP Apps, `get_document` and `list_work` show cards: see `documents-in-claude`.
 
 `export_document` (scope `documents:read`) exports a design as `board-html`
 (one board), `prototype` (one HTML file with a board switcher), `png` (one
-board) or `pdf` (all boards); a Markdown document exports as `pdf` only. HTML
-comes back in `fileText`, wrapped as untrusted tool output; PNG is an image
+board) or `pdf` (all boards); a Markdown document exports as `pdf` or
+`markdown` (the stored text, frontmatter included). HTML and Markdown
+come back in `fileText`, wrapped as untrusted tool output; PNG is an image
 item and PDF an embedded resource. A PNG or PDF still running after 150 seconds
 returns `{ "exportId": "...", "status": "running" }`; call again with the same
 arguments plus `exportId` to keep waiting for it.

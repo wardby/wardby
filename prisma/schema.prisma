@@ -118,22 +118,31 @@ model Agent {
   subAgentEdgesAsChild  AgentSubAgent[] @relation("SubAgentChild")
 
   /// What work this agent takes, in plain words (request_work ranks routers by it; required for a router).
-  description          String?
+  description           String?
   /// The agent routes work (review actions, request_work); see docs/documents.md "Review routing".
-  router               Boolean               @default(false)
+  router                Boolean               @default(false)
   /// Native agents: people who can run it may pass a task in trigger_agent (its owner always can). Owner-only.
-  allowTaskOverride    Boolean               @default(false)
+  allowTaskOverride     Boolean               @default(false)
   /// On a writer or planner: where reviews of its documents go when no router started the work.
-  reviewRouterId       String?
-  reviewRouter         Agent?                @relation("ReviewRouter", fields: [reviewRouterId], references: [id], onDelete: SetNull)
-  reviewRoutedWriters  Agent[]               @relation("ReviewRouter")
+  reviewRouterId        String?
+  reviewRouter          Agent?                @relation("ReviewRouter", fields: [reviewRouterId], references: [id], onDelete: SetNull)
+  reviewRoutedWriters   Agent[]               @relation("ReviewRouter")
+  /// On a router: its optional ordered stage list, [{ label, shape, optional? }] (shape: single | options | bundle |
+  /// children). With a list the router picks each next stage from it; without one it decides freely.
+  stages                Json?
+  routedProjects        Project[]             @relation("ProjectRouter")
   /// On a router: the most agents one review job (one person decision) may start.
-  maxStartsPerDecision Int                   @default(20)
-  routedDocuments      Document[]            @relation("DocumentRouter")
-  routedSets           DocumentSet[]         @relation("DocumentSetRouter")
-  writtenSets          DocumentSet[]         @relation("DocumentSetAgent")
-  issueDocumentsBlocks IssueDocumentsBlock[] @relation("IssueDocumentsBlockAgent")
-  reviewJobs           ReviewJob[]
+  maxStartsPerDecision  Int                   @default(20)
+  routedDocuments       Document[]            @relation("DocumentRouter")
+  routedSets            DocumentSet[]         @relation("DocumentSetRouter")
+  writtenSets           DocumentSet[]         @relation("DocumentSetAgent")
+  issueDocumentsBlocks  IssueDocumentsBlock[] @relation("IssueDocumentsBlockAgent")
+  reviewJobs            ReviewJob[]
+  eventSubscriptions    EventSubscription[]   @relation("SubscriptionWatchAgent")
+  /// Subscriptions that deliver to this agent (it is a notifier agent).
+  notifierSubscriptions EventSubscription[]   @relation("SubscriptionTargetAgent")
+  notifier              AgentNotifier?
+  notifierEvents        NotifierEvent[]
 
   @@index([reviewRouterId])
 }
@@ -304,8 +313,37 @@ model Tool {
   hostProviderOperations HostProviderOperation[]
   /// Set when the owner exposed the tool to MCP clients with expose_tool (#701).
   exposure               ToolExposure?
+  /// Every distinct stored form of the tool, numbered per tool (#707).
+  versions               ToolVersion[]
 
   @@unique([ownerId, name])
+}
+
+/// A tool's history (#707): one row per distinct stored form (description, paramsZod, code, timeoutMs,
+/// requires, probe), numbered per tool, the highest number always equal to the live row. Written in the
+/// same transaction as the Tool write, from the row itself (src/core/tool-versions.ts). The oldest rows
+/// past the retention limit are dropped.
+model ToolVersion {
+  id          String   @id @default(cuid())
+  toolId      String
+  tool        Tool     @relation(fields: [toolId], references: [id], onDelete: Cascade)
+  number      Int
+  description String
+  paramsZod   String
+  /// Raw, like Tool.code; output only where Tool.code is (its owner, or an admin for a public tool).
+  code        String
+  timeoutMs   Int?
+  requires    Json?
+  probe       Json?
+  /// sha256 hex of the six fields above (TOOL_VERSION_HASH_SQL)
+  contentHash String
+  /// "create" | "update" | "restore" | "import" | "cli" | "backfill"
+  via         String
+  createdById String?
+  summary     String?
+  createdAt   DateTime @default(now())
+
+  @@unique([toolId, number])
 }
 
 /// A tool its owner exposed to people's own MCP clients (#701): anyone with `use` on the tool
@@ -355,14 +393,14 @@ model AgentTool {
 
   /// Who created the attachment. Audit only: plain text, no FK (same
   /// convention as AgentRepository.authorizedById).
-  attachedById            String?
+  attachedById             String?
   /// The principal whose consent the four capability fields above carry.
   /// The runner honours them only while this equals the agent's CURRENT
   /// ownerId (resource-sharing grants spec §3.4.2): a write-grantee's
   /// attachment, a make_owner transfer, or a pre-grants row nobody vouched
   /// for runs with no secrets, no datastore and no fetch until the owner
   /// re-grants with attach_tool. Plain text, no FK.
-  capabilitiesGrantedById String?
+  capabilitiesGrantedById  String?
   /// The tool's declared `requires` as the agent owner accepted it; honoured only while
   /// requirementsAcceptedById equals the agent's current owner. Null = nothing accepted.
   acceptedRequirements     Json?
@@ -565,6 +603,9 @@ model Run {
   /// membership to this tree).
   parentRunId             String?
   parentRun               Run?     @relation("RunTree", fields: [parentRunId], references: [id])
+  /// The project a router run works for (spec section 6); runs below it find it by walking up.
+  projectId               String?
+  project                 Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
   childRuns               Run[]    @relation("RunTree")
   /// The parent's delegation call (the model's tool-call id) that created this child, so a
   /// re-executed delegate step finds the same child instead of starting another.
@@ -595,6 +636,7 @@ model Run {
   @@index([startedAt])
   @@index([status])
   @@index([parentRunId])
+  @@index([projectId])
   @@index([startDeferredAt])
   @@index([stopRequestedAt])
 }
@@ -623,6 +665,10 @@ model CodingAgentProfile {
   workerImageRef           String?
   /// Per-agent workspace size in MiB; null = CODING_DISK_MB.
   workspaceDiskMb          Int?
+  /// Per-agent pod memory in MiB (#326); null = CODING_MEMORY_MB. Capped by CODING_MAX_MEMORY_MB.
+  memoryMb                 Int?
+  /// Per-agent pod CPUs (#326); null = CODING_CPUS. Capped by CODING_MAX_CPUS.
+  cpus                     Float?
   /// Git history in runs (#536): the clone depth (1..100000) when gitHistoryFull is false. Null with full false = off.
   gitHistoryDepth          Int?
   /// Owner-set through update_agent: where this planner's plan goes and who reviews it (PlanDocumentSchema).
@@ -742,6 +788,10 @@ model CodingRun {
   queuedAt              DateTime?
   /// Per-agent workspace size in MiB; null = CODING_DISK_MB.
   workspaceDiskMb       Int?
+  /// Pod memory in MiB, fixed at dispatch from the profile's memoryMb; null = CODING_MEMORY_MB.
+  memoryMb              Int?
+  /// Pod CPUs, fixed at dispatch from the profile's cpus; null = CODING_CPUS.
+  cpus                  Float?
   /// Fixed at dispatch from the profile's gitHistoryDepth (null with full false = history off).
   gitHistoryDepth       Int?
   /// Fixed at dispatch from the profile's gitHistoryFull.
@@ -1563,10 +1613,15 @@ model Principal {
   ownedDocuments Document[]        @relation("DocumentOwner")
   webSessions    WebSession[]
   profile        PrincipalProfile?
+  ownedProjects  Project[]         @relation("ProjectOwner")
 
   hostIdentities           HostIdentity[]
   hostIdentityLinkRequests HostIdentityLinkRequest[]
   oauthLinkRequests        OAuthLinkRequest[]
+  personalNotifySettings   PersonalNotificationSetting[]
+  personalNotifications    PersonalNotification[]
+  eventSubscriptions       EventSubscription[]
+  eventSubscriptionMutes   EventSubscriptionMute[]
   grants                   ResourceGrant[]
   /// Set when this principal is a team's backing principal (subject "team:<id>").
   team                     Team?
@@ -2142,12 +2197,15 @@ model HostEventDelivery {
 /// linked through the host's user-authorization flow (link_host_account).
 /// Only the numeric user id and login are stored, never a user token. A host
 /// user belongs to at most one principal.
+/// A wardby principal's linked account on another service, linked by the person themselves: a code host
+/// ("github", link_host_account) or a personal-notification provider ("slack", Sign in with Slack from the account
+/// menu). Validated in code.
 model HostIdentity {
   principalId String
   principal   Principal @relation(fields: [principalId], references: [id], onDelete: Cascade)
-  /// "github" today; validated in code.
+  /// "github" | "slack"; validated in code.
   provider    String
-  /// The host's numeric user id, as text.
+  /// The service's user id, as text (GitHub's numeric id, Slack's U… id).
   hostUserId  String
   /// Last known login; refreshed when the host reports a rename.
   login       String
@@ -2448,6 +2506,7 @@ model WorkItem {
   attributions   RunAttribution[]
   workIssueLinks WorkIssueLink[]
   documentBlock  IssueDocumentsBlock?
+  project        Project?
 
   @@unique([provider, key])
   @@index([provider, parentKey])
@@ -2586,25 +2645,179 @@ model NotificationChannel {
   @@index([agentId])
 }
 
+/// A person's choice for one personal-notification provider ("slack" today; validated in code). No row: the
+/// defaults (mention messages on).
+model PersonalNotificationSetting {
+  principalId String
+  principal   Principal @relation(fields: [principalId], references: [id], onDelete: Cascade)
+  provider    String
+  /// No longer read or written: replaced by the person's default comment_mention subscription
+  /// (EventSubscription.defaultKey), which the migration that added it filled from this column.
+  mentions    Boolean   @default(true)
+  updatedAt   DateTime  @updatedAt
+
+  @@id([principalId, provider])
+}
+
+/// One message to one person over a personal-notification provider (a Slack direct message today): the outbox row
+/// the notification dispatcher works. Written only for a person with a linked account and the event turned on.
+model PersonalNotification {
+  id            String         @id @default(cuid())
+  /// "mention" (a comment @-mention), "event" (an event subscription matched: eventId), "agent_message" (a notifier
+  /// agent's message_owner call) or "notifier_stopped" (a notifier agent's budget ran out).
+  kind          String
+  /// Idempotency key: once per comment (or event), person and provider.
+  dedupeKey     String         @unique
+  principalId   String
+  principal     Principal      @relation(fields: [principalId], references: [id], onDelete: Cascade)
+  provider      String
+  /// Template inputs only: names, the document's id and title, and a redacted, capped excerpt. Never secrets.
+  payload       Json
+  /// "pending" | "delivered" | "failed"
+  state         String         @default("pending")
+  attempts      Int            @default(0)
+  nextAttemptAt DateTime       @default(now())
+  lastError     String?
+  deliveredAt   DateTime?
+  createdAt     DateTime       @default(now())
+  /// kind "event": the event the message is about; rendered from it at send time.
+  eventId       String?
+  event         WorkflowEvent? @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([state, nextAttemptAt])
+  @@index([principalId])
+  @@index([eventId])
+}
+
+/// An event subscription (docs/event-subscriptions.md): tell the owner when an event of one of `events` happens and
+/// every filter set here matches. The owner is a person or a team's backing principal; a team's subscription reaches
+/// each member (read live) who has not muted it. Access is checked again before every message.
+model EventSubscription {
+  id            String                  @id @default(cuid())
+  ownerId       String
+  owner         Principal               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  /// Event kinds (core/event-subscriptions/kinds.ts); never empty.
+  events        String[]
+  /// Watch: this agent's runs and every run they start (Run.parentRunId, any depth).
+  agentId       String?
+  agent         Agent?                  @relation("SubscriptionWatchAgent", fields: [agentId], references: [id], onDelete: Cascade)
+  /// The event's pull request repository ("org/repo").
+  repository    String?
+  /// The event's work item project.
+  issueProvider String?
+  projectKey    String?
+  /// Mentions in this document, and events from work a review of it started.
+  documentId    String?
+  document      Document?               @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  /// The event's agent is owned by the owner (or a team they belong to).
+  mine          Boolean                 @default(false)
+  /// The event's run tree includes an agent the owner watches (an agentId subscription of theirs or their team's).
+  watching      Boolean                 @default(false)
+  /// review_posted only: verdicts to keep; empty = all.
+  verdicts      String[]                @default([])
+  /// run_failed / run_completed only: statuses to keep; empty = all.
+  statuses      String[]                @default([])
+  /// Where messages go: "dm", "channel" or "agent" (a notifier agent); an open set (validated in code).
+  targetType    String
+  /// The target's settings: {} for dm and agent, { provider, channelId } for channel. Never secrets.
+  target        Json                    @default("{}")
+  /// targetType "agent": the notifier agent the events go to (owned by the subscription's owner).
+  targetAgentId String?
+  targetAgent   Agent?                  @relation("SubscriptionTargetAgent", fields: [targetAgentId], references: [id], onDelete: Cascade)
+  /// targetType "agent" only: "always tell me". These events also go straight to the DM path, as a dm subscription's
+  /// would; the agent gets them for context only. Null or false otherwise.
+  alwaysDirect  Boolean?
+  /// Off without being deleted: only a person's default comment_mention subscription is ever off.
+  enabled       Boolean                 @default(true)
+  /// "comment_mention:<principalId>" on a person's default mention subscription; null otherwise.
+  defaultKey    String?                 @unique
+  /// Audit only: who made it. Plain text, no FK.
+  createdById   String
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+  mutes         EventSubscriptionMute[]
+
+  @@index([ownerId])
+  @@index([agentId])
+  @@index([targetAgentId])
+  @@index([documentId])
+  @@index([repository])
+  @@index([issueProvider, projectKey])
+}
+
+/// A notifier agent (docs/event-subscriptions.md, "Notifier agents"): an agent that gets its owner's subscribed events
+/// in batches and messages its owner with the built-in message_owner tool, which is the only tool its runs get.
+/// Batches go out every `everyMinutes`, or at each of `at` ("HH:MM" in the agent's timezone): exactly one is set.
+model AgentNotifier {
+  agentId      String    @id
+  agent        Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  everyMinutes Int?
+  at           String[]  @default([])
+  /// When the last batch was taken (or the notifier was set up); the next one is due from here.
+  lastBatchAt  DateTime  @default(now())
+  /// The latest batch run (audit only, no FK): the next batch waits for it to end and checks how it ended.
+  lastRunId    String?
+  /// The budget ran out: no batches until the owner runs update_notifier. The owner is told once.
+  stoppedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+/// One event waiting for (or taken by) a notifier agent's batch. Written by the workflow event recorder.
+model NotifierEvent {
+  id           String        @id @default(cuid())
+  agentId      String
+  agent        Agent         @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  eventId      String
+  event        WorkflowEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  /// An "always tell me" subscription matched too: the event already went to the owner directly.
+  alwaysDirect Boolean       @default(false)
+  /// "pending" | "batched" | "dropped"
+  state        String        @default("pending")
+  /// The batch run that took it (audit only, no FK).
+  runId        String?
+  /// Why it was dropped: no_access, stopped, expired.
+  reason       String?
+  createdAt    DateTime      @default(now())
+
+  @@unique([agentId, eventId])
+  @@index([agentId, state])
+  @@index([eventId])
+}
+
+/// A team member's mute of one of the team's subscriptions: messages stop for them only.
+model EventSubscriptionMute {
+  subscriptionId String
+  subscription   EventSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  principalId    String
+  principal      Principal         @relation(fields: [principalId], references: [id], onDelete: Cascade)
+  createdAt      DateTime          @default(now())
+
+  @@id([subscriptionId, principalId])
+  @@index([principalId])
+}
+
 /// One workflow fact (a card picked up, a PR opened, ...). Written only when
-/// at least one channel matches. No FKs to Run/Agent: audit-style rows.
+/// at least one channel link, run hook or event subscription matches. No FKs to Run/Agent: audit-style rows.
 model WorkflowEvent {
-  id               String                 @id @default(cuid())
-  kind             String
+  id                 String                 @id @default(cuid())
+  kind               String
   /// Idempotency key: repeated recordings of the same fact are no-ops.
-  dedupeKey        String                 @unique
-  runId            String?
-  agentId          String?
-  workItemProvider String?
-  workItemKey      String?
-  codeProvider     String?
-  repository       String?
-  prNumber         Int?
+  dedupeKey          String                 @unique
+  runId              String?
+  agentId            String?
+  workItemProvider   String?
+  workItemKey        String?
+  codeProvider       String?
+  repository         String?
+  prNumber           Int?
   /// Template inputs only: never secrets, code, review bodies or run output.
-  payload          Json
-  createdAt        DateTime               @default(now())
-  deliveries       NotificationDelivery[]
-  hookDeliveries   RunHookDelivery[]
+  payload            Json
+  createdAt          DateTime               @default(now())
+  deliveries         NotificationDelivery[]
+  hookDeliveries     RunHookDelivery[]
+  personalDeliveries PersonalNotification[]
+  notifierEvents     NotifierEvent[]
 
   @@index([createdAt])
 }
@@ -2672,21 +2885,23 @@ model RunHookDelivery {
 
 /// One event's delivery to one channel (the outbox row the dispatcher works).
 model NotificationDelivery {
-  id            String        @id @default(cuid())
-  eventId       String
-  event         WorkflowEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  provider      String
-  channelId     String
-  threadKey     String
-  includeCost   Boolean       @default(false)
+  id              String        @id @default(cuid())
+  eventId         String
+  event           WorkflowEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  provider        String
+  channelId       String
+  threadKey       String
+  includeCost     Boolean       @default(false)
   /// "pending" | "delivered" | "failed"
-  state         String        @default("pending")
-  attempts      Int           @default(0)
-  nextAttemptAt DateTime      @default(now())
-  lastError     String?
-  messageTs     String?
-  deliveredAt   DateTime?
-  createdAt     DateTime      @default(now())
+  state           String        @default("pending")
+  attempts        Int           @default(0)
+  nextAttemptAt   DateTime      @default(now())
+  lastError       String?
+  messageTs       String?
+  deliveredAt     DateTime?
+  createdAt       DateTime      @default(now())
+  /// Only an event subscription (no admin link) matched: the send re-checks the subscription and its owner's access.
+  viaSubscription Boolean       @default(false)
 
   @@unique([eventId, provider, channelId])
   @@index([state, nextAttemptAt])
@@ -2870,6 +3085,8 @@ model Document {
   reviewState              String                     @default("draft")
   /// the state when it was archived; unarchive returns to it
   reviewStateBeforeArchive String?
+  /// People may not edit it on the page (editor, live typing, page restore); agents and MCP still publish.
+  readOnly                 Boolean                    @default(false)
   /// a principal id (plain text, like DocumentVersion.createdById): may force approve
   finalApproverId          String?
   currentVersionId         String?                    @unique
@@ -2899,8 +3116,15 @@ model Document {
   setId                    String?
   set                      DocumentSet?               @relation(fields: [setId], references: [id], onDelete: SetNull)
   option                   String?
+  /// An option points to its overview (the document its stage counts).
+  partOfId                 String?
+  partOf                   Document?                  @relation("DocumentPartOf", fields: [partOfId], references: [id], onDelete: SetNull)
+  parts                    Document[]                 @relation("DocumentPartOf")
+  currentOfStage           Stage?                     @relation("StageCurrentDocument")
+  chosenOfStage            Stage?                     @relation("StageChosenDocument")
   workIssueLinks           WorkIssueLink[]
   visits                   DocumentVisit[]
+  eventSubscriptions       EventSubscription[]
 
   /// One document per plan path in a set. Postgres treats NULLs as distinct, so documents outside a set are unaffected.
   @@unique([planSetId, planPath])
@@ -2909,6 +3133,7 @@ model Document {
   @@index([planSetId])
   @@index([routerAgentId])
   @@index([setId])
+  @@index([partOfId])
 }
 
 /// A planner's plan for one repository and number (docs/private spec §4): its documents are Documents with planSetId.
@@ -3414,12 +3639,14 @@ model SubstrateRelayEvent {
 /// A set of documents reviewed together: a plan set's documents or a native writer's options (spec §6).
 model DocumentSet {
   id             String          @id @default(cuid())
-  /// The writer or planner whose run made the set.
-  agentId        String
-  agent          Agent           @relation("DocumentSetAgent", fields: [agentId], references: [id], onDelete: Cascade)
+  /// The writer or planner whose run made the set; null for a set a person started (ownedName).
+  agentId        String?
+  agent          Agent?          @relation("DocumentSetAgent", fields: [agentId], references: [id], onDelete: Cascade)
   ownerId        String?
-  /// A native writer's set name (unique per creating run); null for plan sets.
+  /// The set's name (unique per creating run for a run's set); null for plan sets.
   name           String?
+  /// A set a person started over MCP (create_document or add_to_set): its name, unique per owner; null for a run's set.
+  ownedName      String?
   routerAgentId  String?
   routerAgent    Agent?          @relation("DocumentSetRouter", fields: [routerAgentId], references: [id], onDelete: SetNull)
   createdByRunId String?
@@ -3431,8 +3658,10 @@ model DocumentSet {
   documents      Document[]
   planSet        PlanSet?
   workIssueLinks WorkIssueLink[]
+  stage          Stage?
 
   @@unique([createdByRunId, name])
+  @@unique([ownerId, ownedName])
   @@index([agentId])
   @@index([routerAgentId])
 }
@@ -3458,10 +3687,15 @@ model ReviewJob {
   queuedDocumentIds String[] @default([])
   /// The queued job whose one router run this job's action was combined into.
   combinedIntoId    String?
+  /// Set while outcome is "held": the parked, done or ended project the action waits for, and the action as the
+  /// review hook got it (document, event and actor ids, the plan approval claim), routed when the project reopens.
+  heldProjectId     String?
+  heldAction        Json?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
   @@index([routerRunId])
+  @@index([heldProjectId])
   @@index([rootJobId])
   @@index([documentId, createdAt])
   @@index([setId, createdAt])
@@ -3489,12 +3723,14 @@ model WorkIssueLink {
   set            DocumentSet? @relation(fields: [setId], references: [id], onDelete: Cascade)
   documentId     String?
   document       Document?    @relation(fields: [documentId], references: [id], onDelete: Cascade)
-  /// run | created_ticket | inputs_chain | routed | person
+  /// run | created_ticket | person (rows from older versions may hold inputs_chain or routed)
   source         String
   createdByRunId String?
   /// The principal who attached or detached it (plain text, like DocumentReviewer.principalId).
   createdById    String?
   detachedAt     DateTime?
+  /// A set that joined a project whose issue differs: the project's issue applies until its owner confirms.
+  pending        Boolean      @default(false)
   createdAt      DateTime     @default(now())
 
   @@unique([workItemId, setId])
@@ -3540,4 +3776,72 @@ model IssueDocumentsBlock {
 
   @@index([nextAttemptAt])
   @@index([agentId])
+}
+
+/// One run of a loop, from its router hand-off to its end. Its state is stored (open, parked, done, ended); a stage's
+/// is computed from its documents and stored facts.
+model Project {
+  id              String    @id @default(cuid())
+  ownerId         String
+  owner           Principal @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  routerAgentId   String?
+  routerAgent     Agent?    @relation("ProjectRouter", fields: [routerAgentId], references: [id], onDelete: SetNull)
+  /// brief | document | request
+  triggerKind     String
+  /// A link to what started it (a document, a request, a brief).
+  triggerRef      String?
+  /// The project's one issue; one project per issue.
+  workItemId      String?   @unique
+  workItem        WorkItem? @relation(fields: [workItemId], references: [id], onDelete: SetNull)
+  /// open | parked | done | ended
+  state           String    @default("open")
+  parkedUntil     DateTime?
+  /// Principal ids are plain text here, like DocumentVersion.createdById.
+  parkedById      String?
+  endedById       String?
+  endedAt         DateTime?
+  endReason       String?
+  /// stopped | marked_done
+  endKind         String?
+  /// The label of the router stage it started at; earlier stages show as Not run.
+  startStage      String?
+  parentProjectId String?
+  parent          Project?  @relation("ProjectParent", fields: [parentProjectId], references: [id], onDelete: SetNull)
+  children        Project[] @relation("ProjectParent")
+  stages          Stage[]
+  runs            Run[]
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([ownerId])
+  @@index([routerAgentId])
+  @@index([parentProjectId])
+}
+
+/// One step of a project's loop. Stores its shape and pointers; its state is computed on read, never stored.
+model Stage {
+  id                String       @id @default(cuid())
+  projectId         String
+  project           Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  position          Int
+  label             String
+  /// single | options | bundle | children
+  shape             String       @default("single")
+  /// The stage's documents; a set belongs to at most one stage.
+  setId             String?      @unique
+  set               DocumentSet? @relation(fields: [setId], references: [id], onDelete: SetNull)
+  currentDocumentId String?      @unique
+  currentDocument   Document?    @relation("StageCurrentDocument", fields: [currentDocumentId], references: [id], onDelete: SetNull)
+  chosenDocumentId  String?      @unique
+  chosenDocument    Document?    @relation("StageChosenDocument", fields: [chosenDocumentId], references: [id], onDelete: SetNull)
+  /// null (open) | moved_on | last_done | ended
+  outcome           String?
+  /// Stored the moment the router picks the next step.
+  nextStageId       String?      @unique
+  nextStage         Stage?       @relation("StageNext", fields: [nextStageId], references: [id], onDelete: SetNull)
+  previousStage     Stage?       @relation("StageNext")
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@unique([projectId, position])
 }

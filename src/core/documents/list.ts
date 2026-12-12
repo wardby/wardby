@@ -17,6 +17,8 @@ export interface ListedDocument {
   updatedAt: Date;
   latestVersion: number;
   reviewState: ReviewState;
+  /** People may not edit it on the page (setReadOnly). */
+  readOnly: boolean;
 }
 
 export interface AgentListedDocument extends ListedDocument {
@@ -37,6 +39,7 @@ const LISTED_SELECT = {
   path: true,
   updatedAt: true,
   reviewState: true,
+  readOnly: true,
   currentVersion: { select: { number: true } },
 } satisfies Prisma.DocumentSelect;
 
@@ -53,6 +56,7 @@ function toListed(d: Prisma.DocumentGetPayload<{ select: typeof LISTED_SELECT }>
     updatedAt: d.updatedAt,
     latestVersion: d.currentVersion?.number ?? 0,
     reviewState: isReviewState(d.reviewState) ? d.reviewState : "draft",
+    readOnly: d.readOnly,
   };
 }
 
@@ -92,10 +96,20 @@ export async function listDocumentsFor(
       ...(opts.planNumber !== undefined ? { planSet: { number: opts.planNumber } } : {}),
       ...(opts.issue
         ? (() => {
-            const live = { detachedAt: null, workItem: { provider: opts.issue.provider, key: opts.issue.key } };
+            const item = { provider: opts.issue.provider, key: opts.issue.key };
+            const live = { detachedAt: null, pending: false, workItem: item };
+            // A project's stage is on the project's issue (spec section 9).
+            const project = { project: { workItem: item } };
             return {
               AND: [
-                { OR: [{ workIssueLinks: { some: live } }, { set: { workIssueLinks: { some: live } } }] },
+                {
+                  OR: [
+                    { workIssueLinks: { some: live } },
+                    { set: { workIssueLinks: { some: live } } },
+                    { set: { stage: project } },
+                    { setId: null, currentOfStage: project },
+                  ],
+                },
               ] satisfies Prisma.DocumentWhereInput[],
             };
           })()

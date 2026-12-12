@@ -22,6 +22,7 @@ import { IdentityService } from "../mcp/auth/self-hosted/credentials.js";
 import { setLogLineFilter } from "../core/logger.js";
 import type { OidcLogin } from "./oidc-login.js";
 import { GUEST_RATE_LIMITS, WEB_RATE_WINDOW_MS } from "./rate-limits.js";
+import { diagramFrameHeaders } from "./security.js";
 import { createWebSession } from "./session.js";
 import type { WebDeps } from "./routes.js";
 import { freePort, Jar, startWebHttpServer } from "./test-server.test-support.js";
@@ -353,6 +354,69 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
         }
       } finally {
         await writeFile(join(assets, "integrity.json"), original);
+      }
+    });
+  });
+
+  describe("diagram frame", () => {
+    const MJS = "mermaid-abc123.js";
+    const MTEXT = "parent.postMessage({ ready: true }, '*');";
+    let manifest: string;
+    let integrity: string;
+    beforeAll(async () => {
+      manifest = readFileSync(join(assets, "manifest.json"), "utf8");
+      integrity = readFileSync(join(assets, "integrity.json"), "utf8");
+      await writeFile(join(assets, MJS), MTEXT);
+      await writeFile(join(assets, "manifest.json"), JSON.stringify({ ...JSON.parse(manifest), "mermaid.js": MJS }));
+      await writeFile(
+        join(assets, "integrity.json"),
+        JSON.stringify({ ...JSON.parse(integrity), "mermaid.js": sri(MTEXT) }),
+      );
+    });
+    afterAll(async () => {
+      await writeFile(join(assets, "manifest.json"), manifest);
+      await writeFile(join(assets, "integrity.json"), integrity);
+    });
+
+    it("lets a document page frame the renderer, and names it, only when the build has one", async () => {
+      const { jar } = await session(member.id);
+      const res = await call(`/d/${docId}`, { jar });
+      expect(res.headers.get("content-security-policy")).toMatch(/; frame-src 'self'$/);
+      expect(await res.text()).toContain('<meta name="wardby-diagram-frame" content="/web/diagram-frame">');
+      await writeFile(join(assets, "manifest.json"), manifest);
+      try {
+        const plain = await call(`/d/${docId}`, { jar });
+        expect(plain.headers.get("content-security-policy")).not.toContain("frame-src");
+        expect(await plain.text()).not.toContain("wardby-diagram-frame");
+      } finally {
+        await writeFile(join(assets, "manifest.json"), JSON.stringify({ ...JSON.parse(manifest), "mermaid.js": MJS }));
+      }
+    });
+
+    it("serves the frame: the mermaid bundle alone, under the frame's own policy", async () => {
+      const res = await call("/web/diagram-frame");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-security-policy")).toBe(diagramFrameHeaders()["content-security-policy"]);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      const html = await res.text();
+      expect(html).toContain(`<script src="/web/static/${MJS}"></script>`);
+      expect(html.match(/<script/g)).toHaveLength(1);
+    });
+
+    it("lets the opaque-origin frame load the mermaid bundle, and only that bundle, cross-origin", async () => {
+      const js = await call(`/web/static/${MJS}`);
+      expect(js.status).toBe(200);
+      expect(js.headers.get("cross-origin-resource-policy")).toBe("cross-origin");
+      const app = await call(`/web/static/${JS}`);
+      expect(app.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+    });
+
+    it("answers 404 for the frame when the build has no mermaid bundle", async () => {
+      await writeFile(join(assets, "manifest.json"), manifest);
+      try {
+        expect((await call("/web/diagram-frame")).status).toBe(404);
+      } finally {
+        await writeFile(join(assets, "manifest.json"), JSON.stringify({ ...JSON.parse(manifest), "mermaid.js": MJS }));
       }
     });
   });
@@ -1851,7 +1915,8 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect(res.status).toBe(200);
       const review = ((await res.json()) as any).review;
       expect(review.state).toBe("in_review");
-      expect(Object.values(review.can).every((v) => v === false)).toBe(true);
+      // Every flag false; archiveBlocked (the owner's reason) null.
+      expect(Object.values(review.can).every((v) => v === false || v === null)).toBe(true);
       expect(review.reviewers[0]).not.toHaveProperty("ref");
       expect(review.reviewers[0].me).toBe(false);
       expect(JSON.stringify(review)).not.toContain(member.id);
@@ -1935,6 +2000,180 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect(((await viaLink.json()) as { readOnly: boolean }).readOnly).toBe(true);
       // No CSRF value: refused.
       expect((await call(`/d/api/${id}/live-ticket`, { method: "POST", jar: o.jar, body: {} })).status).toBe(403);
+    });
+
+    it("switches read only from the page: the page's saves and restores are refused while it is on", async () => {
+      const id = await newDoc();
+      const o = await session(owner.id);
+      const out = await session(outsider.id);
+      const page = (await (await call(`/d/api/${id}`, { jar: o.jar })).json()) as any;
+      expect(page.review).toMatchObject({ readOnly: false, can: { setReadOnly: true } });
+      expect((await post(id, o, { action: "read_only" })).status).toBe(400);
+      expect((await post(id, out, { action: "read_only", readOnly: true })).status).toBe(404);
+      const on = await post(id, o, { action: "read_only", readOnly: true });
+      expect(((await on.json()) as any).review).toMatchObject({ readOnly: true, state: "draft" });
+      const save = await call(`/d/api/${id}/content`, {
+        method: "PUT",
+        jar: o.jar,
+        csrf: o.csrf,
+        body: { markdown: "typed by accident", baseNumber: 1 },
+      });
+      expect([save.status, await save.json()]).toEqual([409, { error: "document_read_only" }]);
+      const restore = await call(`/d/api/${id}/versions/1/restore`, {
+        method: "POST",
+        jar: o.jar,
+        csrf: o.csrf,
+        body: { baseNumber: 1 },
+      });
+      expect([restore.status, await restore.json()]).toEqual([409, { error: "document_read_only" }]);
+      // Still one version: nothing was saved.
+      expect(await db.documentVersion.count({ where: { documentId: id } })).toBe(1);
+      const off = await post(id, o, { action: "read_only", readOnly: false });
+      expect(((await off.json()) as any).review.readOnly).toBe(false);
+      const saved = await call(`/d/api/${id}/content`, {
+        method: "PUT",
+        jar: o.jar,
+        csrf: o.csrf,
+        body: { markdown: "typed on purpose", baseNumber: 1 },
+      });
+      expect(saved.status).toBe(200);
+    });
+
+    it("settles an issue to confirm from the page: the project owner's two buttons, codes for anyone else", async () => {
+      const key = `PG${s
+        .slice(0, 4)
+        .toUpperCase()
+        .replace(/[^A-Z]/g, "X")}`;
+      const item = async (n: number) =>
+        (await db.workItem.create({ data: { provider: "jira", key: `${key}-${n}`, scopeKey: key } })).id;
+      const x = await item(1);
+      const y = await item(2);
+      const setId = (await db.documentSet.create({ data: { ownerId: owner.id, name: `Page set ${s}` } })).id;
+      const id = (await createDocument(db, cipher, { ownerId: owner.id, title: "In stage", markdown: "x", setId })).id;
+      const project = await db.project.create({
+        data: { ownerId: owner.id, triggerKind: "request", workItemId: x },
+      });
+      await db.stage.create({ data: { projectId: project.id, position: 0, label: "Stage", shape: "bundle", setId } });
+      await db.workIssueLink.create({ data: { workItemId: y, setId, source: "run", pending: true } });
+      const o = await session(owner.id);
+      const out = await session(outsider.id);
+      try {
+        const page = (await (await call(`/d/api/${id}`, { jar: o.jar })).json()) as any;
+        expect(page.review.stage.actions).toEqual(
+          expect.arrayContaining(["use_project_issue", "switch_project_issue"]),
+        );
+        expect(page.review.stage.issueChoice).toEqual({ project: `jira:${key}-1`, set: `jira:${key}-2` });
+        expect((await post(id, o, { action: "project_issue", use: "neither" })).status).toBe(400);
+        expect((await post(id, out, { action: "project_issue", use: "set" })).status).toBe(404);
+        const switched = await post(id, o, { action: "project_issue", use: "set" });
+        expect(switched.status).toBe(200);
+        const after = ((await switched.json()) as any).review.stage;
+        expect(after.actions).not.toContain("switch_project_issue");
+        expect(after).not.toHaveProperty("issueChoice");
+        expect((await db.project.findUniqueOrThrow({ where: { id: project.id } })).workItemId).toBe(y);
+        const again = await post(id, o, { action: "project_issue", use: "project" });
+        expect([again.status, await again.json()]).toEqual([409, { error: "project_issue_not_pending" }]);
+      } finally {
+        await db.project.deleteMany({ where: { id: project.id } });
+        await db.document.deleteMany({ where: { id } });
+        await db.documentSet.deleteMany({ where: { id: setId } });
+        await db.workItem.deleteMany({ where: { scopeKey: key } });
+      }
+    });
+
+    it("the project's owner parks, stops and reopens it from the page; the reason shows redacted; codes for anyone else", async () => {
+      const agentId = `web-pa-${s}`;
+      const secretName = `WEB_PA_${s.slice(0, 8)}`;
+      const value = `fake-web-project-${s}`;
+      await db.agent.create({
+        data: { id: agentId, name: agentId, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: owner.id },
+      });
+      await createSecret(secretName, value, owner.id, cipher, db);
+      await attachSecret(agentId, secretName, owner.id, db);
+      const setId = (await db.documentSet.create({ data: { ownerId: owner.id, name: `Act set ${s}`, agentId } })).id;
+      const id = (
+        await createDocument(db, cipher, { ownerId: owner.id, title: "Acted", markdown: "x", setId, agentId })
+      ).id;
+      const project = await db.project.create({ data: { ownerId: owner.id, triggerKind: "request" } });
+      const stage = await db.stage.create({
+        data: { projectId: project.id, position: 0, label: "Stage", shape: "single", setId, currentDocumentId: id },
+      });
+      await db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: id,
+          granteeKind: "principal",
+          granteePrincipalId: member.id,
+          granteeKey: `principal:${member.id}`,
+          level: "write",
+        },
+      });
+      const o = await session(owner.id);
+      const m = await session(member.id);
+      const out = await session(outsider.id);
+      try {
+        const page = (await (await call(`/d/api/${id}`, { jar: o.jar })).json()) as any;
+        expect(page.review.stage.project).toEqual({
+          id: project.id,
+          state: "open",
+          actions: ["park", "stop", "mark_done"],
+          parkedUntil: null,
+        });
+        // Someone who can read the page but does not own the project is offered nothing, and refused.
+        const asMember = (await (await call(`/d/api/${id}`, { jar: m.jar })).json()) as any;
+        expect(asMember.review.stage).not.toHaveProperty("project");
+        const refused = await post(id, m, { action: "project", projectAction: "stop" });
+        expect([refused.status, await refused.json()]).toEqual([403, { error: "project_owner_only" }]);
+        expect((await post(id, out, { action: "project", projectAction: "stop" })).status).toBe(404);
+        expect((await post(id, o, { action: "project", projectAction: "explode" })).status).toBe(400);
+        expect((await post(id, o, { action: "project", projectAction: "park", until: "soon" })).status).toBe(400);
+        const bad = await post(id, o, { action: "project", projectAction: "mark_done", reason: value });
+        expect(bad.status).toBe(400);
+        expect(await bad.text()).not.toContain(value);
+        const wrong = await post(id, o, { action: "project", projectAction: "unpark" });
+        expect([wrong.status, await wrong.json()]).toEqual([409, { error: "project_action_invalid" }]);
+
+        const until = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+        const parked = await post(id, o, { action: "project", projectAction: "park", until });
+        expect(parked.status).toBe(200);
+        const parkedStage = ((await parked.json()) as any).review.stage;
+        expect(parkedStage.project).toEqual({
+          id: project.id,
+          state: "parked",
+          actions: ["unpark", "change_date", "stop", "mark_done"],
+          parkedUntil: until,
+        });
+        expect(parkedStage.markers[0]).toMatch(/^Parked by /);
+
+        const stopped = await post(id, o, {
+          action: "project",
+          projectAction: "stop",
+          reason: `Out of scope ${value}`,
+        });
+        expect(stopped.status).toBe(200);
+        const text = await stopped.text();
+        expect(text).not.toContain(value);
+        const ended = JSON.parse(text).review.stage;
+        expect(ended.state).toBe("ended");
+        expect(ended.line).toContain("Out of scope");
+        expect(ended.project).toMatchObject({ state: "ended", actions: ["reopen"] });
+        expect((await db.stage.findUniqueOrThrow({ where: { id: stage.id } })).outcome).toBe("ended");
+        // A reader sees the reason too (they can read the stage), redacted.
+        const read = await (await call(`/d/api/${id}`, { jar: m.jar })).text();
+        expect(read).toContain("Out of scope");
+        expect(read).not.toContain(value);
+
+        const reopened = await post(id, o, { action: "project", projectAction: "reopen" });
+        expect(((await reopened.json()) as any).review.stage.project.state).toBe("open");
+      } finally {
+        await db.project.deleteMany({ where: { id: project.id } });
+        await db.resourceGrant.deleteMany({ where: { resourceId: id } });
+        await db.document.deleteMany({ where: { id } });
+        await db.documentSet.deleteMany({ where: { id: setId } });
+        await db.agentSecret.deleteMany({ where: { agentId } });
+        await db.secret.deleteMany({ where: { name: secretName } });
+        await db.agent.deleteMany({ where: { id: agentId } });
+      }
     });
 
     it("answers the review codes with their statuses and refuses malformed bodies", async () => {
@@ -2239,6 +2478,58 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect(md.status).toBe(400);
       expect(await md.json()).toEqual({ error: "export_format_unsupported" });
       expect((await call(`/d/api/${exportDesignId}/export?format=prototype`)).status).toBe(401);
+    });
+
+    it("serves a Markdown document's stored text, frontmatter included, for the version asked and to readers only", async () => {
+      const original =
+        "---\ntitle: Launch plan\ntags: [a, b]\n---\n# Launch *plan*\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";
+      const own = (
+        await createDocument(db, cipher, { ownerId: owner.id, title: "Launch Plan: Q3!", markdown: original })
+      ).id;
+      await db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: own,
+          granteeKind: "principal",
+          granteePrincipalId: member.id,
+          granteeKey: `principal:${member.id}`,
+          level: "read",
+        },
+      });
+      const o = await session(owner.id);
+      expect(
+        (
+          await call(`/d/api/${own}/content`, {
+            method: "PUT",
+            jar: o.jar,
+            csrf: o.csrf,
+            body: { markdown: "---\ntitle: Launch plan\n---\nsecond\n", baseNumber: 1 },
+          })
+        ).status,
+      ).toBe(200);
+
+      // A read-only member gets the current version, byte for byte.
+      const { jar } = await session(member.id);
+      const res = await call(`/d/api/${own}/export?format=markdown`, { jar });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+      expect(res.headers.get("content-disposition")).toBe('attachment; filename="launch-plan-q3.md"');
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(await res.text()).toBe("---\ntitle: Launch plan\n---\nsecond\n");
+      // An older version: exactly what was stored then.
+      const v1 = await call(`/d/api/${own}/export?format=markdown&version=1`, { jar });
+      expect(await v1.text()).toBe(original);
+
+      // No access: the same answer as reading the document; no session: sign in.
+      const out = await session(outsider.id);
+      const refused = await call(`/d/api/${own}/export?format=markdown`, { jar: out.jar });
+      expect(refused.status).toBe(404);
+      expect(await refused.json()).toEqual({ error: "document_not_found" });
+      expect((await call(`/d/api/${own}/export?format=markdown`)).status).toBe(401);
+      // A design has no Markdown export.
+      const design = await call(`/d/api/${exportDesignId}/export?format=markdown`, { jar });
+      expect(design.status).toBe(400);
+      expect(await design.json()).toEqual({ error: "export_format_unsupported" });
     });
 
     it("lets a share-link reader without a session download a board, not request a render", async () => {

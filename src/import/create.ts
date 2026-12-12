@@ -16,6 +16,7 @@ import { scheduleStartFields } from "../core/schedule-start.js";
 import { createSecret, attachSecret } from "../core/secrets.js";
 import { createDatastore, attachDatastore } from "../core/datastores.js";
 import { recordPromptVersion } from "../core/agent-prompt-versions.js";
+import { recordToolVersion } from "../core/tool-versions.js";
 import { guardDatastore } from "../core/secret-guarded-stores.js";
 import {
   SecretCheckUnavailableError,
@@ -155,6 +156,8 @@ export async function createFromBundle(
           ...(t.timeoutMs !== undefined && t.timeoutMs !== null ? { timeoutMs: t.timeoutMs } : {}),
         },
       }));
+    // A reused tool is unchanged, so this records nothing for it.
+    await recordToolVersion(db, { toolId: tool.id, via: "import" });
     toolIdMap.set(t.name, tool.id);
     if (tool.paramsZod === t.paramsZod) warnings.push(...(await zod3ToolWarnings(toolSubject(tool.name), t.paramsZod)));
     toolsCreated++;

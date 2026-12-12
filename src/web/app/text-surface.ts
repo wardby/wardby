@@ -8,13 +8,35 @@ import type { Editor } from "@tiptap/core";
 import { anchorForRange, docText, rangeForAnchor, type TextAnchor } from "./anchors.js";
 import { liveComments, type Anchor, type ThreadView } from "./api.js";
 import { previewText, stackBadges } from "./comments.js";
+import { openViewer } from "./diagram-viewer.js";
 import { clear, h, placeAt } from "./dom.js";
+import {
+  DIAGRAM_COMMENT_EVENT,
+  DIAGRAM_VIEW_MOVED_EVENT,
+  diagramCardAt,
+  diagramShapeEl,
+  markDiagramShapes,
+  type DiagramCommentDetail,
+  type ShapeMarks,
+} from "./diagrams.js";
 import { getHighlights, setHighlights, type Highlight } from "./editor.js";
 import { quoteClipped, type AnchorSurface, type DraftStart } from "./surface.js";
 
 const BADGE_GAP = 24;
 /** Shown in the panel when the selection can't be commented on. */
 export const SELECT_WORDS = "Select some words to comment on (up to 10,000 characters).";
+/** Shown when a diagram's source is over the quote limit: its words can still be commented on. */
+export const DIAGRAM_TOO_LONG =
+  "This diagram is too long to comment on as a whole. Show its source and select the lines to comment on.";
+
+/**
+ * A diagram anchor's name in the threads panel and popover: a whole diagram by its first line, one shape by how its
+ * source writes it ("B{Reviewed?}").
+ */
+export function diagramLabel(anchor: Pick<TextAnchor, "quote" | "node">, max?: number): string {
+  if (anchor.node) return `Diagram shape ${quoteClipped(anchor.quote, max)}`;
+  return `Diagram ${quoteClipped(anchor.quote.split("\n")[0], max)}`;
+}
 
 type Handlers = Parameters<AnchorSurface["connect"]>[0];
 
@@ -50,6 +72,8 @@ export class TextSurface implements AnchorSurface {
   /** The anchor of the draft last shown: the thread created from it takes over its highlight. */
   private lastDraft: TextAnchor | null = null;
   private drawQueued = false;
+  /** The diagram a card's Comment button asked to comment on, until draft() takes it. */
+  private diagramAsk: DiagramCommentDetail | null = null;
 
   /**
    * `preview` gives a badge's tooltip from the thread's first comment (the dialog's, so mentions show names).
@@ -103,8 +127,19 @@ export class TextSurface implements AnchorSurface {
     stage.addEventListener("scroll", moved, { passive: true });
     addEventListener("resize", moved);
     new ResizeObserver(moved).observe(page);
+    // A diagram's full-screen view moved (zoom, drag) or closed: a popover it placed is placed again.
+    editor.view.dom.addEventListener(DIAGRAM_VIEW_MOVED_EVENT, moved);
+
+    // A diagram card's Comment button (diagrams.ts): a comment on the whole diagram.
+    editor.view.dom.addEventListener(DIAGRAM_COMMENT_EVENT, (e) => {
+      if (!this.canStart || this.suspended) return;
+      this.diagramAsk = (e as CustomEvent<DiagramCommentDetail>).detail;
+      handlers.start();
+    });
 
     editor.view.dom.addEventListener("click", (e) => {
+      // A diagram card's own buttons (Full screen, Copy) never open its thread.
+      if ((e.target as Element).closest?.(".mermaid-card button")) return;
       const mark = (e.target as Element).closest?.<HTMLElement>("[data-comment-id]");
       const id = mark?.dataset.commentId;
       if (!id || id === "draft" || !this.selectionRange().empty) return;
@@ -192,6 +227,7 @@ export class TextSurface implements AnchorSurface {
     this.lastDraft = draftAnchor;
     this.active = state.active;
     this.canStart = state.canStart ?? true;
+    this.els.page.classList.toggle("can-comment", this.canStart && !this.suspended);
     setHighlights(editor, { ranges, active: state.active });
     this.schedule();
   }
@@ -202,13 +238,70 @@ export class TextSurface implements AnchorSurface {
     this.threads = [];
   }
 
-  private rangeOf(id: string): { from: number; to: number } | null {
+  private rangeOf(id: string): Highlight | null {
     return getHighlights(this.editor).find((r) => r.id === id) ?? null;
+  }
+
+  /** The diagram card a range stands on (a comment on a diagram: its folded-away source); null for words. */
+  private cardOf(r: { from: number }): HTMLElement | null {
+    return diagramCardAt(this.editor.state, r.from);
+  }
+
+  /** A highlight's anchor: its thread's, or the draft's. */
+  private anchorOf(id: string): TextAnchor | null {
+    if (id === "draft") return this.lastDraft;
+    const a = this.threads.find((t) => t.id === id)?.anchor;
+    return a?.type === "text" ? a : null;
+  }
+
+  /** The shape box a highlight marks on a diagram card (a comment on one shape); null otherwise. */
+  private shapeOf(r: Highlight): HTMLElement | null {
+    const node = this.anchorOf(r.id)?.node;
+    const card = node ? this.cardOf(r) : null;
+    return card && node ? diagramShapeEl(card, node) : null;
+  }
+
+  /** The full-screen view of the diagram a range stands on, when it is open now. */
+  private viewOf(r: { from: number }) {
+    const view = openViewer();
+    const card = view?.owner ? this.cardOf(r) : null;
+    return card && view?.owner === card ? view : null;
+  }
+
+  popHost(): HTMLElement | null {
+    // A diagram open full screen is a modal: the page behind it is inert, so a popover opens inside it.
+    return openViewer()?.root ?? null;
+  }
+
+  /** The top of what a range marks on screen: its shape, the diagram's card, or the words. */
+  private topOf(r: Highlight): number {
+    const target = this.shapeOf(r) ?? this.cardOf(r);
+    return target ? target.getBoundingClientRect().top : this.editor.view.coordsAtPos(r.from).top;
   }
 
   point(id: string): { x: number; y: number } | null {
     const r = this.rangeOf(id);
     if (!r) return null;
+    const view = this.viewOf(r);
+    if (view) {
+      // Open full screen: at the shape as drawn there, or below the view's toolbar for the whole diagram.
+      const node = this.anchorOf(r.id)?.node;
+      const box = (node && view.shapeEl(node)?.getBoundingClientRect()) || null;
+      if (box) return { x: box.left, y: box.bottom + 8 };
+      const bar = view.bar.getBoundingClientRect();
+      return { x: bar.left + 12, y: bar.bottom + 8 };
+    }
+    const shape = this.shapeOf(r);
+    if (shape) {
+      const box = shape.getBoundingClientRect();
+      return { x: box.left, y: box.bottom + 8 };
+    }
+    const card = this.cardOf(r);
+    if (card) {
+      // Below the card's header, over the drawing's left edge.
+      const head = card.querySelector(".mermaid-head")?.getBoundingClientRect() ?? card.getBoundingClientRect();
+      return { x: card.getBoundingClientRect().left + 12, y: head.bottom + 8 };
+    }
     const start = this.editor.view.coordsAtPos(r.from);
     const end = this.editor.view.coordsAtPos(r.to);
     return { x: start.left, y: end.bottom + 8 };
@@ -234,18 +327,20 @@ export class TextSurface implements AnchorSurface {
   reveal(thread: ThreadView): void {
     const r = this.rangeOf(thread.id);
     if (!r) return;
-    const top = this.editor.view.coordsAtPos(r.from).top;
+    const top = this.topOf(r);
     const stage = this.els.stage;
     stage.scrollTop += top - stage.getBoundingClientRect().top - 120;
   }
 
   label(thread: ThreadView | DraftStart, max?: number): string {
-    const quote = "number" in thread ? (thread.anchor.type === "text" ? thread.anchor.quote : "") : thread.quote;
-    return quoteClipped(quote, max);
+    const anchor = thread.anchor.type === "text" ? thread.anchor : null;
+    const quote = "number" in thread ? (anchor?.quote ?? "") : thread.quote;
+    return anchor?.block === "diagram" ? diagramLabel({ quote, node: anchor.node }, max) : quoteClipped(quote, max);
   }
 
   suspend(on: boolean): void {
     this.suspended = on;
+    this.els.page.classList.toggle("can-comment", this.canStart && !on);
     if (on) this.els.bubble.hidden = true;
     this.schedule();
   }
@@ -253,6 +348,16 @@ export class TextSurface implements AnchorSurface {
   // ---- the selection and the floating button ------------------------------------------
 
   draft(): DraftStart | string | null {
+    const ask = this.diagramAsk;
+    this.diagramAsk = null;
+    if (ask) {
+      const made = anchorForRange(docText(this.editor.state.doc), ask.from, ask.to);
+      if (!made) return DIAGRAM_TOO_LONG;
+      this.els.bubble.hidden = true;
+      this.pendingDraft = made.range;
+      const anchor: TextAnchor = { ...made.anchor, block: "diagram", ...(ask.node ? { node: ask.node } : {}) };
+      return { anchor, quote: anchor.quote };
+    }
     const r = this.selectionRange();
     if (r.empty) return null;
     const made = anchorForRange(docText(this.editor.state.doc), r.from, r.to);
@@ -309,9 +414,41 @@ export class TextSurface implements AnchorSurface {
     });
   }
 
+  /** Diagram cards with a comment on the whole diagram: outlined, the active one (or the draft's) emphasised. */
+  private markDiagrams(): void {
+    const marked = new Map<HTMLElement, { id: string; active: boolean }>();
+    const shapes = new Map<HTMLElement, ShapeMarks>();
+    if (!this.suspended) {
+      for (const r of getHighlights(this.editor)) {
+        const card = this.cardOf(r);
+        if (!card) continue;
+        const active = r.id === this.active || r.id === "draft";
+        const node = this.anchorOf(r.id)?.node;
+        if (node) {
+          // A comment on one shape marks that shape, not the whole card.
+          const m: ShapeMarks = shapes.get(card) ?? new Map<string, { threadId: string; active: boolean }>();
+          if (!m.get(node)?.active) m.set(node, { threadId: r.id, active });
+          shapes.set(card, m);
+          continue;
+        }
+        const had = marked.get(card);
+        if (!had || (active && !had.active)) marked.set(card, { id: r.id, active });
+      }
+    }
+    for (const card of this.editor.view.dom.querySelectorAll<HTMLElement>(".mermaid-card")) {
+      markDiagramShapes(card, shapes.get(card) ?? (new Map() as ShapeMarks));
+      const m = marked.get(card);
+      card.classList.toggle("has-thread", !!m);
+      card.classList.toggle("is-active-thread", !!m?.active);
+      if (m && m.id !== "draft") card.dataset.commentId = m.id;
+      else delete card.dataset.commentId;
+    }
+  }
+
   private drawBadges(): void {
     const { margin, page } = this.els;
     clear(margin);
+    this.markDiagrams();
     if (this.suspended) return;
     const top = page.getBoundingClientRect().top;
     const items: { t: ThreadView; y: number }[] = [];
@@ -319,7 +456,7 @@ export class TextSurface implements AnchorSurface {
       if (t.status !== "open") continue;
       const r = this.rangeOf(t.id);
       if (!r) continue;
-      items.push({ t, y: this.editor.view.coordsAtPos(r.from).top - top });
+      items.push({ t, y: this.topOf(r) - top });
     }
     const ys = stackBadges(
       items.map((i) => i.y),

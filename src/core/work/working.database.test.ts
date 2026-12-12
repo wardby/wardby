@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import { createDocument } from "../documents/service.js";
-import { setsWorkedOnByRun, workingOnItems, workingOnSets } from "./working.js";
+import { setsWorkedOnByRun, workingOnSets } from "./working.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("working runs (database)", { timeout: 60_000 }, () => {
   const db = createPrismaClient();
@@ -120,16 +120,10 @@ describe.skipIf(!process.env.DATABASE_URL)("working runs (database)", { timeout:
       await doc(await run(ghost, "running"), live);
       const failed = await newSet();
       await doc(await run(ghost, "failed", { finishedAt: new Date(Date.now() + 1000) }), failed);
-      const item = await db.workItem.create({ data: { provider: "jira", key: `${project}-90`, scopeKey: project } });
-      await db.runAttribution.create({
-        data: { runId: await run(ghost, "running"), workItemId: item.id, source: "issue_event" },
-      });
       expect((await workingOnSets(db, [live, failed])).size).toBe(2);
-      expect((await workingOnItems(db, [item.id])).size).toBe(1);
 
       await db.agent.update({ where: { id: ghost }, data: { deletedAt: new Date() } });
       expect((await workingOnSets(db, [live, failed])).size).toBe(0);
-      expect((await workingOnItems(db, [item.id])).size).toBe(0);
     } finally {
       await db.run.deleteMany({ where: { agentId: ghost } });
       await db.agent.deleteMany({ where: { id: ghost } });
@@ -192,22 +186,5 @@ describe.skipIf(!process.env.DATABASE_URL)("working runs (database)", { timeout:
     for (const setId of [written, routed, viaDoc]) expect((await workingOnSets(db, [setId])).has(setId)).toBe(true);
     expect(await setsWorkedOnByRun(db, await run(writer, "running"))).toEqual([]);
     expect(await setsWorkedOnByRun(db, "no-such-run")).toEqual([]);
-  });
-
-  it("an item's attributed running run marks it, including a created_ticket attribution", async () => {
-    const a = (await db.workItem.create({ data: { provider: "jira", key: `${project}-1`, scopeKey: project } })).id;
-    const b = (await db.workItem.create({ data: { provider: "jira", key: `${project}-2`, scopeKey: project } })).id;
-    const c = (await db.workItem.create({ data: { provider: "jira", key: `${project}-3`, scopeKey: project } })).id;
-    const r1 = await run(writer, "running");
-    await db.runAttribution.create({ data: { runId: r1, workItemId: a, source: "issue_event" } });
-    const r2 = await run(router, "pending");
-    await db.runAttribution.create({ data: { runId: r2, workItemId: b, source: "created_ticket" } });
-    const r3 = await run(writer, "succeeded", { finishedAt: new Date() });
-    await db.runAttribution.create({ data: { runId: r3, workItemId: c, source: "issue_event" } });
-    const marks = await workingOnItems(db, [a, b, c]);
-    expect(marks.get(a)).toMatchObject({ agentName: writer, status: "working" });
-    expect(marks.get(b)).toMatchObject({ agentName: router, status: "starting" });
-    expect(marks.has(c)).toBe(false);
-    expect(Object.keys(marks.get(a)!).sort()).toEqual(["agentName", "startedAt", "status"]);
   });
 });

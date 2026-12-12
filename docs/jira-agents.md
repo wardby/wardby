@@ -147,6 +147,13 @@ during the outage are lost). Use a service-account token.
 A wardby administrator (an `agents:admin` principal with the admin role) links
 a native agent to a project with the `link_issue_project` MCP tool. Linking is
 admin-approved because wardby cannot verify an agent owner's own Jira access.
+One narrower path is open to non-admins: the work page's Attach dialog can link
+a project as a `read` link with no triggers, approved by anyone who owns the
+agent or holds `execute` or `write` on it, so work can be attached to the
+project's issues (see "Work index" in [documents.md](documents.md)). The agent
+can then read that project's issues with the service account. Keep the service
+account's Jira permissions to the projects agents may see (step 1), since that
+is the boundary for these links.
 Example arguments:
 
 ```json

@@ -30,7 +30,11 @@ The tool decides where it goes: Slack, email, a ticket, a webhook.
   (for example `["failed", "budget_exhausted"]`); `runs: "all"` adds child
   runs a lead delegated to (default `"top_level"`).
 - The Slack events too: `run_failed`, `run_blocked`, `issue_picked_up`,
-  `pr_opened`, `review_posted`, `review_fix`, `pr_closed`, `packages_audited`.
+  `pr_opened`, `review_posted`, `review_fix`, `fix_ready` (from Wardby 0.12.0; see the help article `fix-ready`),
+  `pr_closed`, `packages_audited`, and (from Wardby 0.12.0)
+  `vulnerability_found` and `vulnerability_fixed`, which a hook gets when its
+  agent is linked to the repository (see the help article
+  `vulnerability-events`).
   `run_blocked` follows the same rule as the ⛔ status comment:
   [When a refusal blocks the run](errors/package-refusals.md#when-a-refusal-blocks-the-run).
 
@@ -67,6 +71,9 @@ fixes one and clears `lastError`; `delete_run_hook` removes it.
   Slack messages use the same events.
 - [A run hook delivery failed](errors/run-hook-delivery-failed.md)
 - [A run hook config was refused](errors/hook-config-rejected.md)
+
+To be told about an agent's events without writing a tool, [subscribe to events](../docs/event-subscriptions.md) (0.12.0+) instead: a direct message or a linked-channel
+post, set up by each person.
 
 For the full guide, with Slack and email tool examples and the payload
 reference, see [`docs/run-hooks.md`](../docs/run-hooks.md).

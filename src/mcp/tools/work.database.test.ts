@@ -202,6 +202,217 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expect((await asOwner("list_documents", { issue: ref(2) })).json.documents).toEqual([]);
   });
 
+  it("resolve_project_issue settles an issue to confirm for the project's owner, with ids and refs only", async () => {
+    const item = async (n: number) =>
+      (
+        await db.workItem.create({
+          data: { provider: "jira", key: `${project}-${n}`, scopeKey: project, title: SECRET },
+        })
+      ).id;
+    const x = await item(50);
+    const y = await item(51);
+    const stageSet = (await db.documentSet.create({ data: { agentId: writer, ownerId: owner.id, name: SECRET } })).id;
+    const inStage = (
+      await createDocument(db, cipher, { ownerId: owner.id, title: SECRET, markdown: `# ${SECRET}\n`, setId: stageSet })
+    ).id;
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: inStage,
+        granteeKind: "principal",
+        granteePrincipalId: reader.id,
+        granteeKey: `principal:${reader.id}`,
+        level: "read",
+      },
+    });
+    const proj = await db.project.create({ data: { ownerId: owner.id, triggerKind: "request", workItemId: x } });
+    const stageId = (
+      await db.stage.create({
+        data: { projectId: proj.id, position: 0, label: SECRET, shape: "bundle", setId: stageSet },
+      })
+    ).id;
+    await db.workIssueLink.create({ data: { workItemId: y, setId: stageSet, source: "run", pending: true } });
+    try {
+      const asOwner = await connect(owner);
+      expect((await asOwner("resolve_project_issue", { use: "set" })).text).toContain("invalid_request");
+      expect((await asOwner("resolve_project_issue", { stageId, setId: stageSet, use: "set" })).text).toContain(
+        "invalid_request",
+      );
+      const notOwner = await (await connect(reader))("resolve_project_issue", { setId: stageSet, use: "set" });
+      expect(notOwner.isError).toBe(true);
+      expect(notOwner.text).toContain("project_owner_only");
+      expect(notOwner.text).not.toContain(SECRET);
+      const hidden = await (await connect(stranger))("resolve_project_issue", { stageId, use: "set" });
+      expect(hidden.text).toContain("work_not_found");
+
+      const ok = await asOwner("resolve_project_issue", { stageId, use: "set" });
+      expect(ok.isError).toBe(false);
+      expect(ok.json).toEqual({
+        resolved: true,
+        use: "set",
+        projectId: proj.id,
+        stageId,
+        issue: `jira:${project}-51`,
+      });
+      expect(ok.text).not.toContain(SECRET);
+      const again = await asOwner("resolve_project_issue", { documentId: inStage, use: "project" });
+      expect(again.text).toContain("project_issue_not_pending");
+      expect(again.text).not.toContain(SECRET);
+    } finally {
+      // Its titles hold the secret value: the later tests' checks read every row.
+      await db.project.deleteMany({ where: { id: proj.id } });
+      await db.document.deleteMany({ where: { id: inStage } });
+      await db.documentSet.deleteMany({ where: { id: stageSet } });
+      await db.workItem.deleteMany({ where: { id: { in: [x, y] } } });
+    }
+  });
+
+  it("update_project: the owner stops, parks and reopens; get_project shows who, when, until and the redacted reason", async () => {
+    const stageSet = (await db.documentSet.create({ data: { agentId: writer, ownerId: owner.id, name: "Wm up" } })).id;
+    const inStage = (
+      await createDocument(db, cipher, {
+        ownerId: owner.id,
+        title: "Wm up doc",
+        markdown: "# Up\n",
+        setId: stageSet,
+        agentId: writer,
+      })
+    ).id;
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: inStage,
+        granteeKind: "principal",
+        granteePrincipalId: reader.id,
+        granteeKey: `principal:${reader.id}`,
+        level: "write",
+      },
+    });
+    const proj = await db.project.create({ data: { ownerId: owner.id, triggerKind: "request" } });
+    const stageId = (
+      await db.stage.create({
+        data: {
+          projectId: proj.id,
+          position: 0,
+          label: "Up",
+          shape: "single",
+          setId: stageSet,
+          currentDocumentId: inStage,
+        },
+      })
+    ).id;
+    try {
+      const asOwner = await connect(owner);
+      // Arguments that do not fit: fixed words, never a value.
+      const bad = await asOwner("update_project", { projectId: proj.id, action: "mark_done", reason: SECRET });
+      expect(bad.text).toContain("invalid_request: reason is only for stop");
+      expect(bad.text).not.toContain(SECRET);
+      expect((await asOwner("update_project", { projectId: proj.id, action: "change_date" })).text).toContain(
+        "invalid_request: change_date needs until",
+      );
+      expect(
+        (await asOwner("update_project", { projectId: proj.id, action: "park", until: "2000-01-01T00:00:00Z" })).text,
+      ).toContain("invalid_request: until must be in the future");
+      expect((await asOwner("update_project", { projectId: proj.id, action: "park", until: "soon" })).text).toContain(
+        "invalid_request",
+      );
+      expect((await asOwner("update_project", { projectId: proj.id, action: "unpark" })).text).toContain(
+        "project_action_invalid",
+      );
+      const notOwner = await (await connect(reader))("update_project", { projectId: proj.id, action: "stop" });
+      expect(notOwner.text).toContain("project_owner_only");
+      const hidden = await (await connect(stranger))("update_project", { projectId: proj.id, action: "stop" });
+      expect(hidden.text).toContain("work_not_found");
+
+      const until = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+      const parked = await asOwner("update_project", { projectId: proj.id, action: "park", until });
+      expect(parked.json).toEqual({
+        updated: true,
+        action: "park",
+        projectId: proj.id,
+        state: "parked",
+        parkedUntil: until,
+        endKind: null,
+        endedAt: null,
+      });
+      const seenParked = await asOwner("get_project", { project: proj.id });
+      expect(seenParked.json.project.state).toBe("parked");
+      expect(seenParked.json.project.parked.until).toBe(until);
+
+      const stopped = await asOwner("update_project", {
+        projectId: proj.id,
+        action: "stop",
+        reason: `Out of scope ${SECRET}`,
+      });
+      expect(stopped.json).toMatchObject({ updated: true, state: "ended", endKind: "stopped", parkedUntil: null });
+      expect(stopped.text).not.toContain(SECRET);
+      // The reason is text a person wrote: in titlesText (wrapped untrusted), redacted, never in the structure.
+      const seen = await asOwner("get_project", { project: proj.id });
+      expect(seen.json.project.state).toBe("ended");
+      expect(seen.json.project.ended.kind).toBe("stopped");
+      expect(typeof seen.json.project.ended.at).toBe("string");
+      expect(seen.json.project.ended.reason).toBeUndefined();
+      expect(seen.json.titlesText).toContain("Out of scope");
+      expect(seen.text).not.toContain(SECRET);
+      const listed = await asOwner("list_projects", { done: true });
+      expect(listed.json.rows.map((r: { id: string }) => r.id)).toContain(proj.id);
+      expect(listed.text).not.toContain(SECRET);
+      // A reader of the project sees the same, redacted.
+      const asReader = await (await connect(reader))("get_project", { project: proj.id });
+      expect(asReader.json.project.ended.kind).toBe("stopped");
+      expect(asReader.text).not.toContain(SECRET);
+
+      const reopened = await asOwner("update_project", { projectId: proj.id, action: "reopen" });
+      expect(reopened.json).toMatchObject({ state: "open", endKind: null });
+      expect((await db.stage.findUniqueOrThrow({ where: { id: stageId } })).outcome).toBeNull();
+    } finally {
+      await db.project.deleteMany({ where: { id: proj.id } });
+      await db.resourceGrant.deleteMany({ where: { resourceId: inStage } });
+      await db.document.deleteMany({ where: { id: inStage } });
+      await db.documentSet.deleteMany({ where: { id: stageSet } });
+    }
+  });
+
+  it("update_project parent: the owner sets and clears a parent; get_project counts the child projects", async () => {
+    const parent = await db.project.create({ data: { ownerId: owner.id, triggerKind: "request" } });
+    const child = await db.project.create({ data: { ownerId: owner.id, triggerKind: "request" } });
+    const theirs = await db.project.create({ data: { ownerId: stranger.id, triggerKind: "request" } });
+    const stageSet = (await db.documentSet.create({ data: { agentId: writer, ownerId: owner.id, name: "Wm par" } })).id;
+    await db.stage.create({
+      data: { projectId: parent.id, position: 0, label: "Par", shape: "bundle", setId: stageSet },
+    });
+    try {
+      const asOwner = await connect(owner);
+      const set = await asOwner("update_project", { projectId: child.id, parent: parent.id });
+      expect(set.json).toEqual({ updated: true, projectId: child.id, parentProjectId: parent.id });
+      const seen = await asOwner("get_project", { project: parent.id });
+      expect(seen.json.project.childProjects).toMatchObject({ done: 0, total: 1 });
+      expect(seen.json.titlesText).toContain("0 of 1 child project done");
+      // Refused: itself, a project below it, one not yours (as one not found), and an action with a parent.
+      expect((await asOwner("update_project", { projectId: parent.id, parent: parent.id })).text).toContain(
+        "project_parent_cycle",
+      );
+      expect((await asOwner("update_project", { projectId: parent.id, parent: child.id })).text).toContain(
+        "project_parent_cycle",
+      );
+      expect((await asOwner("update_project", { projectId: child.id, parent: theirs.id })).text).toContain(
+        "project_parent_not_found",
+      );
+      expect((await asOwner("update_project", { projectId: child.id, action: "stop", parent: null })).text).toContain(
+        "invalid_request: give exactly one of action and parent",
+      );
+      expect((await asOwner("update_project", { projectId: child.id })).text).toContain(
+        "invalid_request: give exactly one of action and parent",
+      );
+      const cleared = await asOwner("update_project", { projectId: child.id, parent: null });
+      expect(cleared.json).toEqual({ updated: true, projectId: child.id, parentProjectId: null });
+      expect((await db.project.findUniqueOrThrow({ where: { id: child.id } })).parentProjectId).toBeNull();
+    } finally {
+      await db.project.deleteMany({ where: { id: { in: [child.id, parent.id, theirs.id] } } });
+      await db.documentSet.deleteMany({ where: { id: stageSet } });
+    }
+  });
+
   it("list_documents filters by issue and rows carry set and issues", async () => {
     const asOwner = await connect(owner);
     const listed = await asOwner("list_documents", { issue: ref(1) });
@@ -286,7 +497,12 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expectWrapped(mine.json.titlesText);
     expect(JSON.stringify({ ...mine.json, titlesText: "" })).not.toContain("Wm set");
     // Enum and id strings stay structured.
-    expect(row.state.tone).toBeDefined();
+    expect(row.state).toMatchObject({ done: expect.any(Boolean), working: expect.any(Boolean), tab: "active" });
+    expect(typeof row.state.code).toBe("string");
+    expect(Array.isArray(row.state.markers)).toBe(true);
+    // The Work card line is display words: in the wrapped block, never beside the code in the structure.
+    expect(row.state).not.toHaveProperty("line");
+    expect(mine.json.titlesText).toContain(`${setId}.state.line: "Wm set · `);
     expect(mine.json.counts).toBeDefined();
     // The Projects count is not computed for list_work: list_projects carries it (openCount).
     expect(mine.json.counts.projects).toBeNull();
@@ -327,34 +543,89 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     });
   });
 
-  it("list_projects and get_project show the readable projects, and work_not_found otherwise", async () => {
+  it("list_projects and get_project show the readable stored projects with their codes, and work_not_found otherwise", async () => {
     const asOwner = await connect(owner);
-    const projects = await asOwner("list_projects", {});
-    expect(projects.isError).toBe(false);
-    const p = projects.json.rows.find((r: any) => r.issue?.key === `${project}-1`);
-    expect(p).toBeDefined();
-    expect(projects.json.openCount).toBeGreaterThanOrEqual(1);
-    expectWrapped(projects.json.titlesText);
-    expect((await asOwner("list_projects", { done: true })).json.rows.some((r: any) => r.id === p.id)).toBe(false);
+    const item = await db.workItem.findUniqueOrThrow({
+      where: { provider_key: { provider: "jira", key: `${project}-1` } },
+      select: { id: true },
+    });
+    const projSet = (await db.documentSet.create({ data: { agentId: writer, ownerId: owner.id, name: "Wm stage" } }))
+      .id;
+    const projDoc = (
+      await createDocument(db, cipher, {
+        ownerId: owner.id,
+        title: "Wm stage doc",
+        markdown: "# x\n",
+        agentId: writer,
+        setId: projSet,
+      })
+    ).id;
+    await db.document.update({ where: { id: projDoc }, data: { reviewState: "in_review" } });
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: projDoc,
+        granteeKind: "principal",
+        granteePrincipalId: reader.id,
+        granteeKey: `principal:${reader.id}`,
+        level: "read",
+      },
+    });
+    const stored = await db.project.create({
+      data: { ownerId: owner.id, triggerKind: "request", workItemId: item.id },
+      select: { id: true },
+    });
+    await db.stage.create({
+      data: { projectId: stored.id, position: 0, label: "Directions", setId: projSet, currentDocumentId: projDoc },
+    });
+    try {
+      const projects = await asOwner("list_projects", {});
+      expect(projects.isError).toBe(false);
+      const p = projects.json.rows.find((r: any) => r.id === stored.id);
+      expect(p).toMatchObject({ state: "open", issue: { key: `${project}-1` } });
+      // Codes stay in the structure; words and names people or agents wrote go to titlesText.
+      expect(p.strip.stages[0]).toMatchObject({ code: "in_review", markers: [], here: true, setId: projSet });
+      expect(p.strip.stages[0].facts).toMatchObject({ done: false, working: false });
+      expect(p.strip.stages[0].chip).toBeUndefined();
+      expect(projects.json.titlesText).toContain(`${stored.id}.line: "Open"`);
+      expect(projects.json.titlesText).toContain("Directions · in review");
+      expect(projects.json.openCount).toBeGreaterThanOrEqual(1);
+      expectWrapped(projects.json.titlesText);
+      expect((await asOwner("list_projects", { done: true })).json.rows.some((r: any) => r.id === p.id)).toBe(false);
 
-    const got = await asOwner("get_project", { issue: ref(1) });
-    expect(got.isError).toBe(false);
-    expect(got.json.sets.map((r: any) => r.id)).toEqual([setId]);
-    const byWork = await asOwner("get_project", { work: setId });
-    expect(byWork.isError).toBe(false);
-    expectNoRowActions(got.json.sets);
-    expectNoRowActions(byWork.json.sets);
+      const got = await asOwner("get_project", { issue: ref(1) });
+      expect(got.isError).toBe(false);
+      expect(got.json.project.sets.map((r: any) => r.id)).toEqual([projSet]);
+      // The issue's loose set comes with it.
+      expect(got.json.loose.map((r: any) => r.id)).toEqual([setId]);
+      const byWork = await asOwner("get_project", { work: projSet });
+      expect(byWork.json.project.id).toBe(stored.id);
+      const byId = await asOwner("get_project", { project: stored.id });
+      expect(byId.json.project.id).toBe(stored.id);
+      const looseByWork = await asOwner("get_project", { work: setId });
+      expect(looseByWork.json.project).toBeNull();
+      expectNoRowActions(got.json.project.sets);
+      expectNoRowActions(got.json.loose);
+      expectNoRowActions(byWork.json.project.sets);
 
-    const theirs = await (await connect(reader))("get_project", { issue: ref(1) });
-    expect(theirs.json.sets[0].documents.map((d: any) => d.id)).toEqual([docId]);
-    const denied = await (await connect(stranger))("get_project", { issue: ref(1) });
-    expect(denied.isError).toBe(true);
-    expect(denied.text).toContain("work_not_found");
-    expect((await (await connect(stranger))("list_projects", {})).json.rows).toEqual([]);
+      const theirs = await (await connect(reader))("get_project", { issue: ref(1) });
+      expect(theirs.json.project.sets[0].documents.map((d: any) => d.id)).toEqual([projDoc]);
+      expect(theirs.json.loose[0].documents.map((d: any) => d.id)).toEqual([docId]);
+      const denied = await (await connect(stranger))("get_project", { issue: ref(1) });
+      expect(denied.isError).toBe(true);
+      expect(denied.text).toContain("work_not_found");
+      expect((await (await connect(stranger))("get_project", { project: stored.id })).text).toContain("work_not_found");
+      expect((await (await connect(stranger))("list_projects", {})).json.rows).toEqual([]);
 
-    expect((await asOwner("get_project", {})).text).toContain("invalid_request");
-    expect((await asOwner("get_project", { issue: ref(1), work: setId })).text).toContain("invalid_request");
-    expect((await asOwner("get_project", { issue: ref(77) })).text).toContain("work_not_found");
+      expect((await asOwner("get_project", {})).text).toContain("invalid_request");
+      expect((await asOwner("get_project", { issue: ref(1), work: setId })).text).toContain("invalid_request");
+      expect((await asOwner("get_project", { work: setId, project: stored.id })).text).toContain("invalid_request");
+      expect((await asOwner("get_project", { issue: ref(77) })).text).toContain("work_not_found");
+    } finally {
+      await db.project.delete({ where: { id: stored.id } });
+      await db.document.delete({ where: { id: projDoc } });
+      await db.documentSet.delete({ where: { id: projSet } });
+    }
   });
 
   it("a Team member reads, attaches and sees the project of the Team's documents as their own; a non-member does not", async () => {
@@ -418,7 +689,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       expect((await asMate("attach_issue", { setId: teamSet, issue: ref(5) })).isError).toBe(false);
       const got = await asMate("get_project", { issue: ref(5) });
       expect(got.isError).toBe(false);
-      expect(got.json.sets.map((r: any) => r.id)).toEqual([teamSet]);
+      expect(got.json.project).toBeNull();
+      expect(got.json.loose.map((r: any) => r.id)).toEqual([teamSet]);
       expect((await asStranger("get_project", { issue: ref(5) })).text).toContain("work_not_found");
       expect((await asStranger("attach_issue", { setId: teamSet, issue: ref(6) })).isError).toBe(true);
     } finally {

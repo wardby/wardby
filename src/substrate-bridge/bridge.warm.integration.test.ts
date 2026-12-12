@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer, type Server } from "node:http";
-import { connect } from "node:net";
+import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -122,6 +122,12 @@ describe("substrate bridges, warm rounds", () => {
   let currentRun: string;
   /** The current run's session's MCP tools (harness parameter): pinned tools turn that round's input flag on. */
   let currentPins: ProxySession["mcpTools"] | undefined;
+  /** Every fake worker's run, so teardown can wait for each before the temp dir goes. */
+  let workers: Promise<number>[];
+  /** Set once afterEach starts: a fake worker that fails from then on exits 1 instead of rejecting. */
+  let tearingDown: boolean;
+  /** The fake workers' agent-socket connections, closed at teardown so no worker waits on a reply forever. */
+  let workerSockets: Socket[];
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "bridge-warm-"));
@@ -133,6 +139,9 @@ describe("substrate bridges, warm rounds", () => {
     requests = [];
     currentRun = "run-1";
     currentPins = undefined;
+    workers = [];
+    workerSockets = [];
+    tearingDown = false;
     const routes = createSubstrateRoutes({
       atespace: ATESPACE,
       relay,
@@ -168,13 +177,33 @@ describe("substrate bridges, warm rounds", () => {
   });
 
   afterEach(async () => {
+    tearingDown = true;
     await agent?.close();
     await tool?.close();
     agent = tool = undefined;
+    // A worker launched late in a test may still be running: end its connection and wait for it to exit
+    // (with 1, now the bridges are gone) before the temp dir is removed under it.
+    for (const socket of workerSockets) socket.destroy();
+    await Promise.allSettled(workers);
     proxy.closeAllConnections();
     await new Promise<void>((resolve) => proxy.close(() => resolve()));
     await rm(dir, { recursive: true, force: true });
   });
+
+  /**
+   * A fake worker's exit, kept to the real worker's contract once teardown starts: spawnWorker's `exited` never
+   * rejects (a failed worker exits 1). A worker launched late in a test fails when afterEach closes the bridges;
+   * rejecting then would surface as an unhandled rejection from the bridge's own round, which nothing awaits any
+   * more. During a test a failure still rejects, so a broken worker fails that test. afterEach waits for each.
+   */
+  const track = (run: Promise<number>): Promise<number> => {
+    const exited = run.catch((error: unknown) => {
+      if (tearingDown) return 1;
+      throw error;
+    });
+    workers.push(exited);
+    return exited;
+  };
 
   const log = (event: string, fields: Record<string, string | number> = {}): void => {
     logs.push(JSON.stringify({ event, ...fields }));
@@ -311,7 +340,7 @@ describe("substrate bridges, warm rounds", () => {
       launchWorker: (workerEnv) => {
         envs.push(workerEnv);
         const stderr = new PassThrough();
-        return {
+        const worker = {
           stderr,
           exited: (async () => {
             const input = JSON.parse(await readFile(inputPath, "utf8")) as { runId: string };
@@ -322,6 +351,7 @@ describe("substrate bridges, warm rounds", () => {
             await expect(readFile(resultPath)).rejects.toThrow();
             await expect(readFile(join(dir, "out", "plan-files.json"))).rejects.toThrow();
             const socket = connect(agentSocket);
+            workerSockets.push(socket);
             socket.setEncoding("utf8");
             let pending = "";
             const replies = new Map<number, (message: { result?: { tools?: { name: string }[] } }) => void>();
@@ -337,12 +367,27 @@ describe("substrate bridges, warm rounds", () => {
                 if (message.id !== undefined) replies.get(message.id)?.(message);
               }
             });
+            // A call left unanswered when the connection closes fails, so the worker always finishes.
+            const unanswered = new Set<(err: Error) => void>();
+            socket.once("close", () => {
+              for (const fail of unanswered) fail(new Error("agent socket closed"));
+            });
             const call = (id: number, method: string, params: unknown) =>
-              new Promise<{ result?: { tools?: { name: string }[] } }>((resolve) => {
-                replies.set(id, resolve);
+              new Promise<{ result?: { tools?: { name: string }[] } }>((resolve, reject) => {
+                unanswered.add(reject);
+                replies.set(id, (message) => {
+                  unanswered.delete(reject);
+                  resolve(message);
+                });
                 socket.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
               });
-            await new Promise<void>((resolve, reject) => socket.once("connect", resolve).once("error", reject));
+            // Destroyed while still connecting (afterEach), the socket emits only "close": that fails too.
+            await new Promise<void>((resolve, reject) =>
+              socket
+                .once("connect", resolve)
+                .once("error", reject)
+                .once("close", () => reject(new Error("agent socket closed"))),
+            );
             await call(1, "initialize", {
               protocolVersion: "2025-06-18",
               capabilities: {},
@@ -372,6 +417,7 @@ describe("substrate bridges, warm rounds", () => {
             return 0;
           })(),
         };
+        return { ...worker, exited: track(worker.exited) };
       },
     });
     return { workspace, inputs, setups, toolLists, stops, kills, exits, envs, prepares };

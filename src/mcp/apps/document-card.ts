@@ -180,7 +180,9 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   const DOC_CSS = "<style>:root{color-scheme:light dark}body{margin:0;padding:12px 16px;font:14px/1.55 system-ui,sans-serif}" +
     "h1,h2,h3{line-height:1.25}pre{white-space:pre-wrap;padding:8px;border-radius:4px;background:rgba(127,127,127,.12)}" +
     "table{border-collapse:collapse}th,td{border:1px solid rgba(127,127,127,.4);padding:4px 8px}" +
-    "blockquote{margin:0;padding-left:12px;border-left:3px solid rgba(127,127,127,.4)}</style>";
+    "blockquote{margin:0;padding-left:12px;border-left:3px solid rgba(127,127,127,.4)}" +
+    "li.task-item{list-style:none}li.task-item>.task-box:first-child,li.task-item>p:first-child>.task-box:first-child{margin-left:-1.25em;display:inline-block;width:1.25em}" +
+    ".fm{font-size:12px;opacity:.7;margin:0 0 8px}.fm-k{opacity:.8}</style>";
   function renderDoc(html) {
     $("doc").hidden = !html; if (!html) return;
     const f = document.createElement("iframe");
@@ -246,7 +248,7 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
       const d = document.createElement("div"); d.className = "wrow";
       const t = document.createElement("div"); t.className = "t"; t.textContent = r.title;
       const m = document.createElement("div"); m.className = "m";
-      m.textContent = [r.state, r.waitingOn, r.issue, r.agent].filter(Boolean).join(" · ");
+      m.textContent = [r.state, r.issue, r.agent].filter(Boolean).join(" · ");
       const docs = document.createElement("div"); docs.className = "docs";
       const many = r.documents.length > 1;
       const tog = document.createElement("button"); tog.className = "toggle"; tog.type = "button";

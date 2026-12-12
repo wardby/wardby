@@ -81,6 +81,7 @@ function harness(opts: { kind?: "native" | "coding"; documentTools?: unknown; sc
     },
     agentTool: { findMany: async () => [] },
     agentMcpServer: { findMany: async () => [], findUnique: async () => null },
+    agentNotifier: { findUnique: async () => null },
     agentSecret: { findMany: async () => [] },
     budgetGroup: { findUnique: async () => null },
     agentSubAgent: { findMany: async () => [] },
@@ -114,6 +115,7 @@ const setting = (access: "read" | "write") => ({
   finalApproverId: null,
   maxNewPerRun: 5,
   plans: [],
+  readOnly: false,
 });
 async function loadStep(h: ReturnType<typeof harness>) {
   const existingRun = await h.db.run.findUniqueOrThrow({ where: { id: "run1" } });

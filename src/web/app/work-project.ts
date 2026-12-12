@@ -1,14 +1,23 @@
 /**
- * The project view (spec §2 Issue view, §2a): `/d/?issue=jira:PROJ-123` or `/d/?work=<setId>`. The issue key and
- * title, the project's progress strip with You are here, every set in work order (each the target of its stage's
- * `#stage-<id>` link), then one row per child ticket with its coarse state and its own strip, opening that child's
- * view. A child the viewer cannot read keeps its key and state but no title and no link. The issue's tracker page is
- * linked ("Open in Jira ↗") only when its URL is http(s).
+ * The project view: `/d/?issue=jira:PROJ-123`, `/d/?work=<setId>` or `/d/?project=<id>`. A project is stored: it
+ * starts when work is handed to a router. The view shows the issue key and title (or the project's name), the
+ * project's state line, its strip (one chip per stored stage, You are here on the current one), every stage's set in
+ * stage order (each the target of its stage's `#stage-<id>` link), its child projects, and, for an issue, the loose
+ * sets on that issue that are in no project. The issue's tracker page is linked ("Open in Jira ↗") only when its URL
+ * is http(s).
  *
  * Loads carry a generation (a response for an older load is dropped), and redraws keep focus (work-rows.ts).
  */
 import { append, clear, h } from "./dom.js";
-import { ApiError, workErrorMessage, type BlockView, type ProjectDetailView, type WorkApi } from "./work-api.js";
+import {
+  ApiError,
+  workErrorMessage,
+  type BlockView,
+  type ProjectPageView,
+  type ProjectRef,
+  type WorkApi,
+  type WorkRowView,
+} from "./work-api.js";
 import {
   keepFocus,
   navClick,
@@ -20,15 +29,18 @@ import {
   type RowStatus,
   type WorkNav,
 } from "./work-rows.js";
-import { childState, renderStrip, workingMarker } from "./work-strip.js";
+import { holderText, renderStrip } from "./work-strip.js";
 import { keepExisting, pageKey, type PageState } from "./work-view-state.js";
 
-export type ProjectRef = { issue: string } | { work: string };
+export type { ProjectRef };
+
+/** Every row the view shows: the project's sets, then the issue's loose ones. */
+const rowsOf = (p: ProjectPageView): WorkRowView[] => [...(p.project?.sets ?? []), ...p.loose];
 
 export class WorkProject {
   readonly el = h("section", { class: "project-view" });
   private ref: ProjectRef | null = null;
-  private project: ProjectDetailView | null | undefined = undefined;
+  private view: ProjectPageView | null | undefined = undefined;
   private error: string | null = null;
   private showError: string | null = null;
   private showing = false;
@@ -50,7 +62,7 @@ export class WorkProject {
   /** Drop remembered open rows no longer among the sets, once the view has loaded after an arrival. */
   private pruneExpanded = false;
 
-  /** The page key of the view shown (`issue:<ref>` or `work:<setId>`), or null before one is. */
+  /** The page key of the view shown (`issue:<ref>`, `work:<setId>` or `project:<id>`), or null before one is. */
   get pageKey(): string | null {
     return this.ref ? pageKey({ kind: "project", ref: this.ref }) : null;
   }
@@ -60,9 +72,9 @@ export class WorkProject {
     return { expanded: [...this.expanded], folds: { quiet: false, done: false } };
   }
 
-  seed(ref: ProjectRef, project: ProjectDetailView | null): void {
+  seed(ref: ProjectRef, view: ProjectPageView | null): void {
     this.ref = ref;
-    this.project = project;
+    this.view = view;
   }
 
   async show(ref: ProjectRef): Promise<void> {
@@ -74,15 +86,15 @@ export class WorkProject {
     for (const id of page?.expanded ?? []) this.expanded.add(id);
     this.pruneExpanded = page !== null;
     if (!same) {
-      this.project = undefined;
+      this.view = undefined;
       this.draw();
       await this.load();
     }
-    if (this.pruneExpanded && this.project) {
+    if (this.pruneExpanded && this.view) {
       this.pruneExpanded = false;
       const keep = keepExisting(
         [...this.expanded],
-        this.project.sets.map((r) => r.id),
+        rowsOf(this.view).map((r) => r.id),
       );
       this.expanded.clear();
       for (const id of keep) this.expanded.add(id);
@@ -102,15 +114,15 @@ export class WorkProject {
     const gen = ++this.gen;
     const started = startRefresh();
     try {
-      const p = await this.api.project(ref);
+      const v = await this.api.project(ref);
       if (gen !== this.gen) return false;
-      this.project = p;
+      this.view = v;
       this.error = null;
-      settleStatuses(this.rowStatus, p.sets, started);
+      settleStatuses(this.rowStatus, rowsOf(v), started);
     } catch (err) {
       if (gen !== this.gen) return false;
       if (err instanceof ApiError && err.code === "work_not_found") {
-        this.project = null;
+        this.view = null;
         this.error = null;
       } else this.error = workErrorMessage(err);
     }
@@ -123,15 +135,15 @@ export class WorkProject {
 
   private drawNow(): void {
     clear(this.el);
-    const p = this.project;
+    const v = this.view;
     if (this.error) append(this.el, h("p", { class: "w-error", role: "alert" }, this.error));
     if (this.showError) append(this.el, h("p", { class: "w-error", role: "alert" }, this.showError));
-    if (p === undefined) {
+    if (v === undefined) {
       this.onName(null, null);
       append(this.el, h("p", { class: "muted loading" }, "Loading…"));
       return;
     }
-    if (p === null) {
+    if (v === null) {
       this.onName(null, null);
       append(
         this.el,
@@ -141,8 +153,10 @@ export class WorkProject {
       );
       return;
     }
-    this.onName(p.issue ? `${p.issue.key} ${p.name}` : p.name, p.name);
-    const now = this.nav.now();
+    const p = v.project;
+    const issue = v.issue;
+    const name = p?.name ?? issue?.title ?? issue?.key ?? v.loose[0]?.title ?? "Work";
+    this.onName(issue ? `${issue.key} ${name}` : name, name);
     const ctx = {
       api: this.api,
       nav: this.nav,
@@ -153,70 +167,68 @@ export class WorkProject {
     };
     append(
       this.el,
-      h(
-        "h1",
-        { class: "p-title" },
-        p.issue ? h("span", { class: "w-issue-key" }, p.issue.key) : null,
-        h("span", {}, p.name),
-      ),
-      p.issue
+      h("h1", { class: "p-title" }, issue ? h("span", { class: "w-issue-key" }, issue.key) : null, h("span", {}, name)),
+      issue
         ? h(
             "p",
             { class: "p-tracker muted" },
-            trackerName(p.issue.provider),
-            trackerLink(p.issue) ? " · " : null,
-            trackerLink(p.issue),
+            trackerName(issue.provider),
+            trackerLink(issue) ? " · " : null,
+            trackerLink(issue),
           )
         : null,
-      p.issue && p.block ? this.blockLine(p.block) : null,
-      h(
-        "div",
-        { class: "p-strip" },
-        renderStrip(p.strip.stages, now, (href, e) => this.stageClick(href, e)),
-        p.waitingOn ? h("p", { class: "muted p-waiting" }, `Waiting on ${p.waitingOn}`) : null,
-        p.strip.done ? h("p", { class: "p-done" }, "Done") : null,
-      ),
-      h("h2", {}, "Work"),
-      p.sets.length ? renderRows(p.sets, ctx) : h("p", { class: "muted empty" }, "No work you can open here yet."),
+      issue && v.block ? this.blockLine(v.block) : null,
     );
-    if (p.children.length > 0)
+    if (p) {
+      const holder = holderText(p.holder, p.working);
       append(
         this.el,
-        h("h2", {}, "Child tickets"),
         h(
-          "ul",
-          { class: "rows children" },
-          ...p.children.map((c) => {
-            const label = [
-              h("span", { class: "c-key" }, c.key),
-              c.title ? h("span", { class: "c-title" }, c.title) : null,
-            ];
-            return h(
-              "li",
-              { class: "c-row" },
-              h(
-                "div",
-                { class: "w-head" },
-                c.href
-                  ? h(
-                      "a",
-                      {
-                        class: "c-link",
-                        attrs: { href: c.href },
-                        data: { focusKey: `child:${c.key}` },
-                        onClick: navClick(this.nav, c.href),
-                      },
-                      ...label,
-                    )
-                  : h("span", { class: "c-link" }, ...label),
-                h("span", { class: `c-state coarse-${c.coarse}` }, childState(c)),
-                c.working ? workingMarker(c.working, now) : null,
-              ),
-              c.strip.length ? renderStrip(c.strip, now, (href, e) => navClick(this.nav, href)(e)) : null,
-            );
-          }),
+          "div",
+          { class: "p-strip" },
+          h("p", { class: `p-state p-state-${p.state}` }, p.line),
+          renderStrip(p.strip.stages, (href, e) => this.stageClick(href, e)),
+          holder ? h("p", { class: "muted p-waiting" }, `With ${holder}`) : null,
         ),
+        h("h2", {}, "Work"),
+        p.sets.length ? renderRows(p.sets, ctx) : h("p", { class: "muted empty" }, "No work you can open here yet."),
       );
+      if (p.children.length > 0)
+        append(
+          this.el,
+          h("h2", {}, "Child projects"),
+          p.childProjects ? h("p", { class: "muted p-children-count" }, p.childProjects.line) : null,
+          p.childProjects?.hint ? h("p", { class: "p-children-hint" }, p.childProjects.hint) : null,
+          h(
+            "ul",
+            { class: "rows children" },
+            ...p.children.map((c) =>
+              h(
+                "li",
+                { class: "c-row" },
+                h(
+                  "div",
+                  { class: "w-head" },
+                  h(
+                    "a",
+                    {
+                      class: "c-link",
+                      attrs: { href: c.href },
+                      data: { focusKey: `child:${c.id}` },
+                      onClick: navClick(this.nav, c.href),
+                    },
+                    h("span", { class: "c-title" }, c.name),
+                  ),
+                  h("span", { class: `c-state p-state-${c.state}` }, c.line),
+                ),
+              ),
+            ),
+          ),
+        );
+    } else {
+      append(this.el, h("p", { class: "muted p-none" }, "Not in a project: no router has taken this work yet."));
+    }
+    if (v.loose.length > 0) append(this.el, h("h2", {}, p ? "Also on this issue" : "Work"), renderRows(v.loose, ctx));
   }
 
   /** The block's status line, with Show on issue when a person turned it off and this viewer may turn it on. */

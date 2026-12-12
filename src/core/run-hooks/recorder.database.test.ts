@@ -83,7 +83,11 @@ describe.skipIf(!process.env.DATABASE_URL)("run hook recorder (database)", () =>
 
   it("gives run_completed to the matching enabled hooks and never to a Slack channel", async () => {
     const key = `run_completed:ok-${s}`;
-    await createWorkflowEventRecorder(db, ["slack"])({ dedupeKey: key, agentId: agent, payload: completed() });
+    await createWorkflowEventRecorder(db, { chat: ["slack"] })({
+      dedupeKey: key,
+      agentId: agent,
+      payload: completed(),
+    });
     const got = await deliveriesOf(key);
     expect(got.hooks).toEqual([hooks.all]);
     expect(got.channels).toEqual([]);
@@ -91,7 +95,7 @@ describe.skipIf(!process.env.DATABASE_URL)("run hook recorder (database)", () =>
 
   it("filters run_completed by status", async () => {
     const key = `run_completed:failed-${s}`;
-    await createWorkflowEventRecorder(db, ["slack"])({
+    await createWorkflowEventRecorder(db, { chat: ["slack"] })({
       dedupeKey: key,
       agentId: agent,
       payload: completed({ status: "failed" }),
@@ -101,10 +105,7 @@ describe.skipIf(!process.env.DATABASE_URL)("run hook recorder (database)", () =>
 
   it("records an event only a hook takes when no chat provider is configured", async () => {
     const key = `pr_opened:hook-only-${s}`;
-    await createWorkflowEventRecorder(
-      db,
-      [],
-    )({
+    await createWorkflowEventRecorder(db, { chat: [] })({
       dedupeKey: key,
       agentId: agent,
       payload: { kind: "pr_opened", prLabel: "o/r#1", prUrl: "https://github.com/o/r/pull/1", movedTo: null },
@@ -116,7 +117,7 @@ describe.skipIf(!process.env.DATABASE_URL)("run hook recorder (database)", () =>
 
   it("still gives Slack its delivery alongside the hooks", async () => {
     const key = `pr_opened:both-${s}`;
-    await createWorkflowEventRecorder(db, ["slack"])({
+    await createWorkflowEventRecorder(db, { chat: ["slack"] })({
       dedupeKey: key,
       agentId: agent,
       pullRequest: { codeProvider: "github", repository: `o-${s}/r`, number: 2 },
@@ -129,7 +130,7 @@ describe.skipIf(!process.env.DATABASE_URL)("run hook recorder (database)", () =>
 
   it("records a fact once", async () => {
     const key = `run_completed:dedupe-${s}`;
-    const recorder = createWorkflowEventRecorder(db, []);
+    const recorder = createWorkflowEventRecorder(db, { chat: [] });
     await recorder({ dedupeKey: key, agentId: agent, payload: completed() });
     await recorder({ dedupeKey: key, agentId: agent, payload: completed() });
     expect((await deliveriesOf(key)).hooks).toEqual([hooks.all]);
@@ -137,7 +138,7 @@ describe.skipIf(!process.env.DATABASE_URL)("run hook recorder (database)", () =>
 
   it("pruning keeps an old event while a hook delivery is pending", async () => {
     const key = `run_completed:prune-${s}`;
-    await createWorkflowEventRecorder(db, [])({ dedupeKey: key, agentId: agent, payload: completed() });
+    await createWorkflowEventRecorder(db, { chat: [] })({ dedupeKey: key, agentId: agent, payload: completed() });
     const { event } = await deliveriesOf(key);
     await db.workflowEvent.update({ where: { id: event!.id }, data: { createdAt: new Date("2020-01-01") } });
     const only = { id: event!.id };

@@ -110,6 +110,22 @@ const workerImageRefSchema = z
   .refine(isImmutableDockerImage, "must be an immutable repository digest")
   .nullable();
 const workspaceDiskMbSchema = z.number().int().min(64).max(32_768).nullable();
+/** Per-agent pod memory in MiB (#326); null = CODING_MEMORY_MB. The operator's CODING_MAX_MEMORY_MB caps it. */
+export const MIN_CODING_MEMORY_MB = 512;
+export const MAX_CODING_MEMORY_MB = 65_536;
+const memoryMbSchema = z.number().int().min(MIN_CODING_MEMORY_MB).max(MAX_CODING_MEMORY_MB).nullable();
+/**
+ * Per-agent pod CPUs (#326), in hundredths; null = CODING_CPUS. The operator's CODING_MAX_CPUS caps it.
+ * At least half a CPU: a Claude Code pod splits its CPUs between the agent and its tool runner.
+ */
+export const MIN_CODING_CPUS = 0.5;
+export const MAX_CODING_CPUS = 32;
+const cpusSchema = z
+  .number()
+  .min(MIN_CODING_CPUS)
+  .max(MAX_CODING_CPUS)
+  .refine((value) => Math.abs(Math.round(value * 100) - value * 100) < 1e-6, "must have at most two decimal places")
+  .nullable();
 /**
  * Git history in runs (#536): the clone depth (1..100000) or "full"; null = off, today's behaviour.
  * Strict: any other key is rejected.
@@ -228,6 +244,8 @@ export const PlanDocumentSchema = z
     finalApproverId: z.string().min(1).max(200).optional(),
     onApproved: z.enum(["notify", "build"]).default("notify"),
     builderAgentId: z.string().min(1).max(200).optional(),
+    /** New plan documents start read only: people cannot edit them on the page (the planner still revises). */
+    readOnly: z.boolean().optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -262,6 +280,8 @@ const codingProfileFields = {
   toolchainVersion: toolchainVersionSchema,
   workerImageRef: workerImageRefSchema,
   workspaceDiskMb: workspaceDiskMbSchema,
+  memoryMb: memoryMbSchema,
+  cpus: cpusSchema,
   gitHistory: gitHistorySchema,
   maxTurns: maxTurnsSchema,
   maxOutputTokens: maxOutputTokensSchema,
@@ -309,6 +329,8 @@ export const CodingProfileSchema = z
     toolchainVersion: codingProfileFields.toolchainVersion.default(null),
     workerImageRef: codingProfileFields.workerImageRef.default(null),
     workspaceDiskMb: codingProfileFields.workspaceDiskMb.default(null),
+    memoryMb: codingProfileFields.memoryMb.default(null),
+    cpus: codingProfileFields.cpus.default(null),
     gitHistory: codingProfileFields.gitHistory.default(null),
     maxTurns: codingProfileFields.maxTurns.default(null),
     maxOutputTokens: codingProfileFields.maxOutputTokens.default(null),
@@ -371,6 +393,8 @@ export const CodingProfilePatchSchema = z
     toolchainVersion: codingProfileFields.toolchainVersion.optional(),
     workerImageRef: codingProfileFields.workerImageRef.optional(),
     workspaceDiskMb: codingProfileFields.workspaceDiskMb.optional(),
+    memoryMb: codingProfileFields.memoryMb.optional(),
+    cpus: codingProfileFields.cpus.optional(),
     gitHistory: codingProfileFields.gitHistory.optional(),
     maxTurns: codingProfileFields.maxTurns.optional(),
     maxOutputTokens: codingProfileFields.maxOutputTokens.optional(),

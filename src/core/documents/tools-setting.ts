@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { atLeast, accessFor } from "../grants.js";
+import { atLeast, accessFor, type Acting } from "../grants.js";
 import { checkReviewersCanReadAgent, type PlanSettingsDb } from "../plans/settings.js";
 import { liveAgentWhere } from "../live-agent.js";
 
@@ -13,6 +13,7 @@ export const DocumentToolsSchema = z
     finalApproverId: Id.nullable().optional(),
     maxNewPerRun: z.number().int().min(1).max(20).optional(),
     plans: z.array(Id).max(20).optional(),
+    readOnly: z.boolean().optional(),
   })
   .strict();
 export type DocumentToolsInput = z.infer<typeof DocumentToolsSchema>;
@@ -22,6 +23,8 @@ export interface DocumentToolsSetting {
   finalApproverId: string | null;
   maxNewPerRun: number;
   plans: string[];
+  /** The default for the documents the agent creates (doc_create readOnly wins): people cannot edit them on the page. */
+  readOnly: boolean;
 }
 
 const invalid = (field: string): never => {
@@ -31,12 +34,13 @@ const invalid = (field: string): never => {
 /**
  * Save-time check of a native agent's documentTools setting: only native agents take it; every reviewer
  * (and the final approver) exists and can read the agent; every plan names a planner agent with a
- * planDocument setting that the saving principal may execute. Fills reviewers with the owner when absent.
+ * planDocument setting that the saving principal may execute (`savedBy` is every principal they act for, so a
+ * team-owned planner counts for its members). Fills reviewers with the owner when absent.
  */
 export async function checkDocumentToolsSetting(
   db: PlanSettingsDb,
   agent: { id: string; ownerId: string | null; kind: "native" | "coding" },
-  savedBy: string,
+  savedBy: Acting,
   input: DocumentToolsInput,
 ): Promise<DocumentToolsSetting> {
   if (agent.kind !== "native") invalid("kind");
@@ -55,7 +59,14 @@ export async function checkDocumentToolsSetting(
     if (!planner?.codingProfile?.planDocument) return invalid("plans");
     if (!atLeast("agent", await accessFor(db, "agent", planner, savedBy), "execute")) invalid("plans");
   }
-  return { access: input.access, reviewers, finalApproverId, maxNewPerRun: input.maxNewPerRun ?? 5, plans };
+  return {
+    access: input.access,
+    reviewers,
+    finalApproverId,
+    maxNewPerRun: input.maxNewPerRun ?? 5,
+    plans,
+    readOnly: input.readOnly ?? false,
+  };
 }
 
 /** The stored setting, or null when off or no longer valid shape (fails closed). */
@@ -69,5 +80,6 @@ export function parseStoredDocumentTools(value: unknown): DocumentToolsSetting |
     finalApproverId: parsed.data.finalApproverId ?? null,
     maxNewPerRun: parsed.data.maxNewPerRun ?? 5,
     plans: parsed.data.plans ?? [],
+    readOnly: parsed.data.readOnly ?? false,
   };
 }

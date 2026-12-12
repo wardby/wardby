@@ -19,8 +19,15 @@ tags:
     review_document,
     wait_for_review,
     force approve,
+    approve without waiting,
+    change my verdict,
+    stage,
     reviewNote,
     publish_version,
+    archive,
+    unarchive,
+    archive_document,
+    archiveBlocked,
   ]
 appliesTo: ">=0.10.0"
 ---
@@ -45,9 +52,9 @@ Only verdicts on the **current version** count, so publishing a new version whil
 ## Roles
 
 - **Reviewers**: the people the owner names: members with access to the document, or guests of this document's comment share links who gave a name. Naming a member gives them comment access if they lack it. The owner is a reviewer only if listed.
-- **Owner**: submits, changes the reviewer list, names the final approver, archives, and can always force approve.
+- **Owner**: submits, changes the reviewer list, names the final approver, archives, and can force approve a document in no set.
 - **Final approver** (optional, one person): can force approve; gives verdicts only if also listed as a reviewer.
-- **Writers** (write access) reopen an approved document for review: that creates a new version, a copy of the approved one, and puts it in review. Anyone else, a guest included, is told in the Review tab to ask someone who can edit it.
+- **Writers** (write access) reopen an approved document in no set for review (in a set, see [Documents in a set](#documents-in-a-set)): that creates a new version, a copy of the approved one, and puts it in review. Anyone else, a guest included, is told in the Review tab to ask someone who can edit it.
 
 Reviewers act only with live access: a member needs at least comment access, and a guest needs a comment share link that is not revoked or expired. A reviewer who loses access cannot act; they stay listed until the owner removes them, and a force approval covers them.
 
@@ -62,6 +69,33 @@ A reviewer is offered only the verdict they have not already given on the curren
 A named reviewer can also request changes on a document every reviewer approved: the Review tab offers only **Request changes on vN** (no Approve). It moves the document to Changes requested and unlocks it, so a new version can be published. A force approval is final: reviewers are offered no verdict on it, `review_document` is refused with `document_review_state_invalid`, and a writer reopens the document for review.
 
 **Force approve**: while the document is in review or has changes requested, the owner or the final approver approves the current version over missing verdicts and requested changes. A note is required, and the history records who was overridden.
+
+## Documents in a set
+
+A document in a set (a plan, an option set, or a stage of a project) follows its stage. The banner shows the stage's state and who has it, for example "In review · 1 of 2 approved" with "Waiting for Lee", "Approved · picking next step" while the router chooses what comes next, or "Approved · moved on to Critique →". Markers such as a failed run or a parked project add a line each.
+
+The actions follow the stage, and the server refuses any action the page does not offer (`document_review_state_invalid`):
+
+- A reviewer who already gave a verdict is offered **Change my verdict**: one button that gives the other verdict. On an approved document they are never offered a fresh Request changes, and nobody is told to ask someone to reopen it. Changing an approval after the stage moved on puts the document back to Changes requested.
+- **Approve without waiting** is force approve in a set. Only the final approver may use it, while the document is in review. The owner does not force approve a document in a set: name the owner as final approver if they should be able to.
+- **Reopen for review** is the owner's, once the stage is done: moved on, the project's last stage, or ended by a person. A set outside any project is done once approved. A rejected document comes back the same way.
+- While a new version is being written, or after a person ended the stage, reviewers are offered no verdict.
+
+A document in no set keeps the rules above.
+
+## Archive
+
+The owner archives a document from the Review tab (**Archive**, then confirm) or with `archive_document`. An archived document is locked and leaves the document lists and the work index; comments stay open. If it was out for review, its reviewers no longer owe a verdict: it leaves their **Waiting for me**, and their verdicts and the review history stay. An archived document cannot be chosen: unarchive it first.
+
+**Unarchive** is always allowed and returns the document to the state it had before, reviewers included.
+
+In a project, a stage keeps the documents it needs. Archive is refused with `document_archive_blocked` (HTTP 409) for:
+
+- **the stage's current document**: the one document a single stage counts, or an options stage's overview (a set handed to a router, which is reviewed document by document, has no one current document, so its documents archive as outside projects);
+- **the chosen option** of an options stage;
+- **an option while choosing**: any option, while the overview is approved and no option is chosen yet.
+
+Everything else can be archived, such as an option that was not chosen or an earlier draft. The Review tab shows **Archive** disabled with the reason, `get_document` returns `archiveBlocked` (`current`, `chosen` or `choosing`), and the work index offers no Archive on the row. Outside projects (a set of its own, or a document in no set) every document you own can be archived.
 
 ## Reject
 
@@ -80,9 +114,9 @@ You can also start from the plan: each set of options in the plan rail has its o
 
 ### Sets made by native agents
 
-A native agent's documents can form a **set**: one piece of work, such as a concept, its epic, wireframes and stories. An agent starts one with `doc_create` `set` (a name), and anything it or another agent makes while working on a document of the set joins it (see [Documents from native agents](native-agent-documents.md)). Each document of the set is reviewed on its own: approving the epic approves only the epic.
+A native agent's documents can form a **set**: one piece of work, such as a concept, its epic, wireframes and stories. An agent starts one with `doc_create` `set` (a name), and anything it or another agent makes while working on a document of the set joins it (see [Documents from native agents](native-agent-documents.md)). Each document of the set is reviewed on its own: approving the epic approves only the epic. A person makes or joins a set from an MCP client with `create_document` `set` or `add_to_set`, and takes a document out with `remove_from_set` (help article `document-sets`); everything below applies to those sets too.
 
-Inside a set, documents with option labels of one family (`wireframes-a`, `wireframes-b`; labels with no family, such as `go` and `stop`, are one group) are **alternatives** to choose between, as a plan's options are. Every page of the set shows the same rail, titled by the set's name ("Coffee Shop Loyalty · 2 of 5 approved"): each group of alternatives with its own **Pick** button (**Pick wireframes**, asking "Which wireframes should be kept?"), and the set's other documents under **Documents**. **Choose this option** on an alternative's Review tab rejects only the other alternatives of its group, never the set's other documents ([`document_choice_not_alternative`](errors/document-choice-not-alternative.md) otherwise). There is nothing to build: after a choice the page says, for example, "You chose wireframes-b. Rejected: wireframes-a.", plus what still waits for approval. A rejected alternative is listed under **Out of the set**.
+Inside a set, documents with option labels of one family (`wireframes-a`, `wireframes-b`; labels with no family, such as `go` and `stop`, are one group) are **alternatives** to choose between, as a plan's options are. Every page of the set shows the same rail, titled by the set's name ("Coffee Shop Loyalty · 2 of 5 approved"): each group of alternatives with its own **Pick** button (**Pick wireframes**, asking "Which wireframes should be kept?"), and the set's other documents under **Documents**. **Choose this option** on an alternative's Review tab rejects only the other alternatives of its group, never the set's other documents ([`document_choice_not_alternative`](errors/document-choice-not-alternative.md) otherwise). There is nothing to build: after a choice the page says, for example, "You chose wireframes-b. Rejected: wireframes-a.", plus what still waits for approval. A rejected alternative is listed under **Out of the set**. On a router's options stage the choice works differently: reviewers approve the overview, the project's owner then chooses one option with `choose_plan_option`, the choice is stored on the stage and nothing is rejected (search help for "router stage list" (article `router-stage-list`, Wardby 0.12.0 and later)).
 
 Under the set's documents, **Inputs** lists what the set's work was based on: the documents outside the set that its open documents link to by page path (`[Brief](/d/<id>)` in Markdown, or a board's `href`), with their review state. Only inputs you can read are listed (a share-link guest sees none), at most 20. A document of the set is never one of its inputs, even after it leaves the set (a rejected alternative the concept page still links stays under **Out of the set**). Inputs are never counted toward the set's approval, never offered by **Pick**, and never block it: they are not members. They are worked out from each document's current version, so removing a link removes the input. An input opened from the rail, or from a link to it in a set document's text, keeps the set's rail: the input is marked under **Inputs**, and the rail is read-only there (no **Pick**, and approving the input approves only the input). The page's address carries the set as `?set=<id>`; on a document the set does not link, or for someone who cannot read the set, it shows no rail.
 
@@ -97,6 +131,8 @@ A writer reopens a rejected document for review to bring it back into its set: l
 An approved, rejected or archived document takes no new version by any route: the editor, board saves, `publish_version`, restore, and agent edits are refused with [`document_locked`](errors/document-locked.md), and threads cannot be sent to the agent. Comments stay open in every state.
 
 A locked document or design page shows a banner at the top saying why it can't be edited, for example "Approved (v5). It's locked, so it can't be edited or sent to <agent>." (the agent is named only when the document is linked to one). A viewer who can undo the lock gets a button in the banner: **Reopen for review** opens the Review tab's confirm step (nothing is reopened until you confirm), and on an archived document the owner gets **Unarchive**. Anyone else is told to ask someone who can edit it to reopen it (for an archived one, to ask its owner to unarchive it). The banner shows from page load and follows the state live. A page that is open when the document is approved, rejected or archived becomes read-only in place, with no reload, and shows the banner; comments still work. To change an approved document, a writer **reopens** it: Reopen for review creates a new version (a copy of the approved one) and puts it in review, with every reviewer waiting again; the approved version stays in History as the approved record. The writer then publishes changes and the reviewers approve again. Open pages move to the new version. Edits not yet saved when the lock lands are kept: while locked the page says so ("Read only: approved · unsaved changes"), and after a reopen they show as "Unsaved changes" and are saved with your next edit, never on a timer. A Markdown page becomes editable again in place; a design page that was opened read-only must be reloaded to edit it. An agent edit that finishes after approval is not applied; its threads get a reply naming the branch that holds it.
+
+**Read only** is a separate switch: it keeps people from editing a document on its page while agents still publish, and it never changes the review state. See Read-only documents (help article `read-only-documents`).
 
 ## The page and the Viewer
 
@@ -136,6 +172,7 @@ Every document and design page shows a banner with the state and the approval co
 
 ## Errors
 
+- `document_archive_blocked` (409): a project's stage still needs the document (its current document, the chosen option, or an option while choosing); help article `errors/document-archive-blocked`.
 - [`document_locked`](errors/document-locked.md) (409): approved, rejected or archived.
 - [`document_reject_not_plan_document`](errors/document-reject-not-plan-document.md) (409): Reject on `plan.md`, or on a document that is not part of a plan.
 - [`document_review_forbidden`](errors/document-review-forbidden.md) (403): not a reviewer, not the owner or final approver, or a reopen without write access.

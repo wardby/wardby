@@ -20,11 +20,10 @@ const STATUS: Record<SystemToolError["code"], number> = {
   tool_not_found: 404,
   tool_already_public: 409,
   public_tool_name_taken: 409,
-  tool_used_by_other_owners: 409,
   tool_not_public: 409,
 };
 
-/** A core refusal as an MCP error. Agents other owners hold are counted, never named. */
+/** A core refusal as an MCP error. */
 function toMcpError(err: unknown): unknown {
   if (!(err instanceof SystemToolError)) return err;
   return new McpError(STATUS[err.code], err.message);
@@ -51,7 +50,7 @@ export function registerSystemToolTools(mcp: WardbyMcpServer): void {
     name: "make_tool_public",
     permission: "agents:admin",
     description:
-      "Admins (agents:admin with the admin role): makes a tool public, a system tool. It loses its owner: everyone can see and attach it (never read its code), and only an admin (update_tool, delete_tool) or the operator's CLI can change it. Refused while it runs for an agent owned by someone other than its owner, or when a public tool already has its name. Existing attachments and hooks on the former owner's agents keep working. Records who published it.",
+      "Admins (agents:admin with the admin role): makes a tool public. It keeps its owner (a person or a team), who stays responsible for it and can still change it and decide who may write it: everyone can see and attach it (never read its code) through an everyone grant at use. Revoke that grant (revoke_access) to make it private again. Refused only when a public tool already has its name. Every existing attachment and hook, other owners' agents included, keeps working. Records who published it.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -64,6 +63,7 @@ export function registerSystemToolTools(mcp: WardbyMcpServer): void {
         return textResult({
           id: tool.id,
           name: tool.name,
+          ownerId: tool.ownerId,
           public: true,
           publishedById: tool.publishedById,
           publishedAt: tool.publishedAt,

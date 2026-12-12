@@ -15,10 +15,11 @@ import {
   workErrorMessage,
   type IssueView,
   type ProjectRowView,
+  type TrackerLinkOptionsView,
   type WorkApi,
   type WorkRowView,
 } from "./work-api.js";
-import { renderStrip, workingMarker } from "./work-strip.js";
+import { holderText, renderStrip, workingMarker } from "./work-strip.js";
 
 /** What the page around a view does: in-page navigation, the page's coalesced refresh, the clock. */
 export interface WorkNav {
@@ -172,6 +173,59 @@ function openDialog(opts: {
 
 const targetOf = (row: WorkRowView) => (row.kind === "set" ? { setId: row.id } : { documentId: row.id });
 
+/** "project PROJ" or "repository owner/repo": what a tracker calls the place an issue lives. */
+function trackerPlace(o: Pick<TrackerLinkOptionsView, "provider" | "project">): string {
+  return `${trackerName(o.provider)} ${o.provider === "github" ? "repository" : "project"} ${o.project}`;
+}
+
+/**
+ * The Attach dialog's answer to issue_not_tracked, the same for Jira and GitHub: with an agent this person may link
+ * (a Jira project: they own it or have write or execute on it; a GitHub repository: they own it; or a Wardby admin), a picker, and the dialog's button becomes Link and attach; without
+ * one, who can link it. Returns the picker, or null when there is nothing to link here.
+ */
+export function renderLinkOffer(
+  panel: HTMLElement,
+  o: TrackerLinkOptionsView,
+  selectId: string,
+): HTMLSelectElement | null {
+  clear(panel);
+  const place = o.provider === "github" ? "repository" : "project";
+  append(panel, h("p", {}, `No agent of yours tracks the ${trackerPlace(o)} yet.`));
+  if (o.agents.length === 0) {
+    append(
+      panel,
+      h(
+        "p",
+        { class: "muted dlg-hint" },
+        (o.provider === "github"
+          ? "To link a repository here you need to own a native agent. Ask an agent's owner to link this repository, "
+          : "To link it here you need write or execute access to a native agent. Ask an agent's owner to link this " +
+            "project or give you that access, ") +
+          "or ask the owner of an agent that tracks it to share that agent with you.",
+      ),
+    );
+    return null;
+  }
+  const select = h(
+    "select",
+    { attrs: { id: selectId } },
+    ...o.agents.map((a) => h("option", { attrs: { value: a.id } }, a.name)),
+  );
+  append(
+    panel,
+    h("label", { attrs: { for: selectId } }, "Link it to agent"),
+    select,
+    h(
+      "p",
+      { class: "muted dlg-hint" },
+      `The agent gets read-only access to this ${place}'s issues` +
+        (o.provider === "github" ? " (its owner's GitHub account must be able to read it)" : "") +
+        ". Then the work is attached.",
+    ),
+  );
+  return select;
+}
+
 /** Attach to issue…: an issue key the deployment tracks (a Jira key or owner/repo#n). */
 export function attachDialog(api: WorkApi, row: WorkRowView, done: () => void): void {
   const inputId = `attach-${row.id}`;
@@ -180,22 +234,54 @@ export function attachDialog(api: WorkApi, row: WorkRowView, done: () => void): 
     type: "text",
     attrs: { id: inputId, autocomplete: "off", spellcheck: "false", "aria-describedby": hintId, required: "" },
   });
-  openDialog({
+  // What issue_not_tracked offered, while the key is unchanged: the issue and the agent picker.
+  let offer: { ref: string; select: HTMLSelectElement } | null = null;
+  const panel = h("div", { class: "dlg-link", attrs: { "aria-live": "polite" } });
+  const dialog = openDialog({
     title: "Attach to issue",
     body: [
       h("p", { class: "dlg-what" }, row.title),
       h("label", { attrs: { for: inputId } }, "Issue key"),
       input,
       h("p", { class: "muted dlg-hint", attrs: { id: hintId } }, "A Jira key such as PROJ-123, or owner/repo#12."),
+      panel,
     ],
     submitLabel: "Attach",
     onSubmit: async () => {
       const ref = issueRefOf(input.value);
       if (!ref) throw new WorkInputError(workErrorMessage(new ApiError("invalid_request", 400)));
-      await api.attach(targetOf(row), ref);
+      if (offer && offer.ref === ref) await api.linkProject(ref, offer.select.value);
+      try {
+        await api.attach(targetOf(row), ref);
+      } catch (err) {
+        if (err instanceof ApiError && err.code === "issue_not_tracked") await offerLink(ref);
+        throw err;
+      }
       done();
     },
   });
+  const submit = dialog.querySelector<HTMLButtonElement>("button[type=submit]");
+  const reset = () => {
+    offer = null;
+    clear(panel);
+    if (submit) submit.textContent = "Attach";
+  };
+  input.addEventListener("input", reset);
+  async function offerLink(ref: string): Promise<void> {
+    reset();
+    let options: TrackerLinkOptionsView;
+    try {
+      options = await api.linkOptions(ref);
+    } catch {
+      return; // The not-tracked message stands on its own.
+    }
+    if (issueRefOf(input.value) !== ref) return; // The key changed meanwhile.
+    const select = renderLinkOffer(panel, options, `${inputId}-agent`);
+    if (select) {
+      offer = { ref, select };
+      if (submit) submit.textContent = "Link and attach";
+    }
+  }
 }
 
 /** Detach: the issue no longer holds this work, and Wardby will not attach it again by itself. */
@@ -446,11 +532,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
     },
     h("span", { class: "w-title" }, row.title),
   );
-  const meta = [
-    row.agentName,
-    row.waitingOn ? `waiting on ${row.waitingOn}` : null,
-    relativeTime(row.updatedAt, ctx.nav.now()),
-  ].filter((x): x is string => !!x);
+  const meta = [row.agentName, relativeTime(row.updatedAt, ctx.nav.now())].filter((x): x is string => !!x);
   const actions = h("div", { class: "w-actions" });
   // The documents Archive takes: every member not archived yet, a rejected option included (the server lists them).
   const toArchive = row.archiveIds;
@@ -472,7 +554,8 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
         );
     }
     // Choose…: the first option the viewer may choose, its page opened on the choice step.
-    const choice = row.state.tone === "choose" ? row.documents.find((d) => d.canChoose) : undefined;
+    // A choosing stage, or a loose option set with an open choice (the server only sets canChoose where one is open).
+    const choice = row.documents.find((d) => d.canChoose);
     if (choice)
       append(
         actions,
@@ -598,7 +681,8 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
       { class: "w-head" },
       toggle,
       row.issue ? issueTag(row.issue, ctx.nav) : null,
-      h("span", { class: `w-state tone-${row.state.tone}` }, row.state.summary),
+      // The state model's Work card line, as the server wrote it; the code only picks the colour.
+      h("span", { class: `w-state st-${row.state.code}` }, row.state.line),
       row.working ? workingMarker(row.working, ctx.nav.now()) : null,
     ),
     h("div", { class: "w-line" }, h("span", { class: "w-meta muted" }, meta.join(" · ")), actions, status),
@@ -610,11 +694,17 @@ export function renderRows(rows: readonly WorkRowView[], ctx: RowContext): HTMLU
   return h("ul", { class: "rows" }, ...rows.map((r) => renderRow(r, ctx)));
 }
 
-/** A Projects row: name (opens the project view), issue key and tracker, the strip, what it waits on, last change. */
+/**
+ * A Projects row: name (opens the project view), issue key and tracker, the strip, the project's state line, who has
+ * the current stage, last change.
+ */
 export function renderProjectRow(p: ProjectRowView, nav: WorkNav): HTMLLIElement {
-  const meta = [p.waitingOn ? `waiting on ${p.waitingOn}` : null, relativeTime(p.updatedAt, nav.now())].filter(
-    (x): x is string => !!x,
-  );
+  const meta = [
+    p.line,
+    p.childProjects?.line ?? null,
+    holderText(p.holder, p.working),
+    relativeTime(p.updatedAt, nav.now()),
+  ].filter((x): x is string => !!x);
   return h(
     "li",
     { class: "p-row" },
@@ -640,7 +730,7 @@ export function renderProjectRow(p: ProjectRowView, nav: WorkNav): HTMLLIElement
           )
         : null,
     ),
-    renderStrip(p.strip.stages, nav.now(), (href, e) => navClick(nav, href)(e)),
+    renderStrip(p.strip.stages, (href, e) => navClick(nav, href)(e)),
     h("div", { class: "w-meta muted" }, meta.join(" · ")),
   );
 }

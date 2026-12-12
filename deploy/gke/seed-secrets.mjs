@@ -10,7 +10,8 @@
 // keys carry over), .env.local, or -- for the two auth keys only -- a new random
 // key. An optional group (Jira, Slack, Gemini) is seeded only when every one of its
 // values has a source, and left empty when none does; anything in between is
-// an error.
+// an error. A group may need another one (the Slack sign-in client needs the
+// Slack bot token): setting it without the other is an error too.
 //
 // Values travel over stdin and stdout only, never in a process argument, and are
 // never printed. Every decision is made before anything is written, so a missing
@@ -47,6 +48,26 @@ export const SECRETS = [
   // the wardby-slack-env ExternalSecret. WARDBY_SLACK_CUSTOMIZE and
   // WARDBY_SLACK_API_BASE_URL are not secrets and are not seeded.
   { id: "slack-bot-token", env: "WARDBY_SLACK_BOT_TOKEN", source: "optional", group: "slack" },
+  // Sign in with Slack, for mention messages (docs/slack-notifications.md):
+  // the Slack app's client id and secret, from Basic Information -> App
+  // Credentials. Optional, both or neither, and only alongside the bot token,
+  // which sends the messages. The id is not secret but is kept with the secret
+  // so the pair has one source, like the GitHub App's client id. up.sh then
+  // syncs all three keys into wardby-slack-env.
+  {
+    id: "slack-client-id",
+    env: "WARDBY_SLACK_CLIENT_ID",
+    source: "optional",
+    group: "slack-signin",
+    requires: "slack",
+  },
+  {
+    id: "slack-client-secret",
+    env: "WARDBY_SLACK_CLIENT_SECRET",
+    source: "optional",
+    group: "slack-signin",
+    requires: "slack",
+  },
   // Redis for live editing across control-plane copies (docs/availability.md). Optional: without it each
   // document is pinned to one copy, and up.sh skips the wardby-live-redis-env ExternalSecret. The URL may carry
   // a password: it is a secret like the others, seeded over stdin.
@@ -163,6 +184,14 @@ export async function seed({
         `${group}: set all of ${members.map((p) => p.entry.env).join(", ")} or none of them ` +
           `(no value for ${missing.map((p) => p.entry.env).join(", ")})`,
       );
+    }
+  }
+  // A group that needs another (the Slack sign-in client needs the bot token).
+  for (const group of enabledGroups) {
+    const requires = SECRETS.find((s) => s.group === group && s.requires)?.requires;
+    if (requires && !enabledGroups.includes(requires)) {
+      const needs = SECRETS.filter((s) => s.group === requires).map((s) => s.env);
+      errors.push(`${group}: also needs ${needs.join(", ")}`);
     }
   }
   if (errors.length > 0) throw new Error(`nothing was written:\n  ${errors.join("\n  ")}`);

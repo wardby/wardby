@@ -27,6 +27,8 @@ describe("renderCrumbs", () => {
       "/d/?issue=jira:PROJ-1",
       "/d/?issue=jira:PROJ-1#stage-s",
     ]);
+    // A crumb cut short by the narrow bar still shows its whole label on hover.
+    expect(links.map((a) => a.getAttribute("title"))).toEqual(["Work", "PROJ-1 Lead-to-cash", "Stories"]);
     expect(el.querySelector(".title")).toBe(title);
     title.textContent = "Renamed";
     expect(el.textContent).toContain("Renamed");

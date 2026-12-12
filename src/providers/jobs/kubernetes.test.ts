@@ -355,11 +355,30 @@ describe("KubernetesJobLauncher", () => {
     expect(await h.launcher.collect(handle)).toEqual({ exitCode: 1, reason: "failed" });
   });
 
-  it("reports OOM kills with exit code 137", async () => {
+  it("reports OOM kills with exit code 137, naming the worker container", async () => {
     const h = await harness();
     const handle = await h.launcher.launch(h.spec);
     h.fail(137, "OOMKilled");
-    expect(await h.launcher.collect(handle)).toMatchObject({ exitCode: 137, reason: "failed" });
+    expect(await h.launcher.collect(handle)).toMatchObject({
+      exitCode: 137,
+      reason: "failed",
+      diagnostic: "coding_out_of_memory_agent",
+    });
+  });
+
+  it("keeps the worker's own diagnostic over the OOMKilled reason", async () => {
+    const h = await harness();
+    const handle = await h.launcher.launch(h.spec);
+    h.api.logs.set(`wardby-coding/${h.names.pod}/worker`, '{"error":"worker_execution_failed"}');
+    h.fail(137, "OOMKilled");
+    expect(await h.launcher.collect(handle)).toMatchObject({ diagnostic: "worker_execution_failed" });
+  });
+
+  it("does not call an exit 137 without the OOMKilled reason out of memory", async () => {
+    const h = await harness();
+    const handle = await h.launcher.launch(h.spec);
+    h.fail(137, "Error");
+    expect(await h.launcher.collect(handle)).toEqual({ exitCode: 137, reason: "failed" });
   });
 
   it("collects a worker's dependency cache report with its result, bounded", async () => {
@@ -1106,6 +1125,34 @@ describe("Claude Code", () => {
       exitCode: 1,
       reason: "failed",
       diagnostic: "worker_tool_runner_failed",
+    });
+  });
+
+  it("names a tool runner the kubelet killed for memory and restarted", async () => {
+    const h = await harness("run-claude-tool-oom");
+    const handle = await h.launcher.launch(claudeOf(h.spec));
+    setToolRunner(
+      h,
+      toolStatus({ restartCount: 1, lastState: { terminated: { exitCode: 137, reason: "OOMKilled" } } }),
+    );
+    expect(await h.launcher.status(handle)).toMatchObject({ state: "failed" });
+    expect(await h.launcher.collect(handle)).toEqual({
+      exitCode: 137,
+      reason: "failed",
+      diagnostic: "coding_out_of_memory_tool_runner",
+    });
+  });
+
+  it("names a tool runner killed for memory even when the worker exited first", async () => {
+    const h = await harness("run-claude-tool-oom-worker-exit");
+    const handle = await h.launcher.launch(claudeOf(h.spec));
+    setToolRunner(h, toolStatus({ state: { terminated: { exitCode: 137, reason: "OOMKilled" } } }));
+    h.api.logs.set(`wardby-coding/${h.names.pod}/worker`, '{"error":"worker_execution_failed"}');
+    h.fail(1);
+    expect(await h.launcher.collect(handle)).toMatchObject({
+      exitCode: 1,
+      reason: "failed",
+      diagnostic: "coding_out_of_memory_tool_runner",
     });
   });
 

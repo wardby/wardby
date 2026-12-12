@@ -40,7 +40,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.addCookies([cookie]);
       const page = await context.newPage();
       await page.goto(`${server.origin}/d/${documentId}`);
-      await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+      await expect.poll(() => page.locator(".review-banner .rb-text").textContent(), { timeout: 20_000 }).toMatch(/\w/);
       return page;
     };
     const banner = (p: Page) => p.locator(".review-banner").textContent();
@@ -746,6 +746,72 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.close();
     }, 90_000);
 
+    it("Read only: the switch locks the editor for everyone in place, the banner says why, Make editable unlocks it", async () => {
+      const d = await server.design({
+        title: "Stable",
+        kind: "document",
+        markdown: "# Stable\n\nhello\n",
+        access: "write",
+      });
+      const o = await open(d.ownerCookie, d.documentId);
+      const w = await open(d.cookie, d.documentId);
+      await expect.poll(() => editable(o)).toBe("true");
+      const toggle = o.locator(".ro-slot").getByRole("switch", { name: "Read only" });
+      expect(await toggle.getAttribute("aria-checked")).toBe("false");
+      await toggle.click();
+      await expect.poll(() => toggle.getAttribute("aria-checked")).toBe("true");
+      await expect.poll(() => editable(o)).toBe("false");
+      expect(await o.locator(".save").textContent()).toBe("Read only");
+      expect(await o.locator(".lock-banner").textContent()).toContain("Read only for people: comment here");
+      // The other writer's open page turns read-only in place, with no reload.
+      await expect.poll(() => editable(w)).toBe("false");
+      expect(await w.locator(".ro-slot").getByRole("switch", { name: "Read only" }).getAttribute("aria-checked")).toBe(
+        "true",
+      );
+      // Typing does nothing: no new version.
+      await w.locator(".editor .ProseMirror").click();
+      await w.keyboard.type("oops");
+      await w.waitForTimeout(500);
+      const versions = () => server.db.documentVersion.count({ where: { documentId: d.documentId } });
+      expect(await versions()).toBe(1);
+      // An agent's (or MCP) publish still lands and shows.
+      await publishVersion(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        markdown: "# Stable\n\nby the agent\n",
+        via: "agent",
+        createdById: d.principalIds.owner,
+        expectedNumber: 1,
+      });
+      await expect.poll(() => o.locator(".editor").textContent()).toContain("by the agent");
+      // One click back: the banner's Make editable.
+      await w.locator(".lock-banner").getByRole("button", { name: "Make editable" }).click();
+      await expect.poll(() => editable(w)).toBe("true");
+      await expect.poll(() => editable(o)).toBe("true");
+      expect(await o.locator(".lock-banner").isVisible()).toBe(false);
+      await o.context().close();
+      await w.context().close();
+    });
+
+    it("a design created read only mounts read only and becomes editable in place when switched off", async () => {
+      const d = await server.design({ title: "Coffee", files: files(), access: "write" });
+      await server.db.document.update({ where: { id: d.documentId }, data: { readOnly: true } });
+      // A narrow window: the switch stays at the right of the canvas toolbar.
+      const context = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+      await context.addCookies([d.cookie]);
+      const page = await context.newPage();
+      await page.goto(`${server.origin}/d/${d.documentId}`);
+      await expect.poll(() => page.locator("[data-fidelity-done]").count(), { timeout: 20_000 }).toBe(1);
+      const save = () => page.locator(".save").textContent();
+      await expect.poll(() => save()).toBe("Read only");
+      expect(await page.locator(".review-banner .rb-readonly").count()).toBe(0);
+      const toggle = page.locator(".design-toolbar .ro-slot").getByRole("switch", { name: "Read only" });
+      expect(await toggle.getAttribute("aria-checked")).toBe("true");
+      await toggle.click();
+      await expect.poll(() => save()).not.toMatch(/^Read only/);
+      expect(await page.locator(".lock-banner").isVisible()).toBe(false);
+      await context.close();
+    });
+
     it("an approved document offers no Restore; reopening gives each viewer back their own save state", async () => {
       const d = await server.design({ title: "Lock", kind: "document", markdown: "# L\n\nfirst\n", access: "comment" });
       await publishVersion(server.db, TEST_CIPHER, {
@@ -1210,7 +1276,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await context.addCookies([d.cookie]);
         const page = await context.newPage();
         await page.goto(`${server.origin}/d/${d.documentId}`);
-        await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+        await expect
+          .poll(() => page.locator(".review-banner .rb-text").textContent(), { timeout: 20_000 })
+          .toMatch(/\w/);
         await page.locator(".topbar").getByRole("button", { name: "Share" }).click();
         await expect.poll(() => page.locator(".share-note").textContent()).toBe(COPIED);
         const copied = await page.evaluate<string>("navigator.clipboard.readText()");
@@ -1251,7 +1319,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.addCookies([d.cookie]);
       const page = await context.newPage();
       await page.goto(`${server.origin}/d/${d.documentId}`);
-      await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+      await expect.poll(() => page.locator(".review-banner .rb-text").textContent(), { timeout: 20_000 }).toMatch(/\w/);
       expect(await page.locator(".editor .ProseMirror").getAttribute("contenteditable")).toBe("true");
       const local = page.locator(".editor .ProseMirror a", { hasText: "the wireframes" });
       const site = page.locator(".editor .ProseMirror a", { hasText: "the site" });
@@ -1291,7 +1359,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await context.addCookies([d.cookie]);
       const page = await context.newPage();
       await page.goto(`${server.origin}/d/${d.documentId}`);
-      await expect.poll(() => page.locator(".review-banner").textContent(), { timeout: 20_000 }).toMatch(/v\d/);
+      await expect.poll(() => page.locator(".review-banner .rb-text").textContent(), { timeout: 20_000 }).toMatch(/\w/);
       await page.locator(".topbar").getByRole("button", { name: "Share" }).click();
       const field = page.getByRole("textbox", { name: "Comment link" });
       await expect.poll(() => field.inputValue()).toMatch(/\/s\/[A-Za-z0-9_-]{43}$/);
@@ -1505,6 +1573,157 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await ctx.close();
       } finally {
         await x.cleanup();
+      }
+    }, 90_000);
+
+    it("a wide table stays inside the editor: long links wrap, many columns scroll in the table, a small table fills the width", async () => {
+      const cols = 14;
+      const wide =
+        `| ${Array.from({ length: cols }, (_, i) => `Column ${i + 1}`).join(" | ")} |\n|${" --- |".repeat(cols)}\n` +
+        `|${" value |".repeat(cols)}\n`;
+      const link = `| Link | Note |\n| --- | --- |\n| https://example.com/${"a".repeat(160)} | short |\n`;
+      const small = "| A | B |\n| --- | --- |\n| 1 | 2 |\n";
+      const d = await server.design({
+        title: "Tables",
+        kind: "document",
+        markdown: `# Tables\n\n${wide}\n${link}\n${small}`,
+        access: "comment",
+      });
+      const o = await open(d.ownerCookie, d.documentId);
+      await expect.poll(() => o.locator(".editor .ProseMirror table").count()).toBe(3);
+      const sizes = await o.locator(".editor .ProseMirror").evaluate((editor) => {
+        const root = editor.ownerDocument.documentElement;
+        return {
+          editor: editor.clientWidth,
+          editorScroll: editor.scrollWidth,
+          page: root.scrollWidth - root.clientWidth,
+          tables: [...editor.querySelectorAll("table")].map((t) => ({
+            box: t.getBoundingClientRect().width,
+            scroll: t.scrollWidth,
+            client: t.clientWidth,
+            rows: t.querySelector("tbody")!.getBoundingClientRect().width,
+          })),
+        };
+      });
+      expect(sizes.editorScroll).toBeLessThanOrEqual(sizes.editor);
+      expect(sizes.page).toBe(0);
+      const [many, links, two] = sizes.tables;
+      // Many columns: the table box keeps the editor's width and its rows scroll inside it.
+      expect(many.box).toBeLessThanOrEqual(sizes.editor);
+      expect(many.scroll).toBeGreaterThan(many.client);
+      // A long link wraps inside its cell: nothing to scroll.
+      expect(links.scroll).toBeLessThanOrEqual(links.client);
+      // A small table still spans the editor, with no scrollbar.
+      expect(two.rows).toBe(two.client);
+      expect(two.scroll).toBeLessThanOrEqual(two.client);
+    });
+
+    it("Wide view gives tables the window's width: words never break mid-word, the choice is kept, very wide tables still scroll", async () => {
+      const header = (n: number, w: string) =>
+        `| ${Array.from({ length: n }, (_, i) => `${w} ${i + 1}`).join(" | ")} |\n|${" --- |".repeat(n)}\n`;
+      const seven = header(7, "Milestone") + `|${" Deliver the onboarding flow |".repeat(7)}\n`;
+      const many = header(14, "Column") + `|${" value |".repeat(14)}\n`;
+      const d = await server.design({
+        title: "Wide tables",
+        kind: "document",
+        markdown: `# Wide tables\n\n${seven}\n${many}`,
+        access: "comment",
+      });
+      const o = await open(d.ownerCookie, d.documentId);
+      await o.setViewportSize({ width: 1440, height: 900 });
+      await expect.poll(() => o.locator(".editor .ProseMirror table").count()).toBe(2);
+      const button = o.locator(".page-actions .page-width");
+      const measure = () =>
+        o.locator(".editor .ProseMirror").evaluate((editor) => {
+          const root = editor.ownerDocument.documentElement;
+          // Each table's first header word ("Milestone", "Column") stays on one line: one rect, not two halves.
+          const wordRects = [...editor.querySelectorAll("table")].map((t) => {
+            const th = t.querySelector("th")!;
+            const text = th.querySelector("p")!.firstChild!; // a cell holds a paragraph
+            const range = th.ownerDocument.createRange();
+            range.setStart(text, 0);
+            range.setEnd(text, text.textContent!.indexOf(" "));
+            return range.getClientRects().length;
+          });
+          return {
+            editor: editor.clientWidth,
+            page: root.scrollWidth - root.clientWidth,
+            wordRects,
+            tables: [...editor.querySelectorAll("table")].map((t) => ({
+              scroll: t.scrollWidth,
+              client: t.clientWidth,
+              // A styled scrollbar, which macOS keeps visible (an unstyled one hides until a trackpad scroll).
+              bar: editor.ownerDocument.defaultView!.getComputedStyle(t, "::-webkit-scrollbar").height,
+            })),
+          };
+        });
+
+      // Normal width (the default): the seven columns keep whole words and scroll in their box.
+      expect(await button.getAttribute("aria-pressed")).toBe("false");
+      const normal = await measure();
+      expect(normal.page).toBe(0);
+      expect(normal.wordRects).toEqual([1, 1]);
+      expect(normal.tables[0].scroll).toBeGreaterThan(normal.tables[0].client);
+      expect(normal.tables[0].bar).toBe("10px");
+
+      // Wide: the editor grows and the seven columns fit; fourteen still scroll inside the table, not the page.
+      await button.click();
+      expect(await button.getAttribute("aria-pressed")).toBe("true");
+      await expect.poll(async () => (await measure()).editor).toBeGreaterThan(normal.editor + 100);
+      const wide = await measure();
+      expect(wide.page).toBe(0);
+      expect(wide.wordRects).toEqual([1, 1]);
+      expect(wide.tables[0].scroll).toBeLessThanOrEqual(wide.tables[0].client);
+      expect(wide.tables[1].scroll).toBeGreaterThan(wide.tables[1].client);
+      expect(wide.tables[1].client).toBe(wide.editor);
+
+      // The choice is kept in this browser: a reload opens wide; switching back restores the reading width.
+      await o.reload();
+      await expect.poll(() => o.locator(".editor .ProseMirror table").count()).toBe(2);
+      expect(await button.getAttribute("aria-pressed")).toBe("true");
+      await button.click();
+      await expect.poll(async () => (await measure()).editor).toBe(normal.editor);
+    });
+
+    it("the project's owner parks, stops and reopens the project from the Review tab", async () => {
+      const d = await server.design({ title: "Acted", kind: "document", markdown: "# A\n\nx\n", access: "owner" });
+      const ownerId = d.principalIds.owner;
+      const set = await server.db.documentSet.create({ data: { ownerId, name: "Directions" } });
+      await server.db.document.update({ where: { id: d.documentId }, data: { setId: set.id } });
+      const project = await server.db.project.create({ data: { ownerId, triggerKind: "request" } });
+      await server.db.stage.create({
+        data: {
+          projectId: project.id,
+          position: 0,
+          label: "Directions",
+          setId: set.id,
+          currentDocumentId: d.documentId,
+        },
+      });
+      try {
+        const o = await open(d.ownerCookie, d.documentId);
+        await o.getByRole("tab", { name: "Review" }).click();
+        const panel = o.locator(".rv-panel");
+        await panel.getByRole("button", { name: "Park", exact: true }).click();
+        await o.locator(".rv-form").getByRole("button", { name: "Park", exact: true }).click();
+        await expect.poll(() => panel.textContent()).toContain("Parked by");
+        expect(await panel.getByRole("button", { name: "Unpark" }).isVisible()).toBe(true);
+
+        await panel.getByRole("button", { name: "Stop", exact: true }).click();
+        await o.getByRole("textbox", { name: "Reason for stopping" }).fill("Out of scope");
+        await o.getByRole("button", { name: "Stop project" }).click();
+        await expect.poll(() => panel.textContent()).toContain("Out of scope");
+        expect(await panel.textContent()).toContain("Ended · stopped by");
+        expect((await server.db.project.findUniqueOrThrow({ where: { id: project.id } })).state).toBe("ended");
+
+        await panel.getByRole("button", { name: "Reopen project" }).click();
+        await expect.poll(() => panel.getByRole("button", { name: "Park", exact: true }).count()).toBe(1);
+        expect((await server.db.project.findUniqueOrThrow({ where: { id: project.id } })).state).toBe("open");
+        await o.context().close();
+      } finally {
+        await server.db.project.deleteMany({ where: { id: project.id } });
+        await server.db.document.update({ where: { id: d.documentId }, data: { setId: null } });
+        await server.db.documentSet.deleteMany({ where: { id: set.id } });
       }
     }, 90_000);
   },

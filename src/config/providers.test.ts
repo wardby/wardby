@@ -18,6 +18,7 @@ import {
   loadSubstrateJobConfig,
   loadJiraConfig,
   loadSlackConfig,
+  loadSlackSignInConfig,
 } from "./providers.js";
 
 describe("provider config", () => {
@@ -214,6 +215,39 @@ describe("loadContainerExecutorConfig", () => {
 
   it("accepts CODING_MAX_DISK_MB exactly equal to the effective CODING_DISK_MB", () => {
     expect(loadContainerExecutorConfig({ CODING_DISK_MB: "4096", CODING_MAX_DISK_MB: "4096" }).maxDiskMb).toBe(4096);
+  });
+
+  it("defaults CODING_MAX_MEMORY_MB and CODING_MAX_CPUS to the deployment's own pod size (#326)", () => {
+    expect(loadContainerExecutorConfig({})).toMatchObject({ maxMemoryMb: 2048, maxCpus: 1 });
+    expect(loadContainerExecutorConfig({ CODING_MEMORY_MB: "3072", CODING_CPUS: "1.5" })).toMatchObject({
+      maxMemoryMb: 3072,
+      maxCpus: 1.5,
+    });
+    expect(loadContainerExecutorConfig({ CODING_MAX_MEMORY_MB: "8192", CODING_MAX_CPUS: "4" })).toMatchObject({
+      maxMemoryMb: 8192,
+      maxCpus: 4,
+    });
+  });
+
+  it.each(["127", "65537", "1.5", "nope"])("rejects CODING_MAX_MEMORY_MB out of the 128-65536 bounds (%s)", (value) => {
+    expect(() => loadContainerExecutorConfig({ CODING_MAX_MEMORY_MB: value })).toThrow(
+      "CODING_MAX_MEMORY_MB must be an integer between 128 and 65536",
+    );
+  });
+
+  it.each(["0.05", "33", "", "nope"])("rejects CODING_MAX_CPUS out of the 0.1-32 bounds (%s)", (value) => {
+    expect(() => loadContainerExecutorConfig({ CODING_MAX_CPUS: value })).toThrow(
+      "CODING_MAX_CPUS must be a number between 0.1 and 32",
+    );
+  });
+
+  it("rejects ceilings below the deployment's own pod size", () => {
+    expect(() => loadContainerExecutorConfig({ CODING_MEMORY_MB: "4096", CODING_MAX_MEMORY_MB: "2048" })).toThrow(
+      "CODING_MAX_MEMORY_MB (2048) must be at least the effective CODING_MEMORY_MB (4096)",
+    );
+    expect(() => loadContainerExecutorConfig({ CODING_CPUS: "2", CODING_MAX_CPUS: "1" })).toThrow(
+      "CODING_MAX_CPUS (1) must be at least the effective CODING_CPUS (2)",
+    );
   });
 
   describe("Claude Code per-command timeouts (CODING_BASH_*_TIMEOUT_MS)", () => {
@@ -782,6 +816,28 @@ describe("loadJiraConfig", () => {
     expect(loadJiraConfig({ ...base, WARDBY_JIRA_API_TOKEN_EXPIRES_AT: "2027-09-01" })?.tokenExpiresAt).toEqual(
       new Date("2027-09-01T00:00:00.000Z"),
     );
+  });
+});
+
+describe("loadSlackSignInConfig", () => {
+  const BOT = { WARDBY_SLACK_BOT_TOKEN: "xoxb-1-2-fake" };
+  it("is null when neither variable is set", () => {
+    expect(loadSlackSignInConfig(BOT)).toBeNull();
+  });
+  it("reads the client id and secret", () => {
+    expect(
+      loadSlackSignInConfig({ ...BOT, WARDBY_SLACK_CLIENT_ID: " 123.456 ", WARDBY_SLACK_CLIENT_SECRET: "fake-secret" }),
+    ).toEqual({ clientId: "123.456", clientSecret: "fake-secret" });
+  });
+  it("needs both, the bot token, and a Slack-shaped client id", () => {
+    expect(() => loadSlackSignInConfig({ ...BOT, WARDBY_SLACK_CLIENT_ID: "123.456" })).toThrow(/set together/);
+    expect(() => loadSlackSignInConfig({ ...BOT, WARDBY_SLACK_CLIENT_SECRET: "x" })).toThrow(/set together/);
+    expect(() => loadSlackSignInConfig({ WARDBY_SLACK_CLIENT_ID: "123.456", WARDBY_SLACK_CLIENT_SECRET: "x" })).toThrow(
+      /need WARDBY_SLACK_BOT_TOKEN/,
+    );
+    expect(() =>
+      loadSlackSignInConfig({ ...BOT, WARDBY_SLACK_CLIENT_ID: "abc", WARDBY_SLACK_CLIENT_SECRET: "x" }),
+    ).toThrow(/client ID/);
   });
 });
 

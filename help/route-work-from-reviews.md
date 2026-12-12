@@ -17,6 +17,9 @@ tags:
     which agent,
     maxStartsPerDecision,
     allowTaskOverride,
+    stages,
+    stage list,
+    startAt,
   ]
 appliesTo: ">=0.11.0"
 ---
@@ -37,6 +40,7 @@ Set these with `create_agent` or `update_agent` (all owner-only):
 | `description`                  | What work this router takes. Anyone who can edit the agent may change it.                                                                                      |
 | `reviewRouter`                 | On a writer or planner: the router that gets reviews of its documents when no router started the work. It must be a router you can run.                        |
 | `maxStartsPerDecision` (1-100) | The most agents one person decision may start across all the runs it sets off. Default 20.                                                                     |
+| `stages`                       | The ordered stages its work goes through (label, shape, optional); null clears it. Wardby 0.12.0 and later: search help for "router stage list".               |
 
 Attach the agents the router may start with `attach_subagent`; it starts them with its `delegate_to_*` tools, waits for their results and can start more when a result shows the work needs someone else. It can start only its attached agents. `maxDelegationsPerRun` and `parallelDelegations` apply to it as to any lead.
 
@@ -48,11 +52,13 @@ An invalid setting is refused with [`review_router_invalid`](errors/review-route
 2. Otherwise the writer's (or planner's) `reviewRouter`, read when the action happens.
 3. Otherwise nothing starts.
 
+"Can run" counts a router the person owns, one a team they belong to owns, and one they were granted `execute` on. Team membership is read on every check, so someone removed from a team loses its routers at once.
+
 The router is checked again when each action happens: it must still be `router: true`, a router the document's owner set must still be one the owner can run, and a writer's `reviewRouter` one the writer's owner can run (a router recorded from the run tree needs nothing more). A router that fails the check is skipped. The document's owner can change or clear the router with `link_document` and `routerAgentId` (a router the owner can run, or `null`); a document in a set is refused, since its set's router applies. `trigger_agent` on a writer with a `reviewRouter` answers `reviewsGoTo` while it is `router: true` and you can run it, and `list_agent_links` shows a `routes_reviews` link from the writer to its router.
 
 ## Which actions route
 
-Every review action: submitted, revised (the first version published after changes were requested, by a writer, a person or a republished plan), updated (an agent publishing a new version of a document that is still in review, as a fix round does; a person's edits in review record nothing), approved (and force approved), option chosen, changes requested, rejected, reopened, archived, unarchived and reviewers changed. The router decides when nothing is needed.
+Every review action: submitted, revised (the first version published after changes were requested, by a writer, a person or a republished plan), updated (an agent publishing a new version of a document that is still in review, as a fix round does; a person's edits in review record nothing), approved (and force approved), option chosen, changes requested, rejected, reopened, archived, unarchived and reviewers changed. The router decides when nothing is needed. An action an agent takes in its own run (`doc_submit_for_review`, or `doc_publish_version` on a document in review) routes exactly like a person's: the router starts as its own run, so a draft an agent submits reaches the next agent without anyone starting it.
 
 A plan routes as one piece of work: the plan entering review once per round (its first submit or revision; a later document's in the same round routes nothing, and a published plan's documents enter review together; a round ends when a document gets changes requested, is rejected, reopened, archived or unarchived, not on an approval), the approval that completes the plan, a choice (once, not once per document), and each other action once. A plan approval routes only for the action that completed it.
 
@@ -64,7 +70,7 @@ A person can add a `note` to `submit_for_review`, an approval, a choice or a req
 
 ## What the router is told
 
-A fixed text: the action, the documents by id (with option labels, titles and review states, so the router sees what is still open), the set a document is in, the set's inputs (the documents outside it that its documents link to by page path, listed as "Inputs"), who acted, the note, and "The builder for this plan was already started." when a plan's `onApproved` is `build` (the builder starts exactly as before; the router does not start it again). The router and the agents it starts can read those documents by id with `doc_get` for the length of their run. An input is listed and readable only when the owner of the set (or of the document, outside a set) can read it, so a link alone never passes on a document its owner cannot see.
+A fixed text: the action, the documents by id (with option labels, titles and review states, so the router sees what is still open), the set a document is in, the set's inputs (the documents outside it that its documents link to by page path, listed as "Inputs"), who acted, the note, "The builder for this plan was already started." when a plan's `onApproved` is `build` (the builder starts exactly as before; the router does not start it again), and, when the router has a stage list (Wardby 0.12.0 and later), the stages in order (which are started, the current one, which were not run) with the rule to name a stage's set after its label and add no stage that is not on the list. The router and the agents it starts can read those documents by id with `doc_get` for the length of their run. An input is listed and readable only when the owner of the set (or of the document, outside a set) can read it, so a link alone never passes on a document its owner cannot see.
 
 A native agent started this way needs `documentTools` when the router was given documents, otherwise the start is refused with [`review_route_target_no_documents`](errors/review-route-target-no-documents.md) (work from `request_work` carries no documents, so any attached agent may take it). A coding agent gets the documents as files in `/tmp/wardby-plan` (a planner gets none; documents too large for a coding run refuse with [`plan_too_large`](errors/plan-too-large.md)). An agent owned by someone else runs its own instructions; the router's task text is dropped.
 
@@ -81,7 +87,7 @@ A router with `documentTools` lists, in `doc_list`, the documents made by the ag
 
 ## Ask for work in plain words
 
-`request_work` takes a `request`. Without `router`, it ranks up to 5 routers you can run by the words your request shares with their names and descriptions (common words such as "the" or "which" don't count) and starts nothing (no match: it lists your routers, at most 20). Its answer also lists up to 5 exposed Wardby tools you can call yourself that fit the request (`tools`); for a question one of them answers, call it with `call_exposed_tool` instead of starting a router (search help for "tools over MCP", article `tools-over-mcp`, Wardby 0.12.0 and later). With `router`, it starts that router with your request as its task. `router: true` means people who can run the agent may send it requests. Assistants are told to start the router when one clearly fits and to ask you when several do. Documents the work produces route back to that router.
+`request_work` takes a `request`. Without `router`, it ranks up to 5 routers you can run by the words your request shares with their names and descriptions (common words such as "the" or "which" don't count) and starts nothing (no match: it lists your routers, at most 20). Its answer also lists up to 5 exposed Wardby tools you can call yourself that fit the request (`tools`); for a question one of them answers, call it with `call_exposed_tool` instead of starting a router (search help for "tools over MCP", article `tools-over-mcp`, Wardby 0.12.0 and later). With `router`, it starts that router with your request as its task (followed by its stage list, when it has one); `startAt` (a label on that router's stage list) starts the work at that stage, and anything else is refused with `project_stage_unknown` (Wardby 0.12.0 and later). `router: true` means people who can run the agent may send it requests. Assistants are told to start the router when one clearly fits and to ask you when several do. Documents the work produces route back to that router.
 
 ## Link other work to a router
 

@@ -17,6 +17,8 @@
 #   CODING_MAX_DISK_MB=8192   # optional: largest per-agent workspaceDiskMb the control plane accepts (default 2048)
 #   CODING_MEMORY_MB=6144   # optional: memory for each coding run's pod, in MiB (default 2048)
 #   CODING_CPUS=2   # optional: CPUs for each coding run's pod (default 1)
+#   CODING_MAX_MEMORY_MB=8192   # optional: largest per-agent codingProfile.memoryMb the control plane accepts (default CODING_MEMORY_MB)
+#   CODING_MAX_CPUS=4   # optional: largest per-agent codingProfile.cpus the control plane accepts (default CODING_CPUS)
 #   CODING_BASH_DEFAULT_TIMEOUT_MS=900000   # optional: Claude Code runs' time per command, in ms (default 600000)
 #   CODING_BASH_MAX_TIMEOUT_MS=1800000   # optional: longest time a Claude Code command may ask for, in ms (default 600000)
 #
@@ -295,6 +297,32 @@ if [[ -n "$CODING_CPUS" ]]; then
   fi
   echo "up.sh: coding pods get ${CODING_CPUS} CPUs."
 fi
+# The ceilings on what one agent may ask for (codingProfile.memoryMb / cpus). Empty =
+# the deployment's own size above, so no agent can ask for more until these are raised.
+CODING_MAX_MEMORY_MB="${CODING_MAX_MEMORY_MB:-}"
+CODING_MAX_CPUS="${CODING_MAX_CPUS:-}"
+if [[ -n "$CODING_MAX_MEMORY_MB" ]]; then
+  if ! [[ "$CODING_MAX_MEMORY_MB" =~ ^[1-9][0-9]{3,4}$ ]] || ((CODING_MAX_MEMORY_MB < 1024 || CODING_MAX_MEMORY_MB > 65536)); then
+    echo "up.sh: CODING_MAX_MEMORY_MB must be an integer between 1024 and 65536 (got \"$CODING_MAX_MEMORY_MB\")." >&2
+    exit 1
+  fi
+  if ((CODING_MAX_MEMORY_MB < ${CODING_MEMORY_MB:-2048})); then
+    echo "up.sh: CODING_MAX_MEMORY_MB ($CODING_MAX_MEMORY_MB) must be at least CODING_MEMORY_MB (${CODING_MEMORY_MB:-2048})." >&2
+    exit 1
+  fi
+  echo "up.sh: an agent may ask for up to ${CODING_MAX_MEMORY_MB} MiB of memory."
+fi
+if [[ -n "$CODING_MAX_CPUS" ]]; then
+  if ! [[ "$CODING_MAX_CPUS" =~ ^[0-9]{1,2}(\.[0-9]{1,2})?$ ]] || ! awk -v c="$CODING_MAX_CPUS" 'BEGIN { exit !(c >= 0.5 && c <= 32) }'; then
+    echo "up.sh: CODING_MAX_CPUS must be a number between 0.5 and 32 (got \"$CODING_MAX_CPUS\")." >&2
+    exit 1
+  fi
+  if ! awk -v max="$CODING_MAX_CPUS" -v cpus="${CODING_CPUS:-1}" 'BEGIN { exit !(max >= cpus) }'; then
+    echo "up.sh: CODING_MAX_CPUS ($CODING_MAX_CPUS) must be at least CODING_CPUS (${CODING_CPUS:-1})." >&2
+    exit 1
+  fi
+  echo "up.sh: an agent may ask for up to ${CODING_MAX_CPUS} CPUs."
+fi
 # --- end CODING_MEMORY_MB and CODING_CPUS check ---
 
 # --- CODING_MEMORY_MB and CODING_CPUS control-plane env ---
@@ -302,16 +330,18 @@ fi
 # its WARDBY_MOBILE_ENABLED entry, like CODING_MAX_DISK_MB above. The control
 # plane builds the coding pods, so it is the only container that reads them.
 inject_coding_resources_env() {
-  if [[ -z "$CODING_MEMORY_MB" && -z "$CODING_CPUS" ]]; then
+  if [[ -z "$CODING_MEMORY_MB" && -z "$CODING_CPUS" && -z "$CODING_MAX_MEMORY_MB" && -z "$CODING_MAX_CPUS" ]]; then
     cat
     return
   fi
-  awk -v mib="$CODING_MEMORY_MB" -v cpus="$CODING_CPUS" '
+  awk -v mib="$CODING_MEMORY_MB" -v cpus="$CODING_CPUS" -v maxmib="$CODING_MAX_MEMORY_MB" -v maxcpus="$CODING_MAX_CPUS" '
     { print }
     /^ *value: wardby_mobile_enabled$/ {
       match($0, /^ */); value_indent = substr($0, 1, RLENGTH); item_indent = substr(value_indent, 3)
       if (mib != "") { print item_indent "- name: CODING_MEMORY_MB"; print value_indent "value: \"" mib "\"" }
       if (cpus != "") { print item_indent "- name: CODING_CPUS"; print value_indent "value: \"" cpus "\"" }
+      if (maxmib != "") { print item_indent "- name: CODING_MAX_MEMORY_MB"; print value_indent "value: \"" maxmib "\"" }
+      if (maxcpus != "") { print item_indent "- name: CODING_MAX_CPUS"; print value_indent "value: \"" maxcpus "\"" }
     }'
 }
 # --- end CODING_MEMORY_MB and CODING_CPUS control-plane env ---
@@ -701,7 +731,7 @@ echo "==> 5/${TOTAL_STEPS} seed Secret Manager"
 # then .env.local, then -- for the two auth keys only -- a new random key. Values
 # go over stdin and are never printed. Stops before writing anything if a value
 # has no source.
-# Optional groups (Jira, Slack, Gemini) are seeded all or none; the ones fully set are
+# Optional groups (Jira, Slack, Slack sign-in, Gemini) are seeded all or none; the ones fully set are
 # listed in SEED_GROUPS_FILE for step 7.
 SEED_GROUPS_FILE="$(mktemp)"
 node deploy/gke/seed-secrets.mjs --project "$PROJECT_ID" --prefix "$SECRET_PREFIX" \
@@ -710,6 +740,8 @@ JIRA_ENABLED=0
 grep -qx jira "$SEED_GROUPS_FILE" && JIRA_ENABLED=1
 SLACK_ENABLED=0
 grep -qx slack "$SEED_GROUPS_FILE" && SLACK_ENABLED=1
+SLACK_SIGNIN_ENABLED=0
+grep -qx slack-signin "$SEED_GROUPS_FILE" && SLACK_SIGNIN_ENABLED=1
 LIVE_REDIS_ENABLED=0
 grep -qx live-redis "$SEED_GROUPS_FILE" && LIVE_REDIS_ENABLED=1
 GEMINI_ENABLED=0
@@ -768,9 +800,17 @@ else
   kubectl -n "$NAMESPACE" delete externalsecret wardby-jira-env --ignore-not-found >/dev/null
 fi
 # Slack notifications are optional the same way (wardby-slack-env, optional: true).
+# With the Sign in with Slack client too (seed-secrets.mjs allows it only with the
+# bot token), the same Secret also carries the client id and secret.
 if ((SLACK_ENABLED)); then
-  echo "    Slack is configured; syncing wardby-slack-env"
-  if ! render_secrets external-secrets-slack.yaml | kubectl apply -f - >/dev/null; then
+  SLACK_SECRETS_FILE=external-secrets-slack.yaml
+  if ((SLACK_SIGNIN_ENABLED)); then
+    SLACK_SECRETS_FILE=external-secrets-slack-signin.yaml
+    echo "    Slack and Sign in with Slack are configured; syncing wardby-slack-env"
+  else
+    echo "    Slack is configured; syncing wardby-slack-env"
+  fi
+  if ! render_secrets "$SLACK_SECRETS_FILE" | kubectl apply -f - >/dev/null; then
     echo "up.sh: applying the Slack ExternalSecret failed; running pods are unaffected." >&2
     exit 1
   fi

@@ -8,7 +8,9 @@
  * - Review lock: approved, rejected or archived documents are read-only for everyone, switched live on review
  *   events.
  * - History: the live state is loaded from Postgres, or created once from the latest version under the
- *   document's lease, and saved after each pause. Its epoch is checked on every connection: a browser holding
+ *   document's lease, and saved after each pause. A live state saved under an older editor schema
+ *   (LiveFormat.schema) with no edits since its version is dropped and created again, so stored text the editor now
+ *   reads differently (YAML frontmatter) is not kept in its old shape; one with unsaved edits is kept. Its epoch is checked on every connection: a browser holding
  *   another history is refused (live_state_stale) so it can never merge stale state back in.
  * - Secret values of the document's agent: an incoming edit that would put one into the text is refused before
  *   it is applied or broadcast, and that browser is told why (edit_refused) and reloads from the server.
@@ -68,6 +70,8 @@ export interface LiveTimings {
   /** Lease length and renewal (seconds / ms). */
   leaseSeconds: number;
   leaseRenewMs: number;
+  /** How long close() waits for open documents' last saves and lease releases (ms). */
+  closeDrainMs: number;
   /** How long a document's secret values are reused before they are read again (ms). */
   secretsTtlMs: number;
 }
@@ -77,6 +81,7 @@ export const LIVE_TIMINGS: LiveTimings = {
   storeMaxDebounceMs: 15_000,
   leaseSeconds: 30,
   leaseRenewMs: 10_000,
+  closeDrainMs: 10_000,
   secretsTtlMs: 30_000,
 };
 
@@ -122,6 +127,11 @@ interface Loaded {
   reset: boolean;
 }
 
+/** Two Yjs documents hold the same updates (the same state vector and the same deletions). */
+function sameState(a: Y.Doc, b: Y.Doc): boolean {
+  return Buffer.from(Y.encodeStateAsUpdate(a)).equals(Buffer.from(Y.encodeStateAsUpdate(b)));
+}
+
 const asError = (err: unknown) => (err instanceof Error ? err.name : typeof err);
 /** Set on an upgrade one replica hands to the document's leader: it is never handed on again. */
 const FORWARDED = "x-wardby-live-forwarded";
@@ -151,11 +161,23 @@ export function createLiveServer(deps: LiveServerDeps): LiveServer {
     return !d || isLocked(d.reviewState);
   };
 
-  /** Read-only for each connection: by its access, or for everyone while the document is locked. */
+  /**
+   * Whether people may not type: locked, or switched read only (setReadOnly). Read only stops only typing: the live
+   * copy still saves the edits made before it, and agents' versions still merge in.
+   */
+  const noTyping = async (documentId: string): Promise<boolean> => {
+    const d = await db.document.findUnique({
+      where: { id: documentId },
+      select: { reviewState: true, readOnly: true },
+    });
+    return !d || d.readOnly || isLocked(d.reviewState);
+  };
+
+  /** Read-only for each connection: by its access, or for everyone while the document is locked or read only. */
   const applyLock = async (documentId: string): Promise<void> => {
     const doc = hocuspocus.documents.get(documentId);
     if (!doc) return;
-    const isLockedNow = await locked(documentId);
+    const isLockedNow = await noTyping(documentId);
     for (const c of doc.getConnections()) c.readOnly = isLockedNow || (c.context as LiveContext).readOnly;
   };
 
@@ -213,7 +235,7 @@ export function createLiveServer(deps: LiveServerDeps): LiveServer {
         const epoch = loaded.get(documentName)?.epoch ?? (await loadLiveState(db, documentName))?.epoch;
         if (sent.epoch !== epoch) throw refusal("live_state_stale");
       }
-      connectionConfig.readOnly = context.readOnly || (await locked(documentName));
+      connectionConfig.readOnly = context.readOnly || (await noTyping(documentName));
     },
 
     async onLoadDocument({ document, documentName }) {
@@ -221,6 +243,7 @@ export function createLiveServer(deps: LiveServerDeps): LiveServer {
       const format = kind ? formats[kind.kind] : undefined;
       if (!format) throw refusal("live_unavailable");
       let stored = await loadLiveState(db, documentName);
+      if (stored && (await rebuildForSchema(documentName, stored, format))) stored = null;
       if (!stored) {
         const owner = await acquireLease(db, documentName, deps.replica, t.leaseSeconds);
         if (owner !== deps.replica) throw refusal("live_unavailable");
@@ -232,6 +255,7 @@ export function createLiveServer(deps: LiveServerDeps): LiveServer {
         const seed = v ? await format.seed(documentName, v) : null;
         if (!v || !seed) throw refusal("live_unavailable");
         seed.getMap(LIVE_META).set("epoch", randomUUID());
+        seed.getMap(LIVE_META).set("schema", format.schema);
         stored = await createLiveState(db, {
           documentId: documentName,
           epoch: seed.getMap(LIVE_META).get("epoch") as string,
@@ -361,6 +385,34 @@ export function createLiveServer(deps: LiveServerDeps): LiveServer {
     await resetLiveState(db, documentId);
     log.info({ documentId, why }, "live document reset");
     hocuspocus.closeConnections(documentId);
+  };
+
+  /**
+   * Whether a stored live state was saved under an older editor schema and should be created again from its
+   * version: only when nothing was edited since that version (its state is exactly the version's), and only by the
+   * document's lease holder. Then it is dropped (true). One with unsaved edits is kept: losing them would be worse
+   * than its old shape.
+   */
+  const rebuildForSchema = async (
+    documentId: string,
+    stored: { state: Uint8Array; versionNumber: number },
+    format: LiveFormat,
+  ): Promise<boolean> => {
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, stored.state);
+    const schema = doc.getMap(LIVE_META).get("schema") ?? 1;
+    if (schema === format.schema) return false;
+    const base = await getVersionState(db, documentId, stored.versionNumber);
+    const version = new Y.Doc();
+    if (base) Y.applyUpdate(version, base);
+    if (!base || !sameState(doc, version)) {
+      log.info({ documentId, schema }, "live document kept on an older editor schema: it has edits since its version");
+      return false;
+    }
+    if ((await acquireLease(db, documentId, deps.replica, t.leaseSeconds)) !== deps.replica) return false;
+    await resetLiveState(db, documentId);
+    log.info({ documentId, schema, now: format.schema }, "live document rebuilt for the current editor schema");
+    return true;
   };
 
   /** Merges every version newer than the live document's, in order, each from the version it was based on. */
@@ -538,6 +590,17 @@ export function createLiveServer(deps: LiveServerDeps): LiveServer {
       hocuspocus.flushPendingStores();
       hocuspocus.closeConnections();
       wss.close();
+      // Each document's last save and lease release run after its connections close. Wait for them: a replica that
+      // stopped must not still hold, or later drop, a lease (another replica may have taken the document meanwhile),
+      // and its last edits must be saved before the database or Redis goes away.
+      const deadline = Date.now() + t.closeDrainMs;
+      while (hocuspocus.documents.size > 0 || hocuspocus.unloadingDocuments.size > 0) {
+        if (Date.now() >= deadline) {
+          log.warn({ documents: hocuspocus.documents.size }, "live documents still open when the close grace ran out");
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 25));
+      }
       for (const c of redisClients) c.disconnect();
     },
   };

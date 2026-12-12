@@ -1,6 +1,6 @@
 /**
- * Export routes under /d/api/: a design's board or prototype as an HTML attachment (computed on
- * request, share-readable), and rendered PNG/PDF jobs (request, poll, download; session only).
+ * Export routes under /d/api/: a design's board or prototype as an HTML attachment, or a Markdown
+ * document's stored Markdown (computed on request, share-readable), and rendered PNG/PDF jobs (request, poll, download; session only).
  *
  * Output: files are stored content (redacted when written) or renderer results; every file
  * response is an attachment, never rendered by the browser, with a sandboxing CSP as defence in
@@ -64,7 +64,7 @@ export async function getExportFile(
   params: URLSearchParams,
 ): Promise<void> {
   const format = params.get("format");
-  if (format !== "board-html" && format !== "prototype") invalid();
+  if (format !== "board-html" && format !== "prototype" && format !== "markdown") invalid();
   const board = boardOf(params.get("board"));
   const versionNumber = versionOf(params.get("version"));
   sendFile(

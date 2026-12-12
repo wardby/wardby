@@ -14,7 +14,7 @@ import { RESPONSE_PATH_SNAPSHOT_BUDGET, resolveWorkItem, upsertWorkItemFor } fro
 import { agentDocumentAccess } from "../documents/access.js";
 import { linkedDocumentIds } from "../documents/set-inputs.js";
 import { logger } from "../logger.js";
-import { issueOfRun, issuesOfDocument, joinInputsChain, linkWork, workLinkErrorCode } from "./issue-links.js";
+import { issueOfRun, issuesOfDocument, linkWork, workLinkErrorCode } from "./issue-links.js";
 
 const log = logger.child({ module: "work-created-tickets" });
 
@@ -66,9 +66,7 @@ export async function recordCreatedTicket(
       });
       if (count > 0) {
         for (const setId of await setsOfRun(db, input.runId)) {
-          const linked = await linkWork(db, { setId }, workItemId, "created_ticket", { runId: input.runId });
-          // A set that gets an issue carries it along its Inputs (rule 3).
-          if (linked === "linked") await joinInputsChain(db, setId, workItemId);
+          await linkWork(db, { setId }, workItemId, "created_ticket", { runId: input.runId });
         }
       }
     }

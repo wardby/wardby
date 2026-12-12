@@ -69,7 +69,7 @@ describe("startNotifications", () => {
     vi.useFakeTimers();
     const { db } = fakeDb();
     const slack = new FakeChatProvider();
-    let resolveAuth!: (who: { team: string; botUserId: string }) => void;
+    let resolveAuth!: (who: { team: string; teamId: string; botUserId: string }) => void;
     const authTestSpy = vi
       .spyOn(slack, "authTest")
       .mockImplementation(() => new Promise((resolve) => (resolveAuth = resolve)));
@@ -81,7 +81,7 @@ describe("startNotifications", () => {
     expect(authTestSpy).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBeGreaterThan(0);
 
-    resolveAuth({ team: "fake", botUserId: "UFAKE" });
+    resolveAuth({ team: "fake", teamId: "TFAKE", botUserId: "UFAKE" });
     await Promise.resolve();
     await Promise.resolve();
     expect(authTestSpy).toHaveResolved();

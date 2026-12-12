@@ -282,6 +282,7 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
       finalApproverId: null,
       maxNewPerRun: 5,
       plans: [],
+      readOnly: false,
     });
     const got = JSON.parse((await mcp.call("get_agent", { id: made.id })).content[0].text);
     await mcp.close();
@@ -386,6 +387,108 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
     const ok = await mcp.call("update_agent", { id: target.id, maxStartsPerDecision: 5, reviewRouter: router.id });
     await mcp.close();
     expect(ok.isError).toBeFalsy();
+  });
+
+  const STAGES = [
+    { label: "Directions", shape: "options" },
+    { label: "Critique", shape: "single" },
+    { label: "Wait for tickets", shape: "children", optional: true },
+  ];
+
+  it("a router's stage list is stored, shown by get_agent and list_agents, and null clears it", async () => {
+    const router = await agent(owner.id, { router: true, description: "routes", documentTools: { access: "read" } });
+    const mcp = await connect(owner);
+    const set = await mcp.call("update_agent", { id: router.id, stages: STAGES });
+    expect(set.isError).toBeFalsy();
+    const want = [
+      { label: "Directions", shape: "options", optional: false },
+      { label: "Critique", shape: "single", optional: false },
+      { label: "Wait for tickets", shape: "children", optional: true },
+    ];
+    expect(JSON.parse(set.content[0].text).stages).toEqual(want);
+    expect(JSON.parse((await mcp.call("get_agent", { id: router.id })).content[0].text).stages).toEqual(want);
+    const listed = JSON.parse((await mcp.call("list_agents", {})).content[0].text) as { id: string; stages: unknown }[];
+    expect(listed.find((a) => a.id === router.id)?.stages).toEqual(want);
+    const cleared = await mcp.call("update_agent", { id: router.id, stages: null });
+    await mcp.close();
+    expect(JSON.parse(cleared.content[0].text).stages).toBeNull();
+    expect((await db.agent.findUnique({ where: { id: router.id } }))?.stages).toBeNull();
+  });
+
+  it("create_agent takes a router's stage list", async () => {
+    const mcp = await connect(owner);
+    const made = await mcp.call("create_agent", {
+      name: `staged-${randomUUID()}`,
+      systemPrompt: "route",
+      model: "gpt-5.6-luna",
+      budgetUsd: 1,
+      router: true,
+      description: "routes",
+      documentTools: { access: "read" },
+      stages: STAGES.slice(0, 2),
+    });
+    await mcp.close();
+    expect(made.isError).toBeFalsy();
+    const id = JSON.parse(made.content[0].text).id as string;
+    agentIds.push(id);
+    expect((await db.agent.findUnique({ where: { id } }))?.stages).toEqual([
+      { label: "Directions", shape: "options", optional: false },
+      { label: "Critique", shape: "single", optional: false },
+    ]);
+  });
+
+  it("a bad stage list, or one on an agent that is no router, is refused with agent_stages_invalid", async () => {
+    const router = await agent(owner.id, { router: true, description: "routes", documentTools: { access: "read" } });
+    const writer = await agent(owner.id, { description: "d" });
+    const mcp = await connect(owner);
+    for (const stages of [
+      [],
+      [{ label: "A", shape: "pair" }],
+      [
+        { label: "Plan", shape: "bundle" },
+        { label: "PLAN", shape: "single" },
+      ],
+      [{ label: "x".repeat(61), shape: "single" }],
+      [{ label: "No shape" }],
+    ]) {
+      const result = await mcp.call("update_agent", { id: router.id, stages });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toMatch(/^agent_stages_invalid: /);
+    }
+    const notRouter = await mcp.call("update_agent", { id: writer.id, stages: STAGES });
+    expect(notRouter.isError).toBe(true);
+    expect(notRouter.content[0].text).toMatch(/^agent_stages_invalid: .*router/);
+    const created = await mcp.call("create_agent", {
+      name: `staged-${randomUUID()}`,
+      systemPrompt: "write",
+      model: "gpt-5.6-luna",
+      budgetUsd: 1,
+      stages: STAGES,
+    });
+    await mcp.close();
+    expect(created.isError).toBe(true);
+    expect(created.content[0].text).toMatch(/^agent_stages_invalid: /);
+    expect((await db.agent.findUnique({ where: { id: router.id } }))?.stages).toBeNull();
+  });
+
+  it("turning router off clears the stage list; the list is owner-only", async () => {
+    const router = await agent(owner.id, {
+      router: true,
+      description: "routes",
+      documentTools: { access: "read" },
+      stages: [{ label: "A", shape: "single", optional: false }],
+    });
+    await grant(router.id, stranger.id, "write");
+    const guest = await connect(stranger);
+    const refused = await guest.call("update_agent", { id: router.id, stages: null });
+    await guest.close();
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toMatch(/only its owner can change/);
+    const mcp = await connect(owner);
+    const off = await mcp.call("update_agent", { id: router.id, router: false });
+    await mcp.close();
+    expect(off.isError).toBeFalsy();
+    expect((await db.agent.findUnique({ where: { id: router.id } }))?.stages).toBeNull();
   });
 
   it("router: true is refused on a coding agent and on a native agent without documentTools", async () => {

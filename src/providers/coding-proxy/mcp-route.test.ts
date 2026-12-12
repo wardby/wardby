@@ -101,12 +101,16 @@ async function setup(
         })),
   );
   const logs: Record<string, unknown>[] = [];
+  const levels: string[] = [];
   const route = createMcpRoute({
     ledger,
     gatewayUrl: "gatewayUrl" in options ? options.gatewayUrl : GATEWAY,
     fetchImpl: gateway,
     now: options.now ?? (() => NOW),
-    log: { info: (fields: Record<string, unknown>) => void logs.push(fields) },
+    log: {
+      info: (fields: Record<string, unknown>) => void (logs.push(fields), levels.push("info")),
+      warn: (fields: Record<string, unknown>) => void (logs.push(fields), levels.push("warn")),
+    },
   });
   const call = async (init: Parameters<typeof request>[0] = {}) => {
     const res = new Response();
@@ -117,7 +121,7 @@ async function setup(
     call({ body, headers: { authorization: `Bearer ${token}`, ...headers } });
   const injected = (body: string, headers: Record<string, string> = {}) =>
     call({ body, headers: { "x-wardby-mcp-token": token, ...headers } });
-  return { ledger, token, gateway, logs, call, authorized, injected };
+  return { ledger, token, gateway, logs, levels, call, authorized, injected };
 }
 
 afterEach(() => {
@@ -335,6 +339,21 @@ describe("coding proxy /mcp route", () => {
       const res = await pending;
       expect(res.statusCode).toBe(502);
       expect(h.logs.at(-1)).toMatchObject({ status: 502, reason: "gateway_timeout" });
+    });
+
+    it("logs a failed request at warn and a forwarded one at info (#710)", async () => {
+      const ok = await setup();
+      await ok.authorized('{"jsonrpc":"2.0","id":1,"method":"initialize"}');
+      expect(ok.levels).toEqual(["info"]);
+      const down = await setup({
+        fetchImpl: async () => {
+          throw new Error("connect ECONNREFUSED");
+        },
+      });
+      const res = await down.authorized('{"jsonrpc":"2.0","id":1,"method":"initialize"}');
+      expect(res.statusCode).toBe(502);
+      expect(down.levels).toEqual(["warn"]);
+      expect(down.logs.at(-1)).toMatchObject({ method: "initialize", status: 502, reason: "gateway_unreachable" });
     });
   });
 

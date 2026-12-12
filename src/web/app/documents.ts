@@ -10,6 +10,7 @@
  * read only.
  */
 import "./styles.css";
+import { mountAccountMenu } from "./account-menu.js";
 import { icon, type IconName } from "./icons.js";
 import {
   Api,
@@ -24,8 +25,9 @@ import {
 import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
 import { renderCrumbs, workingBarHost } from "./crumbs.js";
-import { pdfExportButton } from "./exports-menu.js";
+import { documentExportMenu } from "./exports-menu.js";
 import { shareButton } from "./share-ui.js";
+import { pageWidthToggle } from "./page-width.js";
 import { EditsTray } from "./edits-ui.js";
 import { caretColor, joinLive, type Coedit } from "./coedit.js";
 import { createEditor, renderPreview } from "./editor.js";
@@ -39,8 +41,9 @@ import {
   statusConnected,
   versionAction,
 } from "./live.js";
-import { isReopenCopy } from "./review-model.js";
+import { isReopenCopy, lockedSaveWord } from "./review-model.js";
 import { inputLinkTargets, mergeLinkTargets, planLinkTargets } from "./extensions.js";
+import { addFrontmatter } from "./frontmatter-view.js";
 import {
   planBarHost,
   planDocumentsOf,
@@ -125,24 +128,20 @@ async function mount(
   const version = h("span", { class: "badge" }, `v${baseNumber}`);
   const saveState = h("span", { class: "save", aria: { live: "polite" } });
   const liveNote = h("span", { class: "live-note", hidden: true, role: "status" });
-  // Export PDF: only when this server can render (a renderer is set up); same client as the design Export menu.
-  const exportPdfBtn = h(
-    "button",
-    { type: "button", hidden: payload.document.canRender !== true, data: { action: "export-pdf" } },
-    "Export PDF",
-  );
+  // Export: PDF and Markdown, the same menu component as the design page's (exports-menu.ts).
+  const exportBtn = h("button", { type: "button", data: { action: "export" } }, "Export");
   // Share: a member with write access copies a comment link in one click (share-ui.ts).
   const share = shareButton(api);
   const canShare = () => viewer.kind === "member" && atLeast(viewer.access, "write");
   share.setAllowed(canShare());
   const exportNote = h("span", { class: "export-note", role: "status" });
-  pdfExportButton(exportPdfBtn, exportNote, api);
-  const who = h("span", { class: "who-am-i" });
   const account = h("span", { class: "account" });
   const reviewBanner = h("div", { class: "review-banner", role: "status" });
   const banner = h("div", { class: "banner", hidden: true, role: "note" });
   // Why a locked document can't be edited, and Reopen for review or Unarchive when the viewer may (review-ui.ts).
   const lockBanner = h("div", { class: "banner lock-banner", hidden: true, role: "note" });
+  /** The Read only switch's place: the right end of the editing row (ReviewPanel fills it). */
+  const readOnlySlot = h("div", { class: "ro-slot", hidden: true });
   let agentName = payload.document.agentName ?? null;
   const lossyNotice = h("div", { class: "banner", hidden: true, role: "note" }, LOSSY_NOTICE);
   const planBar = planBarHost();
@@ -159,6 +158,7 @@ async function mount(
   const margin = h("div", { class: "margin" });
   const page = h("div", { class: "page" }, editorEl, margin);
   const stage = h("div", { class: "stage" }, page);
+  const widthBtn = pageWidthToggle(stage);
   const panel = h("div", { class: "panel", role: "tabpanel", attrs: { id: "tray-comments" } });
   const editsPanel = h("div", { class: "panel", role: "tabpanel", hidden: true, attrs: { id: "tray-edits" } });
   const reviewPanel = h("div", { class: "panel", role: "tabpanel", hidden: true, attrs: { id: "tray-review" } });
@@ -235,6 +235,8 @@ async function mount(
       },
       label,
     );
+  // Hidden while the document has frontmatter: there is one block, at the top.
+  const frontmatterBtn = tb("---", "Add frontmatter (YAML properties at the top)", (e) => addFrontmatter(e));
   append(
     toolbar,
     tb("B", "Bold", (e) => e.chain().focus().toggleBold().run()),
@@ -244,7 +246,9 @@ async function mount(
     tb("H3", "Heading 3", (e) => e.chain().focus().toggleHeading({ level: 3 }).run()),
     tb("• List", "Bulleted list", (e) => e.chain().focus().toggleBulletList().run()),
     tb("1. List", "Numbered list", (e) => e.chain().focus().toggleOrderedList().run()),
+    tb("☐ List", "Checklist (⇧⌘9)", (e) => e.chain().focus().toggleTaskList().run()),
     tb("❝", "Quote", (e) => e.chain().focus().toggleBlockquote().run()),
+    frontmatterBtn,
     h("span", { class: "sep" }),
     iconTb("undo", "Undo (⌘Z)", "Undo", (e) => e.chain().focus().undo().run()),
     iconTb("redo", "Redo (⇧⌘Z)", "Redo", (e) => e.chain().focus().redo().run()),
@@ -261,20 +265,20 @@ async function mount(
         renderCrumbs(payload.crumbs ?? [], title, version),
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
-        h("div", { class: "group page-actions" }, exportPdfBtn, share.el, commentBtn),
+        h("div", { class: "group page-actions" }, widthBtn, exportBtn, share.el, commentBtn),
         exportNote,
         saveState,
         liveNote,
-        who,
         account,
       ),
       workingBar.el,
-      lockBanner,
       banner,
       changedBanner,
       lossyNotice,
       planWarnings,
-      toolbar,
+      // The editing row: the formatting toolbar, or (locked or read only) the banner saying why, and at its right
+      // end the Read only switch, in the same place either way.
+      h("div", { class: "edit-row" }, toolbar, lockBanner, readOnlySlot),
       // The plan rail (shown only on a plan's documents) is the first column, beside the page.
       h("div", { class: "main" }, planBar, stage, side),
     ),
@@ -303,28 +307,23 @@ async function mount(
   // ---- who is viewing ----
   const renderViewer = () => {
     share.setAllowed(canShare());
-    clear(who);
     clear(account);
-    if (viewer.kind === "member") who.append(`Signed in as ${viewer.name ?? "member"}`);
-    else if (viewer.kind === "guest") who.append(`${viewer.name ?? "Guest"} (guest)`);
+    // Who is signed in, Sign out and Slack messages, in the account menu (account-menu.ts): the top bar's room goes to
+    // the status.
     if (viewer.kind === "anonymous") {
       account.append(h("a", { class: "button", attrs: { href: boot.loginUrl } }, "Sign in"));
     } else {
-      account.append(
-        h(
-          "button",
-          {
-            type: "button",
-            onClick: () => {
-              api
-                .logout()
-                .catch(() => undefined)
-                .finally(() => location.reload());
-            },
-          },
-          "Sign out",
-        ),
-      );
+      mountAccountMenu(account, {
+        name: viewer.name ?? (viewer.kind === "guest" ? "Guest" : "member"),
+        guest: viewer.kind === "guest",
+        csrf: () => api.currentCsrf(),
+        onSignOut: () => {
+          api
+            .logout()
+            .catch(() => undefined)
+            .finally(() => location.reload());
+        },
+      });
     }
     // Share-link visitors who are not signed in as members.
     clear(banner);
@@ -408,6 +407,9 @@ async function mount(
   if (!lossless) lockLossy();
   editorNow = editor;
   for (const b of Array.from(toolbar.querySelectorAll("button"))) b.disabled = false;
+  const syncFrontmatterBtn = () => (frontmatterBtn.hidden = editor.state.doc.firstChild?.type.name === "frontmatter");
+  syncFrontmatterBtn();
+  editor.on("update", syncFrontmatterBtn);
   commentBtn.disabled = false;
 
   let startLive: () => void = () => undefined;
@@ -475,6 +477,13 @@ async function mount(
     },
   });
   openHistory = () => void edits.open();
+  documentExportMenu(
+    exportBtn,
+    exportNote,
+    api,
+    () => edits.viewingNumber ?? undefined,
+    payload.document.canRender === true,
+  );
   // History asked for on arrival (or picked while the editor was on its way): load it now.
   if (!editsPanel.hidden) openHistory();
   comments.apply(payload);
@@ -531,7 +540,7 @@ async function mount(
         conflict = true;
         editor.setEditable(false);
         showSave(errorMessage(err), true);
-      } else if (err instanceof ApiError && err.code === "document_locked") {
+      } else if (err instanceof ApiError && (err.code === "document_locked" || err.code === "document_read_only")) {
         // Approved or archived since the edit began: not the user's fault, and retrying cannot help.
         // The edits stay unsaved; refetch so the review lock shows (a live event may not have arrived yet).
         refusedLocked = true;
@@ -558,6 +567,7 @@ async function mount(
   // ---- the review lock: an approved or archived document is read only ----
   let locked = false;
   let lockState: ReviewState = "draft";
+  let lockReadOnly = false;
   /** The live editor takes edits; the toolbar also hides while a version is being viewed. */
   const canEditText = () => editable && !lossyLocked && !locked && !conflict;
   const canEditNow = () => canEditText() && !edits.isViewing;
@@ -566,16 +576,17 @@ async function mount(
     if (locked) {
       // Edits from before the lock wait, unsaved, for a reopen.
       // The lock's own state (approved, rejected or archived), as the design page says it.
-      const word = `Read only: ${lockState}`;
+      const word = lockedSaveWord(lockState, lockReadOnly);
       return dirty ? `${word} · unsaved changes` : word;
     }
     if (editable && !lossyLocked && coedit) return "Live";
     if (editable && !lossyLocked) return dirty ? "Unsaved changes" : "Saved";
     return atLeast(viewer.access, "comment") ? "Comment only" : "Read only";
   };
-  const applyLock = (on: boolean, state: ReviewState) => {
+  const applyLock = (on: boolean, state: ReviewState, readOnly: boolean) => {
     locked = on;
     lockState = state;
+    lockReadOnly = readOnly;
     editor.setEditable(canEditText(), false);
     toolbar.hidden = !canEditNow();
     // A conflict keeps its own message (with Reload).
@@ -683,6 +694,7 @@ async function mount(
       loadLatest: () => refresh(),
       onLock: applyLock,
       lockBanner,
+      readOnlySlot,
       agentName: () => agentName,
       onState: (s) => root.querySelector(".app")?.classList.toggle("archived", s === "archived"),
     },

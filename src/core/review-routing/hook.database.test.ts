@@ -10,7 +10,12 @@ import type { Principal } from "#prisma";
 import { createPrismaClient } from "../db.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import type { Viewer } from "../documents/access.js";
-import { runReviewHooks, setReviewActionHook } from "../documents/review-hooks.js";
+import {
+  runReviewActionHook,
+  runReviewHooks,
+  setReviewActionHook,
+  type ReviewAction,
+} from "../documents/review-hooks.js";
 import {
   chooseOption,
   forceApprove,
@@ -26,7 +31,9 @@ import { createPlanReviewHook, setPlanReviewHook } from "../plans/approval.js";
 import { createPlanSetFixture } from "../plans/build.test-support.js";
 import { publishPlanFromRun } from "../plans/publish.js";
 import { reviewRouterStarter } from "../../providers/executor/composition.js";
-import { createReviewRouterHook, drainQueuedRouting, type StartRouter } from "./hook.js";
+import { createReviewRouterHook, drainQueuedRouting, replayHeldOnOpenProjects, type StartRouter } from "./hook.js";
+import { routeHeldActions, updateProject } from "../projects/actions.js";
+import { addMember, createTeam, removeMember } from "../teams/teams.js";
 
 const SECRET = "s3cret-router-789";
 
@@ -82,7 +89,11 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     if (refuse) return { refused: refuse };
     // A finished run unless a test keeps router runs live (the queue: one router run at a time per piece of work).
     const run = await db.run.create({
-      data: { agentId: input.routerAgentId, status: liveRuns ? "running" : "succeeded" },
+      data: {
+        agentId: input.routerAgentId,
+        status: liveRuns ? "running" : "succeeded",
+        projectId: input.projectId ?? null,
+      },
     });
     return { runId: run.id };
   };
@@ -165,6 +176,36 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await settle();
     expect(calls).toEqual([]);
     expect(await db.reviewJob.count({ where: { documentId: id } })).toBe(0);
+    // No hand-off to a router: no project.
+    expect(await db.stage.count({ where: { currentDocumentId: id } })).toBe(0);
+  });
+
+  it("an approval that reaches a router stage list's children entry adds the children stage before the router starts", async () => {
+    install();
+    const listed = await agent({
+      router: true,
+      stages: [
+        { label: "Spec", shape: "single" },
+        { label: "Wait for tickets", shape: "children" },
+      ],
+    });
+    const id = await doc({ title: "Spec" });
+    await db.document.update({ where: { id }, data: { routerAgentId: listed } });
+    await submit(id);
+    await settle();
+    const first = await db.stage.findUniqueOrThrow({ where: { currentDocumentId: id } });
+    expect(await db.stage.count({ where: { projectId: first.projectId } })).toBe(1);
+    await approve(id);
+    await settle();
+    const stages = await db.stage.findMany({ where: { projectId: first.projectId }, orderBy: { position: "asc" } });
+    expect(stages.map((st) => [st.label, st.shape, st.setId])).toEqual([
+      ["Spec", "single", null],
+      ["Wait for tickets", "children", null],
+    ]);
+    expect(stages[0]).toMatchObject({ outcome: "moved_on", nextStageId: stages[1].id });
+    // The router is told the children stage is the current one.
+    expect(calls[1].task).toContain("Wait for tickets (children, current)");
+    await db.project.deleteMany({ where: { id: first.projectId } });
   });
 
   it("the document's router starts once per action, with the action in its task and read access to it", async () => {
@@ -181,6 +222,11 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     // Each granted document with its title and review state.
     expect(calls[1].task.split("\n")[1]).toBe(`Documents: ${id} (Checkout spec, approved).`);
     expect(calls[1].triggeredById).toBe(ann.id);
+    // The first hand-off made the project, the document its first stage; the next action keeps that project.
+    const stage = await db.stage.findUniqueOrThrow({ where: { currentDocumentId: id }, include: { project: true } });
+    expect(stage).toMatchObject({ position: 0, label: "Checkout spec", setId: null });
+    expect(stage.project).toMatchObject({ ownerId: owner.id, routerAgentId: router, triggerKind: "document" });
+    expect(calls.map((c) => c.projectId)).toEqual([stage.projectId, stage.projectId]);
     const approvedEvent = (await eventsOf(id)).find((e) => e.kind === "approved")!;
     const job = await db.reviewJob.findUniqueOrThrow({ where: { reviewEventId: approvedEvent.id } });
     expect(job).toMatchObject({ id: calls[1].jobId, documentId: id, setId: null, routerAgentId: router });
@@ -190,6 +236,144 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await runReviewHooks(db, { documentId: id, eventIds: [approvedEvent.id], actorId: ann.id });
     await settle();
     expect(calls).toHaveLength(2);
+  });
+
+  it("with a stage list on the router, the task carries it and the set becomes its entry", async () => {
+    install();
+    const staged = await agent({
+      router: true,
+      description: "routes staged work",
+      stages: [
+        { label: "Critique", shape: "single", optional: false },
+        { label: "Plan", shape: "bundle", optional: false },
+      ],
+    });
+    const setId = (
+      await db.documentSet.create({
+        data: { agentId: writer, ownerId: owner.id, name: "Critique", routerAgentId: staged },
+      })
+    ).id;
+    const id = await doc({ setId, option: null, title: "Critique" });
+    await submit(id);
+    await settle();
+    expect(calls).toHaveLength(1);
+    const lines = calls[0].task.split("\n");
+    expect(lines).toContain("Stages (your stage list, in order): Critique (single, current), Plan (bundle).");
+    expect(lines.at(-1)).toContain("decide who gets the work next");
+    expect(await db.stage.findUniqueOrThrow({ where: { setId } })).toMatchObject({
+      label: "Critique",
+      shape: "single",
+    });
+  });
+
+  it("a parked, done or ended project's work routes nothing: the action is held, no router starts, until it is open again", async () => {
+    install();
+    const id = await doc({ title: "Parked spec" });
+    await routed(id);
+    await submit(id);
+    await settle();
+    expect(calls).toHaveLength(1);
+    const { projectId } = await db.stage.findUniqueOrThrow({ where: { currentDocumentId: id } });
+    // One real review action while the project is in each closed state.
+    const acts: [string, () => Promise<unknown>][] = [
+      ["parked", () => approve(id, 1)],
+      ["done", () => reopenDocument(db, cipher, { documentId: id, viewer: as(owner) })],
+      ["ended", () => approve(id, 2)],
+    ];
+    for (const [state, act] of acts) {
+      await db.project.update({ where: { id: projectId }, data: { state } });
+      const routedJobs = () => db.reviewJob.count({ where: { documentId: id, NOT: { outcome: "held" } } });
+      const jobs = await routedJobs();
+      await act();
+      await settle();
+      expect(calls).toHaveLength(1);
+      expect(await routedJobs()).toBe(jobs);
+    }
+    expect(await db.reviewJob.count({ where: { heldProjectId: projectId, outcome: "held" } })).toBe(3);
+    // Opened behind the actions' back (no unpark), so the held ones stay held; drop them for what follows.
+    await db.reviewJob.deleteMany({ where: { heldProjectId: projectId } });
+    await db.project.update({ where: { id: projectId }, data: { state: "open" } });
+    await reopenDocument(db, cipher, { documentId: id, viewer: as(owner) });
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(calls[1].projectId).toBe(projectId);
+  });
+
+  it("unpark routes the action held while parked, once", async () => {
+    install();
+    const id = await doc({ title: "Held spec" });
+    await routed(id);
+    await submit(id);
+    await settle();
+    expect(calls).toHaveLength(1);
+    const { projectId } = await db.stage.findUniqueOrThrow({ where: { currentDocumentId: id } });
+    await updateProject(db, cipher, { projectId, action: "park", who: owner.id });
+    await approve(id, 1);
+    await settle();
+    expect(calls).toHaveLength(1);
+    await updateProject(db, cipher, { projectId, action: "unpark", who: owner.id });
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(calls[1].task).toContain("Review action: approved");
+    // Nothing is held any more: a second unpark-like replay starts nothing.
+    await routeHeldActions(db, projectId);
+    await settle();
+    expect(calls).toHaveLength(2);
+  });
+
+  it("a hold that races an Unpark is routed at once; one the replay missed is routed by the leader's sweep", async () => {
+    install();
+    const id = await doc({ title: "Raced spec" });
+    await routed(id);
+    await submit(id);
+    await settle();
+    expect(calls).toHaveLength(1);
+    const { projectId } = await db.stage.findUniqueOrThrow({ where: { currentDocumentId: id } });
+    await updateProject(db, cipher, { projectId, action: "park", who: owner.id });
+    await approve(id, 1);
+    await settle();
+    const heldRow = await db.reviewJob.findFirstOrThrow({ where: { heldProjectId: projectId, outcome: "held" } });
+    const action = heldRow.heldAction as unknown as ReviewAction;
+    await db.reviewJob.delete({ where: { id: heldRow.id } });
+
+    // The project is parked when the hook reads it, and an Unpark commits just as the action is held: the hook reads
+    // the project again and routes it, once.
+    const racing = new Proxy(db, {
+      get(target, prop) {
+        const value: unknown = Reflect.get(target, prop);
+        if (prop !== "reviewJob") {
+          return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+        }
+        return new Proxy(target.reviewJob, {
+          get(jobs, key) {
+            const fn: unknown = Reflect.get(jobs, key);
+            if (key !== "create" || typeof fn !== "function") return typeof fn === "function" ? fn.bind(jobs) : fn;
+            return async (...args: unknown[]) => {
+              const made = await (fn as (...a: unknown[]) => Promise<unknown>).apply(jobs, args);
+              await target.project.update({ where: { id: projectId }, data: { state: "open" } });
+              return made;
+            };
+          },
+        });
+      },
+    });
+    await runReviewActionHook(racing, action);
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(await db.reviewJob.count({ where: { heldProjectId: projectId, outcome: "held" } })).toBe(0);
+
+    // A held row left on a project that is open (the replay missed it) is routed by the sweep, and only once.
+    await updateProject(db, cipher, { projectId, action: "park", who: owner.id });
+    await reopenDocument(db, cipher, { documentId: id, viewer: as(owner) });
+    await settle();
+    expect(await db.reviewJob.count({ where: { heldProjectId: projectId, outcome: "held" } })).toBe(1);
+    await db.project.update({ where: { id: projectId }, data: { state: "open" } });
+    expect(await replayHeldOnOpenProjects(db)).toBeGreaterThanOrEqual(1);
+    await settle();
+    expect(calls).toHaveLength(3);
+    expect(await replayHeldOnOpenProjects(db)).toBe(0);
+    await settle();
+    expect(calls).toHaveLength(3);
   });
 
   it("falls back to the writer's reviewRouter, read at action time", async () => {
@@ -235,6 +419,11 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect(set.approvedAt).not.toBeNull();
     const job = await db.reviewJob.findUniqueOrThrow({ where: { id: calls[1].jobId } });
     expect(job).toMatchObject({ setId, documentId: null });
+    // One project for the set, its first stage, whichever member's action routed.
+    const stage = await db.stage.findUniqueOrThrow({ where: { setId } });
+    expect(stage).toMatchObject({ position: 0, label: `Concepts ${s}`, shape: "bundle" });
+    expect(calls.map((c) => c.projectId)).toEqual([stage.projectId, stage.projectId]);
+    expect(await db.project.count({ where: { stages: { some: { setId } } } })).toBe(1);
   });
 
   it("a work set's own documents route each action on their own, named with their set; its alternatives stay one group", async () => {
@@ -435,6 +624,99 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     // The note is kept with the chosen option too, where the next agents read it.
     const approved = await db.documentReviewEvent.findFirstOrThrow({ where: { documentId: b, kind: "approved" } });
     expect(approved.note).toBe("Chose b: Start with subscriptions.");
+  });
+
+  it("a choice made while the project is parked routes on unpark exactly as it was made", async () => {
+    install();
+    const setId = await nativeSet(`Held choice ${s}`);
+    const a = await doc({ setId, option: "a" });
+    const b = await doc({ setId, option: "b" });
+    await submit(a);
+    await submit(b);
+    await settle();
+    const { projectId } = await db.stage.findUniqueOrThrow({ where: { setId } });
+    await updateProject(db, cipher, { projectId, action: "park", who: owner.id });
+    calls = [];
+    await chooseOption(db, cipher, { documentId: b, viewer: as(ann), versionNumber: 1, reject: [a], note: "B." });
+    await settle();
+    expect(calls).toHaveLength(0);
+    await updateProject(db, cipher, { projectId, action: "unpark", who: owner.id });
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].task).toContain(`Review action: option chosen on Held choice ${s} (version 1).`);
+    expect(calls[0].task).toContain('Option "b" was chosen; a were rejected.');
+    expect(calls[0].projectId).toBe(projectId);
+    // Taken once: unparking again routes nothing more.
+    await routeHeldActions(db, projectId);
+    await settle();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("a set a project's run made that is no stage routes in that project, never a second one, and waits while parked", async () => {
+    install();
+    const first = await doc({ title: "First" });
+    await routed(first);
+    await submit(first);
+    await settle();
+    const { projectId } = await db.stage.findUniqueOrThrow({ where: { currentDocumentId: first } });
+    const routerRun = await db.run.create({ data: { agentId: router, projectId } });
+    const looseSet = (
+      await db.documentSet.create({
+        data: {
+          agentId: writer,
+          ownerId: owner.id,
+          name: `Extra ${s}`,
+          routerAgentId: router,
+          createdByRunId: routerRun.id,
+        },
+      })
+    ).id;
+    const extra = await doc({ setId: looseSet, option: null, title: "Extra" });
+    const projects = await db.project.count({ where: { ownerId: owner.id } });
+    calls = [];
+    await submit(extra);
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].projectId).toBe(projectId);
+    expect(await db.project.count({ where: { ownerId: owner.id } })).toBe(projects);
+    // Parked: the set's action is held, not routed and not a new project.
+    await updateProject(db, cipher, { projectId, action: "park", who: owner.id });
+    await approve(extra);
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(await db.project.count({ where: { ownerId: owner.id } })).toBe(projects);
+    await updateProject(db, cipher, { projectId, action: "unpark", who: owner.id });
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(calls[1].task).toContain("Review action: approved");
+  });
+
+  it("a router job queued behind a running router run waits while the project is parked, then starts on unpark", async () => {
+    install();
+    liveRuns = true;
+    const id = await doc({ title: "Queued spec" });
+    await routed(id);
+    await submit(id);
+    await settle();
+    expect(calls).toHaveLength(1);
+    const { projectId } = await db.stage.findUniqueOrThrow({ where: { currentDocumentId: id } });
+    // The next action queues behind the running router run.
+    await approve(id);
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(await db.reviewJob.count({ where: { documentId: id, outcome: "queued" } })).toBe(1);
+    await updateProject(db, cipher, { projectId, action: "park", who: owner.id });
+    // The router run ends while parked: the queue drains nothing, the job keeps waiting.
+    await db.run.updateMany({ where: { agentId: router, status: "running" }, data: { status: "succeeded" } });
+    liveRuns = false;
+    await drainQueuedRouting(db);
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(await db.reviewJob.count({ where: { documentId: id, outcome: "queued" } })).toBe(1);
+    await updateProject(db, cipher, { projectId, action: "unpark", who: owner.id });
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(await db.reviewJob.count({ where: { documentId: id, outcome: "queued" } })).toBe(0);
   });
 
   it("archiving a set's documents routes once for the set, until another kind of action happens", async () => {
@@ -668,8 +950,15 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       "force_approved",
     );
     await step(() => reopenDocument(db, cipher, { documentId: id, viewer: as(owner) }), "reopened");
-    await step(() => setArchived(db, { documentId: id, viewer: as(owner), archived: true }), "archived");
-    await step(() => setArchived(db, { documentId: id, viewer: as(owner), archived: false }), "unarchived");
+    // The document is now its project's stage's current document, which is never archived (spec section 8); a
+    // document of a routed set is archived and unarchived as on main, and each routes once.
+    const kept = await nativeSet(`Archive ${s}`);
+    const member = await doc({ setId: kept, option: null, title: "Kinds" });
+    await step(() => setArchived(db, { documentId: member, viewer: as(owner), archived: true }), "archived");
+    await step(() => setArchived(db, { documentId: member, viewer: as(owner), archived: false }), "unarchived");
+    await expect(setArchived(db, { documentId: id, viewer: as(owner), archived: true })).rejects.toThrow(
+      "document_archive_blocked",
+    );
     // A reject is an action on a set's document: it routes as that action on the set.
     const setId = await nativeSet(`Reject ${s}`);
     const a = await doc({ setId, option: "a", title: "Kinds" });
@@ -780,6 +1069,8 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     installPlanHook();
     const build = await planFixture("build");
     await approve(build.c);
+    // In a set, approving without waiting is the final approver's (the owner here).
+    await db.document.update({ where: { id: build.d }, data: { finalApproverId: owner.id } });
     await forceApprove(db, cipher, { documentId: build.d, viewer: as(owner), note: "go" });
     await settle();
     expect(calls).toHaveLength(1);
@@ -1128,5 +1419,32 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await submit(fromTree);
     await settle();
     expect(calls.map((c) => c.routerAgentId)).toEqual([bobRouter, bobRouter]);
+  });
+
+  it("a router the owner's team owns starts for the owner's document, until the owner leaves the team", async () => {
+    install();
+    const admin = { principalId: bob.id, roles: new Set(["admin"]) };
+    const team = await createTeam(db, admin, { name: `rr-team-${s}` });
+    try {
+      await addMember(db, admin, team.id, owner.id);
+      const teamRouter = await agent({ router: true, description: "team routes", ownerId: team.principalId });
+      const id = await doc();
+      await db.document.update({ where: { id }, data: { routerAgentId: teamRouter } });
+      await submit(id);
+      await settle();
+      expect(calls.map((c) => c.routerAgentId)).toEqual([teamRouter]);
+      // Removed from the team: the next action on the document starts nothing, and no job is claimed.
+      await removeMember(db, admin, team.id, owner.id);
+      await approve(id);
+      await settle();
+      expect(calls).toHaveLength(1);
+      const approved = (await eventsOf(id)).find((e) => e.kind === "approved")!;
+      expect(await db.reviewJob.count({ where: { reviewEventId: approved.id } })).toBe(0);
+    } finally {
+      // The router itself is cleaned up with the other agents; the team (and its principal) goes now.
+      await db.teamMember.deleteMany({ where: { teamId: team.id } });
+      await db.agent.updateMany({ where: { ownerId: team.principalId }, data: { ownerId: null } });
+      await db.principal.delete({ where: { id: team.principalId } });
+    }
   });
 });

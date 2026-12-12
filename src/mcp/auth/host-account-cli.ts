@@ -1,16 +1,22 @@
 /**
- * `wardby auth host-account list [--subject <s>] | unlink --subject <s> [--provider github]`:
- * the operator's view of principals' linked host identities. Keyed on
- * Principal.subject, so it works in both auth modes (self-hosted and
- * delegating). Unlinking frees a GitHub account to be linked by another
- * principal (link_host_account refuses one already linked elsewhere).
+ * `wardby auth host-account list [--subject <s>] | unlink --subject <s> [--provider github|slack]`:
+ * the operator's view of principals' linked accounts: code-host identities (GitHub) and the Slack accounts people
+ * connect for mention messages. Keyed on Principal.subject, so it works in both auth modes (self-hosted and
+ * delegating). Unlinking frees an account to be linked by another principal (linking refuses one already linked
+ * elsewhere). An operator can unlink, never link: people link their own accounts.
  */
 import { parseArgs } from "node:util";
 import type { PrismaClient } from "#prisma";
 import { hostIdentityPurpose } from "../../core/host-identity-links.js";
 import { HOST_ACCOUNT_PROVIDERS } from "../../providers/review-host/types.js";
+import { isPersonalNotifyProvider, personalLinkPurpose } from "../../core/personal-notify/types.js";
 
-const USAGE = "Use auth host-account list [--subject <s>] | host-account unlink --subject <s> [--provider github].";
+const USAGE =
+  "Use auth host-account list [--subject <s>] | host-account unlink --subject <s> [--provider github|slack].";
+
+/** The pending link requests to drop with an unlinked account. */
+const linkPurpose = (provider: string): string =>
+  isPersonalNotifyProvider(provider) ? personalLinkPurpose(provider) : hostIdentityPurpose(provider);
 
 export async function hostAccountCommand(
   args: string[],
@@ -26,7 +32,7 @@ export async function hostAccountCommand(
     options: { subject: { type: "string" }, provider: { type: "string" } },
   });
   const provider = values.provider ?? "github";
-  if (!(HOST_ACCOUNT_PROVIDERS as readonly string[]).includes(provider))
+  if (!(HOST_ACCOUNT_PROVIDERS as readonly string[]).includes(provider) && !isPersonalNotifyProvider(provider))
     throw new Error(`Unknown provider "${provider}".`);
   if (action === "list") {
     const rows = await db.hostIdentity.findMany({
@@ -54,7 +60,7 @@ export async function hostAccountCommand(
   if (!principal) throw new Error(`No principal with subject "${values.subject}".`);
   const { count } = await db.hostIdentity.deleteMany({ where: { principalId: principal.id, provider } });
   await db.oAuthLinkRequest.deleteMany({
-    where: { principalId: principal.id, purpose: hostIdentityPurpose(provider) },
+    where: { principalId: principal.id, purpose: linkPurpose(provider) },
   });
   output(count > 0 ? "Host account unlinked." : "No host account was linked.");
 }

@@ -74,6 +74,7 @@ import { runAgent, type NativeRunProviders } from "./core/runner.js";
 import { cancelRunOnSignal } from "./core/run-heartbeat.js";
 import { buildIssueTrackers } from "./providers/issue-tracker/index.js";
 import { buildChatProviders } from "./providers/chat/index.js";
+import { buildPersonalNotifiers } from "./providers/personal-notify/index.js";
 import { buildReviewHosts } from "./providers/review-host/index.js";
 import { createRepoAccessGate } from "./core/repo-access.js";
 import { validateCronExpression } from "./core/cron.js";
@@ -81,6 +82,7 @@ import { scheduleStartFields } from "./core/schedule-start.js";
 import { assertAgentModelAvailable } from "./core/run-pricing.js";
 import { markRunFailedFromExecutorError } from "./core/dispatch.js";
 import { startScheduler } from "./core/scheduler.js";
+import { drainNotifierBatches } from "./core/notifier/batches.js";
 import { runFollowUpHandlersFor } from "./core/run-follow-up-handlers.js";
 import { drainRunFollowUps } from "./core/run-follow-ups.js";
 import { RunStepSweeper } from "./core/run-steps/sweep.js";
@@ -134,6 +136,7 @@ import { parseImportArgs } from "./import/cli-args.js";
 import { runImport } from "./import/index.js";
 import { CLI_USAGE } from "./cli-help.js";
 import { recordPromptVersion } from "./core/agent-prompt-versions.js";
+import { recordToolVersion } from "./core/tool-versions.js";
 import { parseCliNativeExecutionMode } from "./cli-native-mode.js";
 import { helpCommand } from "./help/cli.js";
 import { LIVE_AGENT, liveAgentWhere } from "./core/live-agent.js";
@@ -388,15 +391,20 @@ async function toolCreate(args: string[]): Promise<void> {
     fail(`a public tool named "${values.name}" already exists.`);
   }
 
-  const tool = await prisma.tool.create({
-    data: {
-      name: values.name,
-      description: values.description,
-      paramsZod: paramsZod!,
-      jsonSchema: schemaResult.value as object,
-      code: code!,
-      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-    },
+  const { name, description } = values as { name: string; description: string };
+  const tool = await prisma.$transaction(async (tx) => {
+    const created = await tx.tool.create({
+      data: {
+        name,
+        description,
+        paramsZod: paramsZod!,
+        jsonSchema: schemaResult.value as object,
+        code: code!,
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      },
+    });
+    await recordToolVersion(tx, { toolId: created.id, via: "cli" });
+    return created;
   });
   for (const warning of await zod3ToolWarnings(toolSubject(tool.name), paramsZod!))
     console.error(`warning: ${warning}`);
@@ -586,7 +594,9 @@ async function toolUpdate(args: string[]): Promise<void> {
 
   let consentCleared: { attachments: number; hooks: number } | undefined;
   try {
-    ({ consentCleared } = await updateToolGuarded(prisma, resolved.tool.id, prepared.data, operatorAuthorize(ref)));
+    ({ consentCleared } = await updateToolGuarded(prisma, resolved.tool.id, prepared.data, operatorAuthorize(ref), {
+      version: { via: "cli" },
+    }));
   } catch (err) {
     if (err instanceof ToolAttachedError) {
       fail(
@@ -613,7 +623,7 @@ async function toolMakePublic(args: string[]): Promise<void> {
     await makeToolPublic(prisma, resolved.tool.id, null);
   } catch (err) {
     if (err instanceof SystemToolError) {
-      fail(err.agents.length > 0 ? `${err.message} Agents: ${formatAttachedAgents(err.agents)}.` : err.message);
+      fail(err.message);
     }
     throw err;
   }
@@ -1082,7 +1092,12 @@ async function scheduler(args: string[]): Promise<void> {
       selfDefects: { db: prisma, issueTrackers },
     },
   });
-  const notifications = await startNotifications({ db: prisma, chat });
+  const notifications = await startNotifications({
+    db: prisma,
+    chat,
+    personal: buildPersonalNotifiers(chat),
+    origin: httpOrigin(process.env.MCP_CANONICAL_URI),
+  });
   // Run hooks deliver with or without a chat provider (every replica; a lease elects one sender).
   const runHooks = startRunHookDispatcher({
     db: prisma,
@@ -1111,6 +1126,8 @@ async function scheduler(args: string[]): Promise<void> {
         db: prisma,
         handlers: runFollowUpHandlersFor({ db: prisma, executor, issueTrackers }),
       });
+      // Notifier agents' due batches: one run per agent with waiting events (core/notifier/batches.ts).
+      await drainNotifierBatches({ db: prisma, executor, selfDefects });
       await power.sleepIfIdle().catch((err) => cliLog.warn({ err }, "power_sleep_failed"));
       await runStepSweeper.maybeSweep();
     },

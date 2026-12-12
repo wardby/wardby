@@ -54,6 +54,8 @@ import { buildSecretCipher } from "../providers/secrets/index.js";
 import { buildIssueTrackers } from "../providers/issue-tracker/index.js";
 import { buildHostUserAuthorizers, buildReviewHosts } from "../providers/review-host/index.js";
 import { buildChatProviders } from "../providers/chat/index.js";
+import { buildPersonalNotifiers } from "../providers/personal-notify/index.js";
+import { installMentionNotifications } from "../core/personal-notify/mentions.js";
 import { createRepoAccessGate } from "../core/repo-access.js";
 import { hostIdentityAdapter, oauthRedirectUri } from "../core/host-identity-links.js";
 import type { OAuthLinkAdapter } from "../core/oauth-link.js";
@@ -95,6 +97,7 @@ import { registerTriggerTool } from "./tools/trigger.js";
 import { registerRequestWorkTool } from "./tools/request-work.js";
 import { registerToolAuthoringTools } from "./tools/tools.js";
 import { registerExposedToolTools } from "./tools/exposed-tools.js";
+import { registerToolVersionTools } from "./tools/tool-versions.js";
 import { registerSchedulingTools } from "./tools/scheduling.js";
 import { registerRunTools } from "./tools/runs.js";
 import { registerStopRunTool } from "./tools/stop-run.js";
@@ -110,12 +113,15 @@ import { registerRepositoryTools } from "./tools/repositories.js";
 import { registerIssueProjectTools } from "./tools/issue-projects.js";
 import { registerNotificationChannelTools } from "./tools/notification-channels.js";
 import { registerRunHookTools } from "./tools/run-hooks.js";
+import { registerEventSubscriptionTools } from "./tools/event-subscriptions.js";
+import { registerNotifierTools } from "./tools/notifiers.js";
 import { registerSystemToolTools } from "./tools/system-tools.js";
 import { registerHostAccountTools } from "./tools/host-accounts.js";
 import { registerMemoryTools } from "./tools/memory.js";
 import { registerPackageTools } from "./tools/packages.js";
 import { registerSecretsTools, type SecretElicitationUrlBuilder, type SecretsToolsOptions } from "./tools/secrets.js";
 import { httpOrigin as publicHttpOrigin, registerDocumentTools } from "./tools/documents.js";
+import { registerTransferResourceTool } from "./tools/transfer-resource.js";
 import { registerWorkTools } from "./tools/work.js";
 import { registerWebhookTools } from "./tools/webhooks.js";
 import { STDIO_SECRET_PATH, secretFormRoute } from "./tools/secret-elicitation-server.js";
@@ -215,6 +221,7 @@ export function registerAllTools(
   registerRequestWorkTool(mcp);
   registerToolAuthoringTools(mcp);
   registerExposedToolTools(mcp);
+  registerToolVersionTools(mcp);
   registerSchedulingTools(mcp);
   registerRunTools(mcp);
   const runTranscriptUrl = opts.runTranscriptUrl;
@@ -238,6 +245,8 @@ export function registerAllTools(
   registerIssueProjectTools(mcp);
   registerNotificationChannelTools(mcp);
   registerRunHookTools(mcp);
+  registerEventSubscriptionTools(mcp);
+  registerNotifierTools(mcp);
   registerSystemToolTools(mcp);
   registerHostAccountTools(mcp);
   registerMemoryTools(mcp);
@@ -249,6 +258,7 @@ export function registerAllTools(
   });
   registerWebhookTools(mcp);
   registerDocumentTools(mcp);
+  registerTransferResourceTool(mcp);
   registerWorkTools(mcp);
 }
 
@@ -281,7 +291,10 @@ export function buildMcpProviders(): McpProviderComposition {
   // webhooks, records events too; only serve and the scheduler command start
   // the dispatcher.
   const chat = buildChatProviders();
-  installWorkflowEventRecorder(prisma, chat);
+  // Slack DMs (mentions, event subscriptions): only when an admin has set up both the bot and Sign in with Slack.
+  const personal = buildPersonalNotifiers(chat);
+  installWorkflowEventRecorder(prisma, chat, personal);
+  installMentionNotifications(personal);
   // One gate (and one cache) for the whole process: set-time checks in the
   // MCP tools, repo_* calls in native runs, coding runs, and host events.
   const repoAccess = createRepoAccessGate({ db: prisma, hosts: reviewHosts });
@@ -341,6 +354,7 @@ export function buildMcpProviders(): McpProviderComposition {
       hostUserAuthorizers,
       repoAccess,
       chat,
+      personal,
       power,
       runSteps,
     },
@@ -676,7 +690,10 @@ export async function startMcp(options: StartMcpOptions = {}): Promise<McpServer
         }
       : {}),
     ...(providers.issueTrackers ? { trackers: providers.issueTrackers } : {}),
+    // The same account boundary link_repository checks (ctx.providers.repoAccess).
+    ...(providers.repoAccess ? { repoAccess: providers.repoAccess } : {}),
     ...(providers.exports ? { exports: providers.exports } : {}),
+    ...(providers.personal ? { personal: providers.personal } : {}),
     // The callers have required write on the document; sendThreadsToAgent checks it again.
     sendThreads: (input) =>
       sendThreadsToAgent(

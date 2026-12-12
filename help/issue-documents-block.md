@@ -22,7 +22,7 @@ appliesTo: ">=0.12.0"
 
 # Wardby documents block on issues
 
-The block is a section at the end of an issue that lists the issue's [Wardby documents](work-index.md): each title with its review state and a link. It is off unless you turn it on, per link.
+The block is a section at the end of an issue that lists the issue's [Wardby documents](work-index.md): the stages of the issue's [project](projects.md) with their state, then the loose sets on the issue, each with a link. It is off unless you turn it on, per link.
 
 ## Turn it on
 

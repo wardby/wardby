@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { ReviewPayload, ReviewerPayload } from "./api.js";
 import {
   bannerText,
+  bannerTitle,
+  changeOnly,
+  forceLabel,
+  issueChoiceButtons,
+  projectButtons,
+  stageLines,
   isReopenCopy,
   myCurrentVerdict,
   myVerdictVersion,
@@ -24,6 +30,8 @@ import {
   planAlternatives,
   ASK_TO_REOPEN,
   lockBannerText,
+  lockedSaveWord,
+  readOnlyBannerText,
 } from "./review-model.js";
 
 const rv = (over: Partial<ReviewerPayload>): ReviewerPayload => ({
@@ -391,6 +399,35 @@ describe("native sets", () => {
   });
 });
 
+describe("read only wording", () => {
+  it("a read-only document that is not review-locked: why, how to change it, and Make editable for a writer", () => {
+    const b = lockBannerText({
+      state: "in_review",
+      version: 3,
+      canAct: true,
+      agentName: "Doc writer",
+      readOnly: true,
+      canSetReadOnly: true,
+    });
+    expect(b).toEqual({
+      text: "Read only for people: comment here, then send the threads to Doc writer to make the edits.",
+      action: { kind: "editable", label: "Make editable", after: "" },
+    });
+    expect(
+      lockBannerText({ state: "draft", version: 1, canAct: false, agentName: null, readOnly: true })?.action,
+    ).toBeNull();
+    expect(readOnlyBannerText(null, false).text).toBe("Read only for people: comment here, and agents make the edits.");
+  });
+
+  it("the review lock's wording wins over read only", () => {
+    const b = lockBannerText({ state: "approved", version: 5, canAct: true, agentName: null, readOnly: true });
+    expect(b?.action?.kind).toBe("reopen");
+    expect(lockedSaveWord("approved", true)).toBe("Read only: approved");
+    expect(lockedSaveWord("draft", true)).toBe("Read only");
+    expect(lockedSaveWord("archived", false)).toBe("Read only: archived");
+  });
+});
+
 describe("lockBannerText", () => {
   const say = (b: ReturnType<typeof lockBannerText>) =>
     b ? `${b.text}${b.action ? ` [${b.action.label}]${b.action.after}` : ""}` : null;
@@ -439,5 +476,86 @@ describe("lockBannerText", () => {
     expect(say(lockBannerText({ state: "archived", version: 4, canAct: false, agentName: null }))).toBe(
       "Archived (v4) and locked. To change it, ask its owner to unarchive it.",
     );
+  });
+});
+
+describe("a document in a set: the server's stage words", () => {
+  const stage = (over: Partial<NonNullable<ReviewPayload["stage"]>>): ReviewPayload["stage"] => ({
+    of: "stage",
+    label: "Directions",
+    state: "approved",
+    headline: "Approved · picking next step",
+    line: "feature-router is choosing what comes next",
+    markers: [],
+    facts: { done: false, holder: ["feature-router"], working: true },
+    actions: ["change_my_verdict"],
+    ...over,
+  });
+
+  it("shows the headline, line and marker lines as written, never the document's own words", () => {
+    const r = review({ state: "approved", stage: stage({ markers: ["Parked by Dana · until Mon"] }) });
+    expect(bannerText(r)).toBe("Approved · picking next step");
+    expect(stageLines(r)).toEqual(["feature-router is choosing what comes next", "Parked by Dana · until Mon"]);
+    expect(bannerTitle(r)).toBe(
+      "Approved · picking next step · feature-router is choosing what comes next · Parked by Dana · until Mon",
+    );
+    expect(stageLines(review({}))).toEqual([]);
+  });
+
+  it("an approved document never tells a reviewer to ask someone to reopen it (M5)", () => {
+    const b = lockBannerText({ state: "approved", version: 2, canAct: false, agentName: null, inStage: true });
+    expect(b?.text).toBe("Approved (v2) and locked.");
+    expect(b?.text).not.toContain("reopen");
+  });
+
+  it("Change my verdict maps to the verdict the reviewer has not given, and offers no fresh Request changes", () => {
+    expect(changeOnly(review({ state: "approved", stage: stage({}) }))).toBe(true);
+    const base = { read: 2, current: 2, raced: false, changeOnly: true };
+    expect(verdictControls({ ...base, state: "approved", mine: "approved" })).toMatchObject({
+      approve: null,
+      changes: "Change my verdict: request changes on v2",
+    });
+    expect(verdictControls({ ...base, state: "changes_requested", mine: "changes_requested" })).toMatchObject({
+      approve: "Change my verdict: approve v2",
+      changes: null,
+    });
+    expect(changeOnly(review({ stage: stage({ actions: ["approve", "request_changes"] }) }))).toBe(false);
+  });
+
+  it("names force approve Approve without waiting in a set", () => {
+    expect(forceLabel(review({ stage: stage({}) }))).toBe("Approve without waiting");
+    expect(forceLabel(review({}))).toBe("Force approve");
+  });
+
+  it("offers the issue to confirm as Use KEY and Switch project to KEY, only when both actions are offered", () => {
+    const choice = { project: "jira:PROJ-123", set: "jira:PROJ-9" };
+    const offered = stage({ actions: ["use_project_issue", "switch_project_issue"], issueChoice: choice });
+    expect(issueChoiceButtons(review({ stage: offered }))).toEqual([
+      { use: "project", label: "Use PROJ-123" },
+      { use: "set", label: "Switch project to PROJ-9" },
+    ]);
+    const none = stage({
+      actions: ["use_project_issue", "switch_project_issue"],
+      issueChoice: { ...choice, project: null },
+    });
+    expect(issueChoiceButtons(review({ stage: none }))[0].label).toBe("Keep the project without an issue");
+    expect(issueChoiceButtons(review({ stage: stage({ issueChoice: choice }) }))).toEqual([]);
+    expect(issueChoiceButtons(review({}))).toEqual([]);
+  });
+
+  it("offers the project's own buttons to its owner, in the server's order", () => {
+    const parked = stage({
+      project: { id: "p", state: "parked", actions: ["unpark", "change_date", "stop", "mark_done"], parkedUntil: null },
+    });
+    expect(projectButtons(review({ stage: parked })).map((b) => b.label)).toEqual([
+      "Unpark",
+      "Change date",
+      "Stop",
+      "Mark done",
+    ]);
+    const ended = stage({ project: { id: "p", state: "ended", actions: ["reopen"], parkedUntil: null } });
+    expect(projectButtons(review({ stage: ended }))).toEqual([{ action: "reopen", label: "Reopen project" }]);
+    expect(projectButtons(review({ stage: stage({}) }))).toEqual([]);
+    expect(projectButtons(review({}))).toEqual([]);
   });
 });

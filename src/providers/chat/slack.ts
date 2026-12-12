@@ -1,6 +1,6 @@
 /**
  * Slack Web API client for workflow notifications: chat.postMessage,
- * chat.update, conversations.info, auth.test. Plain fetch (JSON bodies for
+ * chat.update, conversations.info, conversations.open (direct messages), auth.test. Plain fetch (JSON bodies for
  * writes, form-encoded for reads), bot token. Every failure becomes a ChatError with a normalized code the
  * dispatcher acts on; Slack's own error string is kept for the operator.
  */
@@ -8,6 +8,7 @@ import type { SlackConfig } from "../../config/providers.js";
 import { ChatError, type ChatErrorCode, type ChatMessage, type ChatProvider } from "./types.js";
 
 const CHANNEL_UNREACHABLE = new Set(["channel_not_found", "not_in_channel", "is_archived"]);
+const RECIPIENT_UNREACHABLE = new Set(["user_not_found", "user_disabled", "cannot_dm_bot", "user_not_visible"]);
 const AUTH_FAILED = new Set([
   "invalid_auth",
   "not_authed",
@@ -20,6 +21,7 @@ const TIMEOUT_MS = 10_000;
 
 function classify(slackError: string): ChatErrorCode {
   if (CHANNEL_UNREACHABLE.has(slackError)) return "channel_unreachable";
+  if (RECIPIENT_UNREACHABLE.has(slackError)) return "recipient_unreachable";
   if (AUTH_FAILED.has(slackError)) return "auth_failed";
   if (slackError === "message_not_found") return "message_not_found";
   if (slackError === "ratelimited") return "rate_limited";
@@ -116,6 +118,13 @@ export class SlackChatProvider implements ChatProvider {
 
   async authTest() {
     const json = await this.call("auth.test", {}, "form");
-    return { team: String(json.team), botUserId: String(json.user_id) };
+    return { team: String(json.team), teamId: String(json.team_id), botUserId: String(json.user_id) };
+  }
+
+  async openDirectMessage(userId: string): Promise<{ channelId: string }> {
+    const json = await this.call("conversations.open", { users: userId, return_im: false });
+    const channel = json.channel as { id?: unknown } | undefined;
+    if (typeof channel?.id !== "string") throw new ChatError("transient", "invalid_response");
+    return { channelId: channel.id };
   }
 }

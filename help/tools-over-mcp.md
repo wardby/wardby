@@ -43,7 +43,8 @@ an internal host, where starting an agent run for every question would be slow a
 ```
 
 - Only the tool's owner can call `expose_tool` (`tools:write`), and only for a tool with an owner.
-  Public tools can't be exposed.
+  A tool with no owner can't be exposed. A public tool that has an owner can: everyone who holds `use` on it
+  (an everyone grant included) can then call it with the secrets and hosts its owner granted.
 - `allowedSecrets` are **secret names**: secrets the owner owns, or [org secrets](org-secrets.md).
   Another owner's private secret and a host provider's webhook secret are refused. A
   [brokered secret](brokered-secrets.md) can only be sent with `fetch`, never read.
@@ -72,7 +73,8 @@ Everyone with `use` on the tool. Grant it with `grant_access` to people, teams o
 attaching. The owner can always call it. `read` access isn't enough.
 
 A change takes effect on the next call: lowering or revoking `use`, pausing, unexposing,
-`update_tool` (calls always run the tool's current code), or changing a secret's value. If the
+`update_tool` or `restore_tool_version` (calls always run the tool's current code; see
+[Tool version history and rollback](tool-versions.md) to undo a bad change), or changing a secret's value. If the
 tool changes owner, its secret and host grants stop working until the new owner runs
 `expose_tool` again.
 

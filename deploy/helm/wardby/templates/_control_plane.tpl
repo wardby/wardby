@@ -42,6 +42,8 @@
   "CODING_MEMORY_MB" $runs.memoryMb
   "CODING_DISK_MB" $runs.diskMb
   "CODING_MAX_DISK_MB" $runs.maxDiskMb
+  "CODING_MAX_MEMORY_MB" $runs.maxMemoryMb
+  "CODING_MAX_CPUS" $runs.maxCpus
   "CODING_PIDS" $runs.pids
   "NATIVE_SANDBOX_PIDS" $sb.pids
   "NATIVE_SANDBOX_WARM_MAX_AGE_MS" $sb.warmMaxAgeMs

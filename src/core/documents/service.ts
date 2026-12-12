@@ -1,11 +1,12 @@
 import { loadVersionFiles } from "./files.js";
+import { checkPartOf } from "./part-of.js";
 import { emptiedBoardProblems } from "./boards/emptied.js";
 import { BoardFormatError } from "./boards/errors.js";
 import type { Document, DocumentVersion, PrismaClient } from "#prisma";
 import type { loadAgentSecretValues } from "../secret-guard.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { routerForRun } from "../review-routing/lineage.js";
-import { joinInputsOfDocument, linkCreatedWork } from "../work/issue-links.js";
+import { linkCreatedWork } from "../work/issue-links.js";
 import { inDocumentTx } from "./document-lock.js";
 import type { VersionContent } from "./content.js";
 import { requireDocumentAccess, type Viewer } from "./access.js";
@@ -61,6 +62,13 @@ export async function createDocument(
     /** The native option set it joins (sets.ts ensureNamedSet), and its option label there. */
     setId?: string;
     option?: string;
+    /**
+     * The overview this document is an option of (part-of.ts): a document of the same set, not itself an option, not
+     * archived; else document_part_of_invalid and nothing is created.
+     */
+    partOfId?: string;
+    /** People may not edit it on the page (setReadOnly); agents and MCP still publish. */
+    readOnly?: boolean;
   },
 ): Promise<{ id: string; versionId: string; warnings: VersionWarning[] }> {
   const fmt = formatFor(input.kind ?? "document");
@@ -72,6 +80,7 @@ export async function createDocument(
   // The router whose work produced this document (#646): its review actions go there.
   const routerAgentId = await routerForRun(db, input.runId ?? null);
   const created = await db.$transaction(async (tx) => {
+    if (input.partOfId !== undefined) await checkPartOf(tx, { overviewId: input.partOfId, setId: input.setId ?? null });
     const doc = await tx.document.create({
       data: {
         routerAgentId,
@@ -83,6 +92,8 @@ export async function createDocument(
         path: input.path ?? null,
         baseRef: input.baseRef ?? null,
         setId: input.setId ?? null,
+        partOfId: input.partOfId ?? null,
+        readOnly: input.readOnly ?? false,
         // Model-written, shown with the set: redacted like the title.
         option: input.option === undefined ? null : redactExactSecretValues(input.option, secrets),
       },
@@ -106,8 +117,6 @@ export async function createDocument(
   // A lone document a run made takes the run's issue (work/issue-links.ts rule 1); a set's document goes with its set.
   // After the commit, and it never fails the create.
   if (input.runId && !input.setId) await linkCreatedWork(db, { documentId: created.id }, input.runId);
-  // A document created into a set with an issue: what it links to may join that issue (rule 3).
-  if (input.setId) await joinInputsOfDocument(db, created.id);
   return created;
 }
 
@@ -205,8 +214,6 @@ export async function publishVersion(
   });
   // After the commit: the editor, MCP and the agent loop all publish here.
   await notifyDocumentChange(db, input.documentId, "version");
-  // A new version of a set's document may link new Inputs to the set's issue (work/issue-links.ts rule 3).
-  await joinInputsOfDocument(db, input.documentId);
   const { revisedEventId, ...result } = published;
   if (revisedEventId) {
     // A revision that answers requested changes is a review action (#646): its hooks run as any action's do.

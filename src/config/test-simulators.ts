@@ -101,6 +101,7 @@ export type TestSimulatorsRefusal =
   | "github_app_key_not_simulator"
   | "github_oauth_not_simulator"
   | "slack_token_not_simulator"
+  | "slack_client_not_simulator"
   | "jira_token_not_simulator"
   | "jira_needs_https"
   | "public_hostname"
@@ -199,6 +200,10 @@ export function loadTestSimulators(env: NodeJS.ProcessEnv = process.env): TestSi
   if (oauthSecret && !oauthSecret.startsWith("sim-")) throw new TestSimulatorsRefused("github_oauth_not_simulator");
   const slackToken = env.WARDBY_SLACK_BOT_TOKEN?.trim();
   if (slackToken && !slackToken.startsWith("xoxb-sim-")) throw new TestSimulatorsRefused("slack_token_not_simulator");
+  const slackClientSecret = env.WARDBY_SLACK_CLIENT_SECRET?.trim();
+  if (slackClientSecret && !slackClientSecret.startsWith("sim-")) {
+    throw new TestSimulatorsRefused("slack_client_not_simulator");
+  }
   const jiraToken = env.WARDBY_JIRA_API_TOKEN?.trim();
   if (jiraToken && !jiraToken.startsWith("sim-")) throw new TestSimulatorsRefused("jira_token_not_simulator");
   if (jiraToken && url.protocol !== "https:") throw new TestSimulatorsRefused("jira_needs_https");

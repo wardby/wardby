@@ -13,6 +13,7 @@ import { MAX_CI_CHECKS, summarizeCi } from "./ci.js";
 import { partitionComments } from "./diff-lines.js";
 import { pagePatches, type PatchSource } from "./patch-pages.js";
 import { appMarkerRunId } from "./github-events.js";
+import { normalizeDependabotAlert } from "./github-alerts.js";
 import { replaceGithubSection } from "../../core/work/block-render.js";
 import {
   findingMarker,
@@ -50,6 +51,7 @@ import {
   type ReviewThreadView,
   type StartCheckInput,
   type UpsertNamedCheckInput,
+  type VulnerabilityAlert,
 } from "./types.js";
 
 const log = logger.child({ module: "github-review-host" });
@@ -85,6 +87,8 @@ const PR_WRITE = { pull_requests: "write" } as const;
 /** CI reads, each on its own token: Checks is already granted; Commit statuses may not be. */
 const CHECKS_READ = { checks: "read" } as const;
 const STATUSES_READ = { statuses: "read" } as const;
+/** Dependabot alerts ("Dependabot alerts: Read"), nothing else. */
+const ALERTS_READ = { vulnerability_alerts: "read" } as const;
 /** repo_issue_read: an issue and its comments, nothing else. */
 const ISSUES_READ = { issues: "read" } as const;
 const MAX_ISSUE_COMMENT_CHARS = 4_000;
@@ -386,6 +390,47 @@ export class GitHubReviewHost implements CodeReviewHost {
         draft: pr.draft === true,
         ...(markerRunId ? { markerRunId } : {}),
       };
+    });
+  }
+
+  async vulnerabilityAlerts(repository: string, state: "open" | "fixed"): Promise<VulnerabilityAlert[]> {
+    return this.withToken(repository, ALERTS_READ, async (get) => {
+      const params = new URLSearchParams({ state, sort: "updated", direction: "desc", per_page: "100" });
+      const body = await (await get(`${repoPath(repository)}/dependabot/alerts?${params.toString()}`)).json();
+      return (Array.isArray(body) ? body : [])
+        .map((raw) => normalizeDependabotAlert(raw))
+        .filter((a): a is VulnerabilityAlert => a !== null);
+    });
+  }
+
+  async mergedPullRequestBefore(
+    repository: string,
+    at: string,
+  ): Promise<{ number: number; url: string | null } | null> {
+    const limit = Date.parse(at);
+    if (Number.isNaN(limit)) return null;
+    return this.withToken(repository, READ, async (get) => {
+      const base = repoPath(repository);
+      const repo = record(await (await get(base)).json());
+      const branch = str(repo.default_branch);
+      if (!branch) return null;
+      const params = new URLSearchParams({
+        state: "closed",
+        base: branch,
+        sort: "updated",
+        direction: "desc",
+        per_page: "50",
+      });
+      const prs = await (await get(`${base}/pulls?${params.toString()}`)).json();
+      let best: { number: number; mergedAt: number } | null = null;
+      for (const raw of Array.isArray(prs) ? prs : []) {
+        const pr = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+        const number = Number.isSafeInteger(pr.number) && (pr.number as number) > 0 ? (pr.number as number) : null;
+        const mergedAt = typeof pr.merged_at === "string" ? Date.parse(pr.merged_at) : NaN;
+        if (!number || Number.isNaN(mergedAt) || mergedAt > limit) continue;
+        if (!best || mergedAt > best.mergedAt) best = { number, mergedAt };
+      }
+      return best ? { number: best.number, url: `https://github.com/${repository}/pull/${best.number}` } : null;
     });
   }
 

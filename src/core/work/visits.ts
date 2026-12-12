@@ -6,6 +6,7 @@
 import type { PrismaClient } from "#prisma";
 import { documentAccess } from "../documents/access.js";
 import { accessViewer, workViewer, type WorkWho } from "./loader.js";
+import { COUNTED_LINK, projectIssuesOf } from "./project-issue.js";
 
 /** A visit newer than this is not written again. */
 export const VISIT_THROTTLE_MS = 60_000;
@@ -71,7 +72,7 @@ export async function recentFor(
   const setIds = shown.flatMap((v) => (v.document.setId ? [v.document.setId] : []));
   const links = await db.workIssueLink.findMany({
     where: {
-      detachedAt: null,
+      ...COUNTED_LINK,
       OR: [
         { documentId: { in: shown.map((v) => v.document.id) } },
         ...(setIds.length ? [{ setId: { in: setIds } }] : []),
@@ -80,8 +81,21 @@ export async function recentFor(
     orderBy: { createdAt: "asc" },
     select: { setId: true, documentId: true, workItem: { select: { key: true } } },
   });
-  // The set's issue first, then the document's own (as issuesOfDocument).
+  // A project's stage is on the project's issue (spec section 9).
+  const fromProject = await projectIssuesOf(db, {
+    setIds,
+    documentIds: shown.filter((v) => !v.document.setId).map((v) => v.document.id),
+  });
+  const projectItemIds = [...new Set([...fromProject.bySet.values(), ...fromProject.byDocument.values()])];
+  const projectKeys = new Map(
+    (projectItemIds.length
+      ? await db.workItem.findMany({ where: { id: { in: projectItemIds } }, select: { id: true, key: true } })
+      : []
+    ).map((w) => [w.id, w.key]),
+  );
+  // The project's issue, else the set's, then the document's own (as issuesOfDocument).
   const keyOf = (doc: { id: string; setId: string | null }) =>
+    projectKeys.get((doc.setId ? fromProject.bySet.get(doc.setId) : fromProject.byDocument.get(doc.id)) ?? "") ??
     (doc.setId ? links.find((l) => l.setId === doc.setId) : undefined)?.workItem.key ??
     links.find((l) => l.documentId === doc.id)?.workItem.key ??
     null;

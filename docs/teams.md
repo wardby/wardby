@@ -36,18 +36,61 @@ grants it: `admin` or `team-manager`.
   nothing.
 - A team cannot be a member of another team.
 
+## Owners, private and public
+
+Every resource has one owner: a person or a team. A resource is **private** by default: only its owner can see it,
+and a caller with no grant gets "not found". The owner shares it with `grant_access`, to a person or a team
+(`{"principalId": ...}`, a team's `principalId` from `list_teams`) at a level, and takes the access back with
+`revoke_access`; `list_access` shows who holds what. A resource is **public** when the owner grants it to
+`"everyone"`: any signed-in principal then gets that level, capped per type.
+
+| Resource       | Levels, lowest first     | Most an `everyone` grant gives |
+| -------------- | ------------------------ | ------------------------------ |
+| agent          | read, execute, write     | write                          |
+| tool           | read, use, write         | use                            |
+| budget group   | read, use, write         | use                            |
+| MCP server     | read, use, write         | use                            |
+| skill          | read, use, write         | use                            |
+| solution group | read, write              | read                           |
+| document       | read, comment, write     | comment                        |
+| secret         | read (name and metadata) | not allowed                    |
+| datastore      | read (name and metadata) | not allowed                    |
+| webhook        | read                     | not allowed                    |
+
+`use` lets another owner's agent attach or spend against the resource. Secrets, datastores and webhooks are never
+public: using a secret means binding its value, which a grant never gives. To let every team use a secret, an
+owner-tier caller marks it org-wide. A public tool keeps its owner and carries an everyone grant at `use`; see "Share a tool" in the sharing help.
+
+A person creates a resource for a team in one call: `create_agent`, `create_budget_group`, `create_document`,
+`register_mcp_server`, `register_skill`, `create_tool`, `create_secret`, `create_datastore` and
+`create_solution_group` take an optional `ownerId`. Leave it out to own the resource yourself, or pass the
+`principalId` of a team you belong to. Any other principal is refused. A brokered secret created for a team needs the
+same `ownerId` on its second call (a different `ownerId` is a different secret). OAuth secret connects are for
+yourself only.
+
 ## Agents and other resources a team owns
 
 A team can own agents, budget groups, solution groups, tools, MCP servers, documents, secrets, datastores and webhooks. Every
 member acts as an owner of what their team owns: they can read and change it and
 grant access to it, with no per-person grant. A grant made to a team reaches every member at the granted level.
 To give a solution group to a team, pass the team's `principalId` as `ownerId` to `create_solution_group` or
-`update_solution_group`. Removing a member takes this away on their next request. The token's scope still
+`update_solution_group`; the other create tools take the same `ownerId`. Removing a member takes this away on their next request. The token's scope still
 caps what a member can do, so a member whose token only carries a read scope
 cannot change a team agent. Members bind the team's own secrets and datastores
 to the team's agents and grant tool capabilities as the team (the runner honours
 them while the team still owns the agent); a member's personal secret or datastore
 cannot be bound to a team agent.
+
+Checks made later on a member's behalf, outside their request, count the team
+too: a router the team owns can be a member's document router (`link_document`
+`routerAgentId`) or their writer's `reviewRouter`, and review actions start it;
+a native writer, coding agent or planner the team owns stays linked to a
+member's documents. Membership is read again at each check, so removing a member
+stops these at their next review action or send.
+
+A document's owner can be a team too: `create_document` with `ownerId` set to
+the team's `principalId`, or move an existing document with `transfer_resource`
+(`kind: "document"`). See [Team-owned documents](documents.md#team-owned-documents).
 
 A team that owns an agent also stands in for its owner on repository access.
 The team has no GitHub account, so wardby checks the linked GitHub account of
@@ -60,6 +103,37 @@ links working with no re-linking. `make_owner` takes a principal id, not a team
 id: read the team's `principalId` from `create_team` or `list_teams` and pass it
 as `ownerId`. See
 [code-review-agents.md](code-review-agents.md#who-may-give-an-agent-a-repository).
+
+### Moving resources to a team
+
+`make_owner` moves an agent to a team but removes every secret, datastore, MCP server and skill binding that the
+new owner does not own. To keep them, move the resources first with `transfer_resource`, then the agents.
+`transfer_resource { kind, id, ownerId }` takes `kind` of `secret`, `datastore`, `mcp_server` or `skill`, and the
+team's `principalId` as `ownerId`. For these kinds it needs `agents:admin`, and the caller must own the resource and
+belong to the team (a wardby owner may also pick any existing principal as the new owner).
+
+1. Move each secret, datastore, MCP server and skill the agents use: `transfer_resource`.
+2. Move each agent: `make_owner`. Its bindings now belong to its owner, so none are removed.
+
+Bindings on the old owner's agents are kept until step 2. An agent that has not been moved yet cannot use a
+resource that already belongs to the team: runs ignore a binding whose resource owner is not the agent's owner.
+Bindings on agents of any other owner are removed and listed under `bindingsRemoved`. Grants on the resource are kept;
+a grant to the new owner itself is dropped as redundant.
+
+A transfer is refused (409) and changes nothing when:
+
+- the new owner already has a resource of that kind with the same name. Delete or transfer the other one first;
+  nothing is renamed or overwritten;
+- the secret is org-wide (make it private first with `set_secret_org_wide`), is used by a host provider, or is named
+  by an MCP server its owner keeps. Move the server with `includeSecrets: true` instead;
+- an MCP server names secrets the new owner does not have. Create them for the new owner, or pass
+  `includeSecrets: true` to move the private ones it names that the new owner lacks.
+
+A secret's value is never read or returned by the transfer. A one-time browser link still open for a moved
+secret is cancelled; `create_secret` mints a new one.
+
+A document moves with `kind: "document"` (see above). Tools and budget groups are not moved this way: share them with
+a `use` grant, or create them for the team with `ownerId`. Webhooks stay tied to their creator.
 
 ## Roles carried by a team
 
@@ -100,3 +174,14 @@ The release adds the `teams:manage` scope and the `team-manager` role. In
 delegating mode, define `teams:manage` in your identity provider and map it like
 `agents:admin`, or clients that request every advertised scope fail with
 `invalid_scope`. The database migration is additive.
+
+### Rows with no owner
+
+Older deployments can hold budget groups, datastores, secrets, tools, webhooks and solution groups with no owner. Run
+`wardby grants migration-report` and read the section "Owner-less rows"; then give them an owner with
+`wardby grants adopt-ownerless --owner <subject> [--dry-run]`. It runs in one transaction and skips, and lists, a row
+whose name the new owner already uses. A solution group with no owner is readable only by a wardby owner until it
+is adopted. A tool or budget group with no owner was public: the upgrade gives it an everyone grant at `use`, and
+a tool made public by a person is now owned by them. Adopting an owner-less tool or budget group keeps it public.
+Making the owner column
+required in the database is a later step, once the report shows none.

@@ -17,7 +17,8 @@ appliesTo: ">=0.10.0"
 - force approving a draft, an approved or an archived document, or without a note;
 - a reviewer's verdict on a document the owner or final approver force approved (a force approval is final; a writer reopens it for review);
 - reopening a document that is not approved or rejected;
-- archiving an archived document, or unarchiving one that is not archived.
+- archiving an archived document, or unarchiving one that is not archived;
+- for a document in a set, an action its stage does not offer you: a verdict while a new version is being written or after the stage was ended, force approving as anyone but the final approver, or reopening before the stage is done or as anyone but its owner (see [Documents in a set](../document-review.md#documents-in-a-set)).
 
 Read the current state with `get_document` (or reload the page) and try the action that fits it.
 

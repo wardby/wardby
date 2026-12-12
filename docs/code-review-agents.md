@@ -719,15 +719,18 @@ with:
   only comment mentions are seen), and Push (needed
   for the `push` trigger, which starts merge-watcher agents; it is its own
   checkbox, separate from the others, and must be ticked explicitly).
+  Optionally, Dependabot alert, for the
+  [vulnerability events](event-subscriptions.md#vulnerability-events).
 - **Repository permissions**:
 
-  | Permission      | Access                                             |
-  | --------------- | -------------------------------------------------- |
-  | Contents        | Read and write (Read for an App that only reviews) |
-  | Pull requests   | Read and write                                     |
-  | Checks          | Read and write                                     |
-  | Issues          | Read and write                                     |
-  | Commit statuses | Read (optional)                                    |
+  | Permission        | Access                                             |
+  | ----------------- | -------------------------------------------------- |
+  | Contents          | Read and write (Read for an App that only reviews) |
+  | Pull requests     | Read and write                                     |
+  | Checks            | Read and write                                     |
+  | Issues            | Read and write                                     |
+  | Commit statuses   | Read (optional)                                    |
+  | Dependabot alerts | Read (optional)                                    |
 
   **Contents: Read and write** is required for coding agents, which push a
   branch for each pull request they open. An App used only for review agents
@@ -749,9 +752,17 @@ with:
   upgrade step: every installation must accept the new permission set (see
   the paragraph below).
 
+  **Dependabot alerts: Read** is optional: with it and the **Dependabot
+  alert** event, wardby raises
+  [`vulnerability_found` and `vulnerability_fixed`](event-subscriptions.md#vulnerability-events).
+  Adding it to an installed App is an upgrade step, as below.
+
 If you change these permissions on an App that is already installed, every
 installation must explicitly accept the new permission set before the App's
-webhooks resume working for it.
+webhooks resume working for it. Until an organization's owner accepts,
+**every** event from that installation pauses (pull requests, reviews,
+mentions, pushes), not only the new one, so plan the change with each
+organization's owner.
 
 Repository access checks need no extra permission: they use the collaborator
 permission endpoint, which only needs **Metadata: read** (always granted), and

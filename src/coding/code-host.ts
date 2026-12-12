@@ -60,6 +60,11 @@ export function normalizeHostedRepository(value: string): string {
  * has a ":": anything that does gets no link, so no other host's id, valid or
  * not, reaches a github.com URL.
  */
+/** A repository's web link, known here only for GitHub (same rule as pullRequestWebUrl). */
+export function repositoryWebUrl(provider: string, repository: string): string | null {
+  return provider === "github" && !repository.includes(":") ? `https://github.com/${repository}` : null;
+}
+
 export function pullRequestWebUrl(provider: string, repository: string, number: number): string | null {
   return provider === "github" && !repository.includes(":") ? `https://github.com/${repository}/pull/${number}` : null;
 }

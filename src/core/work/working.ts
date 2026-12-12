@@ -158,26 +158,3 @@ export async function setsWorkedOnByRun(db: PrismaClient, runId: string): Promis
   }
   return [...out];
 }
-
-/**
- * Which agent is working on each ticket: the newest live run attributed to it (any attribution source), of a live
- * agent.
- */
-export async function workingOnItems(db: PrismaClient, workItemIds: string[]): Promise<Map<string, WorkingMark>> {
-  const out = new Map<string, WorkingMark>();
-  if (workItemIds.length === 0) return out;
-  const rows = await db.runAttribution.findMany({
-    where: { workItemId: { in: workItemIds }, run: { status: { in: ["pending", "running"] }, agent: LIVE_AGENT } },
-    select: {
-      workItemId: true,
-      run: { select: { id: true, status: true, startedAt: true, finishedAt: true, agent: { select: { name: true } } } },
-    },
-  });
-  const best = new Map<string, RunRow>();
-  for (const r of rows) {
-    const cur = best.get(r.workItemId);
-    if (!cur || r.run.startedAt > cur.startedAt) best.set(r.workItemId, r.run);
-  }
-  for (const [id, run] of best) out.set(id, liveMark(run));
-  return out;
-}

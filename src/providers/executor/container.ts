@@ -135,7 +135,13 @@ import {
 } from "../../coding/protocol.js";
 import { parseStoredEntry } from "../llm/catalog-types.js";
 import { resolveCodingEntry } from "../../core/run-pricing.js";
-import { CODING_PROXY_ALIAS, CODING_PROXY_PORT, isImmutableDockerImage } from "../jobs/docker-isolation.js";
+import {
+  CODING_PROXY_ALIAS,
+  CODING_PROXY_PORT,
+  claudeToolLimits,
+  isImmutableDockerImage,
+} from "../jobs/docker-isolation.js";
+import { outOfMemoryContainer, type OutOfMemoryContainer } from "../jobs/out-of-memory.js";
 import { registryTlsState } from "./registry-tls.js";
 import { configuredRegistryAdapters } from "../../coding/registry/adapters.js";
 import { normalizeRegistryLockfiles } from "../../coding/registry/lockfiles.js";
@@ -851,6 +857,9 @@ export interface ContainerRunSnapshot {
   /** Claude's tool-runner image, resolved at dispatch (CodingRun.toolImage); null on older rows and Codex runs. */
   toolImage?: string | null;
   workspaceDiskMb: number | null;
+  /** Pod memory (MiB) and CPUs fixed at dispatch (CodingRun.memoryMb / cpus, #326); null = the deployment's. */
+  memoryMb?: number | null;
+  cpus?: number | null;
   /** Admin-requested debug trace, fixed at dispatch (CodingRun.debugTrace). */
   debugTrace?: boolean;
   /** The traced run's trace cap in MiB, fixed at dispatch (CodingRun.debugTraceMaxMb); null = the worker default. */
@@ -1217,6 +1226,8 @@ export class PrismaContainerExecutionStore implements ContainerExecutionStore {
       workerImage: row.codingRun.workerImage,
       toolImage: row.codingRun.toolImage,
       workspaceDiskMb: row.codingRun.workspaceDiskMb,
+      memoryMb: row.codingRun.memoryMb,
+      cpus: row.codingRun.cpus,
       debugTrace: row.codingRun.debugTrace,
       debugTraceMaxMb: row.codingRun.debugTraceMaxMb,
       maxTurns: row.codingRun.maxTurns,
@@ -2032,6 +2043,12 @@ export interface ContainerExecutorOptions {
   limits: JobResourceLimits;
   /** Operator ceiling (MiB) on CodingRun.workspaceDiskMb; see coding_workspace_disk_exceeds_limit in jobSpec. */
   maxDiskMb: number;
+  /**
+   * Operator ceilings on CodingRun.memoryMb / cpus (CODING_MAX_MEMORY_MB / CODING_MAX_CPUS, #326); see
+   * coding_resources_exceed_limit in jobSpec. Absent = the deployment's own limits, so nothing larger runs.
+   */
+  maxMemoryMb?: number;
+  maxCpus?: number;
   /**
    * Claude Code runs' per-command time limits (CODING_BASH_DEFAULT_TIMEOUT_MS / CODING_BASH_MAX_TIMEOUT_MS),
    * capped per run at its timeoutSec in jobSpec; DEFAULT_CLAUDE_COMMAND_TIMEOUT_MS for both when absent.
@@ -3177,6 +3194,9 @@ export class ContainerExecutor implements Executor {
           // The continuation comment says what stop() says for a cancelled run (outcome stays "failed").
           return;
         }
+        // Only a run that fails here can fail for memory: not one ended for budget or stopped above.
+        const outOfMemory = outOfMemoryContainer(collected?.diagnostic);
+        if (outOfMemory) this.logOutOfMemory(run, outOfMemory);
         const status = jobState === "lost" ? "lost" : "failed";
         const provider = status === "failed" ? await this.providerFailure(sessionId) : null;
         // The proxy refused one of the run's requests (a tool or request shape it does not allow): name
@@ -5140,6 +5160,13 @@ export class ContainerExecutor implements Executor {
     if (run.workspaceDiskMb && run.workspaceDiskMb > this.options.maxDiskMb) {
       throw new Error("coding_workspace_disk_exceeds_limit");
     }
+    // An agent saved before the operator lowered CODING_MAX_MEMORY_MB / CODING_MAX_CPUS: refused before launch.
+    if (
+      (run.memoryMb && run.memoryMb > (this.options.maxMemoryMb ?? this.options.limits.memoryMb)) ||
+      (run.cpus && run.cpus > (this.options.maxCpus ?? this.options.limits.cpus))
+    ) {
+      throw new Error("coding_resources_exceed_limit");
+    }
     const services = parseStoredServices(run.services);
     const tunnelCaCert = this.options.tunnelPort && this.options.tunnelCaCert ? this.tunnelCaCert() : undefined;
     // The same test the proxy makes of its intercept CA (tunnel-intercept.ts), here of the certificate runs trust.
@@ -5185,7 +5212,12 @@ export class ContainerExecutor implements Executor {
           }
         : {}),
       timeoutSec: run.timeoutSec,
-      limits: { ...this.options.limits, ...(run.workspaceDiskMb ? { diskMb: run.workspaceDiskMb } : {}) },
+      limits: {
+        ...this.options.limits,
+        ...(run.workspaceDiskMb ? { diskMb: run.workspaceDiskMb } : {}),
+        ...(run.memoryMb ? { memoryMb: run.memoryMb } : {}),
+        ...(run.cpus ? { cpus: run.cpus } : {}),
+      },
       labels: {},
       collectExclude: normalizeCollectExclusions(run.collectExclude),
       ...(services.length > 0 ? { services } : {}),
@@ -5825,6 +5857,33 @@ export class ContainerExecutor implements Executor {
     return { error: `coding_failure_${category}:${diagnosticId}`, audit: { failureCategory: category, diagnosticId } };
   }
 
+  /**
+   * One operator line for a container killed for memory (#326): which container, the memory it had and
+   * the pod's, and the setting that raises it. Sizes and names only; no container output.
+   */
+  private logOutOfMemory(run: ContainerRunSnapshot, container: OutOfMemoryContainer): void {
+    const limits = {
+      ...this.options.limits,
+      ...(run.memoryMb ? { memoryMb: run.memoryMb } : {}),
+      ...(run.cpus ? { cpus: run.cpus } : {}),
+    };
+    const claude = run.provider === "claude-code";
+    const toolRunnerMb = claude ? claudeToolLimits({ limits }).memoryMb : limits.memoryMb;
+    const containerMemoryMb =
+      container === "toolRunner" ? toolRunnerMb : claude ? limits.memoryMb - toolRunnerMb : limits.memoryMb;
+    containerLog.warn(
+      {
+        event: "coding.out_of_memory",
+        runId: run.runId,
+        container: container === "toolRunner" ? "tool_runner" : "agent",
+        containerMemoryMb,
+        podMemoryMb: limits.memoryMb,
+        setting: "codingProfile.memoryMb (capped by CODING_MAX_MEMORY_MB)",
+      },
+      "a coding run's container was killed for running out of memory",
+    );
+  }
+
   private duration(runId: string): number | undefined {
     const startedAt = this.startedAt.get(runId);
     return startedAt === undefined ? undefined : Math.max(0, this.now().getTime() - startedAt);
@@ -5913,6 +5972,9 @@ export const CATEGORY_BY_PREFIX: ReadonlyArray<readonly [prefix: string, categor
   ["job_coding_workflow_failed", "workflow_failed"],
   // Claude Code reached the agent's turn limit (codingProfile.maxTurns) before finishing.
   ["job_coding_turn_limit", "turn_limit"],
+  // A run with MCP tools whose wardby_mcp server never answered or never connected (#710): the
+  // worker failed it before (or as soon as) the agent started, rather than run without the tools.
+  ["job_coding_mcp_unreachable", "mcp_unreachable"],
   // A service sidecar never became ready (src/providers/jobs/kubernetes.ts).
   [SERVICE_UNREADY_ERROR, SERVICE_UNREADY_CATEGORY],
   // A setup job (#589) exited non-zero: the launcher's diagnostic arrives as job_<code>.
@@ -5921,6 +5983,10 @@ export const CATEGORY_BY_PREFIX: ReadonlyArray<readonly [prefix: string, categor
   [SETUP_FAILED_ERROR, SETUP_FAILED_CATEGORY],
   // Services on a launcher that can't start them: refused at dispatch, failed here as a backstop.
   ["coding_services_unsupported", "preflight"],
+  // The run's memory or CPUs (#326) are over the operator's ceiling: refused before launch, like the disk.
+  ["coding_resources_exceed_limit", "preflight"],
+  // A container of the run was killed for running out of memory (#326): job_coding_out_of_memory_<container>.
+  ["job_coding_out_of_memory", "out_of_memory"],
   // An extra repository dispatch never resolved to a commit: refused before anything is cloned.
   [CODING_REPOSITORY_UNRESOLVED_ERROR, "preflight"],
   // Claude Code's tool runner failed to start or never became ready: the same category on both launchers.

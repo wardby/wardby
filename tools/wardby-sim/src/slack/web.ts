@@ -1,5 +1,5 @@
-// TEST ONLY (wardby-sim). The four Slack Web API methods wardby calls, mounted at /slack/api:
-// auth.test, conversations.info, chat.postMessage, chat.update. A stateful workspace with the
+// TEST ONLY (wardby-sim). The five Slack Web API methods wardby's bot calls, mounted at /slack/api:
+// auth.test, conversations.info, conversations.open, chat.postMessage, chat.update. A stateful workspace with the
 // state model of src/providers/chat/fake.ts (channels, posted messages with ts/thread_ts,
 // updates), plus the behaviour the real API has (Slack's documentation, unverified):
 // - Bearer auth: none → not_authed, unknown → invalid_auth, revoked → token_revoked;
@@ -8,6 +8,8 @@
 // - channels: public, private, archived, and ones the bot is not in (posting there:
 //   not_in_channel for public, channel_not_found for private); unknown → channel_not_found;
 // - chat.update of an unknown ts → message_not_found, of another user's → cant_update_message;
+// - conversations.open (im:write) with one user id (U…/W…) opens the bot's DM with them, a private
+//   channel D<user> the bot is in; any other id → user_not_found;
 // - read methods with a JSON body → invalid_arguments (Slack takes JSON on writes only);
 // - HTTP 429 with Retry-After through `slack.rate_limit`.
 import { header, json, jsonBody, record, textOf, type SimRequest, type SimResponse } from "../http.js";
@@ -55,7 +57,7 @@ export class SlackState {
 
   reset(): void {
     this.tokens = new Map([
-      [SIM_SLACK_TOKEN, { scopes: ["chat:write", "channels:read", "groups:read"], revoked: false }],
+      [SIM_SLACK_TOKEN, { scopes: ["chat:write", "channels:read", "groups:read", "im:write"], revoked: false }],
     ]);
     this.channels = new Map();
     this.messages = [];
@@ -134,6 +136,17 @@ export function createSlackService(): SimService {
           is_member: channel.isMember,
         },
       });
+    })
+    .on("POST", "/conversations.open", (req, _p, ctx) => {
+      const denied = authorize(req, ctx, ["im:write"]);
+      if (denied) return denied;
+      const user = textOf(args(req).values.users);
+      if (!/^[UW][A-Z0-9]{2,30}$/.test(user)) return fail("user_not_found");
+      const id = `D${user}`;
+      if (!slack.channels.has(id)) {
+        slack.channels.set(id, { id, name: id.toLowerCase(), isPrivate: true, isArchived: false, isMember: true });
+      }
+      return json({ ok: true, channel: { id } });
     })
     .on("POST", "/chat.postMessage", (req, _p, ctx) => {
       const denied = authorize(req, ctx, ["chat:write"]);

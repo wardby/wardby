@@ -1,6 +1,6 @@
 /**
  * `wardby grants migration-report [--json] | adopt-public --owner <subject>
- * [--dry-run] | prune-bindings [--dry-run]`: the operator's side of the
+ * [--dry-run] | adopt-ownerless --owner <subject> [--dry-run] | prune-bindings [--dry-run]`: the operator's side of the
  * move from "owner-less = public" to explicit grants (resource-sharing
  * grants spec §3.7). Direct database access, like `auth host-account`.
  *
@@ -14,18 +14,21 @@
  *   owner's own bindings, deleting the rest, and stamping the new owner's
  *   consent on attachments of its own tools. Other attachments stay inert
  *   and are printed with the attach_tool call that re-grants them.
+ * - adopt-ownerless gives every owner-less budget group, datastore, secret, webhook and solution group an
+ *   owner (a tool or budget group also gets the everyone use grant that carries "public"); a name the owner
+ *   already uses is skipped and listed.
  * - prune-bindings deletes the secret/datastore/MCP server bindings on owned agents
  *   whose resource another principal owns (inert at run time since the
  *   grants release) and prints each one: the "removed and listed" record.
  */
 import { parseArgs } from "node:util";
 import { Prisma, type PrismaClient } from "#prisma";
-import { canDelegate, filterUnusableMcpServers } from "../../core/grants.js";
+import { canDelegate, everyoneGrantData, filterUnusableMcpServers } from "../../core/grants.js";
 import { resolvePrincipal } from "./principal.js";
 import { LIVE_AGENT, liveAgentWhere } from "../../core/live-agent.js";
 
 const USAGE =
-  "Use grants migration-report [--json] | grants adopt-public --owner <subject> [--dry-run] [--keep-everyone-execute] | grants prune-bindings [--dry-run].";
+  "Use grants migration-report [--json] | grants adopt-public --owner <subject> [--dry-run] [--keep-everyone-execute] | grants adopt-ownerless --owner <subject> [--dry-run] | grants prune-bindings [--dry-run].";
 
 /** The report needs only raw queries, so it can run on a schema the generated client doesn't match. */
 export interface ReportDb {
@@ -116,7 +119,13 @@ export interface MigrationReport {
   };
   behaviourChanges: string[];
   orphanGrants: { id: string; resourceType: string; resourceId: string }[] | null;
+  /** Rows with no owner, by type (name is the id for a webhook); `grants adopt-ownerless` gives them one. */
+  ownerlessRows: { kind: OwnerlessKind; id: string; name: string }[];
 }
+
+/** The types `adopt-ownerless` covers; skills, MCP servers and documents already require an owner. */
+export const OWNERLESS_KINDS = ["budget_group", "datastore", "secret", "solution_group", "tool", "webhook"] as const;
+export type OwnerlessKind = (typeof OWNERLESS_KINDS)[number];
 
 type BindingRow = Omit<MigrationReport["inertBindings"][number], "prunable">;
 type CapsRow = Caps & { agentId: string; agentName: string; toolId: string; toolName: string };
@@ -270,8 +279,44 @@ export async function migrationReport(db: ReportDb): Promise<MigrationReport> {
         ORDER BY g."id"`
     : null;
 
+  // Each table or column may not exist yet when the report runs before `migrate deploy`.
+  const hasOwnerId = new Set(
+    (
+      await db.$queryRaw<{ t: string }[]>`
+        SELECT table_name AS "t" FROM information_schema.columns
+        WHERE table_schema = current_schema() AND column_name = 'ownerId'
+          AND table_name IN ('BudgetGroup', 'Datastore', 'Secret', 'Webhook', 'SolutionGroup')`
+    ).map((r) => r.t),
+  );
+  type OwnerlessRow = { kind: OwnerlessKind; id: string; name: string };
+  const ownerlessRows: OwnerlessRow[] = [
+    ...(hasOwnerId.has("BudgetGroup")
+      ? await db.$queryRaw<OwnerlessRow[]>`
+          SELECT 'budget_group' AS "kind", "id", "name" FROM "BudgetGroup" WHERE "ownerId" IS NULL`
+      : []),
+    ...(hasOwnerId.has("Datastore")
+      ? await db.$queryRaw<OwnerlessRow[]>`
+          SELECT 'datastore' AS "kind", "id", "name" FROM "Datastore" WHERE "ownerId" IS NULL`
+      : []),
+    ...(hasOwnerId.has("Secret")
+      ? await db.$queryRaw<OwnerlessRow[]>`
+          SELECT 'secret' AS "kind", "id", "name" FROM "Secret" WHERE "ownerId" IS NULL`
+      : []),
+    ...(hasOwnerId.has("Webhook")
+      ? await db.$queryRaw<OwnerlessRow[]>`
+          SELECT 'webhook' AS "kind", "id", "id" AS "name" FROM "Webhook" WHERE "ownerId" IS NULL`
+      : []),
+    ...(hasOwnerId.has("SolutionGroup")
+      ? await db.$queryRaw<OwnerlessRow[]>`
+          SELECT 'solution_group' AS "kind", "id", "name" FROM "SolutionGroup" WHERE "ownerId" IS NULL`
+      : []),
+    ...(await db.$queryRaw<OwnerlessRow[]>`
+      SELECT 'tool' AS "kind", "id", "name" FROM "Tool" WHERE "ownerId" IS NULL`),
+  ].sort((x, y) => x.kind.localeCompare(y.kind) || x.name.localeCompare(y.name));
+
   return {
     grantsTable: present,
+    ownerlessRows,
     ownerlessAgents: ownerless.map((a) => ({ ...a, revivedByAdopter: revivedFor(a.agentId) })),
     inertBindings: bindings.map((b) => ({ ...b, prunable: b.agentOwnerId !== null })),
     suspendedCapabilities: suspended.filter(hasCapabilities).map((row) => ({
@@ -358,6 +403,10 @@ export function formatMigrationReport(report: MigrationReport): string {
     "7. Orphan grants (resource gone)",
     report.orphanGrants === null ? [] : report.orphanGrants.map((g) => `${g.id}: ${g.resourceType} ${g.resourceId}`),
     report.orphanGrants === null ? "skipped: the ResourceGrant table does not exist yet" : "none",
+  );
+  section(
+    "8. Owner-less rows (adopt-ownerless gives them an owner)",
+    report.ownerlessRows.map((r) => `${r.kind.replace("_", " ")} "${r.name}" (${r.id})`),
   );
   return lines.join("\n").trimStart();
 }
@@ -682,6 +731,116 @@ export function formatPruneResult(result: PruneResult): string {
   ].join("\n");
 }
 
+export interface AdoptOwnerlessResult {
+  owner: { id: string; subject: string };
+  dryRun: boolean;
+  adopted: { kind: OwnerlessKind; id: string; name: string }[];
+  /** Left owner-less: the new owner already has a row of that name. */
+  skipped: { kind: OwnerlessKind; id: string; name: string }[];
+}
+
+/**
+ * Gives every owner-less budget group, datastore, secret, tool, webhook and solution group `ownerSubject` as its
+ * owner, in one Serializable transaction. A row whose name the new owner already uses is skipped and reported.
+ * An owner-less tool or budget group was public, so it also gets the everyone use grant (if it has none):
+ * owning it must not make it private. Only ids and names are read.
+ */
+export async function adoptOwnerless(
+  db: PrismaClient,
+  opts: { ownerSubject: string; dryRun: boolean },
+): Promise<AdoptOwnerlessResult> {
+  const owner = await db.principal.findUnique({ where: { subject: opts.ownerSubject } });
+  if (!owner) {
+    throw new Error(`No principal with subject "${opts.ownerSubject}" (they must have signed in at least once).`);
+  }
+  const result: AdoptOwnerlessResult = {
+    owner: { id: owner.id, subject: owner.subject },
+    dryRun: opts.dryRun,
+    adopted: [],
+    skipped: [],
+  };
+  try {
+    await db.$transaction(
+      async (tx) => {
+        const named = [
+          ["budget_group", tx.budgetGroup],
+          ["datastore", tx.datastore],
+          ["secret", tx.secret],
+          ["solution_group", tx.solutionGroup],
+          ["tool", tx.tool],
+        ] as const;
+        for (const [kind, model] of named) {
+          const delegate = model as unknown as {
+            findMany(a: unknown): Promise<{ id: string; name: string }[]>;
+            update(a: unknown): Promise<unknown>;
+          };
+          const rows = await delegate.findMany({
+            where: { ownerId: null },
+            select: { id: true, name: true },
+            orderBy: { name: "asc" },
+          });
+          const taken = new Set(
+            (await delegate.findMany({ where: { ownerId: owner.id }, select: { id: true, name: true } })).map(
+              (r) => r.name,
+            ),
+          );
+          for (const row of rows) {
+            if (taken.has(row.name)) {
+              result.skipped.push({ kind, ...row });
+              continue;
+            }
+            await delegate.update({ where: { id: row.id }, data: { ownerId: owner.id } });
+            if (kind === "tool" || kind === "budget_group") {
+              // No owner meant public: keep it open to everyone now that it has an owner.
+              const grant = everyoneGrantData(kind, row.id, "use", "operator");
+              await tx.resourceGrant.upsert({
+                where: {
+                  resourceType_resourceId_granteeKey: {
+                    resourceType: kind,
+                    resourceId: row.id,
+                    granteeKey: grant.granteeKey,
+                  },
+                },
+                create: grant,
+                update: {},
+              });
+            }
+            result.adopted.push({ kind, ...row });
+          }
+        }
+        const hooks = await tx.webhook.findMany({
+          where: { ownerId: null },
+          select: { id: true },
+          orderBy: { id: "asc" },
+        });
+        for (const hook of hooks) {
+          await tx.webhook.update({ where: { id: hook.id }, data: { ownerId: owner.id } });
+          result.adopted.push({ kind: "webhook", id: hook.id, name: hook.id });
+        }
+        if (opts.dryRun) throw new DryRunRollback();
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  } catch (err) {
+    if (!(err instanceof DryRunRollback)) throw err;
+  }
+  return result;
+}
+
+export function formatAdoptOwnerlessResult(result: AdoptOwnerlessResult): string {
+  const lines = [
+    `${result.dryRun ? "[dry run] would give" : "Gave"} ${result.adopted.length} owner-less row(s) to ${result.owner.subject}.`,
+    ...result.adopted.map((r) => `  ${r.kind} "${r.name}" (${r.id})`),
+  ];
+  if (result.skipped.length > 0) {
+    lines.push(
+      `Skipped ${result.skipped.length} (${result.owner.subject} already owns one with that name; rename one and run again):`,
+      ...result.skipped.map((r) => `  ${r.kind} "${r.name}" (${r.id})`),
+    );
+  }
+  return lines.join("\n");
+}
+
 /**
  * The owner of an agent made with `wardby agent create` (resource-sharing
  * grants spec §3.8): `--owner <subject>` must already exist (a typo never
@@ -730,6 +889,20 @@ export async function grantsCommand(
           dryRun: values["dry-run"] === true,
           keepEveryoneExecute: values["keep-everyone-execute"] === true,
         }),
+      ),
+    );
+    return;
+  }
+  if (action === "adopt-ownerless") {
+    const { values } = parseArgs({
+      args: rest,
+      strict: true,
+      options: { owner: { type: "string" }, "dry-run": { type: "boolean" } },
+    });
+    if (!values.owner) throw new Error("grants adopt-ownerless requires --owner <subject>.");
+    output(
+      formatAdoptOwnerlessResult(
+        await adoptOwnerless(db, { ownerSubject: values.owner, dryRun: values["dry-run"] === true }),
       ),
     );
     return;

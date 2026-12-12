@@ -3,7 +3,17 @@ id: slack-notifications
 title: Send workflow updates to Slack
 summary: Link a Slack channel to a Jira project or an agent to follow cards from pickup to merge, one thread per card.
 audience: operator
-tags: [slack, notifications, channels, jira, pull-requests, link_notification_channel]
+tags:
+  [
+    slack,
+    notifications,
+    channels,
+    jira,
+    pull-requests,
+    link_notification_channel,
+    install,
+    Invalid permissions requested,
+  ]
 appliesTo: >=0.6.0
 ---
 
@@ -26,22 +36,36 @@ per card. This is outbound only: nothing in Slack starts or affects a run.
 5. Call `test_notification_channel` and confirm "✅ wardby is connected to
    this channel." posts there.
 
+If Slack refuses to install the app with "Invalid permissions requested", the
+app lists user token scopes such as `openid` or `profile`. Remove them from
+**OAuth & Permissions → User Token Scopes** (the manifest lists none) and
+install again. wardby asks each person for those itself when they connect
+their Slack account for mention messages.
+
+People can also get a direct message when someone @-mentions them in a
+document comment, once an admin sets up Sign in with Slack (`WARDBY_SLACK_CLIENT_ID`,
+`WARDBY_SLACK_CLIENT_SECRET` and the `im:write` scope; from Wardby 0.12.0): see
+the help article `slack-mention-dms`.
+
 ## Events
 
 `issue_picked_up`, `run_failed` and `run_blocked` (top-level runs only),
 `pr_opened`, `review_posted` (approve / changes requested / comment),
-`review_fix` (round started, or stopped at the cap), `pr_closed` (merged or
-closed, with any Jira status move), and `packages_audited` (from Wardby 0.7.0,
+`review_fix` (round started, or stopped at the cap), `fix_ready` (from Wardby 0.12.0: a fix was pushed and the pull request is ready for review again; it sets the thread's status to `fix ready`; see the help article `fix-ready`), `pr_closed` (merged or
+closed, with any Jira status move), `packages_audited` (from Wardby 0.7.0,
 top-level runs only: what its coding runs installed under package audit mode,
 described in the `package-audit-mode` help article; it doesn't change the
-thread's status). `events` on a link narrows which of these post; omitted
-means all eight. `includeCost` appends the run's spend line.
+thread's status), and, from Wardby 0.12.0, `vulnerability_found` and
+`vulnerability_fixed` (GitHub's Dependabot alerts on a repository a linked
+agent works on, in one thread per repository; see the help article
+`vulnerability-events`). `events` on a link narrows which of these post; omitted
+means all of them. `includeCost` appends the run's spend line.
 
 A pull request opened from a GitHub issue mention posts `pr_opened` and
 `pr_closed` too, the same as one opened for a Jira issue. Its thread is the
 issue's, one per GitHub issue, not one per pull request; once the pull request
-is recorded for the issue, its `review_posted` and `review_fix` events reply
-there as well. The run events of a run a GitHub issue mention started keep a
+is recorded for the issue, its `review_posted`, `review_fix` and `fix_ready`
+events reply there as well. The run events of a run a GitHub issue mention started keep a
 thread of their own.
 
 A `run_blocked` event uses the same ⛔ package registry wording and fixes as
@@ -76,6 +100,10 @@ include it (`includeFinalText`).
   event covers these rounds.
 - [Connect GitHub repositories](github.md) — pull-request events come from
   the same App your coding and review agents already use.
+
+People can also choose for themselves: [subscribe to events](../docs/event-subscriptions.md) (0.12.0+)
+to watch an agent or router and get a direct message or a post in a channel an
+admin linked.
 
 For the full guide, including scopes, threads, and failure modes, see
 [`docs/slack-notifications.md`](../docs/slack-notifications.md).

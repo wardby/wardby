@@ -43,6 +43,9 @@ Set it with `update_agent` (or `create_agent`) on a coding agent you own:
 - `finalApproverId`: optional; may force an approval.
 - `onApproved`: `notify` (the default) or `build`, with `builderAgentId`. The
   build hand-off is covered below.
+- `readOnly`: `true` makes each new plan document start
+  read only (help article `read-only-documents`): reviewers comment and send threads, the
+  planner revises, and nobody edits the page by hand.
 
 `planDocument: null` turns it off.
 

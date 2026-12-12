@@ -26,7 +26,7 @@ vi.mock("../../core/host-events.js", () => ({
   routeHostEvent: vi.fn(async () => ({ runIds: ["run1"], followUps: [vi.fn(async () => undefined)] })),
 }));
 import { routeHostEvent } from "../../core/host-events.js";
-import { eventAccount, handleGitHubEventIngress } from "./github-ingress.js";
+import { alertCatchUpScope, eventAccount, handleGitHubEventIngress } from "./github-ingress.js";
 
 const SECRET = "s3cret";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
@@ -377,5 +377,30 @@ describe("eventAccount", () => {
       uninstall: false,
     });
     expect(eventAccount("github_app_authorization", { action: "revoked" })).toBeUndefined();
+  });
+});
+
+describe("alertCatchUpScope", () => {
+  it("catches up an account that accepted new permissions, and repositories added to an installation", () => {
+    const installation = { id: 3, account: { login: "Org" } };
+    expect(alertCatchUpScope("installation", { action: "new_permissions_accepted", installation })).toEqual({
+      owner: "Org",
+    });
+    expect(
+      alertCatchUpScope("installation_repositories", {
+        action: "added",
+        installation,
+        repositories_added: [{ full_name: "Org/App" }, { full_name: "bad name" }, {}],
+      }),
+    ).toEqual({ repositories: ["org/app"] });
+  });
+
+  it("ignores every other installation change", () => {
+    const installation = { id: 3, account: { login: "Org" } };
+    expect(alertCatchUpScope("installation", { action: "created", installation })).toBeUndefined();
+    expect(
+      alertCatchUpScope("installation_repositories", { action: "removed", repositories_removed: [] }),
+    ).toBeUndefined();
+    expect(alertCatchUpScope("issue_comment", { action: "new_permissions_accepted" })).toBeUndefined();
   });
 });

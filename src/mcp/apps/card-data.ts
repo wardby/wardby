@@ -153,10 +153,8 @@ export async function documentCard(
 /** One work row as the list card shows it: stored text, the issue's key only, and the row's document buttons. */
 export interface WorkCardRow {
   title: string;
-  /** The row's state summary. */
+  /** The row's Work card line, from the state model (stageWords().work). */
   state: string;
-  tone: string;
-  waitingOn: string | null;
   /** The issue key only (never the tracker's title or url). */
   issue: string | null;
   agent: string | null;
@@ -184,9 +182,7 @@ export interface WorkListCard {
 
 const workCardRow = (r: WorkRow): WorkCardRow => ({
   title: r.title,
-  state: r.state.summary,
-  tone: r.state.tone,
-  waitingOn: r.waitingOn,
+  state: r.state.line,
   issue: r.issue ? r.issue.key : null,
   agent: r.agentName,
   documents: r.documents.map((d) => ({

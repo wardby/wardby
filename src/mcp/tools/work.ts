@@ -1,10 +1,11 @@
 /**
- * The work index for MCP (spec §5): list_work, list_projects, get_project (read), attach_issue and detach_issue
- * (write). Rows come from src/core/work, which reads only what this principal may read.
+ * The work index for MCP (spec §5): list_work, list_projects, get_project (read), attach_issue, detach_issue,
+ * resolve_project_issue and update_project (write). Rows come from src/core/work, which reads only what this principal
+ * may read.
  *
  * Output path (CLAUDE.md "Secrets never leave their boundary"): the structured part carries ids, enums, issue refs,
- * counts and times only. Every other string (titles, set and agent names, issue titles and urls, the "waiting on"
- * line, strip labels) is written by people or trackers, so it is lifted out of the structure into `titlesText` (as
+ * counts and times only. Every other string (titles, set and agent names, issue titles and urls, a row's Work card
+ * line and who has it, strip labels, an ended project's reason) is written by people or trackers, so it is lifted out of the structure into `titlesText` (as
  * list_documents does), wrapped as untrusted tool output, one line per `<id>.<field>`. A string field this module does not know is
  * lifted too, so a new field fails closed. Nothing here logs.
  */
@@ -17,6 +18,9 @@ import { attachIssue, detachIssue, requireWorkWrite, type WorkTarget } from "../
 import { issueRef, parseIssueRef } from "../../core/work/issue-refs.js";
 import { workViewerOf, type WorkViewer } from "../../core/work/loader.js";
 import { getProject, listProjects } from "../../core/work/projects.js";
+import { resolveProjectIssue } from "../../core/projects/issue.js";
+import { setProjectParent } from "../../core/projects/parent.js";
+import { PROJECT_ACTION_KINDS, projectActionArgsProblem, updateProject } from "../../core/projects/actions.js";
 import { listWork, type WorkRow } from "../../core/work/rows.js";
 import { mapped } from "./documents.js";
 import { textResult } from "./text-result.js";
@@ -53,6 +57,12 @@ const SAFE_KEYS = new Set([
   "reviewState",
   "access",
   "here",
+  // The state model's codes (states/words.ts McpCode, McpMarker), the row's tab and a stage id.
+  "stageId",
+  "state",
+  "code",
+  "markers",
+  "tab",
 ]);
 
 /** The id a row is known by in titlesText: its id, setId, workItemId or provider:key; else its place under the parent. */
@@ -129,8 +139,29 @@ const listWorkArgs = z.object({
   cursor: z.string().min(1).max(200).optional(),
 });
 const listProjectsArgs = z.object({ done: z.boolean().optional(), cursor: z.string().min(1).max(200).optional() });
-const getProjectArgs = z.object({ issue: z.string().min(1).max(200).optional(), work: id.optional() });
+const getProjectArgs = z.object({
+  issue: z.string().min(1).max(200).optional(),
+  work: id.optional(),
+  project: id.optional(),
+});
 const attachArgs = z.object({ setId: id.optional(), documentId: id.optional(), issue: z.string().min(1).max(200) });
+
+const resolveArgs = z.object({
+  stageId: id.optional(),
+  setId: id.optional(),
+  documentId: id.optional(),
+  use: z.enum(["project", "set"]),
+});
+
+const updateProjectArgs = z.object({
+  projectId: id,
+  action: z.enum(PROJECT_ACTION_KINDS).optional(),
+  // A project id to make the parent, or null to clear it (projects/parent.ts).
+  parent: id.nullable().optional(),
+  // Length is checked by projectActionArgsProblem, with fixed words; this bound only keeps the input small.
+  reason: z.string().max(2000).optional(),
+  until: z.string().min(1).max(64).optional(),
+});
 
 const targetOf = (a: { setId?: string; documentId?: string }): WorkTarget => {
   if (a.setId && !a.documentId) return { setId: a.setId };
@@ -148,7 +179,9 @@ const UNTRUSTED_NOTE =
 
 /**
  * A row as list_work and get_project give it: the web index's row-action fields (canApprove, canOpenReview,
- * canChoose, canArchive, archiveIds) are the page's buttons, not part of the tools' rows, so they are left out.
+ * canChoose, canArchive, archiveIds) are the page's buttons, not part of the tools' rows, so they are left out. Its
+ * `state` is the state model's: `code` and `markers` (codes), `done`, `holder` and `working` (the three facts) and
+ * `tab`; `line`, the Work card words, is display text and goes to titlesText with the names in `holder`.
  */
 export function mcpRow(row: WorkRow): Omit<WorkRow, "canArchive" | "archiveIds"> {
   const { canArchive: _a, archiveIds: _ids, documents, ...rest } = row;
@@ -170,7 +203,8 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     permission: "documents:read",
     _meta: { ui: { resourceUri: DOCUMENT_CARD_URI } },
     description:
-      "The work index: sets and documents you can read, as rows with their state, who they wait on, the issue they are on and any agent working on them. " +
+      "The work index: sets and documents you can read, as rows with their state, the issue they are on and any agent working on them. " +
+      "A row's state has code (not_run, being_written, being_revised, in_review, changes_asked, choosing, waiting_on_children, approved, moved_on, last_stage_done, ended), markers (run_failed, update, parked, issue_conflict), done, holder (who has it; names in titlesText), working and tab. " +
       "tab is waiting (needs you), active (with a quiet list of work untouched for 14 days) or approved (paged). " +
       "Filters: issue (a ref), agentId, repository, q (searches titles and issues). A q that is an issue key returns { issue } with that ref instead of rows: call again with issue. " +
       `Returns rows, quiet, next (pass as cursor), counts per tab (counts.projects is null: list_projects gives openCount) and the agent and repository filters on offer. ${UNTRUSTED_NOTE}`,
@@ -228,7 +262,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "list_projects",
     permission: "documents:read",
-    description: `The work index's Projects: open projects (done: true lists the finished ones), newest change first, each with its issue ref, stage strip and who it waits on, and openCount (how many open projects you can see). Paged: pass next as cursor. ${UNTRUSTED_NOTE}`,
+    description: `The work index's Projects: projects started by handing work to a router, open and parked ones (done: true lists the done and ended ones), newest change first. Each has its state (open, parked, done, ended), its issue ref, and its stages in order, each with its state code (e.g. in_review, moved_on), its marker codes (run_failed, update, parked, issue_conflict) and its facts (done, holder, working); plus openCount (how many open or parked projects you can see). Sets in no project are not listed: list_work has them. Paged: pass next as cursor. ${UNTRUSTED_NOTE}`,
     inputSchema: { type: "object", properties: { done: { type: "boolean" }, cursor: { type: "string" } } },
     handler: async (args: unknown, ctx) => {
       const input = listProjectsArgs.parse(args ?? {});
@@ -245,16 +279,29 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "get_project",
     permission: "documents:read",
-    description: `One project: its stage strip, its sets (rows as in list_work) and its child tickets. Give issue (a ref) or work (a set id, for issue-less work), not both. work_not_found when you can read none of it. ${UNTRUSTED_NOTE}`,
-    inputSchema: { type: "object", properties: { issue: ISSUE_PROP, work: { type: "string" } } },
+    description: `One project: its state, its stages (state code, marker codes, facts), its sets (rows as in list_work) and its child projects. Give exactly one of issue (a ref: the issue's project, plus the loose sets on that issue), work (a set id: its project, or the set alone when it is in none) or project (a project id). project is null when there is no project; loose has the loose sets. work_not_found when you can see none of it. ${UNTRUSTED_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: { issue: ISSUE_PROP, work: { type: "string" }, project: { type: "string" } },
+    },
     handler: async (args: unknown, ctx) => {
       const input = getProjectArgs.parse(args ?? {});
-      if (!!input.issue === !!input.work)
-        throw new McpError(400, "invalid_request: give exactly one of issue and work");
-      const ref = input.issue ? { issue: refOf(input.issue) } : { work: input.work! };
+      if ([input.issue, input.work, input.project].filter(Boolean).length !== 1)
+        throw new McpError(400, "invalid_request: give exactly one of issue, work and project");
+      const ref = input.issue
+        ? { issue: refOf(input.issue) }
+        : input.work
+          ? { work: input.work }
+          : { project: input.project! };
       const found = await mapped(() => getProject(ctx.db, viewerOf(ctx), ref));
       if (!found) throw new McpError(404, "work_not_found");
-      return textResult(present({ ...found, sets: found.sets.map(mcpRow) }));
+      return textResult(
+        present({
+          ...found,
+          project: found.project ? { ...found.project, sets: found.project.sets.map(mcpRow) } : null,
+          loose: found.loose.map(mcpRow),
+        }),
+      );
     },
   });
 
@@ -263,7 +310,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     permission: "documents:write",
     description:
       "Puts a set (setId) or a document outside a set (documentId) on a tracked issue, as the Attach button does. Needs write access to the documents. issue_not_tracked (400) unless an agent you can read (yours, a Team's you are in, or shared with you) links the issue's project or repository. " +
-      "A set's issue moves to the new one and passes back along the sets its Inputs name.",
+      "A set's issue moves to the new one. On a set (or a document outside a set) that is a project's stage, the issue becomes the project's: only the project's owner may (project_owner_only), and not one another project holds (project_issue_taken).",
     inputSchema: {
       type: "object",
       properties: { ...TARGET_PROPS, issue: ISSUE_PROP },
@@ -281,10 +328,118 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   });
 
   mcp.registerTool({
+    name: "resolve_project_issue",
+    permission: "documents:write",
+    description:
+      "Settles a stage's issue to confirm (marker issue_conflict): a set a router added to a project came with a different issue. " +
+      'Give exactly one of stageId, setId or documentId (a document in the stage), and use: "project" keeps the project\'s issue, "set" switches the project to the set\'s. ' +
+      "Only the project's owner: project_owner_only (403). project_issue_taken (409) when another project holds the set's issue; project_issue_not_pending (409) when there is nothing to confirm. " +
+      "Returns the project id, the stage id and the project's issue ref afterwards (null when it has none).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        stageId: { type: "string", description: "The stage (from list_projects or get_project)." },
+        setId: { type: "string", description: "The stage's set." },
+        documentId: { type: "string", description: "A document in the stage." },
+        use: { type: "string", enum: ["project", "set"] },
+      },
+      required: ["use"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = resolveArgs.parse(args);
+      const given = [input.stageId, input.setId, input.documentId].filter(Boolean).length;
+      if (given !== 1) throw new McpError(400, "invalid_request: give exactly one of stageId, setId and documentId");
+      const stage = input.stageId
+        ? { stageId: input.stageId }
+        : input.setId
+          ? { setId: input.setId }
+          : { documentId: input.documentId! };
+      const result = await mapped(() => resolveProjectIssue(ctx.db, { stage, use: input.use, who: viewerOf(ctx) }));
+      const item = result.workItemId
+        ? await ctx.db.workItem.findUnique({ where: { id: result.workItemId }, select: { provider: true, key: true } })
+        : null;
+      // Ids, an enum and an issue ref only: no titles or document text.
+      return textResult({
+        resolved: true,
+        use: input.use,
+        projectId: result.projectId,
+        stageId: result.stageId,
+        issue: item ? issueRef(item) : null,
+      });
+    },
+  });
+
+  mcp.registerTool({
+    name: "update_project",
+    permission: "documents:write",
+    description:
+      "The owner's actions on a project, as on its page: stop (open or parked; optional reason, at most 500 characters), mark_done (open or parked), park (open; optional until), change_date (parked; until), unpark (parked) and reopen (done or ended). " +
+      "until is an ISO date-time in the future, at most a year away: on or after it the project comes back to your Waiting for me (pick it up or extend); it never restarts by itself. " +
+      "Stop and mark_done end the current stage with the project; reopen clears the ending and keeps the history. No router or agent run starts while a project is parked, done or ended (project_not_open). " +
+      "Only the project's owner: project_owner_only (403); work_not_found when you cannot see the project. project_action_invalid (409) when the action is not offered in the project's state (e.g. park on a parked project). " +
+      "Returns the project id, its state, parkedUntil, endKind and endedAt. get_project and list_projects show who parked or ended it, when, until and the reason. " +
+      "Or, instead of an action, parent: a project id you own to make this project's parent (a child project), or null to clear it. A parent is otherwise set when a project gets its issue (from the ticket's created_ticket link, else the tracker's parent issue). Refused project_parent_cycle (409) for the project itself or one below it, and project_parent_not_found (404) for a project that does not exist or is not yours. Returns the project id and parentProjectId. get_project shows a parent's childProjects count (done or ended of all).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string", description: "The project (from list_projects or get_project)." },
+        action: { type: "string", enum: [...PROJECT_ACTION_KINDS], description: "Give this or parent." },
+        parent: {
+          type: ["string", "null"],
+          description: "Give this or action: a project id you own to make the parent, or null to clear it.",
+        },
+        reason: { type: "string", description: "stop only: why, at most 500 characters." },
+        until: { type: "string", description: "park (optional) and change_date (required): an ISO date-time." },
+      },
+      required: ["projectId"],
+    },
+    handler: async (args: unknown, ctx) => {
+      const input = updateProjectArgs.parse(args);
+      // Fixed words only: no argument value is echoed.
+      if ((input.action === undefined) === (input.parent === undefined)) {
+        throw new McpError(400, "invalid_request: give exactly one of action and parent");
+      }
+      if (input.parent !== undefined) {
+        if (input.reason !== undefined || input.until !== undefined) {
+          throw new McpError(400, "invalid_request: reason and until go with an action");
+        }
+        const parent = input.parent;
+        const out = await mapped(() =>
+          setProjectParent(ctx.db, { projectId: input.projectId, parent, who: viewerOf(ctx) }),
+        );
+        return textResult({ updated: true, projectId: out.projectId, parentProjectId: out.parentProjectId });
+      }
+      const action = input.action as NonNullable<typeof input.action>;
+      const until = input.until !== undefined ? new Date(input.until) : undefined;
+      const problem = projectActionArgsProblem({ action, reason: input.reason, until });
+      if (problem) throw new McpError(400, `invalid_request: ${problem}`);
+      const result = await mapped(() =>
+        updateProject(ctx.db, ctx.providers.secrets, {
+          projectId: input.projectId,
+          action,
+          ...(input.reason !== undefined ? { reason: input.reason } : {}),
+          ...(until ? { until } : {}),
+          who: viewerOf(ctx),
+        }),
+      );
+      // Ids, enums and times only: the reason is never echoed (get_project shows it, wrapped).
+      return textResult({
+        updated: true,
+        action,
+        projectId: result.projectId,
+        state: result.state,
+        parkedUntil: result.parkedUntil?.toISOString() ?? null,
+        endKind: result.endKind,
+        endedAt: result.endedAt?.toISOString() ?? null,
+      });
+    },
+  });
+
+  mcp.registerTool({
     name: "detach_issue",
     permission: "documents:write",
     description:
-      "Takes a set (setId) or document (documentId) off an issue, as the Detach button does; the automatic rules do not add it back. Needs write access to the documents. work_not_found when the issue is not one Wardby has recorded.",
+      "Takes a set (setId) or document (documentId) off an issue, as the Detach button does; the automatic rules do not add it back. Needs write access to the documents. On a project's stage it clears the project's issue (the project's owner only: project_owner_only). work_not_found when the issue is not one Wardby has recorded.",
     inputSchema: {
       type: "object",
       properties: { ...TARGET_PROPS, issue: ISSUE_PROP },

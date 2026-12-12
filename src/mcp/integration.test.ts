@@ -157,6 +157,9 @@ function buildFakeDb() {
   let n = 0;
 
   const db = {
+    // The tool history (core/tool-versions.ts): nothing recorded in these fakes.
+    $executeRaw: async () => 0,
+    toolVersion: { findFirst: async () => null },
     resourceGrant: fakeResourceGrants(),
     agentPromptVersion: { findFirst: async () => null, create: async () => ({}) },
     agent: {

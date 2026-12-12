@@ -31,6 +31,7 @@ import {
   principalGranteeKey,
   pruneUnusableBudgetGroupMembers,
   pruneUnusableMcpAttachments,
+  pruneUnusableSkillAttachments,
   pruneUnusableToolAttachments,
   type ResourceType,
 } from "../../core/grants.js";
@@ -124,7 +125,12 @@ async function resolveGrantee(db: GrantTx, grantee: Grantee): Promise<Principal 
 }
 
 /** Types whose attachments depend on use: lowering a grant below it can remove them. */
-const PRUNE_BELOW_USE: ReadonlySet<ResourceType> = new Set<ResourceType>(["mcp_server", "budget_group", "tool"]);
+const PRUNE_BELOW_USE: ReadonlySet<ResourceType> = new Set<ResourceType>([
+  "mcp_server",
+  "budget_group",
+  "tool",
+  "skill",
+]);
 
 /** What an agent loses when its owner can no longer use a shared resource: MCP server attachments, budget group membership. */
 async function pruneUnusable(tx: GrantTx, type: ResourceType, resourceId: string, level?: string): Promise<number> {
@@ -133,6 +139,7 @@ async function pruneUnusable(tx: GrantTx, type: ResourceType, resourceId: string
   if (type === "mcp_server") return pruneUnusableMcpAttachments(tx, resourceId);
   if (type === "budget_group") return pruneUnusableBudgetGroupMembers(tx, resourceId);
   if (type === "tool") return pruneUnusableToolAttachments(tx, resourceId);
+  if (type === "skill") return pruneUnusableSkillAttachments(tx, resourceId);
   return 0;
 }
 
@@ -199,6 +206,17 @@ async function requireOwnedResource(
     }
     return group;
   }
+  if (type === "skill" || type === "solution_group") {
+    const row =
+      type === "skill"
+        ? await db.skill.findUnique({ where: { id } })
+        : await db.solutionGroup.findUnique({ where: { id } });
+    // Missing and someone else's look the same. A row with no owner is the operator's to share.
+    if (!row || (!ctx.operator && !isOwnerAll(ctx) && !ownsResource(ctx, row.ownerId))) {
+      throw new McpError(404, `${type === "skill" ? "Skill" : "Solution group"} "${id}" not found.`);
+    }
+    return row;
+  }
   // Only "agent" reaches here (shareableType).
   const row = await db.agent.findUnique({ where: liveAgentWhere({ id }) });
   return (await assertAgentAccess(ctx, row, id, "owner", db)).agent;
@@ -210,6 +228,9 @@ type GrantTx = Pick<
   | "mcpServer"
   | "budgetGroup"
   | "tool"
+  | "toolConnectionGrant"
+  | "skill"
+  | "solutionGroup"
   | "secret"
   | "datastore"
   | "webhook"
@@ -226,6 +247,7 @@ type GrantTx = Pick<
   | "agentTool"
   | "codingAgentProfile"
   | "agentMcpServer"
+  | "agentSkill"
   | "run"
   | "runDocumentGrant"
 >;
@@ -258,7 +280,7 @@ const TYPE_PROPERTIES = {
   resourceType: {
     type: "string",
     description:
-      'Shareable: "agent", "mcp_server", "document", "budget_group", "tool", "secret", "datastore" or "webhook".',
+      'Shareable: "agent", "mcp_server", "document", "budget_group", "tool", "skill", "solution_group", "secret", "datastore" or "webhook".',
   },
   resourceId: { type: "string" },
 };
@@ -293,7 +315,7 @@ export function registerGrantTools(mcp: WardbyMcpServer): void {
     name: "grant_access",
     permission: "agents:write",
     description:
-      "Shares an agent, MCP server, document, budget group or tool you own with one principal or with everyone, at a level: " +
+      "Shares an agent, MCP server, document, budget group, tool, skill or solution group you own with one principal or with everyone, at a level: " +
       "read (see its config, never secret values or other owners' tool code); " +
       "execute (also trigger runs and see the runs they triggered); " +
       "write (also change its name, prompt, model, budget amount, max turns, effort, memory on/off and schedule, attach tools they can use and detach tools, and create webhooks). " +
@@ -304,6 +326,8 @@ export function registerGrantTools(mcp: WardbyMcpServer): void {
       "Tools (resourceType tool): read < use < write; read shows the tool's name, description and time limit, never its code; use lets them attach it to their own agents and run hooks, where it runs with the capabilities they grant it; write adds nothing beyond use: only the owner updates, deletes or re-grants a tool, and not while it is attached to someone else's agent. Lowering a grant to read (including everyone from use to read) detaches the tool from every agent and hook whose owner can no longer use it. " +
       "Budget groups (resourceType budget_group): read < use < write; use lets them put their own agents in the group, so those agents' runs count against it and its cap; write also lets them rename it and change its caps; only the owner deletes it or re-grants. Lowering a grant to read (including everyone from use to read) removes the group from every agent whose owner can no longer use it. " +
       "MCP servers (resourceType mcp_server): read < use < write; use on an MCP server lets them attach it to their own agents; its tools then run with your server's credentials. Write adds nothing beyond use: only the owner updates, refreshes, deletes or re-grants a server. Lowering a grant to read (including everyone from use to read) detaches the server from every agent whose owner can no longer use it, and their runs' next call to it is refused. " +
+      "Skills (resourceType skill): read < use < write; use lets them attach it to their own agents; write also lets them re-register it. Only the owner deletes it or re-grants. Lowering a grant to read (including everyone from use to read) detaches the skill from every agent whose owner can no longer use it. " +
+      "Solution groups (resourceType solution_group): read < write; read lists the group and its members, write also renames it and changes its members. Only the owner deletes it or re-grants. Everyone may get at most read. " +
       "Documents (resourceType document): read < comment < write; everyone may get at most comment. An agent may be granted read or comment with {agentId}; to make an agent the writer, link it with link_document. Only the owner manages grants. " +
       "Granting again replaces the level. Everyone may get write only on a native agent with no secrets, datastores, repositories, sub-agents, MCP servers, tool capabilities or document tools. The grantee must have signed in once.",
     inputSchema: {
@@ -315,7 +339,7 @@ export function registerGrantTools(mcp: WardbyMcpServer): void {
         level: {
           type: "string",
           description:
-            "Agents: read < execute < write. MCP servers, budget groups and tools: read < use < write. Documents: read < comment < write.",
+            "Agents: read < execute < write. MCP servers, budget groups, tools and skills: read < use < write. Solution groups: read < write. Documents: read < comment < write.",
         },
       },
       required: ["resourceType", "resourceId", "grantee", "level"],
@@ -398,7 +422,7 @@ export function registerGrantTools(mcp: WardbyMcpServer): void {
     name: "revoke_access",
     permission: "agents:write",
     description:
-      "Removes a grant on an agent, MCP server, budget group, tool or document you own. Idempotent. Takes effect on the next check (trigger, delegation, webhook fire); runs already in flight keep going. For an MCP server the check is every tool call: the server is detached from every agent whose owner can no longer use it (your own agents are untouched), and a run's next call to it is refused with mcp_tool_not_allowed.",
+      "Removes a grant on an agent, MCP server, budget group, tool, skill, solution group or document you own. Idempotent. Takes effect on the next check (trigger, delegation, webhook fire); runs already in flight keep going. For an MCP server the check is every tool call: the server is detached from every agent whose owner can no longer use it (your own agents are untouched), and a run's next call to it is refused with mcp_tool_not_allowed.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -433,7 +457,7 @@ export function registerGrantTools(mcp: WardbyMcpServer): void {
     name: "list_access",
     permission: "agents:read",
     description:
-      "Lists who an agent, MCP server, budget group, tool or document is shared with (grant metadata only). For its owner, the stdio operator, and admins (incident response).",
+      "Lists who an agent, MCP server, budget group, tool, skill, solution group or document is shared with (grant metadata only). For its owner, the stdio operator, and admins (incident response).",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -483,6 +507,16 @@ export function registerGrantTools(mcp: WardbyMcpServer): void {
           throw new McpError(404, `Tool "${args.resourceId}" not found.`);
         }
         resource = tool;
+      } else if (type === "skill" || type === "solution_group") {
+        const row =
+          type === "skill"
+            ? await ctx.db.skill.findUnique({ where: { id: args.resourceId } })
+            : await ctx.db.solutionGroup.findUnique({ where: { id: args.resourceId } });
+        // Owner, stdio operator or admin; anyone else sees a missing row.
+        if (!row || (!ctx.operator && !isOwnerAll(ctx) && !isAdmin(ctx) && !ownsResource(ctx, row.ownerId))) {
+          throw new McpError(404, `${type} "${args.resourceId}" not found.`);
+        }
+        resource = row;
       } else if (type === "budget_group") {
         const group = await ctx.db.budgetGroup.findUnique({ where: { id: args.resourceId } });
         // Owner, stdio operator or admin; anyone else sees a missing group.

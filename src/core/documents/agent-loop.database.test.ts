@@ -46,6 +46,7 @@ import { BOARD_FORMAT_RULES } from "./boards/rules.js";
 import { anchorForElement, type ElementLike } from "./element-anchors.js";
 import { reviewDocument, setArchived, submitForReview } from "./review.js";
 import { createDocument, getDocument, publishVersion } from "./service.js";
+import { addMember, createTeam, removeMember } from "../teams/teams.js";
 import { loadPlanFiles } from "../../coding/plan-files/store.js";
 import { PLAN_PUBLISH_WAIT_MS, publishPlanFromRun } from "../plans/publish.js";
 import { planRevisionNote } from "../plans/wording.js";
@@ -1296,6 +1297,35 @@ describe.skipIf(!process.env.DATABASE_URL)("send threads to a coding agent (data
     ]);
     const row = await db.commentThread.findUniqueOrThrow({ where: { id: t1.threadId } });
     expect(row).toMatchObject({ sentRunId: second.runId, answeredRunId: null });
+  });
+
+  it("a coding agent the document owner's team owns is sendable while the owner is a member, refused once removed", async () => {
+    const docId = await linkedDoc();
+    const t1 = await thread(docId, "hello", "Team");
+    const admin = { principalId: commenter.id, roles: new Set(["admin"]) };
+    const team = await createTeam(db, admin, { name: `al-team-${randomUUID()}` });
+    await addMember(db, admin, team.id, owner.id);
+    // The team owns the agent and allows others' task text (the owner is not the agent's owner principal).
+    await db.agent.update({ where: { id: codingAgentId }, data: { ownerId: team.principalId } });
+    await db.codingAgentProfile.update({ where: { agentId: codingAgentId }, data: { allowWebhookTaskOverride: true } });
+    try {
+      await expect(
+        sendThreadsToAgent(db, deps, { documentId: docId, viewer: asWriter(), threadIds: [t1.threadId] }),
+      ).resolves.toMatchObject({ runId: expect.any(String) });
+      await removeMember(db, admin, team.id, owner.id);
+      const t2 = await thread(docId, "second", "Again");
+      await expect(
+        sendThreadsToAgent(db, deps, { documentId: docId, viewer: asWriter(), threadIds: [t2.threadId] }),
+      ).rejects.toThrow("document_agent_unavailable");
+    } finally {
+      await db.codingAgentProfile.update({
+        where: { agentId: codingAgentId },
+        data: { allowWebhookTaskOverride: false },
+      });
+      await db.agent.update({ where: { id: codingAgentId }, data: { ownerId: owner.id } });
+      await db.teamMember.deleteMany({ where: { teamId: team.id } });
+      await db.principal.delete({ where: { id: team.principalId } });
+    }
   });
 
   it("refuses when the document's owner no longer has execute on the agent: document_agent_unavailable", async () => {

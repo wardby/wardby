@@ -16,3 +16,5 @@ A document its planner **removed from the plan** is read-only to agents: sending
 To change an approved document, someone with write access reopens it (`reopen_document`, or **Reopen for review** on the page), which puts a new version, a copy of the approved one, in review; they publish the change, and the reviewers approve again. A rejected plan document is reopened the same way, which also puts it back into its plan ([Reject](../document-review.md#reject)). To change an archived document, its owner unarchives it (`archive_document` with `archived: false`).
 
 See [Review and approve documents](../document-review.md).
+
+A document that is only read only (help article `read-only-documents`) is refused on its page with `document_read_only` (help article `errors/document-read-only`) instead; agents can still publish to it.

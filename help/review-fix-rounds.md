@@ -114,3 +114,6 @@ that opened the pull request. See
 See [`docs/code-review-agents.md`](../docs/code-review-agents.md#automatic-review-fix-rounds)
 for the full trigger rules, the App's required permissions, and the related
 [code-review-agents](code-review-agents.md) article.
+
+To hear when a round has pushed its fix and the pull request is ready to look
+at again, subscribe to `fix_ready` (from Wardby 0.12.0; see the help article `fix-ready`).

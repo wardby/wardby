@@ -179,7 +179,8 @@ deadline, and only its hash is stored.
   [`mcp_call_limit`](../help/errors/mcp-call-limit.md); the run goes on.
 - **Proxy setting.** The coding proxy needs `WARDBY_MCP_GATEWAY_URL`, the native gateway's base URL
   (the kind and GKE manifests set it). Without it `/mcp` answers `503` with
-  [`mcp_unavailable`](../help/errors/mcp-unavailable.md) and coding agents get no MCP tools. See
+  [`mcp_unavailable`](../help/errors/mcp-unavailable.md), and a run with MCP tools fails at startup
+  with [`coding_failure_mcp_unreachable`](../help/errors/coding-mcp-unreachable.md). See
   [Remote MCP servers](security-deployment.md#remote-mcp-servers) for the variables.
 - **Low-power mode (0.9.0 and later).** With `WARDBY_LOW_POWER=1`, a coding run with MCP tools wakes the native
   gateway as well as the coding proxy before its worker launches (both at once), and the gateway
@@ -190,6 +191,12 @@ deadline, and only its hash is stored.
   [`coding_failure_mcp_gateway_unavailable`](../help/errors/coding-mcp-gateway-unavailable.md),
   rather than start without its MCP tools. Runs without MCP tools don't wake the gateway. See
   [Low-power mode](getting-started-gke.md#low-power-mode).
+- **Startup check.** Before the agent starts, the worker checks that the proxy's `/mcp` answers,
+  retrying for about a minute. If it never does, or Claude Code reports the `wardby_mcp` server as
+  not connected, the run fails with
+  [`coding_failure_mcp_unreachable`](../help/errors/coding-mcp-unreachable.md) rather than start
+  without its MCP tools. The failure is safe to retry. See
+  [Remote MCP tools](coding-worker-isolation.md#remote-mcp-tools).
 - **Worker images.** MCP for coding agents needs this release's Claude worker image and a new Codex
   driver image. An older image ignores the token and the agent gets no MCP tools; the run does not
   fail. Update the images together with the server.
@@ -360,6 +367,9 @@ changed, set the secret again. The owner's agents get that advice; an agent
 using the server through a grant gets the generic message above. Each failure
 also writes one operator `warn` log line with
 `reason: "mcp_secret_decrypt_failed"`, the server and the secret name.
+
+To move a server (and, with `includeSecrets: true`, the secrets it names) to a team before `make_owner`, use
+`transfer_resource` ([Teams](teams.md#moving-resources-to-a-team)).
 
 An attachment acts with the server owner's secrets. When `make_owner` gives an
 agent a new owner, servers the new owner neither owns nor holds `use` on are

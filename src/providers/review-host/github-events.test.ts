@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { appMarkerRunId, normalizeGitHubEvent, verifyGitHubSignature } from "./github-events.js";
+import { dependabotAlert } from "./github-alerts.test-support.js";
 
 const APP = { id: 777, slug: "wardby" };
 const SHA = "0123456789abcdef0123456789abcdef01234567";
@@ -585,5 +586,32 @@ describe("push events", () => {
     ).toMatchObject({
       branch: "release/v1.2_x-y",
     });
+  });
+});
+
+describe("dependabot_alert", () => {
+  it("normalizes a new alert into a host-neutral vulnerability_alert, any sender", () => {
+    const event = normalizeGitHubEvent(
+      "dependabot_alert",
+      { action: "created", alert: dependabotAlert(), repository, sender: { type: "Bot", login: "dependabot[bot]" } },
+      APP,
+    );
+    expect(event).toMatchObject({
+      kind: "vulnerability_alert",
+      provider: "github",
+      repository: "chfields/knock-knock-jokes",
+      change: "found",
+      alert: { number: 3, advisoryId: "GHSA-jf85-cpcp-j695", severity: "critical", packageName: "lodash" },
+    });
+    expect(JSON.stringify(event)).not.toContain("SUMMARY-TEXT");
+  });
+
+  it("ignores a dismissal and a malformed alert", () => {
+    expect(
+      normalizeGitHubEvent("dependabot_alert", { action: "dismissed", alert: dependabotAlert(), repository }, APP),
+    ).toBeNull();
+    expect(
+      normalizeGitHubEvent("dependabot_alert", { action: "created", alert: { number: 1 }, repository }, APP),
+    ).toBeNull();
   });
 });

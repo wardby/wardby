@@ -1,0 +1,364 @@
+/**
+ * The clean state model's one state function and one action function. Every surface (document page, Work card,
+ * Projects, MCP) reads a stage's state, its three facts (done, who has it, is someone working), its markers and the
+ * actions it offers from here, so no two surfaces can disagree. Pure: facts in, a view out; loading the facts from the
+ * database is the caller's job.
+ *
+ * Levels: a project holds stages; a stage holds a set of documents; state lives on the project (stored), the stage
+ * (computed here from its counted documents and stored facts) and the document (its own review lifecycle).
+ */
+
+/** A document's own review lifecycle. How its stage or project ended is not a document fact. */
+export type DocumentState =
+  "being_written" | "being_revised" | "in_review" | "changes_asked" | "approved" | "not_chosen" | "archived";
+
+export type StageState =
+  | "not_run"
+  | "being_written"
+  | "being_revised"
+  | "changes_asked"
+  | "in_review"
+  | "choosing"
+  | "waiting_on_children"
+  | "approved"
+  | "moved_on"
+  | "last_stage_done"
+  | "ended";
+
+export type ProjectState = "open" | "parked" | "done" | "ended";
+export type StageShape = "single" | "options" | "bundle" | "children";
+export type StageOutcome = "moved_on" | "last_done" | "ended";
+export type Verdict = "approved" | "changes_requested";
+
+export interface DocumentFacts {
+  id: string;
+  /** As stored: draft | in_review | changes_requested | approved | archived. */
+  reviewState: string;
+  version: number;
+  /** The newest run writing this document, if any. */
+  run: { agent: string; status: "pending" | "running" | "succeeded" | "failed" } | null;
+  /** The reviewers asked on the current version and their verdict on it, in the order they were asked. */
+  reviewers: { id: string; name: string; verdict: Verdict | null }[];
+}
+
+export interface StageMarkerFacts {
+  /** An earlier stage changed after this one started. */
+  update: { from: string } | null;
+  /** The project is parked. */
+  parked: { until: Date | null; by: string } | null;
+  /** The stage's set joined the project with a different issue, and its owner has not confirmed which applies. */
+  issueToConfirm: boolean;
+}
+
+export interface StageFacts {
+  shape: StageShape;
+  /** False before the project's start stage or when skipped: Not run. */
+  started: boolean;
+  outcome: StageOutcome | null;
+  nextStageLabel: string | null;
+  chosenDocumentId: string | null;
+  /** The counted documents (section 4): the current one, an options stage's overview, a bundle's plan documents. */
+  counted: DocumentFacts[];
+  /** An options stage's options (read and compared, never counted). */
+  options: DocumentFacts[];
+  /** A children stage's child projects. */
+  children: ProjectState[];
+  owner: { id: string; name: string };
+  /** The project's router, by name. */
+  router: string | null;
+  markers: StageMarkerFacts;
+  /** A set in no project (made before projects, or never handed to a router): approved is the end of it. */
+  loose?: boolean;
+  /** Who ended the stage and how, when its outcome is `ended` (stored on the project). */
+  ended?: { by: string; kind: "stopped" | "marked_done"; reason: string | null } | null;
+}
+
+export interface Facts {
+  done: boolean;
+  /** Who has the work, by name; empty for nobody. */
+  holder: string[];
+  /**
+   * The same holders in the same order, by id: a reviewer's or the owner's principal (or guest) id; an agent or router,
+   * which has no id here, by its name. For matching a viewer exactly ("waiting on me"); never shown.
+   */
+  holderIds: string[];
+  working: boolean;
+}
+
+/** The facts as they leave the server: holder ids are for matching on the server only, never sent. */
+export type ShownFacts = Omit<Facts, "holderIds">;
+
+export const shownFacts = (f: Facts): ShownFacts => ({ done: f.done, holder: f.holder, working: f.working });
+
+export interface StageView {
+  state: StageState;
+  facts: Facts;
+  markers: { runFailed: boolean } & StageMarkerFacts;
+  nextStageLabel: string | null;
+  optionCount: number;
+  /** The document the state is about (the first counted one in that state): its version and its reviews. */
+  version: number;
+  review: { approved: number; total: number };
+  /** Reviewers who asked for changes on that document's current version. */
+  askedBy: string[];
+  /** Reviewers who still owe a verdict on it. */
+  waitingFor: string[];
+  /** The agent writing it, when one is. */
+  writer: string | null;
+  owner: string;
+  router: string | null;
+  ended: StageFacts["ended"];
+  children: { done: number; total: number };
+}
+
+const LIVE = new Set(["pending", "running"]);
+
+/** Whether a parked stage's date has come: then its owner has it again. No date: never. */
+export const parkDue = (parked: { until: Date | null }, now: Date): boolean =>
+  parked.until !== null && parked.until.getTime() <= now.getTime();
+
+/** A document's state. `stage.chosenDocumentId` is passed for an options stage's options only. */
+export function documentState(d: DocumentFacts, stage?: { chosenDocumentId: string | null }): DocumentState {
+  if (d.reviewState === "archived") return "archived";
+  // `main` stored an option that lost a choice as rejected; it reads as not chosen.
+  if (d.reviewState === "rejected") return "not_chosen";
+  if (stage?.chosenDocumentId && stage.chosenDocumentId !== d.id) return "not_chosen";
+  switch (d.reviewState) {
+    case "approved":
+      return "approved";
+    case "in_review":
+      return "in_review";
+    case "changes_requested":
+      return d.run && LIVE.has(d.run.status) ? "being_revised" : "changes_asked";
+    default:
+      return d.version > 1 ? "being_revised" : "being_written";
+  }
+}
+
+/** The combine rule's order, worst first. */
+const WORST_FIRST: DocumentState[] = ["being_written", "being_revised", "changes_asked", "in_review", "approved"];
+
+const CLOSED = new Set<StageState>(["moved_on", "last_stage_done", "ended"]);
+const NO_MARKERS: StageMarkerFacts = { update: null, parked: null, issueToConfirm: false };
+
+/**
+ * The stage's state, facts and markers. `now` decides only whether a parked stage's date has come (spec section 5):
+ * then it is back with its owner.
+ */
+export function stageView(s: StageFacts, now: Date = new Date()): StageView {
+  const counted = s.counted
+    .map((d) => ({ d, state: documentState(d) }))
+    .filter((c) => c.state !== "archived" && c.state !== "not_chosen");
+  const state = combine(s, counted);
+  const open = !CLOSED.has(state);
+  const writing = counted.find((c) => c.state === state && (state === "being_written" || state === "being_revised"));
+  const runFailed = open && writing?.d.run?.status === "failed";
+  const markers = { runFailed, ...(open ? s.markers : NO_MARKERS) };
+  const focus = (counted.find((c) => c.state === state) ?? counted[0])?.d ?? null;
+  const reviewers = focus?.reviewers ?? [];
+  return {
+    state,
+    facts: facts(s, state, counted, writing?.d ?? null, markers, now),
+    markers,
+    nextStageLabel: s.nextStageLabel,
+    optionCount: s.options.length,
+    // While revising, the version being written: the next one until the run publishes it.
+    version:
+      state === "being_revised" && focus?.reviewState === "changes_requested"
+        ? focus.version + 1
+        : (focus?.version ?? 1),
+    review: { approved: reviewers.filter((r) => r.verdict === "approved").length, total: reviewers.length },
+    askedBy: reviewers.filter((r) => r.verdict === "changes_requested").map((r) => r.name),
+    waitingFor: reviewers.filter((r) => r.verdict === null).map((r) => r.name),
+    writer: writing?.d.run?.agent ?? null,
+    owner: s.owner.name,
+    router: s.router,
+    ended: s.ended ?? null,
+    children: { done: s.children.filter((c) => c === "done" || c === "ended").length, total: s.children.length },
+  };
+}
+
+function combine(s: StageFacts, counted: { d: DocumentFacts; state: DocumentState }[]): StageState {
+  if (!s.started) return "not_run";
+  if (s.outcome === "ended") return "ended";
+  let worst: StageState;
+  if (s.shape === "children") {
+    worst = s.children.every((c) => c === "done" || c === "ended") ? "approved" : "waiting_on_children";
+  } else if (counted.length === 0) {
+    // Nothing counted (its current document archived, say): a stored moved-on or last-done outcome still stands.
+    if (s.outcome === "moved_on") return "moved_on";
+    if (s.outcome === "last_done") return "last_stage_done";
+    worst = "being_written";
+  } else {
+    worst = (WORST_FIRST.find((w) => counted.some((c) => c.state === w)) ?? "being_written") as StageState;
+  }
+  // A stored moved-on or last-done outcome holds while the stage is still approved. A late change of mind or a
+  // reopen brings its document back into review, and the stage reads that open state again (spec section 3).
+  if (worst === "approved" && s.outcome === "moved_on") return "moved_on";
+  if (worst === "approved" && s.outcome === "last_done") return "last_stage_done";
+  if (worst === "approved" && s.shape === "options" && s.chosenDocumentId === null) return "choosing";
+  return worst;
+}
+
+function owing(counted: { d: DocumentFacts; state: DocumentState }[], state: DocumentState): Holders {
+  const seen = new Map<string, string>();
+  for (const c of counted) {
+    if (c.state !== state) continue;
+    for (const r of c.d.reviewers) if (r.verdict === null && !seen.has(r.id)) seen.set(r.id, r.name);
+  }
+  // Every id counts (two reviewers may share a name); names are listed once each.
+  const holder: string[] = [];
+  const holderIds: string[] = [];
+  for (const [id, name] of seen) {
+    holderIds.push(id);
+    if (holder.includes(name)) continue;
+    holder.push(name);
+  }
+  return { holder, holderIds };
+}
+
+interface Holders {
+  holder: string[];
+  holderIds: string[];
+}
+
+const NOBODY: Holders = { holder: [], holderIds: [] };
+
+function facts(
+  s: StageFacts,
+  state: StageState,
+  counted: { d: DocumentFacts; state: DocumentState }[],
+  writing: DocumentFacts | null,
+  markers: StageView["markers"],
+  now: Date,
+): Facts {
+  if (CLOSED.has(state) || (s.loose && state === "approved")) return { done: true, ...NOBODY, working: false };
+  const owner: Holders = { holder: [s.owner.name], holderIds: [s.owner.id] };
+  // Parked work leaves everyone's Waiting for me; on or after its date it comes back to the owner ("pick it up or
+  // extend"). It never restarts by itself.
+  if (markers.parked) return { done: false, ...(parkDue(markers.parked, now) ? owner : NOBODY), working: false };
+  if (markers.runFailed) return { done: false, ...owner, working: false };
+  const router: Holders = s.router ? { holder: [s.router], holderIds: [s.router] } : NOBODY;
+  switch (state) {
+    case "being_written":
+    case "being_revised": {
+      const agent = writing?.run?.agent;
+      return { done: false, ...(agent ? { holder: [agent], holderIds: [agent] } : NOBODY), working: true };
+    }
+    case "in_review":
+      return { done: false, ...owing(counted, "in_review"), working: false };
+    case "changes_asked": {
+      const left = owing(counted, "changes_asked");
+      return { done: false, ...(left.holder.length > 0 ? left : router), working: false };
+    }
+    case "choosing":
+      return { done: false, ...owner, working: false };
+    case "approved":
+      return { done: false, ...router, working: router.holder.length > 0 };
+    default:
+      return { done: false, ...NOBODY, working: false };
+  }
+}
+
+export type Action =
+  | "run_now"
+  | "end_stage"
+  | "change_reviewers"
+  | "approve"
+  | "request_changes"
+  | "approve_without_waiting"
+  | "change_my_verdict"
+  | "choose_option"
+  | "ask_for_new_options"
+  | "reopen"
+  | "choose_this_instead"
+  | "unarchive"
+  | "retry"
+  | "not_needed"
+  | "unpark"
+  | "change_park_date"
+  | "use_project_issue"
+  | "switch_project_issue";
+
+export interface Viewer {
+  isOwner: boolean;
+  /** Set when the viewer was asked to review the stage's counted document: their verdict on the current version. */
+  reviewer?: { verdict: Verdict | null; finalApprover: boolean } | null;
+}
+
+const OWNER_ACTIONS: Record<StageState, Action[]> = {
+  not_run: ["run_now"],
+  being_written: ["end_stage"],
+  being_revised: ["end_stage"],
+  in_review: ["change_reviewers", "end_stage"],
+  changes_asked: ["end_stage"],
+  choosing: ["choose_option", "ask_for_new_options", "end_stage"],
+  waiting_on_children: ["end_stage"],
+  approved: [],
+  moved_on: ["reopen"],
+  last_stage_done: ["reopen"],
+  ended: ["reopen"],
+};
+
+function reviewerActions(state: StageState, r: NonNullable<Viewer["reviewer"]>): Action[] {
+  switch (state) {
+    case "in_review":
+    case "changes_asked": {
+      // The final approver may approve without waiting while others still owe, whatever their own verdict.
+      const own: Action[] = r.verdict !== null ? ["change_my_verdict"] : ["approve", "request_changes"];
+      return r.finalApprover ? [...own, "approve_without_waiting"] : own;
+    }
+    case "approved":
+    case "moved_on":
+      return r.verdict !== null ? ["change_my_verdict"] : [];
+    default:
+      return [];
+  }
+}
+
+/**
+ * What the viewer is offered (section 13): for a stage, from its view; for a document read on its own (a not-chosen
+ * or archived option), from the document's state. Comments, history and archiving a non-critical document are always
+ * available where allowed, and are not listed.
+ */
+export function actionsFor(target: StageView | { document: DocumentState }, viewer: Viewer): Action[] {
+  if ("document" in target) {
+    if (!viewer.isOwner) return [];
+    if (target.document === "not_chosen") return ["choose_this_instead"];
+    if (target.document === "archived") return ["unarchive"];
+    return [];
+  }
+  const out: Action[] = [];
+  if (viewer.isOwner) {
+    // A loose set ends at Approved (no router comes next): its owner may reopen it, as at a project's last stage.
+    out.push(
+      ...(target.state === "approved" && target.facts.done ? (["reopen"] as Action[]) : OWNER_ACTIONS[target.state]),
+    );
+    if (target.markers.runFailed) out.push("retry");
+    if (target.markers.update) out.push("not_needed");
+    if (target.markers.issueToConfirm) out.push("use_project_issue", "switch_project_issue");
+    if (target.markers.parked) {
+      for (const a of ["run_now", "retry"] as const) {
+        const i = out.indexOf(a);
+        if (i >= 0) out.splice(i, 1);
+      }
+      out.push("unpark", "change_park_date");
+    }
+  }
+  if (viewer.reviewer) out.push(...reviewerActions(target.state, viewer.reviewer));
+  return out;
+}
+
+export type ProjectAction = "park" | "unpark" | "stop" | "mark_done" | "attach_issue" | "reopen";
+
+/** What the owner is offered on the project itself. */
+export function projectActions(state: ProjectState): ProjectAction[] {
+  switch (state) {
+    case "open":
+      return ["park", "stop", "mark_done", "attach_issue"];
+    case "parked":
+      return ["unpark", "stop", "mark_done"];
+    default:
+      return ["reopen"];
+  }
+}

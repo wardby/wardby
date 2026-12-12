@@ -43,6 +43,7 @@ import { loadPlanFiles } from "../../coding/plan-files/store.js";
 import { RepositoryChoiceRefusedError } from "../coding-repository.js";
 import { dispatchRun, type DispatchRunOptions } from "../dispatch.js";
 import { atLeast, accessFor } from "../grants.js";
+import { actsForPrincipal } from "../teams/standing.js";
 import { TERMINAL_RUN_STATUSES } from "../host-status.js";
 import { logger } from "../logger.js";
 import { parsePlanLayout } from "../plans/layout.js";
@@ -313,8 +314,8 @@ async function sendableLink(db: PrismaClient, documentId: string, viewer: Viewer
   });
   if (agent?.kind !== "coding") throw new Error("document_not_agent_linked");
   // The owner linked the agent while holding execute on it and the right to give it task text (trigger_agent's
-  // rule); the link is only good while they still hold both.
-  if (!atLeast("agent", await accessFor(db, "agent", agent, doc.ownerId), "execute")) {
+  // rule); the link is only good while they still hold both. Execute counts the owner's teams, as link_document did.
+  if (!atLeast("agent", await accessFor(db, "agent", agent, await actsForPrincipal(db, doc.ownerId)), "execute")) {
     throw new Error("document_agent_unavailable");
   }
   assertDocumentAgentOverride(doc.ownerId, agent);
@@ -358,7 +359,7 @@ async function nativeSendableLink(
   });
   if (agent?.kind !== "native") return null;
   if (doc.planSetId || agent.documentTools === null) throw new Error("document_not_agent_linked");
-  await assertNativeWriter(db, doc.ownerId, agentId);
+  await assertNativeWriter(db, await actsForPrincipal(db, doc.ownerId), agentId);
   return { kind: "native", doc: { ...doc, agentId }, senderId };
 }
 
@@ -619,7 +620,8 @@ export async function startReconcileRun(
     const sender = threads[0].sentById;
     if (sender === null || threads.some((t) => t.sentById !== sender)) return "refused";
     senderId = sender;
-    const viewer: Viewer = { kind: "principal", principalId: senderId };
+    // The sender's teams count, as when they sent: a member of the owning team sends as an owner.
+    const viewer: Viewer = { kind: "principal", principalId: senderId, actsFor: await actsForPrincipal(db, senderId) };
     const link = await sendableLink(db, documentId, viewer);
     // A native writer's run is never reconciled (onDocumentRunFinished): it publishes its own edit.
     if (link.kind !== "coding") return "refused";

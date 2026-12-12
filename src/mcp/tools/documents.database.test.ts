@@ -20,6 +20,8 @@ import { loadVersionFiles } from "../../core/documents/files.js";
 import { createLiveState, putVersionState } from "../../core/documents/live/store.js";
 import { diffFiles } from "../../core/documents/publish-files.js";
 import { setReviewActionHook } from "../../core/documents/review-hooks.js";
+import { addMember, createTeam, removeMember } from "../../core/teams/teams.js";
+import { resolveStanding } from "../../core/teams/standing.js";
 import { RateLimitError } from "../auth/self-hosted/rate-limit.js";
 import type { McpProviders, McpRequestContext } from "../context.js";
 import { buildMcpServer } from "../server.js";
@@ -41,6 +43,8 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
     scopes: string[] = ["documents:read", "documents:write"],
     link: { canonicalUri?: string; publicOrigin?: string; executor?: object; exports?: ExportDeps } = {},
   ) {
+    // Every principal the caller acts for, resolved now, the way each request resolves it.
+    const { actsFor } = await resolveStanding(db, p.id);
     const providers = {
       secrets: cipher,
       executor: link.executor ?? executor,
@@ -52,6 +56,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       principal: p,
       scopes: new Set(scopes),
       roles: [],
+      actsFor,
       canonicalUri,
       ...(link.publicOrigin ? { publicOrigin: link.publicOrigin } : {}),
       providers,
@@ -204,6 +209,27 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect((await call("create_document", { title: "N", files: coffeeFiles() })).text).toContain(
         "document_format_mismatch",
       );
+    });
+
+    it("create_document readOnly and set_document_read_only: people are kept off the page, publish_version is not", async () => {
+      const call = await connect(owner);
+      const created = await call("create_document", { title: "Stable", markdown: "# Stable", readOnly: true });
+      const docId = created.json.documentId as string;
+      const got = await call("get_document", { documentId: docId, omitContent: true });
+      expect(got.json.readOnly).toBe(true);
+      const listed = await call("list_documents", { ownedOnly: true });
+      expect(listed.json.documents.find((d: any) => d.documentId === docId).readOnly).toBe(true);
+      // Read only stops the page, never MCP.
+      const published = await call("publish_version", { documentId: docId, baseNumber: 1, markdown: "# Stable\n\nv2" });
+      expect(published.json.number).toBe(2);
+      const off = await call("set_document_read_only", { documentId: docId, readOnly: false });
+      expect(off.json).toMatchObject({ readOnly: false, reviewState: "draft" });
+      expect((await call("get_document", { documentId: docId, omitContent: true })).json.readOnly).toBe(false);
+      const plain = await call("create_document", { title: "Plain", markdown: "x" });
+      expect((await call("get_document", { documentId: plain.json.documentId, omitContent: true })).json.readOnly).toBe(
+        false,
+      );
+      expect((await call("set_document_read_only", { documentId: docId })).text).toMatch(/invalid|readOnly/i);
     });
 
     it("get_document paths reads only some files of a design and still lists every file", async () => {
@@ -1124,10 +1150,16 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
           resource: { mimeType: "application/pdf", blob: Buffer.from("PDF").toString("base64") },
         });
         expect(JSON.parse(pdf.content[1].text)).toEqual({ filename: "coffee-boards.pdf" });
-        // A Markdown document exports as PDF only.
+        // A Markdown document exports as PDF or as its stored Markdown.
         const md = (await call("create_document", { title: "Plan", markdown: "# Plan" })).json.documentId as string;
         const mdPdf = await call("export_document", { documentId: md, format: "pdf" });
         expect(JSON.parse(mdPdf.content[1].text)).toEqual({ filename: "plan.pdf" });
+        const mdFile = await call("export_document", { documentId: md, format: "markdown" });
+        expect(mdFile.json).toMatchObject({ filename: "plan.md", mime: "text/markdown; charset=utf-8" });
+        expect(mdFile.json.fileText).toContain("# Plan");
+        const noMd = await call("export_document", { documentId: docId, format: "markdown" });
+        expect(noMd.isError).toBe(true);
+        expect(noMd.text).toContain("export_format_unsupported");
         const bad = await call("export_document", { documentId: md, format: "png", board: "home" });
         expect(bad.isError).toBe(true);
         expect(bad.text).toContain("export_format_unsupported");
@@ -1623,6 +1655,59 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
     await db.documentSet.delete({ where: { id: docSet.id } });
   });
 
+  it("link_document takes a router or a native writer the caller's team owns; a non-member and a removed member are refused", async () => {
+    const admin = { principalId: other.id, roles: new Set(["admin"]) };
+    const team = await createTeam(db, admin, { name: `docmcp-team-${s}` });
+    const teamAgents: string[] = [];
+    try {
+      await addMember(db, admin, team.id, owner.id);
+      const mk = async (data: Record<string, unknown>) => {
+        const a = await db.agent.create({
+          data: {
+            name: `docmcp-team-${randomUUID()}`,
+            systemPrompt: "t",
+            model: "t",
+            budgetUsd: 1,
+            ownerId: team.principalId,
+            ...data,
+          },
+        });
+        teamAgents.push(a.id);
+        return a;
+      };
+      const router = await mk({ router: true, description: "team routes" });
+      const writer = await mk({
+        kind: "native",
+        documentTools: { access: "write", reviewers: [owner.id], finalApproverId: null, maxNewPerRun: 5, plans: [] },
+      });
+      const call = await connect(owner);
+      const documentId = (await call("create_document", { title: "T", markdown: "# T\n" })).json.documentId as string;
+      const routerOf = async () => (await db.document.findUniqueOrThrow({ where: { id: documentId } })).routerAgentId;
+      expect((await call("link_document", { documentId, routerAgentId: router.id })).isError).toBe(false);
+      expect(await routerOf()).toBe(router.id);
+      expect((await call("link_document", { documentId, agentId: writer.id })).isError).toBe(false);
+      expect((await db.document.findUniqueOrThrow({ where: { id: documentId } })).agentId).toBe(writer.id);
+      await call("link_document", { documentId, routerAgentId: null });
+      // A non-member, on their own document, is refused as for any router they cannot run.
+      const asOther = await connect(other);
+      const theirs = (await asOther("create_document", { title: "O", markdown: "# O\n" })).json.documentId as string;
+      const refused = await asOther("link_document", { documentId: theirs, routerAgentId: router.id });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain("review_router_invalid: routerAgentId must name a router agent you can run");
+      // Removed from the team, the owner's next request is refused the same way.
+      await removeMember(db, admin, team.id, owner.id);
+      const after = await (await connect(owner))("link_document", { documentId, routerAgentId: router.id });
+      expect(after.isError).toBe(true);
+      expect(after.text).toContain("review_router_invalid");
+      expect(await routerOf()).toBeNull();
+      await db.document.deleteMany({ where: { id: { in: [documentId, theirs] } } });
+    } finally {
+      await db.teamMember.deleteMany({ where: { teamId: team.id } });
+      await db.agent.deleteMany({ where: { id: { in: teamAgents } } });
+      await db.principal.delete({ where: { id: team.principalId } });
+    }
+  });
+
   it("link_document links a native agent with documentTools write as the writer, and refuses the rest", async () => {
     const call = await connect(owner);
     const documentId = (await call("create_document", { title: "N", markdown: "# N\n" })).json.documentId as string;
@@ -1868,6 +1953,39 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
     expect((await call("reply_to_thread", { threadId: t.threadId, body: "late" })).text).toContain(
       "comment_thread_closed",
     );
+  });
+
+  it("says what a thread is on: the quoted words, a whole diagram by its first line, or one shape", async () => {
+    const call = await connect(owner);
+    const md = "Intro.\n\n```mermaid\nflowchart LR\n  A --> B\n```\n";
+    const doc = (await call("create_document", { title: "Diagram", markdown: md })).json;
+    const { createThread } = await import("../../core/documents/comments.js");
+    const viewer = { kind: "principal" as const, principalId: owner.id };
+    const words = await createThread(db, cipher, {
+      documentId: doc.documentId,
+      viewer,
+      anchor: { type: "text", quote: "Intro.", prefix: "", suffix: "" },
+      body: "On the words",
+    });
+    const diagram = await createThread(db, cipher, {
+      documentId: doc.documentId,
+      viewer,
+      anchor: { type: "text", quote: "flowchart LR\nA --> B", prefix: "Intro.\n", suffix: "", block: "diagram" },
+      body: "On the diagram",
+    });
+    const shape = await createThread(db, cipher, {
+      documentId: doc.documentId,
+      viewer,
+      anchor: { type: "text", quote: "B", prefix: "A --> ", suffix: "", block: "diagram", node: "B" },
+      body: "On one shape",
+    });
+    const listed = await call("list_comment_threads", { documentId: doc.documentId });
+    expect(listed.json.threadsText).toContain(`id=${shape.threadId} on the diagram shape "B" (id "B") anchor=`);
+    expect(listed.json.threadsText).toContain(`id=${words.threadId} on the text "Intro." anchor=`);
+    expect(listed.json.threadsText).toContain(`id=${diagram.threadId} on the diagram starting "flowchart LR"… anchor=`);
+    const one = await call("get_comment_thread", { threadId: diagram.threadId });
+    expect(one.json.threadsText).toContain('on the diagram starting "flowchart LR"…');
+    expect(one.json.threadsText).toContain('"block":"diagram"');
   });
 
   it("deleted comments: a placeholder with no text or author; an emptied thread is not found", async () => {

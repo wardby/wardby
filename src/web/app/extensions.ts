@@ -14,7 +14,10 @@ import { Extension } from "@tiptap/core";
 import { DOMSerializer, type Mark } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { editorBaseExtensions } from "../../core/documents/editor-schema.js";
+import { MermaidDiagrams } from "./diagrams.js";
 import type { PlanLinksPayload, PlanSetPayload } from "../../core/plans/page-payload.js";
+import { HighlightedCodeBlock } from "./code-highlight.js";
+import { FrontmatterShortcut, FrontmatterWithView } from "./frontmatter-view.js";
 
 /** Href as written → the page it opens ("/d/<id>", plus "#board-<id>" for a board). */
 export type PlanLinkTargets = ReadonlyMap<string, string>;
@@ -85,5 +88,11 @@ function planLinks(targets: () => PlanLinkTargets | null) {
 }
 
 export function documentExtensions(targets?: () => PlanLinkTargets | null, opts: { collab?: boolean } = {}) {
-  return [...editorBaseExtensions(opts), ...(targets ? [planLinks(targets)] : [])];
+  // The highlighting code block and the frontmatter view are the server's nodes: only the page's rendering changes.
+  return [
+    ...editorBaseExtensions({ ...opts, codeBlock: HighlightedCodeBlock, frontmatter: FrontmatterWithView }),
+    MermaidDiagrams,
+    FrontmatterShortcut,
+    ...(targets ? [planLinks(targets)] : []),
+  ];
 }

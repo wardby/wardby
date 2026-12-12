@@ -1,4 +1,5 @@
 import { errorName } from "../../core/run-follow-ups.js";
+import { owningProjectOfWork } from "../../core/projects/create.js";
 import { tmpdir } from "node:os";
 import type { RunStepSink } from "../../core/run-steps/types.js";
 import { resolve } from "node:path";
@@ -297,6 +298,12 @@ export function buildSubstrateJobLauncher(options: {
  * chain follows (followedByChain) is recorded as the chain's run in the transaction that creates it,
  * so a run that ends at once still finds itself the chain's run (plans/approval.ts onTicketFinished).
  */
+/** The project a plan set's shared set belongs to (a stage, or made by a project's run), if any. */
+async function planSetProject(db: PrismaClient, planSetId: string): Promise<string | null> {
+  const plan = await db.planSet.findUnique({ where: { id: planSetId }, select: { setId: true } });
+  return plan?.setId ? owningProjectOfWork(db, { setId: plan.setId, documentId: null }) : null;
+}
+
 export function planTicketStarter(deps: {
   db: PrismaClient;
   executor: () => Executor;
@@ -308,6 +315,8 @@ export function planTicketStarter(deps: {
   return async ({ builderAgentId, set, ticket, starterId, trigger, followedByChain }) => {
     const guard: { blocked: TicketStartBlock | null } = { blocked: null };
     try {
+      // A plan set that is a project's stage builds for that project: dispatch refuses a parked, done or ended one.
+      const projectId = await planSetProject(deps.db, set.id);
       const attribution =
         set.issueProvider && set.issueKey
           ? {
@@ -334,6 +343,7 @@ export function planTicketStarter(deps: {
         planTicket: ticket,
         // Only this set: the gate's newest visible set for the repository and number may be another's.
         expectedPlanSetId: set.id,
+        ...(projectId ? { projectId } : {}),
         ...(deps.cipher ? { secretCipher: deps.cipher } : {}),
         ...(attribution ? { attribution } : {}),
         // A reopen or a concurrent start (the chain's, or a build ticket comment's) waits for the lock.
@@ -355,6 +365,7 @@ export function planTicketStarter(deps: {
       }
       return { runId: dispatched.run.id };
     } catch (err) {
+      if (err instanceof Error && err.message === "project_not_open") return { refused: "project_not_open" };
       const refusal = refusalOf(err) ?? (err instanceof RepositorySetRefusedError ? { error: err.code } : undefined);
       if (refusal) return { refused: refusal.error };
       throw err;
@@ -374,7 +385,7 @@ export function reviewRouterStarter(deps: {
   cipher?: ConfiguredExecutorOptions["secretCipher"];
   dispatch?: typeof dispatchRun;
 }): StartRouter {
-  return async ({ routerAgentId, task, triggeredById, jobId, documentIds, workItemId }) => {
+  return async ({ routerAgentId, task, triggeredById, jobId, documentIds, workItemId, projectId }) => {
     // A throw reaches the review hook's own catch, which records route_failed.
     return startRouterRun(
       {
@@ -383,7 +394,7 @@ export function reviewRouterStarter(deps: {
         ...(deps.cipher ? { cipher: deps.cipher } : {}),
         ...(deps.dispatch ? { dispatch: deps.dispatch } : {}),
       },
-      { routerAgentId, task, triggeredById, jobId, documentIds, workItemId, trigger: "review_action" },
+      { routerAgentId, task, triggeredById, jobId, documentIds, workItemId, projectId, trigger: "review_action" },
     );
   };
 }
@@ -661,6 +672,8 @@ export function buildConfiguredExecutor(options: ConfiguredExecutorOptions): Exe
     anthropicCredentialRef: config.anthropicCredentialRef,
     limits: { cpus: config.cpus, memoryMb: config.memoryMb, pids: config.pids, diskMb: config.diskMb },
     maxDiskMb: config.maxDiskMb,
+    maxMemoryMb: config.maxMemoryMb,
+    maxCpus: config.maxCpus,
     resultBundleMaxBytes: loadCodingResultBundleMaxBytes(env),
     claudeCommandTimeouts: config.claudeCommandTimeouts,
     repoAccess,

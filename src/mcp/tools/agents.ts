@@ -5,6 +5,8 @@
  * the agents:admin escape hatch. See
  * docs/private/2026-09-26-resource-sharing-grants-spec-and-plan.md.
  */
+import { watchersOf } from "../../core/event-subscriptions/views.js";
+import { notifierView } from "./notifiers.js";
 import { AgentRunInProgressError, deleteAgentInTx, type AgentDeleteResult } from "../../core/agent-delete.js";
 import { LIVE_AGENT, liveAgentWhere } from "../../core/live-agent.js";
 import { Prisma, type CodingAgentProfile, type NativeExecutionMode } from "#prisma";
@@ -63,9 +65,11 @@ import { PROJECT_KEY } from "../../providers/issue-tracker/types.js";
 import { LLM_EFFORT_LEVELS, isLlmEffort } from "../../providers/llm/types.js";
 import { requireBudgetGroupUsableBy } from "../auth/ownership.js";
 import {
+  OWNER_ID_PROP,
   actsForOf,
   agentAccessResolver,
   ownsAgent,
+  resolveCreateOwner,
   agentNotFound,
   assertAgentAccess,
   readableAgentsWhere,
@@ -78,6 +82,7 @@ import {
   deleteGrantsFor,
   accessFor,
   isPublicWritable,
+  publicToolIds,
   filterUnusableMcpServers,
 } from "../../core/grants.js";
 import { projectTool, TOOL_GRANTS_INCLUDE } from "./tools.js";
@@ -105,6 +110,7 @@ import {
 import { checkPlanDocumentSetting } from "../../core/plans/settings.js";
 import { checkDocumentToolsSetting, DocumentToolsSchema } from "../../core/documents/tools-setting.js";
 import { checkRouterSettings } from "../../core/review-routing/settings.js";
+import { MAX_STAGES, MAX_STAGE_LABEL_CHARS, parseStageList, StageListError } from "../../core/projects/stage-list.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
 
@@ -115,6 +121,24 @@ function validateWorkspaceDiskMb(workspaceDiskMb: number | null | undefined): vo
     throw new McpError(
       400,
       `workspaceDiskMb (${workspaceDiskMb} MiB) exceeds the deployment cap (${maxDiskMb} MiB). Raise CODING_MAX_DISK_MB to allow this size.`,
+    );
+  }
+}
+
+/** A coding pod's memory and CPUs (#326), checked against the operator's ceilings when saved. */
+function validatePodResources(profile: { memoryMb?: number | null; cpus?: number | null } | undefined): void {
+  if (profile?.memoryMb == null && profile?.cpus == null) return;
+  const { maxMemoryMb, maxCpus } = loadContainerExecutorConfig();
+  if (profile.memoryMb != null && profile.memoryMb > maxMemoryMb) {
+    throw new McpError(
+      400,
+      `memoryMb (${profile.memoryMb} MiB) exceeds the deployment cap (${maxMemoryMb} MiB). Raise CODING_MAX_MEMORY_MB to allow this size.`,
+    );
+  }
+  if (profile.cpus != null && profile.cpus > maxCpus) {
+    throw new McpError(
+      400,
+      `cpus (${profile.cpus}) exceeds the deployment cap (${maxCpus}). Raise CODING_MAX_CPUS to allow this size.`,
     );
   }
 }
@@ -151,6 +175,8 @@ interface WarmFingerprintSource {
     toolchainVersion: string | null;
     workerImageRef: string | null;
     workspaceDiskMb: number | null;
+    memoryMb: number | null;
+    cpus: number | null;
   } | null;
 }
 
@@ -170,7 +196,9 @@ export function warmFingerprintChanged(before: WarmFingerprintSource, after: War
     a.toolchain !== b.toolchain ||
     a.toolchainVersion !== b.toolchainVersion ||
     a.workerImageRef !== b.workerImageRef ||
-    a.workspaceDiskMb !== b.workspaceDiskMb
+    a.workspaceDiskMb !== b.workspaceDiskMb ||
+    a.memoryMb !== b.memoryMb ||
+    a.cpus !== b.cpus
   );
 }
 
@@ -400,6 +428,7 @@ const DEFECT_DESCRIPTION =
 
 const CreateAgentSchema = z
   .object({
+    ownerId: z.string().min(1).max(128).optional(),
     name: agentFields.name,
     systemPrompt: agentFields.systemPrompt,
     model: agentFields.model,
@@ -412,6 +441,8 @@ const CreateAgentSchema = z
     description: agentFields.description.optional(),
     router: agentFields.router.optional(),
     reviewRouter: agentFields.reviewRouter.optional(),
+    /** Checked by the handler (checkStages), so a bad list is agent_stages_invalid. */
+    stages: z.unknown().optional(),
     maxStartsPerDecision: agentFields.maxStartsPerDecision.optional(),
     schedule: agentFields.schedule.optional(),
     timezone: agentFields.timezone.optional(),
@@ -484,6 +515,8 @@ const UpdateAgentSchema = z
     description: agentFields.description.nullable().optional(),
     router: agentFields.router.optional(),
     reviewRouter: agentFields.reviewRouter.nullable().optional(),
+    /** Checked by the handler (checkStages), so a bad list is agent_stages_invalid. */
+    stages: z.unknown().optional(),
     maxStartsPerDecision: agentFields.maxStartsPerDecision.optional(),
     schedule: agentFields.schedule.nullable().optional(),
     timezone: agentFields.timezone.optional(),
@@ -620,6 +653,20 @@ export const profileJsonSchema = {
       description:
         "Workspace disk size in MiB. Null uses the deployment default (CODING_DISK_MB), capped by the operator's CODING_MAX_DISK_MB.",
     },
+    memoryMb: {
+      type: ["integer", "null"],
+      minimum: 512,
+      maximum: 65536,
+      description:
+        "Memory for each run's pod in MiB. Null uses the deployment default (CODING_MEMORY_MB), capped by the operator's CODING_MAX_MEMORY_MB. In a Claude Code run the agent keeps at most 1024 MiB and its commands get the rest.",
+    },
+    cpus: {
+      type: ["number", "null"],
+      minimum: 0.5,
+      maximum: 32,
+      description:
+        "CPUs for each run's pod, to two decimal places. Null uses the deployment default (CODING_CPUS), capped by the operator's CODING_MAX_CPUS. In a Claude Code run the agent keeps at most 0.5 CPU and its commands get the rest.",
+    },
     gitHistory: {
       type: ["object", "null"],
       additionalProperties: false,
@@ -741,7 +788,7 @@ function invalidArguments(label: string, error: z.ZodError): McpError {
 async function checkDocumentTools(
   db: Parameters<typeof checkDocumentToolsSetting>[0],
   agent: Parameters<typeof checkDocumentToolsSetting>[1],
-  savedBy: string,
+  savedBy: Parameters<typeof checkDocumentToolsSetting>[2],
   input: Parameters<typeof checkDocumentToolsSetting>[3],
 ) {
   try {
@@ -756,6 +803,30 @@ async function checkDocumentTools(
     throw new McpError(400, `document_tools_invalid: ${text[String(err.cause)] ?? "check the setting"}.`);
   }
 }
+
+/**
+ * A router's stage list as given (undefined: unchanged; null: cleared), checked, or a 400 with agent_stages_invalid:
+ * a bad entry, or a list on an agent that is no router after this change. The message names the entry, never its text.
+ */
+function checkStages(stages: unknown, router: boolean): Prisma.InputJsonValue | typeof Prisma.DbNull | undefined {
+  if (stages === undefined) return undefined;
+  if (stages === null) return Prisma.DbNull;
+  if (!router) throw new McpError(400, "agent_stages_invalid: only a router (router: true) has a stage list.");
+  try {
+    return parseStageList(stages) as unknown as Prisma.InputJsonValue;
+  } catch (err) {
+    if (err instanceof StageListError) throw new McpError(400, `agent_stages_invalid: ${err.message}.`);
+    throw err;
+  }
+}
+
+const STAGES_DESCRIPTION =
+  `On a router: the ordered stages its work goes through, 1-${MAX_STAGES} entries of { label, shape, optional? }. ` +
+  `label: 1-${MAX_STAGE_LABEL_CHARS} characters, unique ignoring case; shape: single (one document reviewed), options ` +
+  "(an overview reviewed, then one option chosen), bundle (every document reviewed), children (waits for the child " +
+  "projects); optional: true for a stage added only when the router chooses it. The router's task carries the list, a " +
+  "set named after a label becomes that stage, and request_work may start at a stage (startAt). Null clears it. " +
+  "Refused with agent_stages_invalid. See help article router-stage-list.";
 
 /** checkRouterSettings with its error mapped to a fixed-text 400. */
 async function checkRouter(
@@ -899,6 +970,8 @@ function storedProfile(profile: CodingAgentProfile): CodingProfile {
     toolchainVersion: profile.toolchainVersion,
     workerImageRef: profile.workerImageRef,
     workspaceDiskMb: profile.workspaceDiskMb,
+    memoryMb: profile.memoryMb,
+    cpus: profile.cpus,
     gitHistory: profile.gitHistoryFull
       ? { depth: "full" }
       : profile.gitHistoryDepth != null
@@ -947,6 +1020,11 @@ async function requireCatalogServiceNames(
   }
 }
 
+async function notifierField(ctx: McpRequestContext, agentId: string) {
+  const notifier = await notifierView(ctx.db, agentId);
+  return notifier ? { notifier } : {};
+}
+
 export function registerAgentTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "create_agent",
@@ -955,6 +1033,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       type: "object",
       additionalProperties: false,
       properties: {
+        ownerId: OWNER_ID_PROP,
         name: { type: "string" },
         systemPrompt: { type: "string" },
         model: { type: "string" },
@@ -1005,6 +1084,18 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           description:
             "On a router: the most agents one person decision may set off, across every router run that decision leads to (default 20). maxDelegationsPerRun still limits each single run.",
         },
+        stages: {
+          type: ["array", "null"],
+          items: {
+            type: "object",
+            properties: {
+              label: { type: "string" },
+              shape: { type: "string", description: "single, options, bundle or children" },
+              optional: { type: "boolean" },
+            },
+          },
+          description: STAGES_DESCRIPTION,
+        },
         schedule: { type: "string" },
         timezone: { type: "string" },
         scheduleEnabled: { type: "boolean" },
@@ -1043,6 +1134,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
     },
     handler: async (rawArgs: unknown, ctx) => {
       const args = await withCanonicalRepository(parseCreateAgent(rawArgs));
+      const ownerId = await resolveCreateOwner(ctx, args.ownerId);
       if (args.codingProfile?.workerImageRef != null) requireWorkerImageRefScope(ctx);
       const packages = args.codingProfile;
       if (
@@ -1060,29 +1152,28 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       validateNativeExecutionMode(ctx, args.kind, args.nativeExecutionMode);
       if (args.timeoutSec !== undefined && args.kind !== "native") throw new McpError(400, NATIVE_TIMEOUT_CODING);
       validateWorkspaceDiskMb(args.codingProfile?.workspaceDiskMb);
+      validatePodResources(args.codingProfile);
       if (args.codingProfile) await requireCatalogServiceNames(ctx.db, args.codingProfile.services);
       if (args.budgetGroupId) {
-        await requireBudgetGroupUsableBy(ctx, args.budgetGroupId, ctx.principal.id);
+        await requireBudgetGroupUsableBy(ctx, args.budgetGroupId, ownerId);
       }
       const {
+        ownerId: _requestedOwner,
         codingProfile,
         repositoryAdminOverride,
         nativeExecutionMode,
         documentTools,
         reviewRouter,
+        stages,
         ...agentFieldsData
       } = args;
+      const stagesChecked = checkStages(stages ?? undefined, args.router ?? false);
       const documentToolsChecked = documentTools
-        ? await checkDocumentTools(
-            ctx.db,
-            { id: "", ownerId: ctx.principal.id, kind: args.kind },
-            ctx.principal.id,
-            documentTools,
-          )
+        ? await checkDocumentTools(ctx.db, { id: "", ownerId, kind: args.kind }, actsForOf(ctx), documentTools)
         : undefined;
       await checkRouter(ctx.db, {
         agentId: null,
-        ownerId: ctx.principal.id,
+        ownerId,
         kind: args.kind,
         description: args.description ?? null,
         documentTools: documentToolsChecked ?? null,
@@ -1092,6 +1183,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       const agentData = {
         ...agentFieldsData,
         ...(reviewRouter ? { reviewRouterId: reviewRouter } : {}),
+        ...(stagesChecked !== undefined && stagesChecked !== Prisma.DbNull ? { stages: stagesChecked } : {}),
         ...(documentToolsChecked ? { documentTools: documentToolsChecked } : {}),
         ...(nativeExecutionMode ? { nativeExecutionMode: toStoredMode(nativeExecutionMode) } : {}),
       };
@@ -1101,7 +1193,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       // The creator is the owner, so it's the creator's GitHub access that counts.
       const authorization = codingProfile
         ? await authorizeRepositoryForSet(ctx, {
-            ownerId: ctx.principal.id,
+            ownerId,
             provider: codeProviderOf(codingProfile.repository),
             repository: codingProfile.repository,
             kind: "coding",
@@ -1111,11 +1203,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       let planChecked: PlanDocument | null = null;
       if (codingProfile?.planDocument) {
         try {
-          planChecked = await checkPlanDocumentSetting(
-            ctx.db,
-            { id: "", ownerId: ctx.principal.id },
-            codingProfile.planDocument,
-          );
+          planChecked = await checkPlanDocumentSetting(ctx.db, { id: "", ownerId }, codingProfile.planDocument);
         } catch (err) {
           throw new McpError(400, err instanceof Error ? err.message : "plan_settings_invalid");
         }
@@ -1131,7 +1219,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
               timezone: agentData.timezone ?? "UTC",
               scheduleEnabled: agentData.scheduleEnabled ?? true,
             })),
-            ownerId: ctx.principal.id,
+            ownerId,
             ...(codingProfile && authorization
               ? {
                   codingProfile: {
@@ -1224,6 +1312,18 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           maximum: 100,
           description:
             "On a router: the most agents one person decision may set off, across every router run that decision leads to (default 20). maxDelegationsPerRun still limits each single run.",
+        },
+        stages: {
+          type: ["array", "null"],
+          items: {
+            type: "object",
+            properties: {
+              label: { type: "string" },
+              shape: { type: "string", description: "single, options, bundle or children" },
+              optional: { type: "boolean" },
+            },
+          },
+          description: STAGES_DESCRIPTION,
         },
         schedule: { type: ["string", "null"] },
         timezone: { type: "string" },
@@ -1388,6 +1488,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         args.documentTools !== undefined ||
         args.router !== undefined ||
         args.reviewRouter !== undefined ||
+        args.stages !== undefined ||
         args.maxStartsPerDecision !== undefined ||
         args.allowTaskOverride !== undefined;
       const refuseOwnerOnly = () => {
@@ -1532,6 +1633,14 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             if (typeof args.codingProfile?.workspaceDiskMb === "number" || nextKind !== existing.kind) {
               validateWorkspaceDiskMb(nextProfile.workspaceDiskMb);
             }
+            // Only a value being set (or the agent becoming a coding agent) is checked, as for the disk: an
+            // agent saved before the operator lowered a ceiling can still be edited, and fails at run start.
+            if (nextKind !== existing.kind) validatePodResources(nextProfile);
+            else
+              validatePodResources({
+                memoryMb: typeof args.codingProfile?.memoryMb === "number" ? nextProfile.memoryMb : null,
+                cpus: typeof args.codingProfile?.cpus === "number" ? nextProfile.cpus : null,
+              });
             if (args.codingProfile?.services !== undefined) await requireCatalogServiceNames(tx, nextProfile.services);
             tunnelStamp = tunnelHostsStamp(ctx, nextProfile.tunnelHosts, existing.codingProfile);
             const nextModel = args.model ?? existing.model;
@@ -1579,8 +1688,15 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             promptSummary,
             documentTools: documentToolsArg,
             reviewRouter: reviewRouterArg,
+            stages: stagesArg,
             ...fieldUpdates
           } = args;
+          const nextRouter = args.router ?? existing.router ?? false;
+          // Turning router off clears the list: only a router has one.
+          const stagesData = checkStages(
+            stagesArg === undefined && !nextRouter && existing.stages !== null ? null : stagesArg,
+            nextRouter,
+          );
           // The setting is judged against the kind the agent has after this update; a coding agent
           // keeps no setting, so becoming coding clears it.
           const nextDocumentTools =
@@ -1599,7 +1715,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
                       : await checkDocumentTools(
                           tx,
                           { id: existing.id, ownerId: existing.ownerId, kind: nextKind },
-                          ctx.principal.id,
+                          actsForOf(ctx),
                           nextDocumentTools,
                         ),
                 };
@@ -1621,6 +1737,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           const updates = {
             ...fieldUpdates,
             ...(reviewRouterArg !== undefined ? { reviewRouterId: reviewRouterArg } : {}),
+            ...(stagesData !== undefined ? { stages: stagesData } : {}),
             ...documentToolsData,
             ...(modeArg ? { nativeExecutionMode: toStoredMode(modeArg) } : {}),
           };
@@ -1790,16 +1907,21 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       );
       // A7: a tool's code and schema are its owner's, whoever can read the
       // agent (the agent's owner included). Capabilities stay visible: config.
+      const publicIds = await publicToolIds(ctx.db);
       return textResult({
         ...withRunStepsWarning(withProfileWarnings(withOperatorMode(withReviewRouter(agent)))),
         access,
         mcpServers: await agentMcpServerViews(ctx.db, agent.id),
         skills: await agentSkillViews(ctx.db, agent.id),
+        // Who watches the agent (event subscriptions on it): its owner sees them, and cannot add or remove them.
+        ...(access === "owner" ? { watchers: await watchersOf(ctx.db, agent.id) } : {}),
+        // A notifier agent's batching and state, to its owner (tools/notifiers.ts).
+        ...(access === "owner" ? await notifierField(ctx, agent.id) : {}),
         // Zod 3 window: the caller's own tools carry their warnings (see core/zod3-window.ts).
         tools: await Promise.all(
           agent.tools.map(async (attachment) => ({
             ...attachment,
-            tool: await withZod3ToolWarnings(projectTool(attachment.tool, actsForOf(ctx), isOwnerAll(ctx))),
+            tool: await withZod3ToolWarnings(projectTool(attachment.tool, actsForOf(ctx), isOwnerAll(ctx), publicIds)),
           })),
         ),
       });

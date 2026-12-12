@@ -10,6 +10,8 @@ import { resolveStanding } from "../core/teams/standing.js";
 import { logger } from "../core/logger.js";
 import { RateLimitError, type RateLimiter } from "../mcp/auth/self-hosted/rate-limit.js";
 import type { IssueTrackerRegistry } from "../providers/issue-tracker/types.js";
+import type { RepoAccessGate } from "../core/repo-access.js";
+import type { PersonalNotifierRegistry } from "../core/personal-notify/types.js";
 import type { DocumentStreams } from "./events.js";
 import type { OidcLogin } from "./oidc-login.js";
 import type { GuestRateLimits } from "./rate-limits.js";
@@ -57,10 +59,14 @@ export interface WebDeps {
   workEvents?: WorkStreams;
   /** Issue trackers, for attaching work to an issue (POST /web/api/work/attach). */
   trackers?: IssueTrackerRegistry;
+  /** The GitHub account boundary a repository link from the Attach dialog checks (POST /web/api/work/link-project). */
+  repoAccess?: RepoAccessGate;
   /** Counts guest registrations and comments; default: the Postgres limiter (rate-limits.ts). */
   rateLimiter?: RateLimiter;
   /** Tests only: lower or raise individual guest limits; operators always get GUEST_RATE_LIMITS. */
   guestLimits?: Partial<GuestRateLimits>;
+  /** Personal notifications set up fully (Slack DM on mention); absent or empty = the account menu offers none. */
+  personal?: PersonalNotifierRegistry;
 }
 
 /** Who a request is from, after the session and its share link are re-validated. */
@@ -190,6 +196,10 @@ export class WebError extends Error {}
 const STATUS = {
   invalid_request: 400,
   issue_not_tracked: 400,
+  issue_link_forbidden: 403,
+  issue_link_repo_access_denied: 403,
+  github_account_not_allowed: 403,
+  issue_link_unavailable: 503,
   board_format_invalid: 400,
   document_format_mismatch: 400,
   comment_anchor_invalid: 400,
@@ -200,6 +210,10 @@ const STATUS = {
   guest_name_invalid: 400,
   guest_email_invalid: 400,
   web_login_failed: 400,
+  account_link_invalid: 400,
+  account_link_taken: 409,
+  slack_wrong_workspace: 409,
+  account_link_failed: 502,
   web_login_state_invalid: 400,
   web_session_required: 401,
   document_access_denied: 403,
@@ -215,6 +229,13 @@ const STATUS = {
   comment_not_found: 404,
   share_link_invalid: 404,
   work_not_found: 404,
+  project_owner_only: 403,
+  project_issue_taken: 409,
+  project_issue_not_pending: 409,
+  project_action_invalid: 409,
+  project_not_open: 409,
+  project_parent_cycle: 409,
+  project_parent_not_found: 404,
   document_version_conflict: 409,
   document_base_unavailable: 409,
   document_version_is_latest: 409,
@@ -222,7 +243,9 @@ const STATUS = {
   comment_thread_already_sent: 409,
   document_link_busy: 409,
   document_locked: 409,
+  document_read_only: 409,
   document_review_state_invalid: 409,
+  document_archive_blocked: 409,
   document_too_large: 413,
   board_too_large: 413,
   document_too_large_for_agent: 413,

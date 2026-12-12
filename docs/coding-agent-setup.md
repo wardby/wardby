@@ -477,6 +477,7 @@ plan. The short version is the help article `plan-documents`.
 | `planDocument.reviewers`       | 1 to 50 people who can read the agent; default the agent's owner.                                                                                                                                    |
 | `planDocument.finalApproverId` | Optional person who may force an approval.                                                                                                                                                           |
 | `planDocument.onApproved`      | On approval: `notify` (default) posts a notice on the issue; `build` starts the builder on ticket 1, then the chain.                                                                                 |
+| `planDocument.readOnly`        | Default `false`. `true`: each new document of a plan starts [read only](documents.md#read-only): people comment and send threads, the planner revises.                                               |
 | `planDocument.builderAgentId`  | The coding agent started by `build` or `build ticket <t>`; it needs `buildFromPlan`.                                                                                                                 |
 | `buildFromPlan`                | Build only from an approved plan: a run with an issue or `planNumber` is refused while that plan has unapproved documents (`plan_not_approved`). A run with neither is not checked against any plan. |
 
@@ -1388,6 +1389,31 @@ The 32000 default and `maxOutputTokens` need a Claude Code worker image from a
 release that supports them (Wardby 0.7.0 or later). An older pinned image still
 caps each reply at 4096 tokens, and rejects the input of a run whose agent sets
 `maxOutputTokens` as invalid.
+
+## Memory and CPUs
+
+Each run's pod gets the deployment's `CODING_MEMORY_MB` and `CODING_CPUS`
+unless the agent sets its own in `codingProfile`:
+
+```json
+{ "id": "<agent id>", "codingProfile": { "memoryMb": 6144, "cpus": 2 } }
+```
+
+`memoryMb` is 512-65536 MiB and `cpus` 0.5-32 (two decimal places); `null`
+uses the deployment's value. The operator caps both with `CODING_MAX_MEMORY_MB`
+and `CODING_MAX_CPUS`, which default to the deployment's own size, so an agent
+can ask for more only after the operator raises them (see
+[Per-agent memory and CPUs](coding-worker-isolation.md#per-agent-memory-and-cpus)).
+A run keeps the size it was dispatched with, and `get_run` shows it as
+`resources`.
+
+In a Claude Code run, Claude Code keeps at most 1024 MiB and 0.5 CPU and the
+commands get the rest, so raising `memoryMb` raises the memory available to
+builds and tests by the same amount. The tool runner always keeps at least a
+third of the pod (128 to 512 MiB), so below 1536 MiB Claude Code itself gets
+less than 1024 MiB: give a Claude Code agent at least 1536 MiB. A run killed
+for memory fails with
+[`coding_failure_out_of_memory`](../help/errors/coding-out-of-memory.md).
 
 ## Command time limit (Claude Code)
 

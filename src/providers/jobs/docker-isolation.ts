@@ -641,7 +641,7 @@ const CLAUDE_AGENT_MAX = { cpus: 0.5, memoryMb: 1024, pids: 64 } as const;
  * never less than its small-run floor (0.25 CPU, a third of the memory between 128 and 512 MiB, 64
  * PIDs), so a small run splits as it always has and a large one gives its commands the room.
  */
-export function claudeToolLimits(spec: JobSpec): { cpus: number; memoryMb: number; pids: number } {
+export function claudeToolLimits(spec: Pick<JobSpec, "limits">): { cpus: number; memoryMb: number; pids: number } {
   const { cpus, memoryMb, pids } = spec.limits;
   const floor = {
     cpus: 0.25,

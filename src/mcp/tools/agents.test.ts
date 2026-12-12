@@ -168,7 +168,11 @@ function fakeDb(
     webhook: { findMany: async () => [], deleteMany: none },
     // get_agent's mcpServers and make_owner's cleanup; these fixtures attach none.
     agentMcpServer: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },
+    agentNotifier: { findUnique: async () => null },
     agentSkill: { findMany: async () => [], deleteMany: none },
+    // get_agent's watchers for the owner; these fixtures have no subscriptions.
+    eventSubscription: { findMany: async () => [] },
+    team: { findMany: async () => [] },
     agent: {
       create: async ({
         data,
@@ -534,6 +538,117 @@ describe("agent CRUD tools", () => {
       await client.close();
       vi.unstubAllEnvs();
     }
+  });
+
+  describe("pod memory and CPUs (#326)", () => {
+    const coder = (codingProfile: Record<string, unknown>) => ({
+      name: "coder",
+      systemPrompt: "Make the requested change.",
+      model: "gpt-5.6-luna",
+      budgetUsd: 0.25,
+      kind: "coding",
+      codingProfile: { repository: "openai/example", ...codingProfile },
+    });
+    const textOf = (r: { content: unknown }) => (r.content as { text: string }[])[0].text;
+    const setup = async () => {
+      const db = fakeDb();
+      const mcp = buildMcpServer({ providers: fakeProviders, db, config: { canonicalUri: CANONICAL_URI } });
+      mcp.setFixedContext(fakeCtx(db, "p1", ["agents:write", "agents:read"]));
+      registerAgentTools(mcp);
+      return { db, client: await connectClient(mcp) };
+    };
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("refuses any size above the deployment's own until the operator raises the ceilings", async () => {
+      vi.stubEnv("CODING_MEMORY_MB", "2048");
+      vi.stubEnv("CODING_CPUS", "1");
+      const { db, client } = await setup();
+      try {
+        const memory = await client.callTool({ name: "create_agent", arguments: coder({ memoryMb: 4096 }) });
+        expect(memory.isError).toBe(true);
+        for (const text of ["4096 MiB", "2048 MiB", "CODING_MAX_MEMORY_MB"]) expect(textOf(memory)).toContain(text);
+        const cpus = await client.callTool({ name: "create_agent", arguments: coder({ cpus: 2 }) });
+        expect(cpus.isError).toBe(true);
+        for (const text of ["cpus (2)", "(1)", "CODING_MAX_CPUS"]) expect(textOf(cpus)).toContain(text);
+        expect(await db.agent.findMany({})).toHaveLength(0);
+        // At the cap, and smaller, are fine.
+        const atCap = await client.callTool({ name: "create_agent", arguments: coder({ memoryMb: 2048, cpus: 0.5 }) });
+        expect(atCap.isError).toBeFalsy();
+        expect(JSON.parse(textOf(atCap)).codingProfile).toMatchObject({ memoryMb: 2048, cpus: 0.5 });
+      } finally {
+        await client.close();
+      }
+    });
+
+    it("sets, keeps and clears the sizes within raised ceilings", async () => {
+      vi.stubEnv("CODING_MAX_MEMORY_MB", "8192");
+      vi.stubEnv("CODING_MAX_CPUS", "4");
+      const { client } = await setup();
+      try {
+        const created = await client.callTool({ name: "create_agent", arguments: coder({ memoryMb: 6144, cpus: 2 }) });
+        expect(created.isError).toBeFalsy();
+        const id = JSON.parse(textOf(created)).id as string;
+        const renamed = await client.callTool({ name: "update_agent", arguments: { id, name: "renamed" } });
+        expect(JSON.parse(textOf(renamed)).codingProfile).toMatchObject({ memoryMb: 6144, cpus: 2 });
+        const over = await client.callTool({
+          name: "update_agent",
+          arguments: { id, codingProfile: { memoryMb: 8193 } },
+        });
+        expect(over.isError).toBe(true);
+        expect(textOf(over)).toContain("CODING_MAX_MEMORY_MB");
+        const overCpus = await client.callTool({
+          name: "update_agent",
+          arguments: { id, codingProfile: { cpus: 4.5 } },
+        });
+        expect(overCpus.isError).toBe(true);
+        expect(textOf(overCpus)).toContain("CODING_MAX_CPUS");
+        const cleared = await client.callTool({
+          name: "update_agent",
+          arguments: { id, codingProfile: { memoryMb: null, cpus: null } },
+        });
+        expect(JSON.parse(textOf(cleared)).codingProfile).toMatchObject({ memoryMb: null, cpus: null });
+      } finally {
+        await client.close();
+      }
+    });
+
+    it("can still edit an agent whose saved size the operator's lowered ceiling no longer allows", async () => {
+      vi.stubEnv("CODING_MAX_MEMORY_MB", "8192");
+      const { client } = await setup();
+      try {
+        const created = await client.callTool({ name: "create_agent", arguments: coder({ memoryMb: 6144 }) });
+        const id = JSON.parse(textOf(created)).id as string;
+        vi.stubEnv("CODING_MAX_MEMORY_MB", "2048");
+        const renamed = await client.callTool({ name: "update_agent", arguments: { id, name: "renamed" } });
+        expect(renamed.isError).toBeFalsy();
+        const otherSetting = await client.callTool({
+          name: "update_agent",
+          arguments: { id, codingProfile: { baseRef: "develop" } },
+        });
+        expect(otherSetting.isError).toBeFalsy();
+        expect(JSON.parse(textOf(otherSetting)).codingProfile.memoryMb).toBe(6144);
+      } finally {
+        await client.close();
+      }
+    });
+
+    it.each([
+      { field: "memoryMb", value: 256 },
+      { field: "memoryMb", value: 1024.5 },
+      { field: "cpus", value: 0.25 },
+      { field: "cpus", value: 1.005 },
+      { field: "cpus", value: 33 },
+    ])("refuses $field = $value as out of range", async ({ field, value }) => {
+      vi.stubEnv("CODING_MAX_MEMORY_MB", "65536");
+      vi.stubEnv("CODING_MAX_CPUS", "32");
+      const { client } = await setup();
+      try {
+        const refused = await client.callTool({ name: "create_agent", arguments: coder({ [field]: value }) });
+        expect(refused.isError).toBe(true);
+      } finally {
+        await client.close();
+      }
+    });
   });
 
   it("stores gitHistory as depth/full columns, clears it with null, and keeps it across unrelated updates (#536)", async () => {
@@ -1734,6 +1849,8 @@ describe("agent CRUD tools", () => {
         toolchainVersion: null,
         workerImageRef: null,
         workspaceDiskMb: null,
+        memoryMb: null,
+        cpus: null,
       };
       const db = fakeDb([{ ...seed, codingProfile }]);
       const providers = {
@@ -1756,6 +1873,8 @@ describe("agent CRUD tools", () => {
       ["systemPrompt", { systemPrompt: "Something else." }],
       ["workspaceDiskMb", { codingProfile: { workspaceDiskMb: 1024 } }],
       ["toolchainVersion", { codingProfile: { toolchainVersion: "22" } }],
+      ["memoryMb", { codingProfile: { memoryMb: 1024 } }],
+      ["cpus", { codingProfile: { cpus: 0.5 } }],
     ])("update_agent changing %s removes them", async (_field, change) => {
       const { client, removed } = await withExecutor();
       try {

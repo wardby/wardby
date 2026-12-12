@@ -15,8 +15,9 @@ lives in the tool you write, so any service with an HTTP API works.
 
 1. Something happens on the agent: a run finishes, a pull request opens, a
    review is posted. wardby records a workflow event — the same events
-   [Slack notifications](slack-notifications.md) use, plus `run_completed`,
-   which only hooks receive.
+   [Slack notifications](slack-notifications.md) and
+   [event subscriptions](event-subscriptions.md) use, plus `run_completed`,
+   which channel links never receive.
 2. Every enabled hook on that agent whose filters take the event gets a
    delivery.
 3. A delivery loop (one sender across replicas) calls the hook's tool in the
@@ -28,24 +29,43 @@ Hooks deliver whether or not Slack is configured.
 
 ## Events
 
-| Event              | When                                                                                            |
-| ------------------ | ----------------------------------------------------------------------------------------------- |
-| `run_completed`    | A run finished, in any end state: succeeded, failed, budget_exhausted, cancelled, lost, refused |
-| `run_failed`       | A top-level run did not succeed                                                                 |
-| `run_blocked`      | A top-level run was blocked by package refusals (see the rule below the table)                  |
-| `issue_picked_up`  | A Jira or GitHub issue was picked up                                                            |
-| `pr_opened`        | A pull request was opened                                                                       |
-| `review_posted`    | A review verdict was posted                                                                     |
-| `review_fix`       | A review fix round started, or stopped at the round cap                                         |
-| `pr_closed`        | A pull request was merged or closed                                                             |
-| `packages_audited` | What a run's coding runs installed under package audit mode                                     |
+| Event                 | When                                                                                            |
+| --------------------- | ----------------------------------------------------------------------------------------------- |
+| `run_completed`       | A run finished, in any end state: succeeded, failed, budget_exhausted, cancelled, lost, refused |
+| `run_failed`          | A top-level run did not succeed                                                                 |
+| `run_blocked`         | A top-level run was blocked by package refusals (see the rule below the table)                  |
+| `issue_picked_up`     | A Jira or GitHub issue was picked up                                                            |
+| `pr_opened`           | A pull request was opened                                                                       |
+| `review_posted`       | A review verdict was posted                                                                     |
+| `review_fix`          | A review fix round started, or stopped at the round cap                                         |
+| `fix_ready`           | A fix round or a follow-up from a comment pushed its changes to the pull request                |
+| `vulnerability_found` | The code host found a known vulnerability in a repository the agent is linked to                |
+| `vulnerability_fixed` | Known vulnerabilities in a repository the agent is linked to were fixed                         |
+| `pr_closed`           | A pull request was merged or closed                                                             |
+| `packages_audited`    | What a run's coding runs installed under package audit mode                                     |
 
 `run_completed` fires for coding and native agents alike. By default it fires
 for top-level runs only; a hook with `runs: "all"` also gets the runs a lead
 delegated to (each child separately, with `parentRunId` set).
 
+`vulnerability_found` and `vulnerability_fixed` belong to a repository, not to
+a run: a hook receives them when its agent is linked to that repository (see
+[Vulnerability events](event-subscriptions.md#vulnerability-events)). A hook
+with no `events` (all of them) receives them too; list the events you want to
+leave them out.
+
 `run_blocked` fires only when the run's status comment would show ⛔, by the
 rule in [When a refusal blocks the run](../help/errors/package-refusals.md#when-a-refusal-blocks-the-run).
+
+## Hooks, channel links and subscriptions
+
+A hook is one of three readers of the same workflow events. Use a hook when
+you want your own code to decide where results go; an admin's
+[channel link](slack-notifications.md) when a team channel should follow a
+project or agent; and an [event subscription](event-subscriptions.md) when a
+person (or team) wants a direct message about an agent or router they watch,
+without writing a tool. An event that a hook and a subscription both want is
+delivered to each of them once.
 
 ## What the tool receives
 
@@ -195,9 +215,9 @@ token stays on the server; the tool never sees it. This needs a **system
 tool** — a public tool an admin granted the Slack connection:
 
 1. Write the tool (as in the example above, but with `slack.post` instead of
-   `fetch`), then have an admin make it public with `make_tool_public`. From
-   then on it has no owner: everyone can attach or hook it, and only an admin
-   (`update_tool`, `delete_tool`) or the operator's CLI can change it.
+   `fetch`), then have an admin make it public with `make_tool_public`. It keeps
+   its owner, who still changes it: everyone can attach or hook it, and the
+   owner can make it private again by revoking the everyone grant.
 2. An admin grants it the connection and limits where it may post:
 
    ```json
@@ -237,7 +257,7 @@ running from a run hook. Agents can't call `slack.post` from their own tool
 calls; only hook deliveries and `test_run_hook` get the connection.
 
 Changing a system tool is safe for the teams using it: when an admin updates a
-public tool, every attachment and hook on an agent with an owner loses that
+public tool, every attachment and hook on another owner's agent loses that
 owner's capability grants (secrets, hosts) until the owner grants them again.
 The Slack grant belongs to the tool, so a hook that only uses `slack.post`
 keeps working. `wardby tool make-public`, `grant-connection` and

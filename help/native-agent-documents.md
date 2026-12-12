@@ -39,6 +39,9 @@ Set it with `update_agent` (or `create_agent`) on a native agent you own:
   other reviewers with `update_agent`.
 - `finalApproverId`: optional; the person who may force an approval.
 - `maxNewPerRun`: 1 to 20 new documents per run; the default is 5.
+- `readOnly`: `true` makes the documents the agent creates start
+  read only (help article `read-only-documents`): people comment and send threads, the
+  agent revises. `doc_create` `readOnly` wins for one document.
 - `plans`: up to 20 planner agents (agents with `planDocument`) whose plan
   documents this agent may read and comment on. You need `execute` on each.
 
@@ -97,10 +100,18 @@ approval in one set (the concepts), makes its own (the epic), with the
 documents it links as its inputs. `doc_create` returns the set the document is
 in (`set.id`, `set.name`). `option` makes a document one of a group
 of alternatives (`wireframes-a`, `wireframes-b`) that a person chooses between.
+On a router's options stage, `partOf` (the overview's id, a document in the same
+set) makes the document one of the overview's options: reviewers approve the
+overview and the project's owner chooses one option (search help for "router stage list" (article `router-stage-list`, Wardby 0.12.0 and later)).
 An agent that writes one document of a set reads its other documents, and
 `doc_get` returns the set: its name and the other documents with their
 `option`, `reviewState` and `pagePath`. See
 [Document review](document-review.md#sets-made-by-native-agents).
+
+A person working from an MCP client groups documents the same way with
+`create_document` `set`, `add_to_set` and `remove_from_set`. Their set names are
+unique per owner rather than per run, so to add to an agent's set they give its
+id. See the help article `document-sets`.
 
 `doc_list`, `doc_get` and `doc_create` return each document's `pagePath`
 (`/d/<id>`). An agent links one document to another with it, as
@@ -129,7 +140,8 @@ An agent never gets its owner's access. Only these give it any:
   (`create_document` by the agent itself, or `link_document` with `agentId`
   alone) is writable by it. Link a native agent that has `documentTools` with
   `write`, and that you can execute. The link counts only while the document's
-  owner can still execute the agent.
+  owner can still execute the agent (directly, through a team they belong to,
+  or by an `execute` grant).
 - **Grants**: `grant_access` with `grantee: {"agentId": "<id>"}` on a document
   gives the agent `read` or `comment`. You must own the document and be able to
   read the agent. `write` is refused with
@@ -137,7 +149,8 @@ An agent never gets its owner's access. Only these give it any:
   `link_document` to make an agent the writer. Revoking by `agentId` always
   works.
 - **`plans`**: the plan documents of the planners named in the setting, at
-  comment, while the agent's owner can still execute each planner. The agent
+  comment, while the agent's owner can still execute each planner (directly,
+  through a team, or by a grant). The agent
   never publishes to a plan document.
 
 `access: "read"` caps all of this at read. A document the agent cannot read is

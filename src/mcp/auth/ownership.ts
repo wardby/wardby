@@ -324,24 +324,87 @@ export async function requireOwnedTask(db: PrismaClient, taskId: string, princip
   return task;
 }
 
-/** 404 if missing or not readable; 403 if a write is asked of a non-owner. Own, public, owner-all and operator. */
+/**
+ * The caller's access to a solution group: owner for its owner (or a Team it acts for), the operator and an
+ * owner-all caller; a group with no owner is theirs alone until `grants adopt-ownerless` gives it one;
+ * otherwise the best Grant.
+ */
+async function solutionGroupAccess(
+  ctx: McpRequestContext,
+  group: { id: string; ownerId: string | null },
+  db: Pick<PrismaClient, "resourceGrant">,
+): Promise<Access<"solution_group">> {
+  if (ctx.operator === true || isOwnerAll(ctx)) return "owner";
+  return accessFor(db, "solution_group", group, actsForOf(ctx));
+}
+
+/** 404 if missing or below read; 403 if below `need` ("owner": change who owns it). */
 export async function requireSolutionGroupAccess(
   ctx: McpRequestContext,
   id: string,
-  need: "read" | "write",
-  db: Pick<PrismaClient, "solutionGroup"> = ctx.db,
+  need: Level<"solution_group"> | "owner",
+  db: Pick<PrismaClient, "solutionGroup" | "resourceGrant"> = ctx.db,
 ) {
   const group = await db.solutionGroup.findUnique({ where: { id } });
-  if (!group || !(ctx.operator === true || canReadFor(ctx, group.ownerId))) {
+  const access = group ? await solutionGroupAccess(ctx, group, db) : "none";
+  if (!group || !atLeast("solution_group", access, "read")) {
     throw new McpError(404, `Solution group "${id}" not found.`);
   }
-  if (need === "write" && !(ctx.operator === true || canMutateFor(ctx, group.ownerId))) {
-    throw new McpError(403, `Solution group "${id}": only its owner can change it.`);
+  if (!atLeast("solution_group", access, need)) {
+    throw new McpError(
+      403,
+      `Solution group "${id}": this needs ${need === "owner" ? "its owner" : `${need} access`}; you have ${access} access.`,
+    );
   }
   return group;
 }
 
-/** Prisma where for solution group listings. */
-export function readableSolutionGroupsWhere(ctx: McpRequestContext) {
-  return ctx.operator === true ? {} : visibleTo(ctx);
+/** Prisma where for solution group listings: owned (by the caller or a Team it acts for) or granted at least read. */
+export async function readableSolutionGroupsWhere(
+  ctx: McpRequestContext,
+  db: Pick<PrismaClient, "resourceGrant"> = ctx.db,
+) {
+  if (ctx.operator === true || isOwnerAll(ctx)) return {};
+  const acting = actsForOf(ctx);
+  const ids = await grantedIds(db, "solution_group", acting, "read");
+  const owned = ownedByWhere(acting);
+  return ids.length === 0 ? owned : { OR: [owned, { id: { in: ids } }] };
+}
+
+/** The caller's access to a skill: owner for its owner (or a Team it acts for) and owner-all callers; otherwise the best Grant. */
+export async function skillAccess(
+  ctx: McpRequestContext,
+  skill: { id: string; ownerId: string | null },
+  db: Pick<PrismaClient, "resourceGrant"> = ctx.db,
+): Promise<Access<"skill">> {
+  if (ctx.operator === true || isOwnerAll(ctx)) return "owner";
+  return accessFor(db, "skill", skill, actsForOf(ctx));
+}
+
+/** 404 if missing or below read; 403 if below `need`. */
+export async function requireSkillAccess(
+  ctx: McpRequestContext,
+  id: string,
+  need: Level<"skill"> | "owner",
+  db: Pick<PrismaClient, "skill" | "resourceGrant"> = ctx.db,
+) {
+  const skill = await db.skill.findUnique({ where: { id } });
+  const access = skill ? await skillAccess(ctx, skill, db) : "none";
+  if (!skill || !atLeast("skill", access, "read")) throw new McpError(404, `Skill "${id}" not found.`);
+  if (!atLeast("skill", access, need)) {
+    throw new McpError(
+      403,
+      `Skill "${id}": this needs ${need === "owner" ? "its owner" : `${need} access`}; you have ${access} access.`,
+    );
+  }
+  return skill;
+}
+
+/** Prisma where for skill listings: owned (by the caller or a Team it acts for) or granted at least read. */
+export async function readableSkillsWhere(ctx: McpRequestContext, db: Pick<PrismaClient, "resourceGrant"> = ctx.db) {
+  if (ctx.operator === true || isOwnerAll(ctx)) return {};
+  const acting = actsForOf(ctx);
+  const ids = await grantedIds(db, "skill", acting, "read");
+  const owned = ownedByWhere(acting);
+  return ids.length === 0 ? owned : { OR: [owned, { id: { in: ids } }] };
 }
