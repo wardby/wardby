@@ -273,7 +273,7 @@ feature-router the router, Dana the owner, and Lee and Priya reviewers. "Has it"
 | Being written, no live run     | `being_written`       | no   | owner     | no      | Being written · nobody is writing                                                                  | Send it for review, or start a run.        | Directions · Being written             |
 | In review                      | `in_review`           | no   | reviewers | no      | In review · 1 of 3 approved · waiting for Lee and Priya                                            | —                                          | Directions · In review                 |
 | Changes asked                  | `changes_asked`       | no   | router    | no      | Changes asked · going back for v2                                                                  | Priya asked for changes. Goes back for v2. | Directions · Changes asked             |
-| Being revised                  | `being_revised`       | no   | agent     | yes     | Being revised · feature-writer is writing v2 from 3 comments                                       | —                                          | Directions · Being revised             |
+| Being revised                  | `being_revised`       | no   | agent     | yes     | Being revised · feature-writer is writing v2 for Priya's changes and 3 comments                    | —                                          | Directions · Being revised             |
 | Being revised, no live run     | `being_revised`       | no   | owner     | no      | Being revised · v2 · nobody is writing                                                             | Send it for review, or start a run.        | Directions · Being revised             |
 | Choosing                       | `choosing`            | no   | owner     | no      | Choosing · pick one of 3 directions · waiting for Dana                                             | —                                          | Directions · Choosing                  |
 | Waiting on children            | `waiting_on_children` | no   | nobody    | no      | Waiting on children · 2 of 3 done                                                                  | —                                          | Wait for tickets · Waiting on children |
@@ -287,6 +287,9 @@ feature-router the router, Dana the owner, and Lee and Priya reviewers. "Has it"
 | Archived                       | `archived`            | —    | nobody    | no      | Archived                                                                                           | Unarchive to bring it back                 | —                                      |
 
 Not chosen shows under its overview; Archived is not on the Work board.
+
+Being revised names who asked for changes ("for Priya's changes", "for Priya's and Lee's changes") and counts the open
+comment threads on the previous version ("and 1 comment"; with none, no count).
 
 Markers add to the label, and to the strip, of the state they sit on. Update incoming keeps the state's own Has it and Working: an agent that is still writing still shows as writing.
 
