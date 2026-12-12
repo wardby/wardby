@@ -750,6 +750,17 @@ If you run Wardby behind a proxy, it must forward `Origin` and the `Cookie`
 headers and serve the pages on the same origin as `MCP_CANONICAL_URI`. It must
 also pass the live-updates stream (next section) through unbuffered.
 
+### Account page and appearance
+
+The account menu (the round initials button in the top bar) links to the
+Account page at `/d/?view=account`. Under **Appearance**, each person picks
+**Light**, **Dark** or **System**. System follows the device's light or dark
+setting. The choice is kept in that browser only (local storage, never sent to
+the server), applies at once to every open Wardby page in that browser, and is
+applied before the page first paints. A browser that blocks local storage shows
+System. Share-link guests have no Account page; their pages follow the device.
+Both themes keep text at a contrast of at least 4.5:1.
+
 ## Live updates
 
 An open document page listens on `GET /d/api/<documentId>/events`, a
