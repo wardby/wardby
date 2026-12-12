@@ -118,8 +118,8 @@ describe.skipIf(!process.env.DATABASE_URL)("project actions (database)", { timeo
     const loaded = (await loadSetStages(db, [p.current.setId])).get(p.current.setId);
     expect(loaded?.facts.ended).toEqual({ by: "Dana", kind: "stopped", reason: r.endReason });
     const words = stageWords("Critique", stageView(loaded!.facts));
-    expect(words.page.headline).toBe("Ended · stopped by Dana");
-    expect(words.page.line).toBe(r.endReason);
+    expect(words.label).toBe("Ended · stopped by Dana");
+    expect(words.detail).toBe(r.endReason);
     expect(JSON.stringify(words)).not.toContain(SECRET);
 
     // get_project's core shows the state, who, when and the reason (redacted).

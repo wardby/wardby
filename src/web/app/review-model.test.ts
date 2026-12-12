@@ -484,21 +484,21 @@ describe("a document in a set: the server's stage words", () => {
     of: "stage",
     label: "Directions",
     state: "approved",
-    headline: "Approved · picking next step",
-    line: "feature-router is choosing what comes next",
-    markers: [],
+    headline: "Approved · feature-router is choosing what comes next · Parked by Dana until Mon",
+    line: null,
     facts: { done: false, holder: ["feature-router"], working: true },
     actions: ["change_my_verdict"],
     ...over,
   });
 
-  it("shows the headline, line and marker lines as written, never the document's own words", () => {
-    const r = review({ state: "approved", stage: stage({ markers: ["Parked by Dana · until Mon"] }) });
-    expect(bannerText(r)).toBe("Approved · picking next step");
-    expect(stageLines(r)).toEqual(["feature-router is choosing what comes next", "Parked by Dana · until Mon"]);
+  it("shows the label (markers included) and the detail line as written, never the document's own words", () => {
+    const r = review({ state: "approved", stage: stage({ line: "The last run failed. Retry, or stop." }) });
+    expect(bannerText(r)).toBe("Approved · feature-router is choosing what comes next · Parked by Dana until Mon");
+    expect(stageLines(r)).toEqual(["The last run failed. Retry, or stop."]);
     expect(bannerTitle(r)).toBe(
-      "Approved · picking next step · feature-router is choosing what comes next · Parked by Dana · until Mon",
+      "Approved · feature-router is choosing what comes next · Parked by Dana until Mon · The last run failed. Retry, or stop.",
     );
+    expect("markers" in (stage({}) ?? {})).toBe(false);
     expect(stageLines(review({}))).toEqual([]);
   });
 

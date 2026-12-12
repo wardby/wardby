@@ -57,9 +57,8 @@ describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { tim
     expect(owner.stage).toMatchObject({
       of: "stage",
       state: "approved",
-      headline: "Approved · picking next step",
-      line: `${world.router} is choosing what comes next`,
-      markers: [],
+      headline: `Approved · ${world.router} is choosing what comes next`,
+      line: null,
       actions: [],
     });
     expect(owner.stage?.facts).toMatchObject({ done: false, holder: [world.router], working: true });
@@ -115,7 +114,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { tim
     await db.stage.update({ where: { setId: s.setId }, data: { outcome: "moved_on", nextStageId: next.id } });
 
     const owner = await view(s, world.owner);
-    expect(owner.stage).toMatchObject({ state: "moved_on", headline: "Approved · moved on to Outline →", line: null });
+    expect(owner.stage).toMatchObject({ state: "moved_on", headline: "Moved on · to Outline", line: null });
     expect(owner.stage?.facts).toMatchObject({ done: true, holder: [], working: false });
     expect(owner.stage?.actions).toEqual(["reopen"]);
     expect(owner.can.reopen).toBe(true);
