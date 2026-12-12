@@ -121,8 +121,9 @@ export async function crumbsFor(
     // A project with no issue is named after its first stage's set, which shows once when it is this set.
     if (issue) trail.push({ label: issueLabel(issue), href: projectUrl });
     else if (first && first.setId !== set.id) {
+      // A first stage the viewer cannot read keeps its name to itself: the crumb then just says "Project".
       const firstSet = first.setId ? await readableSet(db, first.setId, viewer) : null;
-      trail.push({ label: firstSet?.label ?? first.label, href: projectUrl });
+      trail.push({ label: firstSet?.label ?? "Project", href: projectUrl });
     }
     trail.push({ label: set.label, href: `${projectUrl}#stage-${set.id}` });
   } else if (set && (set.issue || fromContext || !ownIssue)) {

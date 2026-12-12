@@ -58,6 +58,15 @@ describe("buildStrip", () => {
     expect(JSON.stringify(hidden)).not.toContain("Secret");
   });
 
+  it("holder ids never leave the server, readable stage or not", () => {
+    const strip = buildStrip({
+      state: "open",
+      stages: [stage(0, "Open", inReview), stage(1, "Hidden", inReview, false)],
+    }).stages;
+    for (const st of strip) expect(st.facts).not.toHaveProperty("holderIds");
+    expect(strip[0].facts.holder).toEqual(["Lee"]);
+  });
+
   it("a parked project's stages read Parked with the parked marker", () => {
     const parked = facts({
       counted: inReview.counted,

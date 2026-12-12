@@ -30,7 +30,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work crumbs (database)", { timeout: 
   });
 
   afterAll(async () => {
-    await db.document.deleteMany({ where: { ownerId } });
+    await db.document.deleteMany({ where: { ownerId: { in: [ownerId, outsiderId] } } });
     await db.documentSet.deleteMany({ where: { agentId: writer } });
     await db.workItem.deleteMany({ where: { scopeKey: project } });
     await db.agent.deleteMany({ where: { id: { in: [writer, router] } } });
@@ -131,6 +131,32 @@ describe.skipIf(!process.env.DATABASE_URL)("work crumbs (database)", { timeout: 
       { label: `${key(6)} Invoice story`, href: issue(6) },
       { label: "Story: invoice v1", href: null },
     ]);
+  });
+
+  it("a reader of a later stage only sees no name for the first stage it cannot read", async () => {
+    const first = await newSet("Hidden first stage", true);
+    await doc("Hidden doc", first);
+    const theirs = (
+      await db.documentSet.create({
+        data: { agentId: writer, ownerId: outsiderId, name: "Their stage" },
+        select: { id: true },
+      })
+    ).id;
+    const mine = await db.document.create({
+      data: { title: "Their doc", ownerId: outsiderId, setId: theirs },
+      select: { id: true },
+    });
+    const p = await db.project.create({
+      data: { ownerId, routerAgentId: router, triggerKind: "request" },
+      select: { id: true },
+    });
+    await db.stage.create({ data: { projectId: p.id, position: 0, label: "Secret label", setId: first } });
+    await db.stage.create({ data: { projectId: p.id, position: 1, label: "Theirs", setId: theirs } });
+    const labels = (await crumbsFor(db, mine.id, { kind: "principal", principalId: outsiderId }, null)).map(
+      (c) => c.label,
+    );
+    expect(labels).toEqual(["Work", "Project", "Their stage", "Their doc v0"]);
+    expect(labels.join(" ")).not.toMatch(/Secret label|Hidden first stage/);
   });
 
   it("a set in a stored project: Work / project / set / title; an input opened from a set's rail uses that set's trail", async () => {
