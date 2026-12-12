@@ -188,30 +188,35 @@ stateDiagram-v2
 
 ### Shapes and what counts
 
-| Shape    | Example          | Counted                      | Approved when                          |
-| -------- | ---------------- | ---------------------------- | -------------------------------------- |
-| single   | Critique         | the current document         | it is approved                         |
-| options  | Directions       | the overview only            | it is approved and an option is chosen |
-| bundle   | Plan             | every document in the plan   | all are approved                       |
-| children | Wait for tickets | the project's child projects | all are done or ended                  |
+| Shape    | Example          | Counted                      | Not counted                                                                                | Approved when                          |
+| -------- | ---------------- | ---------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------- |
+| single   | Critique         | the current document         | older documents, notes and side drafts, archived documents                                 | it is approved                         |
+| options  | Directions       | the overview only            | the options (read and compared, never reviewed), notes and side drafts, archived documents | it is approved and an option is chosen |
+| bundle   | Plan             | every document in the plan   | documents removed from the plan, notes and side drafts, archived documents                 | all are approved                       |
+| children | Wait for tickets | the project's child projects | (no documents)                                                                             | all are done or ended                  |
 
-Never counted: options, documents that are no longer current, notes and side drafts, archived documents, and plan
-documents removed from the plan. Only an options stage's overview is reviewed; the options are read and compared.
+### How a stage gets its state
 
-A stage with several counted documents takes the worst of them: Being written, then Changes asked, then In review,
-then Approved. Then the stage's own facts win, in this order: Not run (the stage has not started), its ending (Moved
-on, Last stage done, Ended by a person), Choosing (an options stage whose overview is approved and no option is
-chosen yet), and Waiting on children (a children stage whose child projects are not all done or ended).
+Checked from the top; the first row that matches gives the state.
 
-- **Not run.** A stage in the router's list that has not started, or was skipped. Run now, or the loop reaching it,
-  starts it. Running a skipped earlier stage puts the Update marker on the later stages already running.
-- **Choosing.** The owner picks one option; the others read as Not chosen. If none is good, Ask for new options
-  sends the overview back (Changes asked). Changing the pick reopens the choice, and later stages get the Update
-  marker.
-- **Waiting on children.** A children stage waits for the project's child projects, one per ticket. Nobody has it and
-  nothing is being written. It ends when every child project is done or ended. A stuck child is ended, or the owner
-  marks the parent project done. The project stays open while it waits.
-- **Approved.** Shows "picking next step" until the router has chosen the next stage.
+| Check | When                                                                    | The stage reads                                                                     |
+| ----- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| 1     | it has not started, or was skipped                                      | Not run                                                                             |
+| 2     | a person stopped it, or marked the project done                         | Ended by a person                                                                   |
+| 3     | its counted document is open again (a change of mind, a Reopen)         | that document's state                                                               |
+| 4     | the router started the next stage                                       | Moved on                                                                            |
+| 5     | the router started nothing more                                         | Last stage done                                                                     |
+| 6     | a children stage whose child projects are not all done or ended         | Waiting on children                                                                 |
+| 7     | an options stage whose overview is approved and no option is chosen yet | Choosing                                                                            |
+| 8     | otherwise: its counted documents                                        | the worst of them: Being written, Being revised, Changes asked, In review, Approved |
+
+### Stage-only states
+
+| State               | Starts when                                                           | Ends when                                                                                                                                     | If it is stuck                                                               |
+| ------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Not run             | the stage is in the router's list and has not started, or was skipped | Run now, or the loop reaches it: Being written                                                                                                | —                                                                            |
+| Choosing            | an options stage's overview is approved                               | the owner chooses an option: Approved, and the other options read Not chosen; or Ask for new options: the overview goes back to Changes asked | changing the pick reopens the choice                                         |
+| Waiting on children | a children stage is added: one child project per ticket               | every child project is done or ended                                                                                                          | the stuck child project is ended, or the owner marks the parent project done |
 
 ## Markers
 
