@@ -307,7 +307,7 @@ describe.skipIf(!process.env.DATABASE_URL)("parent and child projects (database)
     // The strip shows it waiting on the one open child, and the page counts the children.
     const view = await getProject(db, ownerId, { project: parent.projectId });
     const chip = view?.project?.strip.stages.find((st) => st.stageId === wait.id);
-    expect(chip).toMatchObject({ chip: "Waiting on 1 ticket", code: "waiting_on_children" });
+    expect(chip).toMatchObject({ chip: "Wait for tickets · Waiting on children", code: "waiting_on_children" });
     expect(view?.project?.state).toBe("open");
     expect(view?.project?.childProjects).toEqual({ done: 0, total: 1, line: "0 of 1 child project done", hint: null });
   });

@@ -42,7 +42,7 @@ describe("buildStrip", () => {
       state: "open",
       stages: [stage(1, "Critique", inReview), stage(0, "Directions", movedOn)],
     });
-    expect(strip.stages.map((s) => s.chip)).toEqual(["Directions ✓ → Critique", "Critique · in review"]);
+    expect(strip.stages.map((s) => s.chip)).toEqual(["Directions · Moved on", "Critique · In review"]);
     expect(strip.stages.map((s) => s.code)).toEqual(["moved_on", "in_review"]);
     expect(strip.stages.map((s) => s.mark)).toEqual(["done", "progress"]);
     expect(strip.stages[1].facts).toMatchObject({ done: false, holder: ["Lee"], working: false });
@@ -73,7 +73,7 @@ describe("buildStrip", () => {
       markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: false },
     });
     const strip = buildStrip({ state: "parked", stages: [stage(0, "Directions", parked)] });
-    expect(strip.stages[0]).toMatchObject({ chip: "Parked", markers: ["parked"], here: true });
+    expect(strip.stages[0]).toMatchObject({ chip: "Directions · In review · Parked", markers: ["parked"], here: true });
     expect(strip.stages[0].facts).toMatchObject({ holder: [], working: false });
     expect(strip.done).toBe(false);
   });
@@ -81,7 +81,7 @@ describe("buildStrip", () => {
   it("a done or ended project has no current stage", () => {
     const ended = facts({ outcome: "ended", ended: { by: "Frank", kind: "stopped", reason: null } });
     const strip = buildStrip({ state: "ended", stages: [stage(0, "Critique", ended)] });
-    expect(strip.stages[0]).toMatchObject({ chip: "Ended", code: "ended", here: false, mark: "done" });
+    expect(strip.stages[0]).toMatchObject({ chip: "Critique · Ended", code: "ended", here: false, mark: "done" });
     expect(strip).toMatchObject({ done: true, here: null });
   });
 });

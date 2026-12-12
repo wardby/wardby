@@ -266,7 +266,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       .toEqual(["Lead-to-cash", "Quote to order"]);
     const row = p.locator(".work-panel .p-row", { hasText: "Lead-to-cash" });
     expect(await row.locator(".strip").getAttribute("aria-label")).toMatch(
-      /^Concepts ✓ → Stories done, Stories · writing in progress$/,
+      /^Concepts · Moved on done, Stories · Being written in progress$/,
     );
     expect(await row.locator(".w-meta").textContent()).toMatch(/^Open/);
     // The parent's row counts its child projects.
