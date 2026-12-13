@@ -66,6 +66,9 @@ const awaiting = (w: World, names: Reviewer[], approved: number): Context => ({
   approved,
   total: 2,
 });
+/** A row of the Being revised label table, by who asked and the open threads ("Priya · 3"). */
+const revisedKey = (r: { name: string; cells: Record<string, string> }) =>
+  `${r.name} · ${r.cells["Open comment threads"]}`;
 const stage = (s: Map<string, Stage>, label: string): Stage => {
   const found = s.get(label);
   if (!found) throw new Error(`no stage ${label} yet`);
@@ -1393,6 +1396,16 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
               if (mr) reached.add(`Actions per state › ${mr.name}`);
             }
             if (context.project && context.project !== "none") reached.add(`Actions per state › ${context.project}`);
+            // The Being revised label table's row this step shows: by how many asked and the open threads counted.
+            if (e.row === "Being revised" && context.askers) {
+              const threads = String(context.threads ?? 0);
+              const r = DOC.revisedRows.find(
+                (x) =>
+                  x.name.split(" and ").length === context.askers?.length &&
+                  x.cells["Open comment threads"] === threads,
+              );
+              if (r) reached.add(`Being revised label › ${revisedKey(r)}`);
+            }
             const list = codes.get(e.stage) ?? [];
             list.push(e.surfaces === "page" ? observed.page.code : observed.mcp.code);
             codes.set(e.stage, list);
@@ -1492,6 +1505,14 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
           expect(reached.has(`${table} › ${r.name}`), `no scenario reaches "${r.name}"`).toBe(true);
         });
       }
+    }
+    for (const r of DOC.revisedRows) {
+      const key = `coverage › Being revised label › ${revisedKey(r)}`;
+      (knownGap(key) ? it.fails : it)(key, () => {
+        expect(reached.has(`Being revised label › ${revisedKey(r)}`), `no scenario shows "${r.cells.Label}"`).toBe(
+          true,
+        );
+      });
     }
     for (const t of DOC.ruleTables) {
       for (const r of t.rows) {

@@ -37,6 +37,9 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   "16": [],
   // Task none: Not in the plan: no task reaches these rows yet (reported to the owner)
   none: [
+    // Two reviewers cannot both ask before v2: changes go back at once, and the others are offered nothing on v1
+    // (docs/states.md "When a reviewer asks for changes"). Owner question: keep or drop the row.
+    "coverage › Being revised label › Priya and Lee · 0",
     "coverage › Actions per state › Waiting on children",
     "coverage › Actions per state › Not run",
     "coverage › What puts the Update marker on later stages (it is the one mechanism for all of these) › a re-chosen option",
