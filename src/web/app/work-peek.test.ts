@@ -256,8 +256,41 @@ describe("the peek panel", () => {
     expect(lead.dataset.focusKey).toBe("peek:a:lead");
     const buttons = [...actions.querySelectorAll<HTMLButtonElement>("button")];
     expect(buttons.map((b) => b.textContent)).toEqual(menu);
-    expect(buttons.every((b) => b.classList.contains("peek-btn") && !b.querySelector("svg"))).toBe(true);
+    expect(buttons.every((b) => b.classList.contains("peek-btn"))).toBe(true);
     expect(menu).toEqual(["Approve v2", "Attach to issue…", "Park…", "Stop…", "Archive…"]);
+  });
+
+  it("each action shows the same icon as the card's, beside its words, and is named by them", () => {
+    const r = row("a", {
+      documents: [docOf("a-1", { canApprove: true })],
+      canArchive: true,
+      archiveIds: ["a-1"],
+      project: { id: "pj", parked: false, canAct: true },
+    });
+    const card = renderCard(r, ctx());
+    const glyph = (el: Element | null | undefined) => el?.querySelector("svg.icon")?.innerHTML ?? null;
+    const peek = renderPeek(r, ctx(), { onClose: () => undefined });
+    const actions = [...peek.querySelectorAll<HTMLElement>(".peek-actions > *")];
+    // The lead: the card's own lead icon (Open to review: reviewers).
+    expect(glyph(actions[0])).not.toBeNull();
+    expect(glyph(actions[0])).toBe(glyph(card.querySelector(".w-lead")));
+    // Every ⋯ action: its menu item's icon.
+    const items = [...card.querySelectorAll(".w-menu-item")];
+    expect(actions.slice(1).map((b) => glyph(b))).toEqual(items.map((i) => glyph(i)));
+    expect(items.every((i) => glyph(i) !== null)).toBe(true);
+    for (const b of actions) {
+      expect(b.getAttribute("aria-label")).toBe(b.textContent);
+      expect(b.classList.contains("with-icon")).toBe(true);
+    }
+  });
+
+  it("Choose… keeps the card's choose icon in the peek", () => {
+    const r = row("c", { documents: [docOf("c-1", { canChoose: true })] });
+    const glyph = (el: Element | null | undefined) => el?.querySelector("svg.icon")?.innerHTML ?? null;
+    const lead = renderPeek(r, ctx(), { onClose: () => undefined }).querySelector(".peek-actions > a")!;
+    expect(lead.textContent).toBe("Choose…");
+    expect(glyph(lead)).toBe(glyph(renderCard(r, ctx()).querySelector(".w-lead")));
+    expect(lead.getAttribute("aria-label")).toBe("Choose…");
   });
 
   it("has no actions section when ⋯ would list nothing", () => {

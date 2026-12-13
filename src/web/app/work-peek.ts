@@ -111,7 +111,10 @@ export function renderPeek(
   const failed = row.working?.status === "failed";
   // The card's lead, with a focus key of its own (the card's would pull focus back to the card on a redraw).
   const lead = leadAction(row);
-  if (lead) lead.dataset.focusKey = `peek:${row.id}:lead`;
+  if (lead) {
+    lead.dataset.focusKey = `peek:${row.id}:lead`;
+    lead.setAttribute("aria-label", lead.textContent ?? "");
+  }
   const items = cardMenuItems(row, ctx, show);
   const close = iconButton("Close peek", "reject", opts.onClose, { iconOnly: true, class: "peek-close" });
   close.dataset.focusKey = "peek:close";
@@ -179,15 +182,18 @@ export function renderPeek(
             "div",
             { class: "peek-actions" },
             lead,
+            // Each with its ⋯ item's icon (the card's own), beside its words.
             ...items.map((it) =>
               h(
                 "button",
                 {
                   type: "button",
-                  class: `peek-btn${it.danger ? " tonal-bad" : ""}`,
+                  class: `peek-btn with-icon${it.danger ? " tonal-bad" : ""}`,
+                  aria: { label: it.label },
                   data: { focusKey: `peek:${row.id}:${it.key}` },
                   onClick: it.onChoose,
                 },
+                it.icon ? icon(it.icon) : null,
                 it.label,
               ),
             ),
