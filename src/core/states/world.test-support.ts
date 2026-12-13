@@ -418,6 +418,17 @@ export class World {
     await updateProject(this.db, cipher, { projectId: this.projectId, action: "park", until, who: this.owner.id });
   }
 
+  /**
+   * The park date passes: the stored date moves back by `days` (as the clock moving forward would make it), the
+   * project still parked. Nothing restarts by itself.
+   */
+  async parkDatePasses(days: number): Promise<Date> {
+    if (!this.projectId) throw new Error("no project yet");
+    const until = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    await this.db.project.update({ where: { id: this.projectId }, data: { parkedUntil: until } });
+    return until;
+  }
+
   /** The owner reopens a done or ended project (the project action Reopen). */
   async reopenProject(): Promise<void> {
     if (!this.projectId) throw new Error("no project yet");

@@ -34,11 +34,7 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   // Task 15: Approved, not in a project
   "15": [],
   // Task 16: Parked, date passed
-  "16": [
-    "coverage › Markers › Parked, date passed",
-    "coverage › Parked work › On its date",
-    "coverage › Parked work › By itself",
-  ],
+  "16": [],
   // Task none: Not in the plan: no task reaches these rows yet (reported to the owner)
   none: [
     "coverage › Actions per state › Waiting on children",

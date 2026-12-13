@@ -858,6 +858,35 @@ const PARK: Scenario = {
   ],
 };
 
+/** Parked until a date that has now passed: it comes back to the owner, and nothing restarts by itself. */
+const PARK_DUE: Scenario = (() => {
+  let due = new Date();
+  return {
+    name: "park, date passed",
+    steps: [
+      WRITE_DIRECTIONS,
+      ASK_LEE_AND_PRIYA,
+      { name: "Dana parks the project until Monday", act: (w) => w.park(PARK_UNTIL), expect: [] },
+      {
+        name: "the date passes",
+        act: async (w) => {
+          due = await w.parkDatePasses(1);
+        },
+        expect: [
+          {
+            stage: "Directions",
+            row: "In review",
+            markers: ["Parked, date passed"],
+            context: (w) => ({ ...parkedContext(w, ["lee", "priya"]), parked: { by: w.owner.name, until: due } }),
+          },
+        ],
+        covers: ["Parked work › On its date", "Parked work › By itself"],
+        project: { row: "Parked" },
+      },
+    ],
+  };
+})();
+
 /**
  * Starting at a later stage of the router's stage list: nothing exists before the hand-off; the router's first set
  * becomes the Critique stage, whatever it is called.
@@ -1034,6 +1063,7 @@ const SCENARIOS: Scenario[] = [
   STOP_WHILE_APPROVED,
   MARK_DONE,
   PARK,
+  PARK_DUE,
   START_AT,
   CHILDREN,
   CHILDREN_LAST,
