@@ -31,12 +31,6 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   "13": [],
   // Task 14: Waiting on children, the router asked after each child project
   "14": [
-    "wait for child projects › Dana stops the second ticket's project › Wait for tickets › projects.strip",
-    "wait for child projects › Dana stops the second ticket's project › Wait for tickets › projects.holder",
-    "wait for child projects › Dana stops the second ticket's project › Wait for tickets › projects.working",
-    "wait for child projects › Dana stops the second ticket's project › Wait for tickets › mcp.code",
-    "wait for child projects › Dana stops the second ticket's project › Wait for tickets › mcp.holder",
-    "wait for child projects › Dana stops the second ticket's project › Wait for tickets › mcp.working",
     "coverage › Actions per state › Waiting on children",
     "coverage › Shapes and what counts › children",
     "coverage › Stage-only states › Waiting on children",
