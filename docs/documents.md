@@ -572,8 +572,9 @@ removed:
   another project already holds it, in which case the set keeps its own link
   and the project stays without an issue;
 - a different issue, when the router added the set: the set joins, its link
-  waits for the project's owner, and the stage shows **Issue to confirm**
-  (marker `issue_conflict`). Until the owner answers, the project's issue
+  waits for the project's owner, and the stage shows **Issue to confirm:
+  JIRA-9 or JIRA-123** (the set's issue, then the project's; marker
+  `issue_conflict`), and the owner has it. Until the owner answers, the project's issue
   applies. The owner picks **Use `KEY`** (keep the project's issue; the set's
   link is removed) or **Switch project to `KEY`** (the project takes the set's
   issue and the old one is no longer the project's), on the document page's

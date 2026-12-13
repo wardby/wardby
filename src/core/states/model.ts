@@ -62,7 +62,7 @@ export interface StageMarkerFacts {
   /** The project is parked. */
   parked: { until: Date | null; by: string } | null;
   /** The stage's set joined the project with a different issue, and its owner has not confirmed which applies. */
-  issueToConfirm: boolean;
+  issueToConfirm: { set: string; project: string | null } | null;
 }
 
 export interface StageFacts {
@@ -166,7 +166,7 @@ export function documentState(d: DocumentFacts, stage?: { chosenDocumentId: stri
 const WORST_FIRST: DocumentState[] = ["being_written", "being_revised", "changes_asked", "in_review", "approved"];
 
 const CLOSED = new Set<StageState>(["moved_on", "last_stage_done", "ended"]);
-const NO_MARKERS: StageMarkerFacts = { update: null, parked: null, issueToConfirm: false };
+const NO_MARKERS: StageMarkerFacts = { update: null, parked: null, issueToConfirm: null };
 
 /**
  * The stage's state, facts and markers. `now` decides only whether a parked stage's date has come (spec section 5):
@@ -288,6 +288,10 @@ function facts(
   // extend"). It never restarts by itself.
   if (markers.parked) return { done: false, ...(parkDue(markers.parked, now) ? owner : NOBODY), working: false };
   if (markers.runFailed) return { done: false, ...owner, working: false };
+  // The owner settles which issue applies; whether someone is working stays the state's own.
+  if (markers.issueToConfirm) {
+    return { ...facts(s, state, counted, writing, { ...markers, issueToConfirm: null }, now), ...owner };
+  }
   const router: Holders = s.router ? { holder: [s.router], holderIds: [s.router] } : NOBODY;
   switch (state) {
     case "being_written":

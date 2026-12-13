@@ -20,7 +20,7 @@ const facts = (over: Partial<StageFacts>): StageFacts => ({
   children: [],
   owner: { id: "dana", name: "Dana" },
   router: "feature-router",
-  markers: { update: null, parked: null, issueToConfirm: false },
+  markers: { update: null, parked: null, issueToConfirm: null },
   ...over,
 });
 const stage = (position: number, label: string, f: StageFacts, readable = true): StripInputStage => ({
@@ -70,7 +70,7 @@ describe("buildStrip", () => {
   it("a parked project's stages read Parked with the parked marker", () => {
     const parked = facts({
       counted: inReview.counted,
-      markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: false },
+      markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: null },
     });
     const strip = buildStrip({ state: "parked", stages: [stage(0, "Directions", parked)] });
     expect(strip.stages[0]).toMatchObject({ chip: "Directions · In review · Parked", markers: ["parked"], here: true });

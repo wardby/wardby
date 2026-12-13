@@ -105,12 +105,16 @@ describe.skipIf(!process.env.DATABASE_URL)("project issue (database)", { timeout
     const x = await item(1);
     const y = await item(2);
     const st = await stage(x, y);
-    expect((await loadSetStages(db, [st.setId])).get(st.setId)?.facts.markers.issueToConfirm).toBe(true);
+    // Both issues are named: the set's pending one and the project's.
+    expect((await loadSetStages(db, [st.setId])).get(st.setId)?.facts.markers.issueToConfirm).toEqual({
+      set: expect.stringMatching(/-2$/),
+      project: expect.stringMatching(/-1$/),
+    });
     const out = await resolveProjectIssue(db, { stage: { stageId: st.stageId }, use: "project", who: ownerId });
     expect(out).toEqual({ projectId: st.projectId, stageId: st.stageId, workItemId: x });
     expect(await pendingOf(st.setId)).toBeNull();
     expect(await issueOf(st.projectId)).toBe(x);
-    expect((await loadSetStages(db, [st.setId])).get(st.setId)?.facts.markers.issueToConfirm).toBe(false);
+    expect((await loadSetStages(db, [st.setId])).get(st.setId)?.facts.markers.issueToConfirm).toBeNull();
     // Nothing left to confirm.
     expect(await codeOf(resolveProjectIssue(db, { stage: { setId: st.setId }, use: "project", who: ownerId }))).toBe(
       "project_issue_not_pending",

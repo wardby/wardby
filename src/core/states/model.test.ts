@@ -27,7 +27,7 @@ const stage = (over: Partial<StageFacts> = {}): StageFacts => ({
   children: [],
   owner: { id: "dana", name: "Dana" },
   router: "router",
-  markers: { update: null, parked: null, issueToConfirm: false },
+  markers: { update: null, parked: null, issueToConfirm: null },
   ...over,
 });
 
@@ -233,7 +233,7 @@ describe("stageView: markers", () => {
 
   it("parked: nobody has it", () => {
     const v = stageView(
-      stage({ markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: false } }),
+      stage({ markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: null } }),
     );
     expect(v.markers.parked).toEqual({ until: null, by: "Dana" });
     expect(v.facts).toEqual({ done: false, holder: [], holderIds: [], working: false });
@@ -243,7 +243,7 @@ describe("stageView: markers", () => {
     const until = new Date("2026-12-14T12:00:00Z");
     const parked = stage({
       counted: [doc({ reviewState: "in_review", run: null })],
-      markers: { update: null, parked: { until, by: "Dana" }, issueToConfirm: false },
+      markers: { update: null, parked: { until, by: "Dana" }, issueToConfirm: null },
     });
     const before = stageView(parked, new Date("2026-12-14T11:59:59Z"));
     expect(before.facts).toEqual({ done: false, holder: [], holderIds: [], working: false });
@@ -253,7 +253,7 @@ describe("stageView: markers", () => {
       expect(due.facts).toEqual({ done: false, holder: ["Dana"], holderIds: ["dana"], working: false });
     }
     // No date: nobody, whenever it is read.
-    const open = stage({ markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: false } });
+    const open = stage({ markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: null } });
     expect(stageView(open, new Date("2030-01-01T00:00:00Z")).facts.holder).toEqual([]);
   });
 
@@ -266,11 +266,11 @@ describe("stageView: markers", () => {
         markers: {
           update: { from: "Directions", version: 1 },
           parked: { until: null, by: "Dana" },
-          issueToConfirm: true,
+          issueToConfirm: { set: "JIRA-9", project: "JIRA-123" },
         },
       }),
     );
-    expect(v.markers).toEqual({ runFailed: false, update: null, parked: null, issueToConfirm: false });
+    expect(v.markers).toEqual({ runFailed: false, update: null, parked: null, issueToConfirm: null });
   });
 });
 
@@ -344,15 +344,17 @@ describe("actionsFor (spec section 13)", () => {
     const failed = view({ counted: [doc({ run: { agent: "writer", status: "failed" } })] });
     expect(actionsFor(failed, owner)).toEqual(["stop", "retry"]);
     const updating = view({
-      markers: { update: { from: "Directions", version: 1 }, parked: null, issueToConfirm: false },
+      markers: { update: { from: "Directions", version: 1 }, parked: null, issueToConfirm: null },
     });
     expect(actionsFor(updating, owner)).toEqual(["stop", "not_needed"]);
     const parkedNotRun = view({
       started: false,
-      markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: false },
+      markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: null },
     });
     expect(actionsFor(parkedNotRun, owner)).toEqual(["unpark", "change_park_date"]);
-    const conflict = view({ markers: { update: null, parked: null, issueToConfirm: true } });
+    const conflict = view({
+      markers: { update: null, parked: null, issueToConfirm: { set: "JIRA-9", project: "JIRA-123" } },
+    });
     expect(actionsFor(conflict, owner)).toEqual(["stop", "use_project_issue", "switch_project_issue"]);
   });
 });

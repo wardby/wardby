@@ -60,7 +60,11 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
       ownedName: true,
       ownerId: true,
       routerAgent: { select: { name: true } },
-      workIssueLinks: { where: { detachedAt: null, pending: true }, select: { id: true } },
+      workIssueLinks: {
+        where: { detachedAt: null, pending: true },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, workItem: { select: { key: true } } },
+      },
       stage: {
         select: {
           id: true,
@@ -101,6 +105,7 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
               endedById: true,
               endKind: true,
               endReason: true,
+              workItem: { select: { key: true } },
               routerAgent: { select: { name: true } },
               children: { select: { state: true } },
             },
@@ -215,7 +220,10 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
           : null,
         parked:
           project?.state === "parked" ? { until: project.parkedUntil ?? null, by: nameOf(project.parkedById) } : null,
-        issueToConfirm: s.workIssueLinks.length > 0,
+        // The set's pending issue and the project's (docs/states.md: "Issue to confirm: JIRA-9 or JIRA-123").
+        issueToConfirm: s.workIssueLinks[0]
+          ? { set: s.workIssueLinks[0].workItem.key, project: stage?.project.workItem?.key ?? null }
+          : null,
       },
       loose: !stage,
       ...(project ? { projectState: project.state as ProjectState } : {}),
@@ -381,7 +389,11 @@ export async function loadDocumentStages(db: StateDb, documentIds: string[]): Pr
         // In the order they were asked (docs/states.md's names lists).
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       },
-      workIssueLinks: { where: { detachedAt: null, pending: true }, select: { id: true } },
+      workIssueLinks: {
+        where: { detachedAt: null, pending: true },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, workItem: { select: { key: true } } },
+      },
     },
   });
   const ids = docs.map((d) => d.id);
@@ -411,7 +423,11 @@ export async function loadDocumentStages(db: StateDb, documentIds: string[]): Pr
       children: [],
       owner: { id: d.ownerId, name: nameOf(d.ownerId) },
       router: null,
-      markers: { update: null, parked: null, issueToConfirm: d.workIssueLinks.length > 0 },
+      markers: {
+        update: null,
+        parked: null,
+        issueToConfirm: d.workIssueLinks[0] ? { set: d.workIssueLinks[0].workItem.key, project: null } : null,
+      },
       loose: true,
       ended: null,
     };

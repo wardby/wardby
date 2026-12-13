@@ -157,12 +157,12 @@ A project has at most one issue, and an issue belongs to at most one project. Lo
 
 When a set becomes a project's stage, the project's issue applies and the set's own link is removed (a document in no set brings its links to its new set first):
 
-| The set's issue                                    | What happens                                                                                          |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| None, or the same as the project's                 | The set's link is removed.                                                                            |
-| The project has none, and no other project has it  | The set's issue becomes the project's; the set's link is removed.                                     |
-| The project has none, another project has it       | The set keeps its own link; the project stays without an issue.                                       |
-| Different from the project's (the router added it) | The set joins and the stage shows **Issue to confirm**; the project's issue applies until you answer. |
+| The set's issue                                    | What happens                                                                                                                                                                          |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| None, or the same as the project's                 | The set's link is removed.                                                                                                                                                            |
+| The project has none, and no other project has it  | The set's issue becomes the project's; the set's link is removed.                                                                                                                     |
+| The project has none, another project has it       | The set keeps its own link; the project stays without an issue.                                                                                                                       |
+| Different from the project's (the router added it) | The set joins and the stage shows **Issue to confirm: JIRA-9 or JIRA-123** (the set's issue, then the project's); it waits for you, and the project's issue applies until you answer. |
 
 **Issue to confirm.** On a document page of that stage, the project's owner sees two buttons on the Review tab:
 

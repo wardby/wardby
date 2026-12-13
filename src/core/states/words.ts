@@ -74,7 +74,8 @@ export function stageWords(label: string, v: StageView, now: Date = new Date()):
     mcpMarkers.push("parked");
   }
   if (v.markers.issueToConfirm) {
-    shown += " · Issue to confirm";
+    const { set, project } = v.markers.issueToConfirm;
+    shown += ` · Issue to confirm: ${project ? `${set} or ${project}` : set}`;
     projects += " · Issue to confirm";
     mcpMarkers.push("issue_conflict");
   }
