@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { toneOf } from "./ui-parts.js";
 import type { PeekDocumentView, WorkApi, WorkRowView } from "./work-api.js";
 import { renderCard, renderRowTable, type CardContext } from "./work-cards.js";
 import { peekTarget, renderPeek } from "./work-peek.js";
@@ -55,6 +56,7 @@ const row = (id: string, over: Partial<WorkRowView> = {}, state: Partial<WorkRow
   approvedAt: null,
   documents: [docOf(`${id}-1`), docOf(`${id}-2`, { kind: "design", state: "approved", words: "Approved words" })],
   rejectedCount: 0,
+  chooseHref: null,
   canArchive: false,
   archiveIds: [],
   working: null,
@@ -219,20 +221,16 @@ describe("the peek panel", () => {
     expect(items.map((li) => li.querySelector(".st-chip")?.textContent)).toEqual(["Words for a-1", "Approved words"]);
   });
 
-  it("colours each document's chip by its own state (a colour only)", () => {
+  it("colours each document's chip by its own state with the shared toneOf (a colour only, no table of its own)", () => {
     const r = row("t", {
       documents: (["in_review", "changes_requested", "approved", "rejected", "draft"] as const).map((state, i) =>
         docOf(`t-${i}`, { state }),
       ),
     });
     const peek = renderPeek(r, ctx(), { onClose: () => undefined });
-    expect([...peek.querySelectorAll(".peek-docs .st-chip")].map((c) => c.className)).toEqual([
-      "st-chip tone-review",
-      "st-chip tone-changes",
-      "st-chip tone-ok",
-      "st-chip tone-end",
-      "st-chip tone-work",
-    ]);
+    expect([...peek.querySelectorAll(".peek-docs .st-chip")].map((c) => c.className)).toEqual(
+      r.documents.map((d) => `st-chip tone-${toneOf(d.state)}`),
+    );
   });
 
   it("offers the card's lead first, then exactly the actions the card's ⋯ lists, as words", () => {
@@ -284,11 +282,16 @@ describe("the peek panel", () => {
     }
   });
 
-  it("Choose… keeps the card's choose icon in the peek", () => {
-    const r = row("c", { documents: [docOf("c-1", { canChoose: true })] });
+  it("Choose… goes where the card's does (the options compare page) and keeps the card's choose icon", () => {
+    const r = row("c", {
+      documents: [docOf("c-1", { canChoose: true })],
+      chooseHref: "/d/overview-c?step=choose",
+    });
     const glyph = (el: Element | null | undefined) => el?.querySelector("svg.icon")?.innerHTML ?? null;
     const lead = renderPeek(r, ctx(), { onClose: () => undefined }).querySelector(".peek-actions > a")!;
     expect(lead.textContent).toBe("Choose…");
+    expect(lead.getAttribute("href")).toBe("/d/overview-c?step=choose");
+    expect(lead.getAttribute("href")).toBe(renderCard(r, ctx()).querySelector(".w-lead")?.getAttribute("href"));
     expect(glyph(lead)).toBe(glyph(renderCard(r, ctx()).querySelector(".w-lead")));
     expect(lead.getAttribute("aria-label")).toBe("Choose…");
   });

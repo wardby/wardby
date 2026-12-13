@@ -255,8 +255,10 @@ export class WorkIndex {
       if (e.key === " ") this.openPeek(card.dataset.rowId);
       else card.querySelector<HTMLAnchorElement>("a.card-link")?.click();
     });
+    // Escape a menu or dialog already handled is theirs; Escape in a field (search, filter) is the field's own.
     this.el.addEventListener("keydown", (e) => {
       if (e.key !== "Escape" || this.peekId === null || e.defaultPrevented) return;
+      if (e.target instanceof Element && e.target.closest("input, select, textarea, [contenteditable='true']")) return;
       e.preventDefault();
       this.closePeek();
     });
@@ -642,6 +644,8 @@ export class WorkIndex {
   }
 
   /** The row with this id as the visible view has it (the newest list first for its view). */
+  // The Projects tab has no peek: its rows are projects (not WorkRowViews) and carry no data-row-id cards, so a
+  // switch to it closes the peek and nothing here looks there.
   private rowById(id: string): WorkRowView | null {
     const lists: (readonly WorkRowView[] | undefined)[] =
       this.tab === "approved"

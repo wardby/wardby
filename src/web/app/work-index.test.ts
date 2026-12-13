@@ -310,6 +310,42 @@ describe("the peek", () => {
     expect(peekTitle(index)).toContain("Two");
   });
 
+  it("Escape in a filter or search field leaves the peek open", async () => {
+    const index = await activeIndex({ active: ["One"] });
+    card(index, "One").focus();
+    key(card(index, "One"), " ");
+    expect(peekTitle(index)).toContain("One");
+    const field = index.el.querySelector<HTMLSelectElement>(".work-filters select")!;
+    field.focus();
+    key(field, "Escape");
+    expect(peekTitle(index)).toContain("One");
+    // A search box in the page (as the top bar's) is a field too.
+    const search = document.createElement("input");
+    search.type = "search";
+    index.el.querySelector(".view-tools")!.append(search);
+    key(search, "Escape");
+    expect(peekTitle(index)).toContain("One");
+  });
+
+  it("Escape a menu or dialog already handled leaves the peek open", async () => {
+    const index = await activeIndex({ active: ["One"] });
+    card(index, "One").focus();
+    key(card(index, "One"), " ");
+    expect(peekTitle(index)).toContain("One");
+    const menu = document.createElement("div");
+    menu.setAttribute("role", "menu");
+    menu.tabIndex = -1;
+    index.el.querySelector(".peek")!.append(menu);
+    menu.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") e.preventDefault();
+    });
+    key(menu, "Escape");
+    expect(peekTitle(index)).toContain("One");
+    // Not handled: it closes.
+    key(index.el.querySelector<HTMLElement>(".peek")!, "Escape");
+    expect(index.el.querySelector(".peek")).toBeNull();
+  });
+
   it("Enter on the focused card opens its page (its title link), not the peek", async () => {
     const index = await activeIndex({ active: ["One"] });
     const followed: string[] = [];

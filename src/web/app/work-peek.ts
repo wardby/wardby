@@ -38,16 +38,6 @@ export function peekTarget(target: EventTarget | null): HTMLElement | null {
   return card;
 }
 
-/** A document's state as the stage code whose colour its chip takes (a colour only; the words are the server's). */
-const DOC_TONE: Record<WorkRowView["documents"][number]["state"], string> = {
-  draft: "being_written",
-  in_review: "in_review",
-  changes_requested: "changes_asked",
-  approved: "approved",
-  rejected: "ended",
-  archived: "ended",
-};
-
 type Reviewer = PeekDocumentView["reviewers"][number];
 
 /** A reviewer's chip colour: a verdict still owed stands out, a current verdict is its own colour, an old one muted. */
@@ -171,7 +161,8 @@ export function renderPeek(
                     icon(d.kind === "design" ? "design" : "page"),
                     d.title,
                   ),
-                  stateChip(d.words, DOC_TONE[d.state]),
+                  // The colour from the shared toneOf (ui-parts.ts); the words are the server's.
+                  stateChip(d.words, d.state),
                 ),
               ),
             ),
