@@ -226,6 +226,12 @@ export interface LoadedRow {
   /** The agents of `agentIds` with their names (the set's agent, and each readable document's own). */
   agents: { id: string; name: string }[];
   repositories: string[];
+  /**
+   * Its archived readable documents (docs/states.md Off the board: Archived), for the Archived tab: when each was
+   * archived (its latest archive event, else its last change) and whether the viewer owns it (Unarchive, as
+   * review.ts setArchived requires). A live row's documents leave them out.
+   */
+  archived: { doc: LoadedDoc; archivedAt: Date; canUnarchive: boolean }[];
 }
 
 const toState = (s: string): DocState => (isReviewState(s) ? s : "draft");
@@ -374,7 +380,10 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     }),
     db.documentReviewEvent.groupBy({
       by: ["documentId", "kind"],
-      where: { documentId: { in: docIds }, kind: { in: ["submitted", "revised", "approved", "force_approved"] } },
+      where: {
+        documentId: { in: docIds },
+        kind: { in: ["submitted", "revised", "approved", "force_approved", "archived"] },
+      },
       _max: { createdAt: true },
     }),
   ]);
@@ -416,10 +425,12 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   }
   const lastEvent = new Map<string, Date>();
   const lastApproval = new Map<string, Date>();
+  const lastArchive = new Map<string, Date>();
   for (const e of events) {
     const at = e._max.createdAt;
     if (!at) continue;
-    const map = e.kind === "submitted" || e.kind === "revised" ? lastEvent : lastApproval;
+    const map =
+      e.kind === "archived" ? lastArchive : e.kind === "submitted" || e.kind === "revised" ? lastEvent : lastApproval;
     const prev = map.get(e.documentId);
     if (!prev || at > prev) map.set(e.documentId, at);
   }
@@ -561,7 +572,10 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     // An option that lost a choice, or a plan document turned down, leaves the row; any other rejected document goes
     // back for a redo and stays
     // (docs/states.md "a document is rejected").
-    const visible = members.filter((d) => d.state !== "rejected" || (d.option === null && d.planSetId === null));
+    // An archived document is off the board (docs/states.md Off the board): a live row leaves it out; the Archived tab
+    // lists it. A row whose every document is archived is on no tab and keeps them.
+    const onBoard = archived ? members : members.filter((d) => d.state !== "archived");
+    const visible = onBoard.filter((d) => d.state !== "rejected" || (d.option === null && d.planSetId === null));
     const rowAgent = set ? liveAgent(set.agentId) : liveAgent(first.agentId);
     // An options stage's choice is made from its overview's compare page; a loose set's from the option itself.
     const chooseHrefOf = (): string | null => {
@@ -608,7 +622,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
           pagePath: `/d/${d.id}`,
           ...actionsOf(d, canChooseOption, looseChoice),
         })),
-      rejectedCount: members.length - visible.length,
+      rejectedCount: onBoard.length - visible.length,
       chooseHref: chooseHrefOf(),
       canArchive: canArchiveAll(members, viewer.actsFor) && !members.some((d) => blocked.has(d.id)),
       archiveIds: members.filter((d) => d.state !== "archived" && !blocked.has(d.id)).map((d) => d.id),
@@ -647,6 +661,9 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
           }),
         ),
       ].map(([id, name]) => ({ id, name })),
+      archived: members
+        .filter((d) => d.state === "archived")
+        .map((d) => ({ doc: d, archivedAt: lastArchive.get(d.id) ?? d.updatedAt, canUnarchive: owned(d) })),
       repositories: [
         ...new Set([
           ...(set?.planSet ? [set.planSet.repository] : []),

@@ -15,7 +15,7 @@ export const VIEW_KEY = "wardby.work.view";
 /** At most this many expanded row ids are kept. */
 const MAX_EXPANDED = 200;
 
-const TAB_IDS: readonly Tab[] = ["waiting", "active", "approved", "projects"];
+const TAB_IDS: readonly Tab[] = ["waiting", "active", "approved", "projects", "archived"];
 
 export const NO_QUERY: WorkQuery = { q: "", agent: "", repo: "" };
 

@@ -50,7 +50,6 @@ export const KNOWN_GAPS: Record<string, string[]> = {
     "coverage › Project rules › the issue's status changes in Jira or Linear",
     "coverage › Project rules › someone opens a parent project's page",
     "coverage › Off the board › Not chosen",
-    "coverage › Off the board › Archived",
     "coverage › Always available, where allowed › Comment",
     "coverage › Always available, where allowed › Read history",
     "coverage › Always available, where allowed › Archive a document that no stage counts",
