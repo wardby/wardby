@@ -147,7 +147,16 @@ const PROJECT_LABEL: Record<string, string> = {
 async function observeActions(db: PrismaClient, stage: Stage, who: Person): Promise<string[]> {
   try {
     const view = await getReviewView(db, stage.documentId, { kind: "principal", principalId: who.id });
-    const own = (view.stage?.actions ?? []).map((a) => ACTION_LABEL[a]);
+    // The issue buttons name both issues, as the page writes them from the view's issue choice (review-model.ts).
+    const choice = view.stage?.issueChoice;
+    const key = (ref: string) => ref.slice(ref.indexOf(":") + 1);
+    const own = (view.stage?.actions ?? []).map((a) =>
+      a === "use_project_issue" && choice?.project
+        ? `Use ${key(choice.project)}`
+        : a === "switch_project_issue" && choice
+          ? `Switch project to ${key(choice.set)}`
+          : ACTION_LABEL[a],
+    );
     // The project's own actions as the state model offers them (projectActions): the page shows Attach issue in its
     // issue block rather than with the others, and Change date beside Unpark.
     const state = view.stage?.project?.state;

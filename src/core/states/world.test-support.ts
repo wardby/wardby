@@ -166,6 +166,7 @@ export class World {
       await this.db.project.updateMany({ where: { ownerId: this.owner.id }, data: { parentProjectId: null } });
       await this.db.project.deleteMany({ where: { ownerId: this.owner.id } });
     }
+    await this.db.runAttribution.deleteMany({ where: { workItem: { scopeKey: this.ticketScope } } });
     await this.db.workItem.deleteMany({ where: { scopeKey: this.ticketScope } });
     await this.db.document.deleteMany({ where: { ownerId: { in: people } } });
     await this.db.documentSet.deleteMany({ where: { OR: [{ agentId: { in: agents } }, { ownerId: { in: people } }] } });
@@ -555,8 +556,39 @@ export class World {
     return this.writeUnderRouter(name);
   }
 
-  private async writeUnderRouter(name: string): Promise<Stage> {
+  /** A Jira issue in the world's own scope (removed at tear-down), by key suffix. */
+  private async issue(suffix: string): Promise<{ id: string; key: string }> {
+    const key = `${this.ticketScope}-${suffix}`;
+    const item = await this.db.workItem.create({
+      data: { provider: "jira", key, scopeKey: this.ticketScope },
+      select: { id: true },
+    });
+    return { id: item.id, key };
+  }
+
+  /** The project takes an issue of its own. Returns its key. */
+  async projectIssue(suffix: string): Promise<string> {
+    if (!this.projectId) throw new Error("no project yet");
+    const item = await this.issue(suffix);
+    await this.db.project.update({ where: { id: this.projectId }, data: { workItemId: item.id } });
+    return item.key;
+  }
+
+  /**
+   * As routerStartsNext, with the writer's run working on another issue (its attribution): its new set is linked to
+   * that issue (linkCreatedWork), and joining the project, whose issue differs, marks the link pending (Issue to
+   * confirm). Returns the stage and the set's issue key.
+   */
+  async routerStartsNextOnIssue(name: string, suffix: string): Promise<{ stage: Stage; key: string }> {
+    if (!this.routerRunId) throw new Error("no router run is deciding");
+    const item = await this.issue(suffix);
+    return { stage: await this.writeUnderRouter(name, item.id), key: item.key };
+  }
+
+  private async writeUnderRouter(name: string, workItemId?: string): Promise<Stage> {
     const writerRunId = await this.run(this.writer, "running", this.routerRunId);
+    if (workItemId)
+      await this.db.runAttribution.create({ data: { runId: writerRunId, workItemId, source: "explicit" } });
     const setId = await ensureNamedSet(this.db, {
       agentId: this.writer,
       ownerId: this.owner.id,

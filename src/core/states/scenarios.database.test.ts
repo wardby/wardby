@@ -259,6 +259,39 @@ const UPDATE_AFTER_TWO_ROUNDS: Scenario = {
   ],
 };
 
+/**
+ * The project has an issue; the router's writer on the Critique works on another one: the Critique's set joins with
+ * its own issue, and the owner is asked which applies.
+ */
+const ISSUE_TO_CONFIRM: Scenario = (() => {
+  const keys = { set: "", project: "" };
+  const upTo = SMOOTH.steps.findIndex((st) => st.name === "the router starts the Critique");
+  return {
+    name: "issue to confirm",
+    steps: [
+      ...SMOOTH.steps.slice(0, upTo),
+      {
+        name: "the project has issue 123; the router starts the Critique on issue 9",
+        act: async (w, s) => {
+          keys.project = await w.projectIssue("123");
+          const { stage: critique, key } = await w.routerStartsNextOnIssue("Critique", "9");
+          keys.set = key;
+          s.set("Critique", critique);
+        },
+        expect: [
+          {
+            stage: "Critique",
+            row: "Being written",
+            markers: ["Issue to confirm"],
+            context: () => ({ ...fresh(), issues: { ...keys } }),
+          },
+        ],
+        covers: ["Markers › Issue to confirm"],
+      },
+    ],
+  };
+})();
+
 /** After the smooth path, Dana reopens the approved Directions for review: the Critique is told. */
 const REOPEN_EARLIER: Scenario = {
   name: "reopen an earlier stage",
@@ -874,6 +907,7 @@ const SCENARIOS: Scenario[] = [
   SMOOTH,
   CHANGE_OF_MIND,
   UPDATE_AFTER_TWO_ROUNDS,
+  ISSUE_TO_CONFIRM,
   REOPEN_EARLIER,
   LAST_STAGE,
   CHOOSE,

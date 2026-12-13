@@ -28,11 +28,7 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   // Task 12: The notice goes away when the update is done
   "12": [],
   // Task 13: Issue to confirm names both issues
-  "13": [
-    "coverage › Markers › Issue to confirm",
-    "coverage › Actions per state › + Issue to confirm",
-    "coverage › Markers › Issue to confirm",
-  ],
+  "13": [],
   // Task 14: Waiting on children, the router asked after each child project
   "14": [
     "wait for child projects › Dana stops the second ticket's project › Wait for tickets › projects.strip",
