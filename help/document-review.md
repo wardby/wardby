@@ -72,7 +72,7 @@ A named reviewer can also request changes on a document every reviewer approved:
 
 ## Documents in a set
 
-A document in a set (a plan, an option set, or a stage of a project) follows its stage. The banner shows the stage's one label (see [States](states.md)), for example "In review · 1 of 2 approved · waiting for Lee", "Approved · feature-router is choosing what comes next", or "Moved on · to Critique". Markers such as a failed run or a parked project add to the label; a detail line may follow.
+A document in a set (a plan, an option set, or a stage of a project) follows its stage. The banner shows the stage's one label, for example "In review · 1 of 2 approved · waiting for Lee", "Approved · feature-router is choosing what comes next", or "Moved on · to Critique". Markers such as a failed run or a parked project add to the label; a detail line may follow.
 
 The actions follow the stage, and the server refuses any action the page does not offer (`document_review_state_invalid`):
 
@@ -106,7 +106,7 @@ A document of a set, a [plan](plan-documents.md) or a set made by a native agent
 - A plan document or an option leaves the set: it no longer counts toward the set's approval, and a plan's builder never gets it. The rail still lists it, struck through, as "Rejected", under **Out of the plan** (**Out of the set** for a native agent's set).
 - Rejecting the last document the set was waiting for approves the set, the same as an approval does (for a plan with `onApproved: "build"`, ticket 1 starts).
 - A later planner run does not change a plan's rejected document or bring it back.
-- Any other rejected document (a stage's single document, say) stays in its set and goes back for a redo: its stage reads **Changes asked** (see [States](states.md)).
+- Any other rejected document (a stage's single document, say) stays in its set and goes back for a redo: its stage reads **Changes asked**.
 
 ### Choose this option
 
