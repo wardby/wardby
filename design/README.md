@@ -4,6 +4,8 @@
 
 The product design for the signed-in app under `/d/` and the MCP app cards. `/admin` is not covered.
 
+**View the live canvas:** https://claude.ai/artifact/Ei6UGqhvvbbAF3fdCSePLC
+
 - `canvas/` holds the design canvas's own files: `canvas.json` (pages, board positions, notes) and one
   `*.dc.html` per artboard. The artboards are templates for the canvas viewer and do not render on their own;
   look at `png/` instead.

@@ -46,6 +46,10 @@ describe("design-sync", () => {
     const md = renderReadme(CANVAS, {});
     expect(md).toContain("| Board A | 100×50 | [A.dc.html](canvas/A.dc.html) | not exported yet |");
     expect(md).toContain("> A note\n> line two");
+    expect(md).not.toContain("View the live canvas");
+    expect(renderReadme(CANVAS, {}, "https://example.com/c")).toContain(
+      "**View the live canvas:** https://example.com/c",
+    );
   });
 
   it("says which side moved since the last sync", () => {

@@ -9,6 +9,7 @@
  *   node scripts/design-sync.mjs --synced <version>      after copying the canvas in, or pushing main to it:
  *                                                        record <version> and today's file hashes in SOURCE.json
  *   node scripts/design-sync.mjs --png-drawn <Board|all> after exporting PNGs: record what they were drawn from
+ *   node scripts/design-sync.mjs --view-url <url>        record the public link to the live canvas, shown in the README
  *   node scripts/design-sync.mjs --status <version>      which side moved since the last sync (canvas, repo, both)
  *   node scripts/design-sync.mjs --check                 CI: fail on a stale README or a board without its file
  */
@@ -54,7 +55,7 @@ export function pngPath(canvas, board) {
 const cell = (s) => String(s).replace(/\|/g, "\\|").replace(/\n/g, " ");
 
 /** The README, from canvas.json alone (plus which PNGs exist), so it is the same wherever it is generated. */
-export function renderReadme(canvas, pngs) {
+export function renderReadme(canvas, pngs, viewUrl) {
   const boards = canvas.boards ?? {};
   const order = [...(canvas.order ?? []), ...Object.keys(boards).filter((b) => !(canvas.order ?? []).includes(b))];
   const pages = canvas.pages?.length ? canvas.pages : [{ id: "main", name: canvas.title ?? "Boards" }];
@@ -66,6 +67,7 @@ export function renderReadme(canvas, pngs) {
     "",
     "The product design for the signed-in app under `/d/` and the MCP app cards. `/admin` is not covered.",
     "",
+    ...(viewUrl ? [`**View the live canvas:** ${viewUrl}`, ""] : []),
     "- `canvas/` holds the design canvas's own files: `canvas.json` (pages, board positions, notes) and one",
     "  `*.dc.html` per artboard. The artboards are templates for the canvas viewer and do not render on their own;",
     "  look at `png/` instead.",
@@ -103,7 +105,8 @@ export function check({ canvas, files, readme, source, pngs }) {
   for (const b of boards) if (!files[b]) errors.push(`board ${b} is in canvas.json but design/canvas/${b} is missing`);
   for (const f of Object.keys(files))
     if (f !== "canvas.json" && !boards.includes(f)) errors.push(`design/canvas/${f} is not a board in canvas.json`);
-  if (readme !== renderReadme(canvas, pngs)) errors.push("design/README.md is stale: run node scripts/design-sync.mjs");
+  if (readme !== renderReadme(canvas, pngs, source.viewUrl))
+    errors.push("design/README.md is stale: run node scripts/design-sync.mjs");
   for (const b of boards) {
     if (!pngs[b]) warnings.push(`${b} has no picture yet (${pngCanvasHint(canvas, b)})`);
     else if (files[b] && source.pngs?.[b] !== files[b]) warnings.push(`${pngs[b]} was drawn from an older ${b}`);
@@ -160,6 +163,10 @@ function main(argv) {
     Object.assign(source, { canvasVersion: v, syncedAt: new Date().toISOString().slice(0, 10), files: design.files });
     touchSource = true;
   }
+  if (argv.includes("--view-url")) {
+    source.viewUrl = arg("--view-url") || undefined;
+    touchSource = true;
+  }
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] !== "--png-drawn") continue;
     const which = argv[i + 1];
@@ -175,7 +182,7 @@ function main(argv) {
     source.pngs = Object.fromEntries(Object.entries(source.pngs ?? {}).sort(([a], [b]) => a.localeCompare(b)));
     writeFileSync(join(DESIGN, "SOURCE.json"), `${JSON.stringify(source, null, 2)}\n`);
   }
-  writeFileSync(join(DESIGN, "README.md"), renderReadme(design.canvas, design.pngs));
+  writeFileSync(join(DESIGN, "README.md"), renderReadme(design.canvas, design.pngs, source.viewUrl));
   console.log("design/README.md written" + (touchSource ? ", design/SOURCE.json updated" : ""));
 }
 
