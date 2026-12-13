@@ -62,6 +62,7 @@ import { requireProjectOwner, resolveProjectIssue } from "../core/projects/issue
 import { isProjectActionKind, projectActionArgsProblem, updateProject } from "../core/projects/actions.js";
 import { workingOnSets } from "../core/work/working.js";
 import type { PlanLinksPayload, PlanSetPayload } from "../core/plans/page-payload.js";
+import { optionCards, type OptionCard } from "../core/plans/option-cards.js";
 import {
   readableOptionSet,
   readablePlanSet,
@@ -349,6 +350,13 @@ async function setBar(
     members.map((d) => d.id),
   );
   const counted = members.filter((d) => !d.removed);
+  // An options stage's options carry their compare-page card (option-cards.ts); a guest never compares.
+  const cards = guest
+    ? new Map<string, OptionCard>()
+    : await optionCards(
+        deps.db,
+        members.filter((d) => placed.get(d.id)?.id !== undefined).map((d) => d.id),
+      );
   const documents = [...members]
     .sort((a, b) => Number(a.removed) - Number(b.removed))
     .map((d) => ({
@@ -369,6 +377,7 @@ async function setBar(
       current: d.id === documentId,
       versionNumber: d.versionNumber,
       ...(d.option ? { option: d.option } : {}),
+      ...(cards.has(d.id) ? { card: cards.get(d.id) } : {}),
       pagePath: guest ? "" : `/d/${d.id}`,
     }));
   const approved = counted.filter((d) => d.reviewState === "approved").length;
@@ -814,6 +823,42 @@ export async function getFrames(
   const manifest = parseManifest(files[MANIFEST_PATH] ?? "");
   const boards = versionFrames(versionId, mode as "play" | "overview", manifest.boards, files);
   sendWebJson(res, 200, { boards });
+}
+
+/**
+ * The compare page's preview of a design option (compare-ui.ts): its current version's first board as the Overview
+ * draws it (no links), served by URL so the frame runs under its own policy, not the framing page's. The policy is the
+ * export sandbox (no script, no origin, nothing fetched but inline styles and data: images and fonts) plus
+ * `frame-ancestors 'self'`: only this site's pages may frame it. The HTML is the stored, already-redacted content the
+ * viewer can read on the design's page (versionFrames), never anything else. Members only: a frame sends no share header.
+ */
+export async function getBoardPreview(
+  res: ServerResponse,
+  deps: WebDeps,
+  documentId: string,
+  viewer: Viewer,
+): Promise<void> {
+  await requireDocumentAccess(deps.db, documentId, viewer, "read");
+  const doc = await deps.db.document.findUnique({ where: { id: documentId }, select: { kind: true } });
+  if (!doc) throw new Error("document_not_found");
+  if (doc.kind !== "design") throw new Error("document_format_mismatch");
+  const current = await getDocument(deps.db, documentId);
+  if (current.content.format !== "boards-v1") throw new Error("document_format_mismatch");
+  const files = current.content.files;
+  const manifest = parseManifest(files[MANIFEST_PATH] ?? "");
+  const first = versionFrames(current.version.id, "overview", manifest.boards, files)[0];
+  if (!first) throw new Error("document_not_found");
+  res
+    .writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy":
+        "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'self'",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+      "cache-control": "no-store",
+      "content-length": Buffer.byteLength(first.html),
+    })
+    .end(first.html);
 }
 
 export async function postThread(

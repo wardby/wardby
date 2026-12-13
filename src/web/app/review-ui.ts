@@ -20,6 +20,8 @@ import { relativeTime } from "./comments.js";
 import { append, clear, h } from "./dom.js";
 import type { PlanSetPayload } from "../../core/plans/page-payload.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
+import { openChoose, type ChooseOption, type ChooseView } from "./compare-ui.js";
+import { documentWords } from "../../core/states/words.js";
 import { icon, type IconName } from "./icons.js";
 import {
   bannerText,
@@ -112,7 +114,6 @@ type Form =
   | "force"
   | "reject"
   | "choose"
-  | "stage_choose"
   | "reopen"
   | "archive"
   | "project_stop"
@@ -183,6 +184,9 @@ function explainFold(which: "verdict" | "owner", lines: string[]): HTMLDetailsEl
   return fold;
 }
 
+/** An options stage's option reads one of these; it is never reviewed. */
+const OPTION_STATES = new Set<string>(["option", "chosen", "not_chosen"]);
+
 export class ReviewPanel {
   private review: ReviewPayload;
   private read: number;
@@ -201,7 +205,8 @@ export class ReviewPanel {
   /** What the last choice made here did, shown in the next-step card until the next action. */
   private lastChoice: string | null = null;
   /** The option picked in the options stage's choose step, kept across re-renders (a live refresh redraws the panel). */
-  private stagePick: string | null = null;
+  /** The options stage's compare page while open (compare-ui.ts). */
+  private stageView: ChooseView | null = null;
   private raced: { verdict: "approve" | "request_changes" } | null = null;
   private form: Form = "none";
   private picked = new Set<string>();
@@ -348,7 +353,7 @@ export class ReviewPanel {
   startChoose(): boolean {
     if (this.stageChoice() !== null) {
       this.host.showReviewTab();
-      this.open("stage_choose");
+      this.openStageChoose();
       return true;
     }
     if (this.review.can.choose !== true || this.chooseOptions().length === 0) return false;
@@ -446,7 +451,6 @@ export class ReviewPanel {
       if (this.form === "force") panel.append(this.forceForm());
       if (this.form === "reject") panel.append(this.rejectForm());
       if (this.form === "choose") panel.append(this.chooseForm());
-      if (this.form === "stage_choose") panel.append(this.stageChooseForm());
       if (this.form === "reopen") panel.append(this.reopenForm());
       if (this.form === "archive") panel.append(this.archiveForm());
       if (this.form === "project_stop") panel.append(this.stopForm());
@@ -457,7 +461,10 @@ export class ReviewPanel {
     panel.classList.remove("rv-focused");
     // The Review tab, in order: the next-step card (the one filled button), the state's words, Reviewers (owed
     // first), History, Routing, then the other actions (the project's split into everyday and weighty).
-    panel.append(this.nextStep(), this.stateLines());
+    // An option's card already says its state (nextStep): its words are not repeated under it.
+    const option = this.review.stage?.of === "document" && OPTION_STATES.has(this.review.stage.state);
+    panel.append(this.nextStep());
+    if (!option) panel.append(this.stateLines());
     // The Read only switch again, with what it does (the editing row's switch has only its label).
     const readOnly = this.readOnlySwitch("panel");
     if (readOnly)
@@ -702,10 +709,17 @@ export class ReviewPanel {
         text(stageChoice === "option" ? "Pick this option to build on." : "Pick one of the options to build on."),
         this.button(
           stageChoice === "option" ? "Choose this option" : "Choose an option",
-          () => this.open("stage_choose"),
+          () => this.openStageChoose(),
           "primary",
           "choose",
         ),
+      );
+    // An option of an options stage is never reviewed (docs/states.md): its card is its stage's words, with no action.
+    if (r.stage?.of === "document" && OPTION_STATES.has(r.stage.state))
+      return card(
+        r.stage.state === "option" ? "draft" : "done",
+        r.stage.headline,
+        r.stage.line ? text(r.stage.line) : null,
       );
     const choosable = can.choose === true && this.chooseOptions().length > 0;
     switch (r.state) {
@@ -1182,77 +1196,75 @@ export class ReviewPanel {
     );
   }
 
-  /** The step that makes the options stage's choice: one option, nothing rejected; the server stores it on the stage. */
-  private stageChooseForm(): HTMLElement {
-    const form = h("section", { class: "rv-form", aria: { label: "Choose an option" } });
-    const say = h("p", { class: "muted" }, "The other options will read Not chosen. Nothing is rejected.");
-    const cancel = this.button("Cancel", () => {
-      this.form = "none";
-      this.render();
+  /**
+   * Opens the options stage's compare page (compare-ui.ts): every option on the overview, or straight on the question
+   * for this option on its own page. The choice names one option and rejects nothing; the server stores it on the
+   * stage. A refusal stays in the page's question, with the note kept.
+   */
+  private openStageChoose(): void {
+    const mode = this.stageChoice();
+    const stage = this.review.stage;
+    if (mode === null || !stage || this.stageView) return;
+    const live = (this.host.planDocuments?.() ?? []).filter(
+      (d) => d.option !== undefined && !d.removed && d.reviewState !== "archived",
+    );
+    const asOption = (d: (typeof live)[number]): ChooseOption => ({
+      id: d.id,
+      title: d.title,
+      kind: d.kind,
+      versionNumber: d.versionNumber,
+      stateWords: d.stateWords,
+      pagePath: d.pagePath,
+      ...(d.card ? { card: d.card } : {}),
     });
-    if (this.stageChoice() === "option") {
-      const title = (this.host.planDocuments?.() ?? []).find((d) => d.current)?.title ?? "this option";
-      const go = this.button(
-        `Choose ${title}`,
-        () => void this.act({ action: "choose", versionNumber: this.read, reject: [] }),
-        "primary",
-      );
-      form.append(h("h3", {}, `Choose ${title}`), say, h("div", { class: "rv-actions" }, go, cancel));
-      return form;
-    }
-    const options = this.stageOptions();
-    const picked = () => options.find((d) => d.id === this.stagePick) ?? null;
-    const go = this.button(
-      "Choose",
-      () => {
-        const p = picked();
-        if (p) void this.chooseOther(p);
+    const here = live.find((d) => d.current);
+    const options =
+      mode === "option"
+        ? here
+          ? live.map(asOption)
+          : [{ id: "", title: "this option", kind: "document" as const, stateWords: stage.headline, pagePath: "" }]
+        : this.stageOptions().map(asOption);
+    this.stageView = openChoose(document.body, {
+      headline: stage.headline,
+      options,
+      notChosen: documentWords("not_chosen", null).label,
+      previewSrc: (o) => `/d/api/${encodeURIComponent(o.id)}/board-preview`,
+      ...(mode === "option" ? { only: here?.id ?? "" } : {}),
+      onChoose: (o, note) => this.chooseOnStage(mode === "option" ? null : o, note),
+      onClose: () => {
+        this.stageView = null;
       },
-      "primary",
-    );
-    go.disabled = this.busy || picked() === null;
-    const list = h(
-      "div",
-      { class: "rv-pick", attrs: { role: "radiogroup" }, aria: { label: "Options" } },
-      ...options.map((d) => {
-        const radio = h("input", {
-          attrs: { type: "radio", name: "stage-choice", value: d.id },
-          onChange: () => {
-            this.stagePick = d.id;
-            go.disabled = this.busy;
-          },
-        });
-        radio.checked = this.stagePick === d.id;
-        return h("label", {}, radio, d.title);
-      }),
-    );
-    form.append(h("h3", {}, "Choose an option"), say, list, h("div", { class: "rv-actions" }, go, cancel));
-    return form;
+    });
   }
 
-  /** Chooses another document (an option, from its overview's page): posted to that option, then this page reloads. */
-  private async chooseOther(option: { id: string; title: string; versionNumber?: number }): Promise<void> {
-    if (this.busy) return;
-    this.busy = true;
-    this.error = "";
-    this.render();
+  /**
+   * Makes the options stage's choice: this page's option (`option` null) or another, posted to that option. Throws the
+   * refusal's message for the compare page to show; on success the page reloads and says what was chosen.
+   */
+  private async chooseOnStage(option: ChooseOption | null, note: string | undefined): Promise<void> {
+    const body: ReviewAction = {
+      action: "choose",
+      versionNumber: option === null ? this.read : (option.versionNumber ?? 1),
+      reject: [],
+      ...(note ? { note } : {}),
+    };
     try {
-      await this.host.api.reviewOf(option.id, {
-        action: "choose",
-        versionNumber: option.versionNumber ?? 1,
-        reject: [],
-      });
-      this.busy = false;
-      this.form = "none";
-      this.stagePick = null;
-      this.lastChoice = `You chose ${option.title}.`;
-      await this.host.loadLatest();
-      this.render();
+      if (option === null) {
+        const out = await this.host.api.review(body);
+        this.stageView = null;
+        this.apply(out.review);
+        // The choice is stored on the overview: reload so the set bar shows it too (Chosen, Not chosen).
+        await this.host.loadLatest();
+        return;
+      }
+      await this.host.api.reviewOf(option.id, body);
     } catch (err) {
-      this.busy = false;
-      this.error = errorMessage(err);
-      this.render();
+      throw new Error(errorMessage(err), { cause: err });
     }
+    this.stageView = null;
+    this.lastChoice = `You chose ${option.title}.`;
+    await this.host.loadLatest();
+    this.render();
   }
 
   private chooseOptions(): ChooseCandidate[] {

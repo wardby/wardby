@@ -9,6 +9,7 @@ import type { WebDeps } from "../../web/context.js";
 import { createPrismaClient } from "../db.js";
 import { getReviewView } from "../documents/review.js";
 import { pinsFor } from "../projects/pins.js";
+import { loadWork } from "../work/loader.js";
 import { projectParts } from "../work/projects.js";
 import { documentPlacements } from "./load.js";
 import { documentListWords } from "./words.js";
@@ -33,6 +34,8 @@ describe.skipIf(!process.env.DATABASE_URL)("document placements (database)", { t
     await db.$disconnect();
   }, 60_000);
 
+  const plainCipher = { keyId: () => "test", encrypt: async (x: string) => x, decrypt: async (x: string) => x };
+
   const wordsOf = async (ids: string[]) => {
     const placed = await documentPlacements(db, ids);
     const rows = await db.document.findMany({
@@ -55,6 +58,25 @@ describe.skipIf(!process.env.DATABASE_URL)("document placements (database)", { t
   it("an options stage's options read Option, then Chosen or Not chosen; its overview reads its own state", async () => {
     const directions = await world.startOptionsStage("Directions", ["a", "b"]);
     const [a, b] = [directions.options.a, directions.options.b];
+
+    // The compare page's cards: each option on the overview's set bar carries its writer, open comments and opening
+    // paragraph; the overview itself carries none.
+    const version = await db.document.findUniqueOrThrow({ where: { id: a }, select: { currentVersionId: true } });
+    await db.commentThread.create({
+      data: { documentId: a, number: 1, versionId: version.currentVersionId as string, anchor: {} },
+    });
+    const writerName = (await db.agent.findUniqueOrThrow({ where: { id: world.writer }, select: { name: true } })).name;
+    const onOverview = await documentPayload(
+      { db, cipher: plainCipher } as unknown as WebDeps,
+      directions.documentId,
+      { kind: "principal", principalId: world.owner.id },
+      false,
+    );
+    const rows = (onOverview as { planSet?: { documents: { id: string; card?: unknown }[] } }).planSet?.documents ?? [];
+    expect(rows.find((d) => d.id === a)?.card).toEqual({ by: writerName, openComments: 1, excerpt: null, board: null });
+    expect(rows.find((d) => d.id === b)?.card).toEqual({ by: writerName, openComments: 0, excerpt: null, board: null });
+    expect(rows.find((d) => d.id === directions.documentId)?.card).toBeUndefined();
+
     const placed = await documentPlacements(db, [directions.documentId, a, b]);
     expect(placed.get(directions.documentId)).toEqual({});
     expect(placed.get(a)).toEqual({ id: a, chosenDocumentId: null });
@@ -71,6 +93,9 @@ describe.skipIf(!process.env.DATABASE_URL)("document placements (database)", { t
     // The stage bar's Pick an option… opens the overview's choose step, where every option is listed.
     const choosing = await projectParts(db, world.owner.id, directions.documentId);
     expect(choosing?.stages.find((st) => st.chooseHref)?.chooseHref).toBe(`/d/${directions.documentId}?step=choose`);
+    // Every Choose… on Work (a board card, a list row, the project's Needs you, the peek) opens the same compare page.
+    const workRow = (await loadWork(db, world.owner.id)).rows.find((r) => r.setId === directions.setId);
+    expect(workRow?.row.chooseHref).toBe(`/d/${directions.documentId}?step=choose`);
     await world.choose(directions, "b");
     expect(await canChoose(a)).toBe(false);
     expect(await wordsOf([a, b])).toEqual({ [a]: "Not chosen", [b]: "Chosen" });
@@ -107,9 +132,8 @@ describe.skipIf(!process.env.DATABASE_URL)("document placements (database)", { t
     expect(reviewJson(page).stateWords).toBe("Content · not in review");
 
     // The page's set bar lists the set's documents with the same words.
-    const cipher = { keyId: () => "test", encrypt: async (x: string) => x, decrypt: async (x: string) => x };
     const payload = await documentPayload(
-      { db, cipher } as unknown as WebDeps,
+      { db, cipher: plainCipher } as unknown as WebDeps,
       second.documentId,
       { kind: "principal", principalId: other.owner.id },
       false,

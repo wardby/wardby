@@ -182,6 +182,8 @@ const MAX_ROUTING_JOBS = 20;
 const MAX_ROUTING_CHILDREN_PER_JOB = 10;
 const MAX_TASK_LINE_CHARS = 200;
 
+/** Stage-view states of a document that is never reviewed: Start review is neither offered nor accepted. */
+const NEVER_REVIEWED = new Set<string>(["content", "option", "chosen", "not_chosen"]);
 const SUBMITTABLE = new Set<string>(["draft", "in_review", "changes_requested"]);
 const REVIEWABLE = new Set<string>(["in_review", "changes_requested", "approved"]);
 const FORCEABLE = new Set<string>(["in_review", "changes_requested"]);
@@ -471,8 +473,8 @@ export async function submitForReview(
         if (!agent?.ownerId || agent.ownerId !== doc.ownerId) throw new Error("document_review_forbidden");
       }
       if (!SUBMITTABLE.has(doc.reviewState)) invalid();
-      // A document its stage does not count is Content and is never reviewed (docs/states.md).
-      if ((await reviewStage(tx, input.documentId, input.viewer))?.view.state === "content") invalid();
+      // Content, and an option of an options stage (Option, Chosen, Not chosen), are never reviewed (docs/states.md).
+      if (NEVER_REVIEWED.has((await reviewStage(tx, input.documentId, input.viewer))?.view.state ?? "")) invalid();
       const known = await tx.principal.findMany({
         where: { id: { in: [...principalIds, ...(approver ? [approver] : [])] } },
         select: { id: true },
@@ -1466,7 +1468,10 @@ export async function getReviewView(
     inSet: doc.setId !== null,
     option: doc.option !== null || doc.planSetId !== null,
     can: {
-      submit: (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) && SUBMITTABLE.has(state),
+      submit:
+        (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) &&
+        SUBMITTABLE.has(state) &&
+        !NEVER_REVIEWED.has(stage?.view.state ?? ""),
       review: canReview && offers(reviewOffered),
       force:
         FORCEABLE.has(state) &&

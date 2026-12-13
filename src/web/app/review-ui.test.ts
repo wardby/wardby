@@ -788,7 +788,12 @@ describe("ReviewPanel: choosing on a project's options stage", () => {
     doc("b", "Direction B", "direction-b", "draft"),
   ];
 
-  it("an option's page: its owner chooses it, and nothing is rejected", async () => {
+  const overlayButton = (label: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>(".overlay.choose button")].find(
+      (b) => (b.getAttribute("aria-label") ?? b.textContent) === label,
+    );
+
+  it("an option's page: Choose this option asks first, then chooses it; nothing is rejected", async () => {
     const pageDocs = docs.map((d) => ({ ...d, current: d.id === "a" }));
     const review: ReviewPayload = {
       ...payload(1),
@@ -798,16 +803,41 @@ describe("ReviewPanel: choosing on a project's options stage", () => {
       stage: stage("option", "document", ["choose_this_option"]),
       can: can({ choose: true }),
     };
-    const { panel, reviewCall } = mount(review, pageDocs);
+    const { panel, reviewCall, host } = mount(review, pageDocs);
     button(panel, "Choose this option")!.click();
-    expect(panel.querySelector("h3")?.textContent).toBe("Choose Direction A");
-    expect(panel.textContent).toContain("The other options will read Not chosen. Nothing is rejected.");
-    button(panel, "Choose Direction A")!.click();
+    const dialog = document.querySelector(".overlay.choose .cmp-confirm");
+    expect(dialog?.querySelector("h3")?.textContent).toBe("Choose Direction A?");
+    expect(dialog?.textContent).toContain("Direction B stay in the set and read Not chosen. Nothing is rejected.");
+    overlayButton("Choose Direction A")!.click();
     await vi.waitFor(() => expect(reviewCall).toHaveBeenCalled());
     expect(reviewCall.mock.calls[0][0]).toEqual({ action: "choose", versionNumber: 1, reject: [] });
+    await vi.waitFor(() => expect(document.querySelector(".overlay.choose")).toBeNull());
+    // The page reloads, so the set bar shows the choice too (Chosen, Not chosen), not only the Review tab.
+    expect(host.loadLatest).toHaveBeenCalledTimes(1);
   });
 
-  it("the overview: Choose an option lists the options and posts the pick to that option", async () => {
+  it("an option that is not chosen says so and offers no review: its card is the stage's own words", () => {
+    const pageDocs = docs.map((d) => ({ ...d, current: d.id === "a" }));
+    const review: ReviewPayload = {
+      ...payload(1),
+      state: "draft",
+      reviewers: [],
+      inSet: true,
+      stage: { ...stage("not_chosen", "document", []), headline: "Not chosen", line: "direction-b was picked" },
+      can: can({ submit: false }),
+    };
+    const { panel } = mount(review, pageDocs);
+    const next = panel.querySelector<HTMLElement>(".rv-card")!;
+    expect(next.querySelector("h3")?.textContent).toBe("Not chosen");
+    expect(next.textContent).toContain("direction-b was picked");
+    expect(panel.textContent).not.toContain("Not in review yet");
+    expect(panel.textContent).not.toContain("hasn't asked for reviews");
+    expect(button(panel, "Start review")).toBeUndefined();
+    // The card holds the option's words: they are not repeated under it.
+    expect(panel.textContent.split("direction-b was picked")).toHaveLength(2);
+  });
+
+  it("the overview: Choose an option opens the compare page, and the pick is posted to that option with its note", async () => {
     const pageDocs = docs.map((d) => ({ ...d, current: d.id === "ov" }));
     const review: ReviewPayload = {
       ...payload(1),
@@ -816,21 +846,35 @@ describe("ReviewPanel: choosing on a project's options stage", () => {
       stage: stage("choosing", "stage", ["choose_option", "ask_for_new_options", "stop"]),
       can: can({ choose: true, reject: true }),
     };
-    const { panel, reviewOf, rp } = mount(review, pageDocs);
+    const board = { by: "w", openComments: 0, excerpt: null, board: { name: "Home", width: 1280 } };
+    const designDocs = pageDocs.map((d) => (d.id === "b" ? { ...d, kind: "design" as const, card: board } : d));
+    const { panel, reviewOf, rp } = mount(review, designDocs as typeof pageDocs);
     expect(panel.textContent).not.toContain("Nothing to do here.");
     expect(rp.startChoose()).toBe(true);
-    expect(panel.querySelector("h3")?.textContent).toBe("Choose an option");
-    const radios = [...panel.querySelectorAll<HTMLInputElement>(".rv-pick input[type=radio]")];
-    expect(radios.map((r) => r.closest("label")?.textContent)).toEqual(["Direction A", "Direction B"]);
-    expect(button(panel, "Choose")!.disabled).toBe(true);
-    radios[1].checked = true;
-    radios[1].dispatchEvent(new Event("change"));
-    // A live refresh redraws the panel: the pick stays.
+    const page = document.querySelector<HTMLElement>(".overlay.choose")!;
+    expect(page.textContent).toContain("Choosing · pick one of 2 directions");
+    expect([...page.querySelectorAll(".cmp-card h3")].map((h) => h.textContent)).toEqual([
+      "Direction A",
+      "Direction B",
+    ]);
+    // A design option's card frames its first board from that option's own preview URL.
+    expect(page.querySelector(".cmp-card[aria-label='Direction B'] iframe")?.getAttribute("src")).toBe(
+      "/d/api/b/board-preview",
+    );
+    // A live refresh redraws the panel; the compare page stays open.
     rp.apply(review);
-    expect(panel.querySelector<HTMLInputElement>(".rv-pick input[value=b]")?.checked).toBe(true);
-    button(panel, "Choose")!.click();
+    overlayButton("Choose Direction B…")!.click();
+    const note = page.querySelector<HTMLTextAreaElement>(".cmp-confirm textarea")!;
+    note.value = "B reads best.";
+    note.dispatchEvent(new Event("input"));
+    overlayButton("Choose Direction B")!.click();
     await vi.waitFor(() => expect(reviewOf).toHaveBeenCalled());
-    expect(reviewOf.mock.calls[0]).toEqual(["b", { action: "choose", versionNumber: 1, reject: [] }]);
+    expect(reviewOf.mock.calls[0]).toEqual([
+      "b",
+      { action: "choose", versionNumber: 1, reject: [], note: "B reads best." },
+    ]);
+    await vi.waitFor(() => expect(panel.textContent).toContain("You chose Direction B."));
+    expect(document.querySelector(".overlay.choose")).toBeNull();
   });
 });
 

@@ -106,6 +106,12 @@ export interface WorkRow {
   }[];
   rejectedCount: number;
   /**
+   * Where the row's Choose… goes, or null when the viewer has no open choice: on an options stage the overview's
+   * compare page (`/d/<overview>?step=choose`), which lists every option; in a loose option set the first choosable
+   * option's choose step. Every Choose… on Work (board card, list row, project page, peek) uses it. MCP strips it.
+   */
+  chooseHref: string | null;
+  /**
    * Archive on the row: the viewer owns every member not archived yet (a rejected one included; there is at least
    * one), and none of them is one a project's stage keeps (archive-guard.ts: the stage's current document, its chosen
    * option, an option while choosing), so Archive takes the whole row out of the index. `archiveIds` are those
@@ -557,6 +563,13 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     // (docs/states.md "a document is rejected").
     const visible = members.filter((d) => d.state !== "rejected" || (d.option === null && d.planSetId === null));
     const rowAgent = set ? liveAgent(set.agentId) : liveAgent(first.agentId);
+    // An options stage's choice is made from its overview's compare page; a loose set's from the option itself.
+    const chooseHrefOf = (): string | null => {
+      const overview = canChooseOption && setId !== null ? loaded.facts.counted[0] : undefined;
+      if (overview) return `/d/${overview.id}?step=choose`;
+      const option = visible.find((d) => actionsOf(d, canChooseOption, looseChoice).canChoose);
+      return option ? `/d/${option.id}?step=choose` : null;
+    };
     const row: WorkRow = {
       id: setId ?? first.id,
       kind: setId ? "set" : "document",
@@ -596,6 +609,7 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
           ...actionsOf(d, canChooseOption, looseChoice),
         })),
       rejectedCount: members.length - visible.length,
+      chooseHref: chooseHrefOf(),
       canArchive: canArchiveAll(members, viewer.actsFor) && !members.some((d) => blocked.has(d.id)),
       archiveIds: members.filter((d) => d.state !== "archived" && !blocked.has(d.id)).map((d) => d.id),
       working: state.working && setId ? live(working.get(setId)) : null,

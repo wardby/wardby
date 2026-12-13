@@ -42,6 +42,17 @@ export interface PlanSetPayload {
     option?: string;
     /** The current version number (what a choice made from the plan bar approves). */
     versionNumber?: number;
+    /**
+     * An options stage's option, as its compare card shows it (option-cards.ts OptionCard): its writer, open comment
+     * threads and opening paragraph. Absent for any other document, and for a guest.
+     */
+    card?: {
+      by: string | null;
+      openComments: number;
+      excerpt: string | null;
+      /** A design's first board (name, drawn width), previewed from /d/api/<id>/board-preview; null otherwise. */
+      board: { name: string; width: number } | null;
+    };
     pagePath: string; // "/d/<id>"; empty for a guest (member routes): the chip has no link
   }>;
   /**

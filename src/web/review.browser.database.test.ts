@@ -108,12 +108,17 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
           versionNumber: 1,
         });
 
-        // The stage bar's Pick an option… opens the overview's choose step.
+        // The stage bar's Pick an option… opens the compare page; Choose … asks first, with an optional note.
         const page = await open(dana.cookie, `${overview}?step=choose`);
-        await page.getByRole("heading", { name: "Choose an option" }).waitFor({ timeout: 20_000 });
-        await page.getByRole("radio", { name: "Direction B" }).check();
-        await page.getByRole("button", { name: "Choose", exact: true }).click();
+        const compare = page.getByRole("dialog", { name: "Choose an option" });
+        await compare.getByRole("heading", { name: "Choose an option" }).waitFor({ timeout: 20_000 });
+        expect(await compare.locator(".cmp-card h3").allTextContents()).toEqual(["Direction A", "Direction B"]);
+        await compare.getByRole("button", { name: "Choose Direction B…" }).click();
+        await compare.getByText("Direction A stay in the set and read Not chosen. Nothing is rejected.").waitFor();
+        await compare.getByRole("textbox", { name: "Note (optional), kept with the choice" }).fill("B reads best.");
+        await compare.getByRole("button", { name: "Choose Direction B", exact: true }).click();
         await page.getByText("You chose Direction B.").waitFor({ timeout: 20_000 });
+        expect(await page.locator(".overlay.choose").count()).toBe(0);
 
         const chip = async (id: string) => {
           const p = await open(dana.cookie, id);

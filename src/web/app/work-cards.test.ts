@@ -62,6 +62,7 @@ const row = (id: string, state: Partial<State> = {}, over: Partial<WorkRowView> 
     },
   ],
   rejectedCount: 0,
+  chooseHref: null,
   canArchive: false,
   archiveIds: [],
   working: null,
@@ -199,16 +200,19 @@ describe("cards", () => {
     const review = doc(row("a"), { canOpenReview: true, canApprove: true });
     expect(leadAction(review)?.textContent).toBe("Open to review");
     expect(leadAction(review)?.getAttribute("href")).toBe("/d/a-d?tab=review");
-    const choose = doc(row("b"), { canChoose: true });
+    const choose = { ...doc(row("b"), { canChoose: true }), chooseHref: "/d/overview?step=choose" };
     expect(leadAction(choose)?.textContent).toBe("Choose…");
-    expect(leadAction(choose)?.getAttribute("href")).toBe("/d/b-d?step=choose");
+    expect(leadAction(choose)?.getAttribute("href")).toBe("/d/overview?step=choose");
     expect(leadAction(row("c"))).toBeNull();
     // Finished work, and work waiting on others, has no review lead, though the owner may still reject from the page.
     expect(leadAction(doc(row("e", { done: true, tab: "approved" }), { canOpenReview: true }))).toBeNull();
     expect(leadAction(doc(row("f", { tab: "active" }), { canOpenReview: true }))).toBeNull();
     expect(leadAction(doc(row("g", { tab: "waiting" }), { canOpenReview: true }))?.textContent).toBe("Open to review");
     // An open choice leads, even where its options are open to review.
-    expect(leadAction(doc(row("d"), { canOpenReview: true, canChoose: true }))?.textContent).toBe("Choose…");
+    expect(
+      leadAction({ ...doc(row("d"), { canOpenReview: true, canChoose: true }), chooseHref: "/d/d-d?step=choose" })
+        ?.textContent,
+    ).toBe("Choose…");
     const card = renderCard(review, ctx());
     const last = card.querySelector(".card-actions")!.lastElementChild!;
     expect(last.classList.contains("w-overflow")).toBe(true);
