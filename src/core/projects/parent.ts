@@ -16,6 +16,7 @@
  *
  * Output: ids and fixed codes only; nothing here reads document text or logs.
  */
+import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "#prisma";
 import { actsForOwner } from "../grants.js";
 import { liveAgentWhere } from "../live-agent.js";
@@ -25,6 +26,11 @@ import { workViewer, type WorkWho } from "../work/loader.js";
 import { owningProjectOfWork } from "./create.js";
 import { requireProjectOwnerById } from "./issue.js";
 import { entryIndex, storedStageList } from "./stage-list.js";
+import { projectStageLines } from "./stage-brief.js";
+import { ROUTER_TASK_INSTRUCTION, stageListText } from "../review-routing/task.js";
+import { logger } from "../logger.js";
+
+const parentLog = logger.child({ module: "projects" });
 
 type Tx = Prisma.TransactionClient;
 type Db = PrismaClient | Tx;
@@ -210,4 +216,62 @@ export async function addChildrenStageIfNext(db: Db, projectId: string): Promise
     data: { nextStageId: stage.id, outcome: "moved_on" },
   });
   return stage.id;
+}
+
+/**
+ * A child project finished (done) or ended (docs/states.md: a children stage is never done by its children; the
+ * router decides after each child project finishes). Queues a router job on the parent's work (the set of its newest
+ * stage that has one), with the task "Child project <id> is done: 1 of 2 done."; the caller drains the queue
+ * (review-routing/hook.ts drainQueuedRouting), which starts one router run at a time and nothing on a project that
+ * is not open. Nothing is queued when the child has no parent, the parent is not open, has no router or no open
+ * children stage. Ids and counts only. Never throws; logs ids and error names only.
+ */
+export async function notifyParentRouter(db: PrismaClient, childProjectId: string): Promise<boolean> {
+  try {
+    const child = await db.project.findUnique({
+      where: { id: childProjectId },
+      select: { state: true, endKind: true, parentProjectId: true },
+    });
+    if (!child?.parentProjectId || (child.state !== "done" && child.state !== "ended")) return false;
+    const parent = await db.project.findUnique({
+      where: { id: child.parentProjectId },
+      select: {
+        id: true,
+        state: true,
+        ownerId: true,
+        routerAgentId: true,
+        stages: { orderBy: { position: "desc" }, select: { shape: true, outcome: true, setId: true } },
+        children: { select: { state: true } },
+      },
+    });
+    if (!parent || parent.state !== "open" || !parent.routerAgentId) return false;
+    if (!parent.stages.some((st) => st.shape === "children" && st.outcome === null)) return false;
+    const work = parent.stages.find((st) => st.setId)?.setId;
+    if (!work) return false;
+    const done = parent.children.filter((c) => c.state === "done" || c.state === "ended").length;
+    // Finished by its router, or marked done by its owner: done; stopped: ended.
+    const what = child.state === "done" || child.endKind === "marked_done" ? "is done" : "ended";
+    const task = [
+      `Child project ${childProjectId} ${what}: ${done} of ${parent.children.length} done.`,
+      ...stageListText(await projectStageLines(db, parent.id)),
+      ROUTER_TASK_INSTRUCTION,
+    ].join("\n");
+    await db.reviewJob.create({
+      data: {
+        reviewEventId: `child:${childProjectId}:${randomUUID()}`,
+        setId: work,
+        routerAgentId: parent.routerAgentId,
+        startedById: parent.ownerId,
+        outcome: "queued",
+        queuedTask: task,
+      },
+    });
+    return true;
+  } catch (err) {
+    parentLog.warn(
+      { projectId: childProjectId, errorName: err instanceof Error ? err.name : typeof err },
+      "parent router not asked",
+    );
+    return false;
+  }
 }

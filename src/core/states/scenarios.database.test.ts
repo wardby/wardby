@@ -900,8 +900,9 @@ const CHILDREN: Scenario = {
     },
     {
       name: "Dana stops the second ticket's project",
-      act: async (w) => {
-        // The router's run the first child started has ended.
+      act: async (w, s) => {
+        // The router's run the first child started (on the Plan's set, the parent's work) has ended.
+        await w.routerStarts(stage(s, "Plan"));
         await w.routerEnds({ finishProjects: false });
         await w.endChild(1, "stop");
       },

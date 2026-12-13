@@ -17,6 +17,8 @@ import { logger } from "../logger.js";
 import { loadSetStages } from "../states/load.js";
 import { stageView } from "../states/model.js";
 import { requestBlockWrite } from "../work/block-writer.js";
+import { drainQueuedRouting } from "../review-routing/hook.js";
+import { notifyParentRouter } from "./parent.js";
 
 const log = logger.child({ module: "projects" });
 
@@ -119,6 +121,8 @@ export async function finishIdleProjects(
       continue;
     }
     finished.push(c.projectId);
+    // A child project that finished: its parent's router is asked what comes next (docs/states.md, children stage).
+    if (await notifyParentRouter(db, c.projectId)) await drainQueuedRouting(db).catch(() => 0);
     try {
       // The issue's documents block shows the project's state.
       const issue = await db.project.findUnique({ where: { id: c.projectId }, select: { workItemId: true } });

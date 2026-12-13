@@ -1770,10 +1770,11 @@ it). With a list:
   project's child projects: its chip reads `Wait for tickets · Waiting on children` (code
   `waiting_on_children`, while the project stays `open`) until the router
   starts the next stage (moved on) or starts nothing more (last stage done),
-  even once every child project is done or ended. A child project finishing
-  does not start the parent's router by itself: the router picks the next step
-  on the parent's next routed review action, or the owner marks the parent
-  done. A stuck child is ended, or the parent is marked done.
+  even once every child project is done or ended. Each time a child project
+  finishes (done, marked done or stopped), the parent's router is asked what
+  comes next, with the task line "Child project <id> is done: 1 of 2 done."
+  (ids and counts only). It starts once the parent's previous router run has
+  ended, and not while the parent is parked, done or ended. A stuck child is ended, or the parent is marked done.
 
 Without a list the router decides freely, each set is a `bundle` stage named
 after the set, and only started stages are shown. There is no web form for the
