@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Waiting for me board</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--ac)}
+button{font:inherit;color:inherit}
+::selection{background:var(--sel)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:8px 9px;display:flex;flex-direction:column;gap:4px}
+.kbd{font:11px/1 ui-monospace,Menlo,monospace;border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:2px 5px;color:var(--tx2);background:var(--panel)}
+.btn{height:30px;padding:0 12px;border-radius:6px;border:1px solid var(--line2);background:transparent;cursor:pointer}
+.act{height:24px;padding:0 9px;border-radius:6px;border:1px solid var(--line2);background:transparent;font-size:12px;cursor:pointer}
+</style>
+</helmet>
+<div style="{{rootStyle}}">
+  <dc-import name="Sidebar" mode="{{mode}}" active="waiting" hint-size="230px,100%"></dc-import>
+  <section style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap">
+      <h1 style="margin: 0; font-size: 14px">Waiting for me</h1>
+      <span style="color: var(--mu)">· 5 need you · oldest <span style="color: var(--warn)">6 days</span></span>
+      <div style="margin-left: auto; display: flex; gap: 8px; align-items: center">
+        <button class="btn" style="height: 28px">Order: oldest wait first</button>
+        <div role="group" aria-label="Show as" style="display: inline-flex; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden">
+          <a href="WaitingList.dc.html" style="height: 26px; display: inline-flex; align-items: center; color: var(--mu); padding: 0 10px; text-decoration: none">List</a>
+          <button aria-pressed="true" style="height: 26px; border: 0; border-left: 1px solid var(--line2); background: var(--acbg); font-weight: 600; padding: 0 10px; cursor: pointer">Board</button>
+        </div>
+      </div>
+    </div>
+
+    <div style="flex: 1; overflow: hidden; padding: 10px 14px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start">
+      <sc-for list="{{cols}}" as="c" hint-placeholder-count="4">
+        <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+          <div style="display: flex; gap: 7px; align-items: center; height: 26px; font-size: 12px; color: var(--mu)"><span style="width: 9px; height: 9px; border-radius: 2px; background: {{c.color}}"></span><strong style="color: var(--tx); font-size: 12.5px">{{c.name}}</strong>{{c.count}}</div>
+          <span style="font-size: 11.5px; color: var(--mu); margin-top: -4px">{{c.note}}</span>
+          <sc-for list="{{c.cards}}" as="k" hint-placeholder-count="1">
+            <article class="card" style="border-color: {{k.border}}; box-shadow: {{k.ring}}; background: {{k.bg}}">
+              <a href="Document.dc.html" style="color: var(--tx); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><strong>{{k.feature}}</strong> <span style="color: var(--mu)">· {{k.stage}}</span></a>
+              <span style="font-size: 12px; color: var(--tx); line-height: 1.35">{{k.ask}}</span>
+              <span style="font-size: 11.5px; color: var(--mu); line-height: 1.35">{{k.head}}</span>
+              <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 11.5px; min-height: 24px">
+                <time title="{{k.exact}}" style="color: {{k.ageColor}}">{{k.age}}</time>
+                <sc-if value="{{k.key}}" hint-placeholder-val="{{ false }}"><span style="color: var(--mu); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px">{{k.key}}</span></sc-if>
+                <sc-if value="{{k.action}}" hint-placeholder-val="{{ true }}"><button class="act" style="margin-left: auto; border-color: var(--ac); color: var(--ac)">{{k.action}}</button></sc-if>
+              </div>
+            </article>
+          </sc-for>
+        </div>
+      </sc-for>
+    </div>
+
+    <div style="display: flex; gap: 14px; align-items: center; padding: 8px 16px; border-top: 1px solid var(--line); color: var(--mu); font-size: 12px; flex-wrap: wrap">
+      <span><span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">←</span> <span class="kbd">→</span> move</span>
+      <span><span class="kbd">Space</span> peek</span>
+      <span><span class="kbd">A</span> approve</span>
+      <span><span class="kbd">R</span> request changes</span>
+      <span><span class="kbd">C</span> choose</span>
+      <span><span class="kbd">Enter</span> open page</span>
+      <span style="margin-left: auto">Coming to you is not counted in the 5.</span>
+    </div>
+  </section>
+
+  <aside aria-label="Peek: card-on-file checkout · Plan" style="width: 380px; flex: none; border-left: 1px solid var(--line); background: var(--side); display: flex; flex-direction: column">
+    <div style="display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line)">
+      <span style="font-size: 12px; color: var(--mu)">Peek</span>
+      <span style="font-size: 11.5px; color: var(--mu); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px">PAY-241</span>
+      <button aria-label="Close peek" style="margin-left: auto; width: 28px; height: 28px; border: 0; background: transparent; color: var(--mu); cursor: pointer">×</button>
+    </div>
+    <div style="padding: 14px; display: flex; flex-direction: column; gap: 14px">
+      <div>
+        <div style="font-size: 15px"><strong>card-on-file checkout</strong> <span style="color: var(--mu)">· Plan</span></div>
+        <div style="font-size: 12px; color: var(--mu); margin-top: 2px">v3 by planner · <time title="Dec 4, 09:12">6 days ago</time></div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 2px">
+        <strong style="color: var(--ac)">In review · 1 of 2 approved</strong>
+        <span style="color: var(--tx2)">Waiting for Dana.</span>
+        <span style="color: var(--warn); font-size: 12px">Waiting longer than this router’s 3-day mark</span>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <span style="font-size: 12px; color: var(--mu)">Reviewers · still to give a verdict first</span>
+        <div style="display: flex; align-items: center; gap: 8px"><span style="width: 20px; height: 20px; border-radius: 50%; background: #3b5ba8; color: #fff; font-size: 10px; display: inline-flex; align-items: center; justify-content: center">D</span>Dana (you)<span style="margin-left: auto; color: var(--warn); font-size: 12px">Verdict owed</span></div>
+        <div style="display: flex; align-items: center; gap: 8px"><span style="width: 20px; height: 20px; border-radius: 50%; background: #6b4f8f; color: #fff; font-size: 10px; display: inline-flex; align-items: center; justify-content: center">L</span>Lee<span style="margin-left: auto; color: var(--ok); font-size: 12px">Approved v3 · 2 comments</span></div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <span style="font-size: 12px; color: var(--mu)">Changed since v2 · <a href="#">show what changed</a></span>
+        <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: var(--tx2)">
+          <li>Card details stay with the payment provider; only a token is kept.</li>
+          <li>A failed charge retries once, then asks the customer again.</li>
+          <li>Rollback step added for the saved-card table.</li>
+        </ul>
+      </div>
+      <div style="font-size: 12.5px; color: var(--tx2); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px">2 open comments · 1 on its inputs</div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+        <a href="Document.dc.html" style="height: 30px; padding: 0 12px; border-radius: 6px; background: var(--ac); color: var(--acink); font-weight: 600; display: inline-flex; align-items: center; text-decoration: none">Open to review</a>
+        <button class="btn">Approve v3</button>
+        <button class="btn">Request changes…</button>
+      </div>
+      <p style="margin: 0; font-size: 12px; color: var(--mu)">If you approve, both reviewers have approved and feature-router picks the next step. If you ask for changes, planner writes v4.</p>
+    </div>
+  </aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":980}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = {
+      dark: '--bg:#14171c;--side:#171a20;--panel:#1c2027;--hover:#232833;--line:#2f3541;--line2:#3a4150;--tx:#e6e9ef;--tx2:#c3c9d4;--mu:#9aa3b2;--ac:#6c9bff;--acbg:#1d2638;--acink:#0c1018;--warn:#f0a33a;--ok:#4cc38a;--bad:#ff8a80;--vio:#b48cff;--sel:#2c4a8a',
+      light: '--bg:#f7f8fa;--side:#eef0f4;--panel:#ffffff;--hover:#e3e7ee;--line:#d8dce3;--line2:#c4cad4;--tx:#171a20;--tx2:#343a46;--mu:#596273;--ac:#2b5cc8;--acbg:#e8eefc;--acink:#ffffff;--warn:#9a5600;--ok:#1d7347;--bad:#b3261e;--vio:#6a4bbf;--sel:#c9d7f7'
+    };
+    var mode = this.props.mode ?? 'dark';
+    var K = function (o) {
+      var k = Object.assign({ key: '', action: '', over: false, focus: false }, o);
+      k.border = k.focus ? 'var(--ac)' : (k.over ? 'var(--warn)' : 'var(--line)');
+      k.ring = k.focus ? '0 0 0 1px var(--ac)' : 'none';
+      k.bg = k.focus ? 'var(--acbg)' : 'var(--panel)';
+      k.ageColor = k.over ? 'var(--warn)' : 'var(--mu)';
+      return k;
+    };
+    var cols = [
+      { name: 'Review', color: 'var(--ac)', note: 'Your verdict is asked for', cards: [
+        K({ feature: 'card-on-file checkout', stage: 'Plan', ask: 'Give your verdict on v3.', head: 'In review · 1 of 2 approved', age: 'waiting 6 days', exact: 'Since Dec 4, 09:12', over: true, key: 'PAY-241', action: 'Open to review', focus: true }),
+        K({ feature: 'pricing page', stage: 'Copy', ask: 'Give your verdict on v1 (Lee too).', head: 'In review · 0 of 2 approved', age: 'waiting 2 days', exact: 'Since Dec 10', key: 'WEB-9', action: 'Open to review' })
+      ] },
+      { name: 'Choose', color: 'var(--vio)', note: 'You own an options stage', cards: [
+        K({ feature: 'SSO for teams', stage: 'Directions', ask: 'Pick one of 3 directions.', head: 'Choosing', age: 'waiting 1 day', exact: 'Since Dec 11', action: 'Choose…' })
+      ] },
+      { name: 'Pick up', color: 'var(--warn)', note: 'Your work needs a decision', cards: [
+        K({ feature: 'invoice export', stage: 'Build', ask: 'The last run failed. Retry, or end the stage.', head: 'Being written', age: '2 h ago', exact: 'Failed Dec 12, 08:31', key: 'OPS-95', action: 'Retry' }),
+        K({ feature: 'billing emails', stage: 'Spec', ask: 'Parked until today: pick it up or extend.', head: 'In review · 0 of 2 approved', age: 'due today', exact: 'Parked until Dec 12', action: 'Unpark' })
+      ] },
+      { name: 'Coming to you', color: 'var(--mu)', note: 'Not counted: nothing to do yet', cards: [
+        K({ feature: 'usage export', stage: 'Brief', ask: 'You are a reviewer once it is sent.', head: 'Being written · designer is writing v1', age: 'started 4 min ago', exact: 'Started Dec 12, 10:39' }),
+        K({ feature: 'audit log export', stage: 'Plan', ask: 'You are asked again for v2.', head: 'Being revised · v2', age: 'started 12 min ago', exact: 'Started Dec 12, 10:31', key: 'OPS-91' })
+      ] }
+    ];
+    cols.forEach(function (c) { c.count = c.cards.length; });
+    return {
+      mode: mode,
+      rootStyle: T[mode] + ';width:1440px;height:980px;display:flex;overflow:hidden;background:var(--bg);color:var(--tx);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif',
+      cols: cols
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign in and error pages</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--ac)}
+button,input{font:inherit;color:inherit}
+::selection{background:var(--sel)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.pane{border:1px solid var(--line);border-radius:10px;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:28px;box-sizing:border-box;height:640px}
+.card{width:100%;max-width:360px;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:22px;display:flex;flex-direction:column;gap:12px}
+.info{font-size:12px;color:var(--mu)}
+.primary{height:36px;border-radius:6px;border:0;background:var(--ac);color:var(--acink);font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;padding:0 14px}
+</style>
+</helmet>
+<div style="{{rootStyle}}">
+  <div class="pane">
+    <form class="card" aria-labelledby="si">
+      <strong style="font-size: 14px">wardby</strong>
+      <h1 id="si" style="margin: 0; font-size: 18px">Sign in to wardby</h1>
+      <label style="display: flex; flex-direction: column; gap: 4px"><span class="info">Login key</span><input type="password" value="••••••••••••" style="height: 36px; border: 1px solid var(--line2); border-radius: 6px; background: var(--bg); padding: 0 10px; box-shadow: 0 0 0 2px var(--ac)"></label>
+      <button class="primary" type="button">Sign in</button>
+      <p role="alert" style="margin: 0; font-size: 12.5px; color: var(--bad)">That login key has expired. Ask an admin for a new one.</p>
+      <a href="Help.dc.html" class="info">Help: signing in</a>
+    </form>
+  </div>
+  <div class="pane">
+    <div class="card">
+      <h1 style="margin: 0; font-size: 18px">Page not found</h1>
+      <p style="margin: 0; color: var(--tx2)">There is no page at /d/plans/checkout. It may have been moved, or the link has a typo.</p>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap"><a href="Main.dc.html" class="primary">Go to Work</a><a href="Help.dc.html" style="height: 36px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid var(--line2); border-radius: 6px; text-decoration: none; color: var(--tx)">Help: page not found</a></div>
+    </div>
+  </div>
+  <div class="pane">
+    <div class="card">
+      <h1 style="margin: 0; font-size: 18px">You can’t open this document</h1>
+      <p style="margin: 0; color: var(--tx2)">Plan · audit log export belongs to Priya and isn’t shared with you. Ask Priya to add you as a reviewer, or open it from a share link.</p>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap"><a href="Main.dc.html" class="primary">Go to Work</a><a href="Help.dc.html" style="height: 36px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid var(--line2); border-radius: 6px; text-decoration: none; color: var(--tx)">Help: document_not_found</a></div>
+      <span class="info">Signed in as Dana · <a href="#">Sign out</a></span>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":760}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = {
+      dark: '--bg:#14171c;--side:#171a20;--panel:#1c2027;--hover:#232833;--line:#2f3541;--line2:#3a4150;--tx:#e6e9ef;--tx2:#c3c9d4;--mu:#9aa3b2;--ac:#6c9bff;--acbg:#1d2638;--acink:#0c1018;--warn:#f0a33a;--ok:#4cc38a;--bad:#ff8a80;--vio:#b48cff;--sel:#2c4a8a',
+      light: '--bg:#f7f8fa;--side:#eef0f4;--panel:#ffffff;--hover:#e3e7ee;--line:#d8dce3;--line2:#c4cad4;--tx:#171a20;--tx2:#343a46;--mu:#596273;--ac:#2b5cc8;--acbg:#e8eefc;--acink:#ffffff;--warn:#9a5600;--ok:#1d7347;--bad:#b3261e;--vio:#6a4bbf;--sel:#c9d7f7'
+    };
+    var mode = this.props.mode ?? 'dark';
+    return {
+      rootStyle: T[mode] + ';width:1440px;height:760px;box-sizing:border-box;padding:40px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:start;overflow:hidden;background:var(--side);color:var(--tx);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif'
+    };
+  }
+}
+</script>
+</body>
+</html>

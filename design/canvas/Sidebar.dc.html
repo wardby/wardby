@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sidebar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<aside style="{{rootStyle}}">
+  <div style="display: flex; align-items: center; gap: 8px; padding: 4px 8px 10px"><strong style="font-size: 14px; color: var(--tx)">wardby</strong><button aria-label="Account menu for Dana" style="margin-left: auto; width: 26px; height: 26px; border-radius: 50%; border: 0; background: var(--sel); color: var(--tx); font: 600 11px/1 system-ui, sans-serif; cursor: pointer">D</button></div>
+  <button aria-label="Search or jump to, Ctrl K" style="width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 6px 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--mu); font: 13px/1 system-ui, sans-serif; text-align: left; cursor: text; margin: 2px 0 10px">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" style="flex: none"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Search or jump to…</span><span aria-hidden="true" style="flex: none; font: 11px/1 system-ui, sans-serif; color: var(--mu); background: var(--hover); border-radius: 4px; padding: 4px 6px">Ctrl K</span></button>
+  <sc-for list="{{nav}}" as="n" hint-placeholder-count="4">
+    <a href="{{n.href}}" aria-current="{{n.cur}}" style="display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; min-height: 30px; box-sizing: border-box; text-decoration: none; color: {{n.color}}; background: {{n.bg}}; font-weight: {{n.weight}}">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="{{n.icon}}"></path></svg>{{n.label}}<span style="margin-left: auto; font-size: 11.5px; color: {{n.countColor}}; background: {{n.countBg}}; border-radius: 999px; padding: 0 6px">{{n.count}}</span></a>
+  </sc-for>
+  <div style="font-size: 12px; color: var(--mu); padding: 16px 10px 4px">Saved views</div>
+  <sc-for list="{{views}}" as="v" hint-placeholder-count="3">
+    <a href="#" style="display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; min-height: 30px; box-sizing: border-box; text-decoration: none; color: var(--tx2)"><span style="width: 8px; height: 8px; border-radius: 2px; background: {{v.c}}"></span>{{v.label}}<span style="margin-left: auto; font-size: 11.5px; color: var(--mu)">{{v.n}}</span></a>
+  </sc-for>
+  <div style="font-size: 12px; color: var(--mu); padding: 16px 10px 4px">Set up</div>
+  <a href="Agent.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; min-height: 30px; box-sizing: border-box; text-decoration: none; color: {{agentColor}}; background: {{agentBg}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="6" r="2.5"></circle><path d="M3 14c.8-2.6 2.7-4 5-4s4.2 1.4 5 4"></path></svg>Agents</a>
+  <div style="margin-top: auto; border-top: 1px solid var(--line); padding-top: 8px">
+    <div style="font-size: 12px; color: var(--mu); padding: 4px 10px">Recently opened</div>
+    <sc-for list="{{recent}}" as="r" hint-placeholder-count="4">
+      <a href="#" title="{{r.full}}" style="display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 6px; text-decoration: none; color: var(--tx2); font-size: 12.5px; min-width: 0"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" style="flex: none"><path d="{{r.icon}}"></path></svg><span style="flex: none">{{r.stage}}</span><span style="color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 24px">· {{r.feature}}</span></a>
+    </sc-for>
+  </div>
+</aside>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["dark","light"],"default":"dark"},"active":{"editor":"enum","options":["waiting","active","done","projects","agents","none"],"default":"active"},"$preview":{"width":230,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = {
+      dark: '--bg:#14171c;--side:#171a20;--panel:#1c2027;--hover:#232833;--line:#2f3541;--line2:#3a4150;--tx:#e6e9ef;--tx2:#c3c9d4;--mu:#9aa3b2;--ac:#6c9bff;--acbg:#1d2638;--acink:#0c1018;--warn:#f0a33a;--ok:#4cc38a;--bad:#ff8a80;--vio:#b48cff;--sel:#2c4a8a',
+      light: '--bg:#f7f8fa;--side:#eef0f4;--panel:#ffffff;--hover:#e3e7ee;--line:#d8dce3;--line2:#c4cad4;--tx:#171a20;--tx2:#343a46;--mu:#596273;--ac:#2b5cc8;--acbg:#e8eefc;--acink:#ffffff;--warn:#9a5600;--ok:#1d7347;--bad:#b3261e;--vio:#6a4bbf;--sel:#c9d7f7'
+    };
+    var mode = this.props.mode ?? 'dark';
+    var active = this.props.active ?? 'active';
+    var items = [
+      { id: 'waiting', label: 'Waiting for me', count: '5', href: 'WaitingBoard.dc.html', icon: 'M2 9l2.5-6h7L14 9v4H2z M2 9h3.5l1 2h3l1-2H14', strong: true },
+      { id: 'active', label: 'Active', count: '12', href: 'Main.dc.html', icon: 'M2.5 3h3v10h-3z M6.5 3h3v7h-3z M10.5 3h3v5h-3z' },
+      { id: 'done', label: 'Done', count: '41', href: 'Done.dc.html', icon: 'M3 8.5l3 3 7-7' },
+      { id: 'projects', label: 'Projects', count: '8', href: 'Projects.dc.html', icon: 'M2 4h4l1.5 1.5H14v7.5H2z' }
+    ];
+    var nav = items.map(function (n) {
+      var on = n.id === active;
+      return Object.assign({}, n, {
+        cur: on ? 'page' : 'false',
+        color: on ? 'var(--tx)' : 'var(--tx2)',
+        bg: on ? 'var(--hover)' : 'transparent',
+        weight: on ? '600' : '400',
+        countColor: n.strong ? 'var(--acink)' : 'var(--mu)',
+        countBg: n.strong ? 'var(--ac)' : 'transparent'
+      });
+    });
+    var doc = 'M4 2h5l3 3v9H4z M9 2v3h3';
+    var board = 'M2 3h12v10H2z M2 6h12';
+    return {
+      rootStyle: T[mode] + ';width:230px;height:100%;min-height:100%;box-sizing:border-box;padding:12px 10px;display:flex;flex-direction:column;gap:2px;background:var(--side);border-right:1px solid var(--line);color:var(--tx);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif',
+      nav: nav,
+      agentColor: active === 'agents' ? 'var(--tx)' : 'var(--tx2)',
+      agentBg: active === 'agents' ? 'var(--hover)' : 'transparent',
+      views: [
+        { label: 'Checkout work', n: 5, c: 'var(--ac)' },
+        { label: 'Waiting over 3 days', n: 2, c: 'var(--warn)' },
+        { label: 'Lee’s reviews', n: 4, c: 'var(--ok)' }
+      ],
+      recent: [
+        { stage: 'Plan', feature: 'card-on-file checkout', full: 'Plan · card-on-file checkout', icon: doc },
+        { stage: 'Directions', feature: 'SSO for teams', full: 'Directions · SSO for teams', icon: board },
+        { stage: 'QA', feature: 'rate limits', full: 'QA · rate limits', icon: doc },
+        { stage: 'Spec', feature: 'billing emails', full: 'Spec · billing emails', icon: doc }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

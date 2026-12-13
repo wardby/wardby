@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Must-haves from the old branch</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--ac)}
+::selection{background:var(--sel)}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:12.5px}
+.t th,.t td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.t th{color:var(--mu);font-weight:600;background:var(--side)}
+.t tbody tr:last-child td{border-bottom:0}
+h2{margin:18px 0 6px;font-size:14px}
+</style>
+</helmet>
+<div style="{{rootStyle}}">
+  <header style="display: flex; flex-direction: column; gap: 6px; max-width: 110ch">
+    <h1 style="margin: 0; font-size: 22px">Must-haves carried from the old branch</h1>
+    <p style="margin: 0; color: var(--tx2)">The old branch (state/fix-plan) fixed these in critic rounds; none of it is on main or in the new stack. Wording fixes are already covered by the one state model. Everything below is layout, interaction or a viewer feature the redesign must keep. “Drafted on” names the artboard that shows it.</p>
+  </header>
+
+  <h2>Work boards and lists</h2>
+  <table class="t">
+    <thead><tr><th scope="col" style="width: 58%">Must-have</th><th scope="col" style="width: 16%">Drafted on</th><th scope="col" style="width: 13%">Needs</th><th scope="col" style="width: 13%">Old items</th></tr></thead>
+    <tbody>
+      <tr><td>Every card’s state words come from the state model; no page writes its own.</td><td>All boards</td><td>Done</td><td>I8, 22–23</td></tr>
+      <tr><td>Actions sit in fixed places on every card and row (lead action and ⋯ never move with text length); rare or destructive ones live in ⋯.</td><td>Active, Waiting list</td><td>UI</td><td>R16 P1, D-R16-12</td></tr>
+      <tr><td>One lead button per card (Open to review where there is review work); Approve is secondary; only allowed actions show.</td><td>Waiting board, list</td><td>UI</td><td>b20cfd5c2</td></tr>
+      <tr><td>Waiting for me leads with the viewer’s task, can be ordered (remembered), names the project, and has an uncounted Coming to you group.</td><td>Waiting board, list</td><td>UI</td><td>28, 33, 107</td></tr>
+      <tr><td>Titles read “feature · stage”, link to the document, and show a page or design icon.</td><td>Waiting list, sidebar</td><td>UI</td><td>R15 3.3</td></tr>
+      <tr><td>Waiting age on every card, with an overdue mark past the router’s limit.</td><td>Active, Waiting</td><td>Backend + UI</td><td>6e64e94c7</td></tr>
+      <tr><td>Done is grouped by month; No longer needed is a folded group with its count.</td><td>Done</td><td>UI</td><td>6485d2b8c</td></tr>
+      <tr><td>Recently opened cuts the feature, never the stage; one scrolling row on a phone.</td><td>Sidebar, Phone</td><td>UI</td><td>D-R16-3</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Projects and project actions</h2>
+  <table class="t">
+    <thead><tr><th scope="col" style="width: 58%">Must-have</th><th scope="col" style="width: 16%">Drafted on</th><th scope="col" style="width: 13%">Needs</th><th scope="col" style="width: 13%">Old items</th></tr></thead>
+    <tbody>
+      <tr><td>Park and Stop show only to the owner, each says what it does; Stop needs a reason and moves the work to Done; parked work offers Unpark.</td><td>Projects, Dialogs</td><td>UI</td><td>46fdcca7d</td></tr>
+      <tr><td>Mark project done is on the project head and reachable while a stage is on hold; it warns when a next stage is still being written.</td><td>Project, Dialogs</td><td>UI</td><td>9c2c9be89, 4.6</td></tr>
+      <tr><td>An ended project has one Reopen project action, and its dialog says what restarts.</td><td>Done, Dialogs</td><td>UI</td><td>53, 99</td></tr>
+      <tr><td>The project page leads with what needs the viewer; the current stage matches the strip with a Current pill.</td><td>Project</td><td>UI</td><td>R16 P12</td></tr>
+      <tr><td>Pinned documents and status pages on the project page, with a pin toggle.</td><td>Project</td><td>Backend + UI</td><td>9f587e1eb</td></tr>
+      <tr><td>Parent and child projects shown together, with the parent’s “2 of 5 done”.</td><td>Projects, Project</td><td>UI</td><td>new stack</td></tr>
+      <tr><td>A router’s stage list can be edited, with the error shown on the bad row.</td><td>Agent</td><td>UI</td><td>new stack</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Document page and Review tab</h2>
+  <table class="t">
+    <thead><tr><th scope="col" style="width: 58%">Must-have</th><th scope="col" style="width: 16%">Drafted on</th><th scope="col" style="width: 13%">Needs</th><th scope="col" style="width: 13%">Old items</th></tr></thead>
+    <tbody>
+      <tr><td>A reviewer who owes a verdict, or the owner after a send-back or failure, lands on the Review tab.</td><td>Document</td><td>UI</td><td>144e7a091</td></tr>
+      <tr><td>Review tab order: next-step card, Reviewers (owed first, five then Show all), History, Routing; owner actions split everyday and weighty.</td><td>Document</td><td>UI</td><td>57215058b</td></tr>
+      <tr><td>Explanations fold behind ⓘ under the verdict buttons and owner actions, remembered per browser.</td><td>Document</td><td>UI</td><td>a3f944f23</td></tr>
+      <tr><td>Request changes asks for the reason first; the last reviewer’s Approve asks for a note to the router and about open comments.</td><td>Document</td><td>UI</td><td>1346bea6e</td></tr>
+      <tr><td>A reviewer’s comments show beside their verdict; a note can be added after the verdict.</td><td>Document</td><td>UI</td><td>06efe871e</td></tr>
+      <tr><td>Send to agent always confirms, naming the agent, the version it writes and who is asked again.</td><td>Document</td><td>UI</td><td>bcdad1795</td></tr>
+      <tr><td>Used comments say how they were resolved; comments on inputs are listed and linked.</td><td>Document, Design</td><td>UI</td><td>947f216ab</td></tr>
+      <tr><td>Updates list: Apply update, Not needed, Still approve.</td><td>Document (marker only)</td><td>Backend + UI</td><td>c04ab3768</td></tr>
+      <tr><td>“Show what changed” links to the real compare.</td><td>Document, Waiting</td><td>UI</td><td>R16 P5</td></tr>
+      <tr><td>Notices like “too late” stay until dismissed, and stay dismissed after a reload.</td><td>Dialogs</td><td>UI</td><td>a001333a9</td></tr>
+      <tr><td>A confirm has one filled button and says what will start.</td><td>Dialogs, Choose</td><td>UI</td><td>b70bedf43</td></tr>
+      <tr><td>Locked or ended banners are muted and name whom to ask to reopen.</td><td>to draft</td><td>UI</td><td>94515bc90</td></tr>
+      <tr><td>Crumbs never cut Work, cut shared words from the left, name the document’s stage, and fit one line on a phone.</td><td>Document, Phone</td><td>UI</td><td>D-R16-5, 6</td></tr>
+      <tr><td>Parts of this feature is one list: each stage with its documents nested under it (current stage open, others folded), options with chosen and rejected marks, removed documents struck through last, and Inputs uncounted at the bottom. A loose set with no stages lists its documents the same way. It replaces the plan bar, keeps the side-panel tab when moving, wraps long states, and on a phone opens as a sheet from a button above the page. Same list in the document and design viewers.</td><td>Document, Choose, Design, Phone, Loose set</td><td>UI</td><td>953999cbc</td></tr>
+      <tr><td>Doc viewer: version picker, compare, highlights and comments, Comment (C), Share, Export, Live, read-only while in review.</td><td>Document</td><td>Exists on main</td><td>main</td></tr>
+      <tr><td>The brief is the first stage, and each document has a Next: link to the stage after it.</td><td>Document</td><td>UI</td><td>cd707d9c2</td></tr>
+      <tr><td>Links in agent text and History rows are real links, also while editing.</td><td>Document</td><td>UI</td><td>cb7803eb4</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Design viewer</h2>
+  <table class="t">
+    <thead><tr><th scope="col" style="width: 58%">Must-have</th><th scope="col" style="width: 16%">Drafted on</th><th scope="col" style="width: 13%">Needs</th><th scope="col" style="width: 13%">Old items</th></tr></thead>
+    <tbody>
+      <tr><td>Boards list with filter and comment counts; Layers for writers; Undo and Redo while editing.</td><td>Design</td><td>Exists on main</td><td>main</td></tr>
+      <tr><td>Desktop, Tablet and Phone preview; Overview and Play are truly modal and give focus back.</td><td>Design</td><td>UI</td><td>34b92c196</td></tr>
+      <tr><td>Comment pins on board elements (C), numbered, with a draft pin for a new comment.</td><td>Design</td><td>Exists on main</td><td>main</td></tr>
+      <tr><td>The import check’s warnings show once, with which board.</td><td>Design</td><td>Exists on main</td><td>main</td></tr>
+      <tr><td>The same Review tab and state words as the document page.</td><td>Design</td><td>UI</td><td>shared</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Everywhere</h2>
+  <table class="t">
+    <thead><tr><th scope="col" style="width: 58%">Must-have</th><th scope="col" style="width: 16%">Drafted on</th><th scope="col" style="width: 13%">Needs</th><th scope="col" style="width: 13%">Old items</th></tr></thead>
+    <tbody>
+      <tr><td>Light, Dark and System colour modes.</td><td>Account, Light boards</td><td>UI</td><td>new</td></tr>
+      <tr><td>Every relative time is a live &lt;time&gt; with the exact date on hover.</td><td>All boards</td><td>UI</td><td>R16 P9</td></tr>
+      <tr><td>Live updates never steal focus, close open menus or lose edits.</td><td>All</td><td>UI</td><td>083dfd359</td></tr>
+      <tr><td>Dialogs open on the first field, Escape cancels, focus returns; danger buttons are tonal red.</td><td>Dialogs</td><td>UI</td><td>c2344c215</td></tr>
+      <tr><td>The account menu is an initials button; the status pill never shrinks before the title.</td><td>All headers</td><td>UI</td><td>7d6b21b5c</td></tr>
+      <tr><td>Unknown pages and pages you can’t open give a reason, a link to Work and the help article; sign-in pages use the app’s style.</td><td>Errors</td><td>UI</td><td>D-R16-9</td></tr>
+      <tr><td>Help has groups, search, readable articles, On this page, and error codes last.</td><td>Help</td><td>UI</td><td>f5014cf66</td></tr>
+      <tr><td>At 390px nothing scrolls sideways; long pills are cut with hover text; the toolbar stays one row.</td><td>Phone</td><td>UI</td><td>f43ed21bd</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Not carried</h2>
+  <p style="margin: 0; color: var(--tx2); max-width: 110ch">Covered by the state model: one chip and sentence, “needs you” decided once, end lines, hand-off and “Nothing started” wording, verdict-change answers, hiding actions that don’t apply. Obsolete on the old branch itself: Redo from a stage, the queue and Rewrite now, Hold and rerun, the Input changed chip, Last call. Not in the state model yet, so left off the drafts: gate tiers, spot checks, loop labels.</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":2400}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = {
+      dark: '--bg:#14171c;--side:#171a20;--panel:#1c2027;--hover:#232833;--line:#2f3541;--line2:#3a4150;--tx:#e6e9ef;--tx2:#c3c9d4;--mu:#9aa3b2;--ac:#6c9bff;--acbg:#1d2638;--acink:#0c1018;--warn:#f0a33a;--ok:#4cc38a;--bad:#ff8a80;--vio:#b48cff;--sel:#2c4a8a',
+      light: '--bg:#f7f8fa;--side:#eef0f4;--panel:#ffffff;--hover:#e3e7ee;--line:#d8dce3;--line2:#c4cad4;--tx:#171a20;--tx2:#343a46;--mu:#596273;--ac:#2b5cc8;--acbg:#e8eefc;--acink:#ffffff;--warn:#9a5600;--ok:#1d7347;--bad:#b3261e;--vio:#6a4bbf;--sel:#c9d7f7'
+    };
+    var mode = this.props.mode ?? 'dark';
+    return { rootStyle: T[mode] + ';width:1440px;min-height:2400px;box-sizing:border-box;padding:40px 48px;display:flex;flex-direction:column;gap:4px;background:var(--bg);color:var(--tx);font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif' };
+  }
+}
+</script>
+</body>
+</html>

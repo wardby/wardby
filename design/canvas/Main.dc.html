@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Active board</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--ac)}
+button{font:inherit;color:inherit}
+::selection{background:var(--sel)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:8px 9px;display:flex;flex-direction:column;gap:4px}
+.kbd{font:11px/1 ui-monospace,Menlo,monospace;border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:2px 5px;color:var(--tx2);background:var(--panel)}
+.btn{height:28px;border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:0 10px;cursor:pointer}
+.act{height:24px;padding:0 9px;border-radius:6px;border:1px solid var(--line2);background:transparent;font-size:12px;cursor:pointer}
+.more{width:24px;height:24px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--mu);cursor:pointer}
+</style>
+</helmet>
+<div style="{{rootStyle}}">
+  <dc-import name="Sidebar" mode="{{mode}}" active="active" hint-size="230px,100%"></dc-import>
+  <section style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap">
+      <h1 style="margin: 0; font-size: 14px">Active</h1>
+      <span style="color: var(--mu)">· 12 stages in 9 projects</span>
+      <span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--tx2)">Repository is payments-app<button aria-label="Remove filter" style="border: 0; background: transparent; color: var(--mu); width: 22px; height: 22px; cursor: pointer">×</button></span>
+      <button style="height: 26px; border: 1px dashed var(--line2); border-radius: 6px; background: transparent; color: var(--mu); padding: 0 9px; cursor: pointer">+ Filter <span class="kbd">F</span></button>
+      <div style="margin-left: auto; display: flex; gap: 8px; align-items: center">
+        <button class="btn">Save view</button>
+        <div role="group" aria-label="Show as" style="display: inline-flex; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden">
+          <button aria-pressed="false" style="height: 26px; border: 0; background: transparent; color: var(--mu); padding: 0 10px; cursor: pointer">List</button>
+          <button aria-pressed="true" style="height: 26px; border: 0; border-left: 1px solid var(--line2); background: var(--acbg); font-weight: 600; padding: 0 10px; cursor: pointer">Board</button>
+        </div>
+        <button class="btn">Display</button>
+      </div>
+    </div>
+
+    <div style="flex: 1; overflow: hidden; padding: 10px 16px 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; align-items: start">
+      <sc-for list="{{cols}}" as="c" hint-placeholder-count="5">
+        <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+          <div style="display: flex; gap: 7px; align-items: center; height: 26px; font-size: 12px; color: var(--mu)"><span style="width: 9px; height: 9px; border-radius: 50%; border: 2px solid {{c.color}}; background: {{c.fill}}; box-sizing: border-box"></span><strong style="color: var(--tx); font-size: 12.5px">{{c.name}}</strong>{{c.count}}</div>
+          <sc-for list="{{c.cards}}" as="k" hint-placeholder-count="2">
+            <article class="card" style="border-color: {{k.border}}">
+              <div style="display: flex; gap: 6px; align-items: center; min-width: 0">
+                <a href="Document.dc.html" style="flex: 1; min-width: 0; color: var(--tx); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><strong>{{k.feature}}</strong> <span style="color: var(--mu)">· {{k.stage}}</span></a>
+                <sc-if value="{{k.hasPeople}}" hint-placeholder-val="{{ true }}">
+                  <span role="img" aria-label="{{k.whoName}}" title="{{k.whoName}}" style="display: inline-flex; flex: none">
+                    <sc-for list="{{k.people}}" as="a" hint-placeholder-count="2"><span aria-hidden="true" style="width: 20px; height: 20px; margin-left: {{a.ml}}; border-radius: 50%; background: {{a.bg}}; box-shadow: 0 0 0 2px var(--panel); color: #fff; font-size: 9.5px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center">{{a.t}}</span></sc-for>
+                  </span>
+                </sc-if>
+              </div>
+              <span style="font-size: 11.5px; font-weight: 600; color: {{k.tone}}">{{k.head}}</span>
+              <span style="font-size: 11.5px; color: var(--tx2); line-height: 1.35">{{k.line}}</span>
+              <sc-for list="{{k.markers}}" as="m" hint-placeholder-count="0"><span style="font-size: 11.5px; color: {{m.c}}; line-height: 1.35">{{m.t}}</span></sc-for>
+              <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 11px; color: var(--mu); min-height: 24px">
+                <time title="{{k.exact}}" style="color: {{k.ageColor}}">{{k.age}}</time>
+                <sc-if value="{{k.key}}" hint-placeholder-val="{{ false }}"><span style="border: 1px solid var(--line); border-radius: 4px; padding: 0 4px">{{k.key}}</span></sc-if>
+                <span style="margin-left: auto; display: inline-flex; gap: 4px">
+                  <sc-if value="{{k.action}}" hint-placeholder-val="{{ false }}"><button class="act" style="border-color: {{k.actBorder}}; color: {{k.actColor}}">{{k.action}}</button></sc-if>
+                  <button class="more" aria-label="More actions for {{k.feature}}">⋯</button>
+                </span>
+              </div>
+            </article>
+          </sc-for>
+        </div>
+      </sc-for>
+    </div>
+
+    <div style="display: flex; gap: 14px; align-items: center; padding: 8px 16px; border-top: 1px solid var(--line); color: var(--mu); font-size: 12px; flex-wrap: wrap">
+      <span><span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">←</span> <span class="kbd">→</span> move</span>
+      <span><span class="kbd">Enter</span> open</span>
+      <span><span class="kbd">Space</span> peek</span>
+      <span><span class="kbd">P</span> park…</span>
+      <span><span class="kbd">S</span> stop…</span>
+      <span><span class="kbd">.</span> more</span>
+      <span><span class="kbd">B</span> board or list</span>
+      <span style="margin-left: auto">Sample work. Words from the state model.</span>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = {
+      dark: '--bg:#14171c;--side:#171a20;--panel:#1c2027;--hover:#232833;--line:#2f3541;--line2:#3a4150;--tx:#e6e9ef;--tx2:#c3c9d4;--mu:#9aa3b2;--ac:#6c9bff;--acbg:#1d2638;--acink:#0c1018;--warn:#f0a33a;--ok:#4cc38a;--bad:#ff8a80;--vio:#b48cff;--sel:#2c4a8a',
+      light: '--bg:#f7f8fa;--side:#eef0f4;--panel:#ffffff;--hover:#e3e7ee;--line:#d8dce3;--line2:#c4cad4;--tx:#171a20;--tx2:#343a46;--mu:#596273;--ac:#2b5cc8;--acbg:#e8eefc;--acink:#ffffff;--warn:#9a5600;--ok:#1d7347;--bad:#b3261e;--vio:#6a4bbf;--sel:#c9d7f7'
+    };
+    var mode = this.props.mode ?? 'dark';
+    var who = { d: ['Dana (you)', '#3b5ba8', 'D'], l: ['Lee', '#6b4f8f', 'L'], p: ['Priya', '#2f6b52', 'P'], s: ['Sam', '#7a5a2c', 'S'] };
+    var tone = { review: 'var(--ac)', changes: 'var(--warn)', work: 'var(--tx2)', ok: 'var(--ok)', end: 'var(--mu)', bad: 'var(--bad)', vio: 'var(--vio)' };
+    var K = function (o) {
+      var k = Object.assign({ key: '', age: '', exact: '', action: '', markers: [], w: '', t: 'work', over: false, go: false }, o);
+      var ids = k.w ? k.w.split(',') : [];
+      k.people = ids.map(function (id, i) { return { t: who[id][2], bg: who[id][1], ml: i ? '-5px' : '0' }; });
+      k.hasPeople = ids.length > 0;
+      k.whoName = 'Waits on ' + ids.map(function (id) { return who[id][0]; }).join(', ');
+      k.tone = tone[k.t];
+      k.border = k.over ? 'var(--warn)' : 'var(--line)';
+      k.ageColor = k.over ? 'var(--warn)' : 'var(--mu)';
+      k.actBorder = k.go ? 'var(--ac)' : 'var(--line2)';
+      k.actColor = k.go ? 'var(--ac)' : 'var(--tx)';
+      k.markers = k.markers.map(function (m) { return { t: m[0], c: tone[m[1]] }; });
+      return k;
+    };
+    var cols = [
+      { name: 'Your turn', color: 'var(--ac)', fill: 'var(--ac)', cards: [
+        K({ feature: 'card-on-file checkout', stage: 'Plan', head: 'In review · 1 of 2 approved', line: 'Waiting for Dana. Lee approved v3.', t: 'review', w: 'd', age: 'waiting 6 days', exact: 'Waiting since Dec 4, 09:12', over: true, key: 'PAY-241', action: 'Open to review', go: true }),
+        K({ feature: 'SSO for teams', stage: 'Directions', head: 'Choosing', line: 'Pick one of 3 directions.', t: 'vio', w: 'd', age: 'waiting 1 day', exact: 'Waiting since Dec 11, 15:40', action: 'Choose…', go: true }),
+        K({ feature: 'invoice export', stage: 'Build', head: 'Being written', line: 'builder is writing v1.', markers: [['The last run failed. Retry, or end the stage.', 'bad']], w: 'd', age: '2 h ago', exact: 'Failed Dec 12, 08:31', key: 'OPS-95', action: 'Retry' }),
+        K({ feature: 'billing emails', stage: 'Spec', head: 'In review · 0 of 2 approved', line: 'Waiting for Lee and Priya.', markers: [['Parked by Dana · until Today · pick it up or extend', 'changes']], t: 'review', w: 'd', age: 'due today', exact: 'Parked until Dec 12', action: 'Unpark' })
+      ] },
+      { name: 'Waiting for others', color: 'var(--tx2)', fill: 'transparent', cards: [
+        K({ feature: 'rate limits', stage: 'QA', head: 'In review · 0 of 2 approved', line: 'Waiting for Lee and Priya.', t: 'review', w: 'l,p', age: 'waiting 2 days', exact: 'Waiting since Dec 10', key: 'API-17' }),
+        K({ feature: 'onboarding emails', stage: 'Critique', head: 'In review · 1 of 2 approved', line: 'Waiting for Sam.', markers: [['Update incoming from Directions', 'changes']], t: 'review', w: 's', age: 'waiting 1 day', exact: 'Waiting since Dec 11' })
+      ] },
+      { name: 'Working', color: 'var(--mu)', fill: 'transparent', cards: [
+        K({ feature: 'audit log export', stage: 'Plan', head: 'Being revised · v2', line: 'planner is writing v2.', t: 'changes', age: 'started 12 min ago', exact: 'Started Dec 12, 10:31', key: 'OPS-91' }),
+        K({ feature: 'webhook retries', stage: 'Plan', head: 'Approved · picking next step', line: 'feature-router is choosing what comes next.', t: 'ok', age: 'started 3 min ago', exact: 'Started Dec 12, 10:40', key: 'API-22' }),
+        K({ feature: 'mobile release', stage: 'Tickets', head: 'Waiting on child projects', line: '2 of 5 done.', age: 'since Dec 8', exact: 'Started Dec 8', key: 'MOB-3' })
+      ] },
+      { name: 'Parked', color: 'var(--mu)', fill: 'var(--mu)', cards: [
+        K({ feature: 'dark mode', stage: 'Plan', head: 'In review · 1 of 2 approved', line: 'Waiting for Priya.', markers: [['Parked by Priya · until Jan 5', 'end']], t: 'end', age: 'parked 3 days', exact: 'Parked Dec 9' })
+      ] },
+      { name: 'Done', color: 'var(--ok)', fill: 'var(--ok)', cards: [
+        K({ feature: 'card-on-file checkout', stage: 'Directions', head: 'Approved · moved on to Plan →', line: 'Option B was chosen.', t: 'ok', age: 'Dec 2', exact: 'Approved Dec 2, 16:05', key: 'PAY-241' }),
+        K({ feature: 'rate limits', stage: 'Review', head: 'Approved · project done', line: 'Approved by Lee and Priya.', t: 'ok', age: 'Dec 9', exact: 'Done Dec 9', key: 'API-17' }),
+        K({ feature: 'legacy importer', stage: 'Build', head: 'Ended · stopped', line: 'Replaced by the new importer. No one is asked any more.', t: 'end', age: 'Dec 7', exact: 'Stopped by Dana, Dec 7' })
+      ] }
+    ];
+    cols.forEach(function (c) { c.count = c.name === 'Done' ? c.cards.length + ' · last 14 days' : c.cards.length; });
+    return {
+      mode: mode,
+      rootStyle: T[mode] + ';width:1440px;height:900px;display:flex;overflow:hidden;background:var(--bg);color:var(--tx);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif',
+      cols: cols
+    };
+  }
+}
+</script>
+</body>
+</html>

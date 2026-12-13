@@ -54,6 +54,7 @@
     "lint:fix": "npm run lint -- --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "design:check": "node scripts/design-sync.mjs --check",
     "renderer:image:local": "docker build -f deploy/Dockerfile --target renderer -t wardby-renderer:local .",
     "build:vendor": "node scripts/build-sandbox-vendor.mjs",
     "build:substrate": "node scripts/substrate-client.mjs",

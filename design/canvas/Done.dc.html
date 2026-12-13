@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Done</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--ac)}
+button{font:inherit;color:inherit}
+::selection{background:var(--sel)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr) 120px 150px;gap:12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);min-height:44px;box-sizing:border-box}
+.quiet{height:28px;padding:0 10px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--tx2);font-size:12px;cursor:pointer}
+.quiet:hover{border-color:var(--line2)}
+</style>
+</helmet>
+<div style="{{rootStyle}}">
+  <dc-import name="Sidebar" mode="{{mode}}" active="done" hint-size="230px,100%"></dc-import>
+  <section style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap">
+      <h1 style="margin: 0; font-size: 14px">Done</h1>
+      <span style="color: var(--mu)">· 41 stages · 12 projects ended</span>
+      <label style="margin-left: auto; display: inline-flex; gap: 6px; align-items: center; color: var(--mu)">Show<select style="height: 28px; border: 1px solid var(--line2); border-radius: 6px; background: var(--panel); color: var(--tx); padding: 0 6px"><option>Stages and projects</option><option>Projects only</option></select></label>
+    </div>
+    <div style="flex: 1; overflow: hidden; padding: 6px 16px">
+      <sc-for list="{{months}}" as="m" hint-placeholder-count="2">
+        <h2 style="margin: 14px 12px 4px; font-size: 12.5px; color: var(--mu); font-weight: 600">{{m.name}} <span style="font-weight: 400">· {{m.count}}</span></h2>
+        <sc-for list="{{m.rows}}" as="r" hint-placeholder-count="3">
+          <div class="row">
+            <a href="Project.dc.html" style="min-width: 0; color: var(--tx); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><strong>{{r.feature}}</strong> <span style="color: var(--mu)">· {{r.stage}}</span></a>
+            <span style="min-width: 0"><strong style="color: {{r.tone}}; font-weight: 600">{{r.head}}</strong> <span style="color: var(--tx2)">{{r.line}}</span></span>
+            <time title="{{r.exact}}" style="font-size: 12px; color: var(--mu)">{{r.date}}</time>
+            <span style="display: flex; justify-content: flex-end; gap: 4px">
+              <sc-if value="{{r.reopen}}" hint-placeholder-val="{{ false }}"><a href="Dialogs.dc.html" class="quiet" style="display: inline-flex; align-items: center; gap: 6px; text-decoration: none"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3.2 9.5a5 5 0 1 0 1.3-5 M3 2.5v3h3"></path></svg>Reopen project…</a></sc-if>
+              <button aria-label="More actions" class="quiet" style="width: 28px; padding: 0; color: var(--mu)">⋯</button>
+            </span>
+          </div>
+        </sc-for>
+      </sc-for>
+      <details style="margin-top: 14px; border-top: 1px solid var(--line); padding: 10px 12px">
+        <summary style="cursor: pointer; font-size: 12.5px"><strong>No longer needed</strong> <span style="color: var(--mu)">· 3 · options not chosen and stages replaced by a newer one</span></summary>
+      </details>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":860}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = {
+      dark: '--bg:#14171c;--side:#171a20;--panel:#1c2027;--hover:#232833;--line:#2f3541;--line2:#3a4150;--tx:#e6e9ef;--tx2:#c3c9d4;--mu:#9aa3b2;--ac:#6c9bff;--acbg:#1d2638;--acink:#0c1018;--warn:#f0a33a;--ok:#4cc38a;--bad:#ff8a80;--vio:#b48cff;--sel:#2c4a8a',
+      light: '--bg:#f7f8fa;--side:#eef0f4;--panel:#ffffff;--hover:#e3e7ee;--line:#d8dce3;--line2:#c4cad4;--tx:#171a20;--tx2:#343a46;--mu:#596273;--ac:#2b5cc8;--acbg:#e8eefc;--acink:#ffffff;--warn:#9a5600;--ok:#1d7347;--bad:#b3261e;--vio:#6a4bbf;--sel:#c9d7f7'
+    };
+    var mode = this.props.mode ?? 'dark';
+    var R = function (o) { var r = Object.assign({ reopen: false, t: 'ok' }, o); r.tone = r.t === 'ok' ? 'var(--ok)' : 'var(--mu)'; return r; };
+    return {
+      mode: mode,
+      rootStyle: T[mode] + ';width:1440px;height:860px;display:flex;overflow:hidden;background:var(--bg);color:var(--tx);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif',
+      months: [
+        { name: 'December', count: 6, rows: [
+          R({ feature: 'rate limits', stage: 'Review', head: 'Approved · project done', line: 'Approved by Lee and Priya.', date: 'Dec 9', exact: 'Dec 9, 14:22', reopen: true }),
+          R({ feature: 'legacy importer', stage: 'Build', head: 'Ended · stopped', line: 'Dana stopped it: replaced by the new importer. No one is asked any more.', t: 'end', date: 'Dec 7', exact: 'Dec 7, 11:05', reopen: true }),
+          R({ feature: 'card-on-file checkout', stage: 'Directions', head: 'Approved · moved on to Plan →', line: 'Option B was chosen.', date: 'Dec 2', exact: 'Dec 2, 16:05' }),
+          R({ feature: 'expense hub', stage: 'Research', head: 'Ended · marked done', line: 'Dana marked the project done.', t: 'end', date: 'Dec 1', exact: 'Dec 1, 09:40', reopen: true })
+        ] },
+        { name: 'November', count: 9, rows: [
+          R({ feature: 'usage alerts', stage: 'Release', head: 'Approved · project done', line: 'Approved by Sam.', date: 'Nov 28', exact: 'Nov 28, 17:10', reopen: true }),
+          R({ feature: 'webhook retries', stage: 'Brief', head: 'Approved · moved on to Plan →', line: 'Approved by Lee.', date: 'Nov 26', exact: 'Nov 26, 10:02' }),
+          R({ feature: 'team billing', stage: 'Spec', head: 'Ended · stopped', line: 'Priya stopped it: merged into usage alerts.', t: 'end', date: 'Nov 20', exact: 'Nov 20, 13:31', reopen: true })
+        ] }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
