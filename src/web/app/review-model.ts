@@ -1,5 +1,11 @@
 /** Review wording for the page (spec "Page"): pure, so it is unit-tested without a DOM. */
 import { lockedLine } from "../../core/states/words.js";
+import {
+  EDIT_REVIEWERS,
+  START_REVIEW,
+  forceLabel as coreForceLabel,
+  verdictLabels,
+} from "../../core/documents/action-labels.js";
 import { optionFamily, optionGroup } from "../../core/documents/option-family.js";
 import type { SetKind } from "../../core/documents/choose-candidates.js";
 
@@ -109,7 +115,7 @@ export const PROJECT_ACTION_TEXT = {
 } as const;
 
 /** Force approve's name: in a set it is the final approver's "Approve without waiting" (spec section 7). */
-export const forceLabel = (r: ReviewPayload): string => (inSet(r) ? "Approve without waiting" : "Force approve");
+export const forceLabel = (r: ReviewPayload): string => coreForceLabel(inSet(r));
 
 /** Shown on a rejected plan document to anyone who can't reopen it. */
 export const REJECTED_NOTE =
@@ -332,9 +338,9 @@ export const READ_ONLY_SWITCH = {
 
 /** The reviewer picker's wording (review-ui.ts). */
 export const PICKER = {
-  start: "Start review",
+  start: START_REVIEW,
   submit: "Submit for review",
-  edit: "Edit reviewers",
+  edit: EDIT_REVIEWERS,
   save: "Save reviewers",
   find: "Find people",
   onlyYou:
@@ -370,12 +376,7 @@ export const newerNote = (read: number, current: number) =>
 export const raceNote = (verdict: "approve" | "request_changes", current: number) =>
   `v${current} was published just before your ${verdict === "approve" ? "approval" : "request for changes"}, so it wasn't recorded. Here's what changed.`;
 
-/** The verdict buttons name the version they judge: the page follows new versions live, so it is the one shown. */
-export const verdictLabels = (read: number) => ({
-  approve: `Approve v${read}`,
-  // Opens the step that asks for the reason, so it ends with "…".
-  changes: `Request changes on v${read}…`,
-});
+export { verdictLabels };
 
 /** Change my verdict, as the verdict button it maps to: the verdict the reviewer has not given. */
 export const changeMyVerdict = {

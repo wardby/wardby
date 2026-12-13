@@ -57,6 +57,7 @@ const row = (id: string, over: Partial<WorkRowView> = {}, state: Partial<WorkRow
   documents: [docOf(`${id}-1`), docOf(`${id}-2`, { kind: "design", state: "approved", words: "Approved words" })],
   rejectedCount: 0,
   chooseHref: null,
+  chooseDocumentId: null,
   canArchive: false,
   archiveIds: [],
   working: null,
@@ -286,6 +287,7 @@ describe("the peek panel", () => {
     const r = row("c", {
       documents: [docOf("c-1", { canChoose: true })],
       chooseHref: "/d/overview-c?step=choose",
+      chooseDocumentId: "overview-c",
     });
     const glyph = (el: Element | null | undefined) => el?.querySelector("svg.icon")?.innerHTML ?? null;
     const lead = renderPeek(r, ctx(), { onClose: () => undefined }).querySelector(".peek-actions > a")!;

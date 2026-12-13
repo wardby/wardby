@@ -61,6 +61,8 @@ export interface WorkRowView {
   rejectedCount: number;
   /** Where Choose… goes (an options stage's overview compare page, or the option's choose step); null: no choice. */
   chooseHref: string | null;
+  /** The document chooseHref opens (core/work/lanes.ts leadOf reads it). */
+  chooseDocumentId: string | null;
   /** Archive: the viewer owns every member not archived yet (a rejected option included). */
   canArchive: boolean;
   /** The documents Archive archives: every member not archived yet, rejected ones included. */

@@ -15,6 +15,7 @@
  * (work-rows.ts keepFocus), so a live refresh never takes focus away. Each load carries a generation: a response that
  * arrives after a newer load started (another view, another query, a later refresh) is dropped.
  */
+import { WORK_TAB_NAMES } from "../../core/work/lanes.js";
 import { append, clear, h } from "./dom.js";
 import {
   workErrorMessage,
@@ -79,12 +80,7 @@ const PROJECTS_EMPTY: Record<ProjectFilter, string> = {
   done: "No finished projects yet.",
 };
 
-const TITLE: Record<Tab, string> = {
-  waiting: "Waiting for me",
-  active: "Active",
-  approved: "Done",
-  projects: "Projects",
-};
+const TITLE: Record<Tab, string> = WORK_TAB_NAMES;
 
 const sameQuery = (a: WorkQuery, b: WorkQuery) => a.q === b.q && a.agent === b.agent && a.repo === b.repo;
 const narrowed = (q: WorkQuery) => !!(q.q || q.agent || q.repo);

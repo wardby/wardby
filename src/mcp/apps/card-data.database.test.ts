@@ -14,12 +14,18 @@ import { chooseCandidates, type SetKind } from "../../core/documents/choose-cand
 import { getReviewView } from "../../core/documents/review.js";
 import { reviewerChip } from "../../core/documents/reviewer-chip.js";
 import { parseManifest } from "../../core/documents/boards/format.js";
-import { readableOptionSet, readablePlanSet, type PlanSetDocumentView } from "../../core/plans/set-view.js";
+import {
+  readableOptionSet,
+  readablePlanSet,
+  setMembersWords,
+  type PlanSetDocumentView,
+} from "../../core/plans/set-view.js";
+import { documentWords } from "../../core/states/words.js";
 import type { McpProviders, McpRequestContext } from "../context.js";
 import { buildMcpServer } from "../server.js";
 import { registerDocumentTools } from "../tools/documents.js";
 import { MCP_APP_MIME, MCP_APPS_EXTENSION_ID } from "../capabilities.js";
-import type { DocumentCard } from "./card-data.js";
+import { cardActions, cardHead, type DocumentCard } from "./card-data.js";
 
 const APPS_CAPABILITIES = { extensions: { [MCP_APPS_EXTENSION_ID]: { mimeTypes: [MCP_APP_MIME] } } };
 
@@ -324,6 +330,25 @@ describe.skipIf(!process.env.DATABASE_URL)("get_document card data (database)", 
     expect(JSON.stringify(asOwner)).not.toContain("more");
   });
 
+  it("the head and the buttons are the review view's (cardHead, cardActions)", async () => {
+    const callOwner = await connect(owner);
+    const callReviewer = await connect(reviewer);
+    const id = (await callOwner("create_document", { title: "Head", markdown: "# H\n" })).json.documentId as string;
+    const asOwner = (p: Principal) => getReviewView(db, id, { kind: "principal", principalId: p.id });
+
+    const draft = (await callOwner("get_document", { documentId: id })).card!;
+    expect(draft.head).toEqual(cardHead(await asOwner(owner)));
+    expect(draft.actions).toEqual([{ kind: "start_review", label: "Start review" }]);
+
+    await callOwner("submit_for_review", { documentId: id, reviewers: [reviewer.id] });
+    const asked = (await callReviewer("get_document", { documentId: id })).card!;
+    const view = await asOwner(reviewer);
+    expect(asked.head).toEqual(cardHead(view));
+    expect(asked.head.place).toBeNull();
+    expect(asked.actions).toEqual(cardActions(view, { onCurrent: true, myVerdict: null, candidates: 0 }));
+    expect(asked.actions.map((a) => a.kind)).toEqual(["approve", "request_changes"]);
+  });
+
   it("review buttons only on the current version", async () => {
     const callOwner = await connect(owner);
     const callReviewer = await connect(reviewer);
@@ -377,6 +402,10 @@ describe.skipIf(!process.env.DATABASE_URL)("get_document card data (database)", 
     expect(planCard.set).toMatchObject({ name: "Plan 7" });
     expect(planCard.set!.members.map((m) => m.id).sort()).toEqual(Object.values(planMembers).sort());
     expect(planCard.set!.members.find((m) => m.current)!.id).toBe(chosenPlan);
+    // Each member reads the web set bar's words (setMembersWords), and the step names the Not chosen state.
+    const words = await setMembersWords(db, planSet.documents);
+    for (const m of planCard.set!.members) expect(m.words).toBe(words.get(m.id));
+    expect(planCard.choose!.notChosen).toBe(documentWords("not_chosen", null).label);
 
     // An option set: two alternatives in one group.
     const optionSet = await db.documentSet.create({

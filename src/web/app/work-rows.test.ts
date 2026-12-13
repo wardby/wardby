@@ -43,6 +43,7 @@ const row = (over: Partial<WorkRowView> = {}): WorkRowView => ({
   documents: [],
   rejectedCount: 0,
   chooseHref: null,
+  chooseDocumentId: null,
   canArchive: false,
   archiveIds: [],
   working: null,
@@ -223,6 +224,7 @@ describe("row actions: Choose…", () => {
         state: choosing as WorkRowView["state"],
         documents: [docView("x"), docView("a", { canChoose: true }), docView("b", { canChoose: true })],
         chooseHref: "/d/x?step=choose",
+        chooseDocumentId: "x",
       }),
     );
     const link = host.querySelector<HTMLAnchorElement>('.w-actions a[data-focus-key="row:s1:choose"]');
@@ -234,7 +236,9 @@ describe("row actions: Choose…", () => {
     const none = mount(row({ state: choosing as WorkRowView["state"], documents: [docView("a")] }));
     expect(none.host.querySelector('[data-focus-key="row:s1:choose"]')).toBeNull();
     // A loose option set with an open choice reads in review; the server links Choose… only where a choice is open.
-    const loose = mount(row({ documents: [docView("a", { canChoose: true })], chooseHref: "/d/a?step=choose" }));
+    const loose = mount(
+      row({ documents: [docView("a", { canChoose: true })], chooseHref: "/d/a?step=choose", chooseDocumentId: "a" }),
+    );
     expect(loose.host.querySelector('[data-focus-key="row:s1:choose"]')).not.toBeNull();
   });
 });
@@ -364,6 +368,7 @@ describe("row looks", () => {
         state: choosing as WorkRowView["state"],
         documents: [docView("a", { canApprove: true, canOpenReview: true, canChoose: true })],
         chooseHref: "/d/a?step=choose",
+        chooseDocumentId: "a",
         canArchive: true,
         archiveIds: ["a"],
       }),

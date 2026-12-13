@@ -490,6 +490,12 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       q: `${project}-1`,
       issue: byKey.json.issue,
       counts: {},
+      tabs: [
+        { key: "waiting", name: "Waiting for me", count: null },
+        { key: "active", name: "Active", count: null },
+        { key: "approved", name: "Done", count: null },
+      ],
+      groups: [],
       rows: [],
       quiet: [],
     });
