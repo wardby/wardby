@@ -212,6 +212,12 @@ const CHANGE_OF_MIND: Scenario = {
       ],
       covers: ["Markers › Being updated"],
     },
+    {
+      name: "the Critique's agent finishes the update",
+      act: (w, s) => w.updateDone(stage(s, "Critique")),
+      expect: [{ stage: "Critique", row: "Being written, no live run", context: fresh }],
+      covers: ["The Update marker, step by step › 4"],
+    },
   ],
 };
 

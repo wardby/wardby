@@ -680,6 +680,12 @@ export class World {
     await this.settle();
   }
 
+  /** The agent updating a later stage finishes; the router's run deciding ends, then the leader's sweep runs. */
+  async updateDone(stage: Stage): Promise<void> {
+    await this.finish(stage.writerRunId);
+    await this.routerEnds();
+  }
+
   /** The revising writer publishes the next version (its run still live: it sends it for review next). */
   async publishRevision(stage: Stage): Promise<void> {
     await publishVersion(this.db, cipher, {
