@@ -32,7 +32,6 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   // Task 14: Waiting on children, the router asked after each child project
   "14": [
     "coverage › Actions per state › Waiting on children",
-    "coverage › Shapes and what counts › children",
     "coverage › Stage-only states › Waiting on children",
     "coverage › stage diagram › waiting_on_children → moved_on",
     "coverage › stage diagram › waiting_on_children → last_stage_done",

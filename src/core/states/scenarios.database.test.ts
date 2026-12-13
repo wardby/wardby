@@ -42,7 +42,7 @@ interface Step {
   /**
    * A line the router's task carries when this step's events start it, and no other task of the scenario carries.
    */
-  told?: string;
+  told?: string | ((w: World) => string);
   /** The error code the app refuses this step's event with; absent: the app allows it. */
   refused?: string;
   /**
@@ -880,6 +880,9 @@ const CHILDREN: Scenario = {
         await w.childProject(stage(s, "Plan"));
         await w.childProject(stage(s, "Plan"));
         s.set("Wait for tickets", await w.childrenStage("Wait for tickets"));
+        // The router's run that added the stage ends: it is asked again after each child project.
+        await w.routerStarts(stage(s, "Plan"));
+        await w.routerEnds({ finishProjects: false });
       },
       expect: [
         { stage: "Plan", row: "Moved on", context: (w) => ({ ...awaiting(w, [], 2), next: "Wait for tickets" }) },
@@ -892,12 +895,18 @@ const CHILDREN: Scenario = {
       name: "Dana marks the first ticket's project done",
       act: (w) => w.endChild(0, "mark_done"),
       expect: [{ stage: "Wait for tickets", row: "Waiting on children", context: children(1, 2), surfaces: "strip" }],
-      covers: ["Project rules › a child project changes state"],
+      told: (w) => `Child project ${w.children[0]} is done: 1 of 2 done.`,
+      covers: ["Project rules › a child project changes state", "Shapes and what counts › children"],
     },
     {
       name: "Dana stops the second ticket's project",
-      act: (w) => w.endChild(1, "stop"),
+      act: async (w) => {
+        // The router's run the first child started has ended.
+        await w.routerEnds({ finishProjects: false });
+        await w.endChild(1, "stop");
+      },
       expect: [{ stage: "Wait for tickets", row: "Waiting on children", context: children(2, 2), surfaces: "strip" }],
+      told: (w) => `Child project ${w.children[1]} ended: 2 of 2 done.`,
       project: { row: "Open" },
     },
   ],
@@ -1075,9 +1084,10 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
           expect(refused[i]).toBe(step.refused);
         });
         if (step.told) {
-          const told = step.told;
-          const key = `${scenario.name} › ${step.name} › the router is told "${told}"`;
+          const said = step.told;
+          const key = `${scenario.name} › ${step.name} › the router is told${typeof said === "string" ? ` "${said}"` : ""}`;
           (knownGap(key) ? it.fails : it)(key, () => {
+            const told = typeof said === "string" ? said : said(world);
             expect(tasks[i].some((t) => t.includes(told))).toBe(true);
             const elsewhere = tasks.flatMap((ts, j) => (j === i ? [] : ts)).filter((t) => t.includes(told));
             expect(elsewhere).toEqual([]);
