@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import type { WorkApi, WorkCounts, WorkListView } from "./work-api.js";
+import type { PeekDocumentView, WorkApi, WorkCounts, WorkListView } from "./work-api.js";
 import { NO_QUERY, throttle, WorkIndex, type IndexSide } from "./work-index.js";
 
 const list = (title: string, waiting: number, tab: "waiting" | "active" = "active"): WorkListView => ({
@@ -243,12 +243,20 @@ describe("the peek", () => {
     })),
   });
   /** An index on the Active board whose Active list answers from `lists` (changeable between loads). */
-  async function activeIndex(lists: { active: string[] }) {
+  async function activeIndex(
+    lists: { active: string[]; updatedAt?: string },
+    peek: (ids: readonly string[]) => Promise<{ documents: PeekDocumentView[] }> = () =>
+      Promise.resolve({ documents: [] }),
+  ) {
     const api = {
-      list: (tab: string) =>
-        Promise.resolve(tab === "active" ? many(lists.active) : many([], tab === "waiting" ? "waiting" : "active")),
+      list: (tab: string) => {
+        const l = tab === "active" ? many(lists.active) : many([], tab === "waiting" ? "waiting" : "active");
+        if (lists.updatedAt) for (const r of l.rows) r.updatedAt = lists.updatedAt;
+        return Promise.resolve(l);
+      },
       recent: () => Promise.resolve({ rows: [] }),
       projectCount: () => Promise.resolve({ projects: 0 }),
+      peek,
     } as unknown as WorkApi;
     const index = new WorkIndex(api, nav(), undefined, undefined, undefined, memory);
     document.body.replaceChildren(index.el);
@@ -287,10 +295,10 @@ describe("the peek", () => {
     expect(index.el.querySelector(".peek")).toBeNull();
   });
 
-  it("Enter or Space on the focused card opens it; Escape closes it and puts focus back on the card", async () => {
+  it("Space on the focused card opens it; Escape closes it and puts focus back on the card", async () => {
     const index = await activeIndex({ active: ["One", "Two"] });
     card(index, "One").focus();
-    key(card(index, "One"), "Enter");
+    key(card(index, "One"), " ");
     expect(peekTitle(index)).toContain("One");
     key(document.activeElement as HTMLElement, "Escape");
     expect(index.el.querySelector(".peek")).toBeNull();
@@ -299,6 +307,52 @@ describe("the peek", () => {
     card(index, "Two").focus();
     key(card(index, "Two"), " ");
     expect(peekTitle(index)).toContain("Two");
+  });
+
+  it("Enter on the focused card opens its page (its title link), not the peek", async () => {
+    const index = await activeIndex({ active: ["One"] });
+    const followed: string[] = [];
+    const link = card(index, "One").querySelector<HTMLAnchorElement>("a.card-link")!;
+    link.addEventListener("click", (e) => {
+      e.preventDefault();
+      followed.push(link.getAttribute("href") ?? "");
+    });
+    card(index, "One").focus();
+    key(card(index, "One"), "Enter");
+    expect(followed).toEqual(["/d/One-d"]);
+    expect(index.el.querySelector(".peek")).toBeNull();
+  });
+
+  it("fetches the row's details when it opens, once per change of the row; a failure says so", async () => {
+    const box = (id: string): PeekDocumentView => ({
+      id,
+      title: "Doc",
+      version: 4,
+      by: "planner",
+      at: "2026-12-06T12:00:00Z",
+      pagePath: `/d/${id}`,
+      reviewers: [{ name: "Lee", chip: "Approved v4", you: false, verdict: "approved", current: true }],
+    });
+    const peek = vi.fn((ids: readonly string[]) => Promise.resolve({ documents: ids.map(box) }));
+    const lists = { active: ["One"], updatedAt: "2026-12-10T00:00:00Z" };
+    const index = await activeIndex(lists, peek);
+    card(index, "One").click();
+    expect(index.el.querySelector(".peek-reviewers")?.textContent).toContain("Loading…");
+    await flush();
+    expect(peek).toHaveBeenCalledWith(["One-d"]);
+    expect(index.el.querySelector(".peek-meta")?.textContent).toMatch(/^v4 by planner · /);
+    expect(index.el.querySelector(".peek-reviewers .peek-name")?.textContent).toBe("Lee");
+    // A live refresh with the row unchanged keeps them; a changed row fetches again.
+    await index.refresh();
+    await flush();
+    expect(peek).toHaveBeenCalledTimes(1);
+    expect(index.el.querySelector(".peek-reviewers .peek-name")?.textContent).toBe("Lee");
+    lists.updatedAt = "2026-12-11T00:00:00Z";
+    peek.mockImplementationOnce(() => Promise.reject(new Error("boom")));
+    await index.refresh();
+    await flush();
+    expect(peek).toHaveBeenCalledTimes(2);
+    expect(index.el.querySelector(".peek-reviewers")?.textContent).toContain("Reviewers can't be shown right now.");
   });
 
   it("Close closes it and puts focus back on the card", async () => {

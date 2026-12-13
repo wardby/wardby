@@ -20,6 +20,7 @@ describe("work index help articles", () => {
     ["dashboard", "work-index"],
     ["peek", "work-index"],
     ["card side panel", "work-index"],
+    ["peek reviewers", "work-index"],
     ["list_work", "work-index"],
     ["attach_issue", "work-index"],
     ["issueDocumentsBlock", "issue-documents-block"],

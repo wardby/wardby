@@ -33,7 +33,15 @@ export interface CurrentStageBox {
     /** When the current version was made. */
     at: string;
     pagePath: string;
-    reviewers: { name: string; chip: string; you: boolean }[];
+    /** `verdict` and `current` are codes (a colour only, never shown): the chip is the words. */
+    reviewers: {
+      name: string;
+      chip: string;
+      you: boolean;
+      verdict: "none" | "approved" | "changes_requested";
+      /** The verdict is on the current version. */
+      current: boolean;
+    }[];
   }[];
 }
 
@@ -74,9 +82,30 @@ async function currentStage(
   if (!here?.setId) return null;
   const row = detail.sets.find((r) => r.id === here.setId);
   if (!row || row.documents.length === 0) return null;
-  const ids = row.documents.map((d) => d.id);
+  return {
+    label: here.label ?? row.title,
+    documents: await documentBoxes(
+      db,
+      row.documents.map((d) => d.id),
+      viewerPrincipalId,
+    ),
+  };
+}
+
+/** One document as the Current stage box and the Work card peek show it. */
+export type DocumentBox = CurrentStageBox["documents"][number];
+
+/**
+ * The documents among `ids` (not archived), in that order: version, who wrote it, when, and each reviewer with their
+ * chip. The caller has already checked the viewer may read every one of `ids`.
+ */
+export async function documentBoxes(
+  db: PrismaClient,
+  ids: readonly string[],
+  viewerPrincipalId: string | null,
+): Promise<DocumentBox[]> {
   const docs = await db.document.findMany({
-    where: { id: { in: ids }, reviewState: { not: "archived" } },
+    where: { id: { in: [...ids] }, reviewState: { not: "archived" } },
     select: {
       id: true,
       title: true,
@@ -102,31 +131,30 @@ async function currentStage(
     guestNames(db, guestIds),
   ]);
   const order = new Map(ids.map((id, i) => [id, i]));
-  return {
-    label: here.label ?? row.title,
-    documents: docs
-      .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
-      .map((d) => {
-        const version = d.currentVersion?.number ?? 1;
-        return {
-          id: d.id,
-          title: d.title,
-          version,
-          by: (d.agentId ? agents.get(d.agentId) : null) ?? people.get(d.ownerId) ?? "someone",
-          at: (d.currentVersion?.createdAt ?? new Date(0)).toISOString(),
-          pagePath: `/d/${d.id}`,
-          reviewers: d.reviewers.map((r) => ({
+  return docs
+    .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
+    .map((d) => {
+      const version = d.currentVersion?.number ?? 1;
+      return {
+        id: d.id,
+        title: d.title,
+        version,
+        by: (d.agentId ? agents.get(d.agentId) : null) ?? people.get(d.ownerId) ?? "someone",
+        at: (d.currentVersion?.createdAt ?? new Date(0)).toISOString(),
+        pagePath: `/d/${d.id}`,
+        reviewers: d.reviewers.map((r) => {
+          const verdict = r.verdict === "approved" || r.verdict === "changes_requested" ? r.verdict : "none";
+          const current = verdict !== "none" && r.versionNumber === version;
+          return {
             name: (r.principalId ? people.get(r.principalId) : r.guestId ? guests.get(r.guestId) : null) ?? "someone",
-            chip: reviewerChip({
-              verdict: r.verdict === "approved" || r.verdict === "changes_requested" ? r.verdict : "none",
-              versionNumber: r.versionNumber,
-              current: r.versionNumber === version,
-            }),
+            chip: reviewerChip({ verdict, versionNumber: r.versionNumber, current: r.versionNumber === version }),
             you: viewerPrincipalId !== null && r.principalId === viewerPrincipalId,
-          })),
-        };
-      }),
-  };
+            verdict,
+            current,
+          };
+        }),
+      };
+    });
 }
 
 async function projectHistory(

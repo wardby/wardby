@@ -1,21 +1,24 @@
 /**
- * The Work page's peek: a side panel beside the board or list that shows one card's row without leaving the page.
+ * The Work page's peek: a side panel at the right edge of the page that shows one card's row without leaving it.
  * Every Work view (Waiting for me, Active, Done; cards or list) opens it the same way (work-index.ts wires it):
  *
  * - A click on a card's or list row's body (not on its title link, ⋯, or any other link or button in it) opens it;
- *   so does Enter or Space on the focused card. Clicking another card switches it.
- * - It shows the row's title (to its document page), its state chip and detail line exactly as the card has them,
- *   who has it, its documents with their own chips, and the actions the card's ⋯ lists (work-cards.ts
- *   cardMenuItems, with the same handlers).
+ *   so does Space on the focused card (Enter opens the card's page). Clicking another card switches it.
+ * - A bar (Peek, the issue key, Close), then the row's title (to its document page) with its first document's
+ *   version, who wrote it and when; its state words exactly as the card has them; who has it; each document's
+ *   reviewers with their chips; its documents with their own chips; and the card's lead and the actions its ⋯ lists
+ *   (work-cards.ts leadAction and cardMenuItems, with the same handlers).
  * - Escape or Close closes it, and focus goes back to the card.
  *
- * Only the row's own data is shown, all set as text (dom.ts h()); every state word is the server's (states/words.ts).
+ * The row's words come with the row; the version, writer and reviewers come from /web/api/work/peek
+ * (core/work/peek.ts) when the peek opens. Every string is set as text (dom.ts h()); every state word and chip is the
+ * server's (states/words.ts, documents/reviewer-chip.ts).
  */
 import { h } from "./dom.js";
 import { icon } from "./icons.js";
-import { iconButton, stateBlock, stateChip } from "./ui-parts.js";
-import type { WorkRowView } from "./work-api.js";
-import { cardMenuItems, titleParts, type CardContext } from "./work-cards.js";
+import { iconButton, stateChip, timeEl, toneOf, type Tone } from "./ui-parts.js";
+import type { PeekDocumentView, WorkRowView } from "./work-api.js";
+import { cardMenuItems, leadAction, titleParts, type CardContext } from "./work-cards.js";
 import { statusLine } from "./work-rows.js";
 import { holderText } from "./work-strip.js";
 
@@ -45,84 +48,152 @@ const DOC_TONE: Record<WorkRowView["documents"][number]["state"], string> = {
   archived: "ended",
 };
 
+type Reviewer = PeekDocumentView["reviewers"][number];
+
+/** A reviewer's chip colour: a verdict still owed stands out, a current verdict is its own colour, an old one muted. */
+function reviewerTone(r: Reviewer): Tone {
+  if (r.verdict === "none") return "changes";
+  if (!r.current) return "end";
+  return r.verdict === "approved" ? "ok" : "changes";
+}
+
+/** The peek's details: loading, failed, or the row's readable documents (core/work/peek.ts). */
+export type PeekDetails = PeekDocumentView[] | "loading" | "error";
+
 /** The peek's heading id (one peek on the page at a time). */
 export const PEEK_TITLE_ID = "peek-title";
 
+/** The reviewers section: each document's reviewers (under its title when the row has more than one). */
+function reviewersSection(details: PeekDetails): HTMLElement | null {
+  const head = h("h3", { class: "peek-sub" }, "Reviewers");
+  const section = (...body: (HTMLElement | null)[]) =>
+    h("section", { class: "peek-section peek-reviewers", aria: { label: "Reviewers" } }, head, ...body);
+  if (details === "loading") return section(h("p", { class: "peek-note muted" }, "Loading…"));
+  if (details === "error") return section(h("p", { class: "peek-note muted" }, "Reviewers can't be shown right now."));
+  const asked = details.filter((d) => d.reviewers.length > 0);
+  if (asked.length === 0) return null;
+  const many = details.length > 1;
+  return section(
+    ...asked.flatMap((d) => [
+      many ? h("p", { class: "peek-doc-name muted" }, d.title) : null,
+      h(
+        "ul",
+        { class: "peek-people" },
+        ...d.reviewers.map((r) =>
+          h(
+            "li",
+            {},
+            h("span", { class: "peek-avatar", aria: { hidden: "true" } }, [...r.name][0]?.toUpperCase() ?? "?"),
+            h("span", { class: "peek-name" }, r.you ? `${r.name} (you)` : r.name),
+            h("span", { class: `peek-chip tone-${reviewerTone(r)}` }, r.chip),
+          ),
+        ),
+      ),
+    ]),
+  );
+}
+
 /** The peek panel for one row; `onClose` runs on Close (the page also closes it on Escape). */
-export function renderPeek(row: WorkRowView, ctx: CardContext, opts: { onClose: () => void }): HTMLElement {
+export function renderPeek(
+  row: WorkRowView,
+  ctx: CardContext,
+  opts: { onClose: () => void; details?: PeekDetails },
+): HTMLElement {
+  const details = opts.details ?? "loading";
   const k = (control: string) => ({ focusKey: `peek:${row.id}:${control}` });
   const first = row.documents[0];
+  const firstBox = Array.isArray(details) && first ? details.find((d) => d.id === first.id) : undefined;
   const { feature, stage } = titleParts(row);
   const titleWords = [h("strong", {}, feature), stage ? h("span", { class: "card-stage" }, ` · ${stage}`) : null];
   const { el: status, show } = statusLine(row, ctx.status, k);
   const holder = holderText(row.state.holder, row.state.working);
+  const words = row.state.words;
+  const failed = row.working?.status === "failed";
+  // The card's lead, with a focus key of its own (the card's would pull focus back to the card on a redraw).
+  const lead = leadAction(row);
+  if (lead) lead.dataset.focusKey = `peek:${row.id}:lead`;
   const items = cardMenuItems(row, ctx, show);
+  const close = iconButton("Close peek", "reject", opts.onClose, { iconOnly: true, class: "peek-close" });
+  close.dataset.focusKey = "peek:close";
   return h(
     "aside",
     { class: "peek", aria: { labelledby: PEEK_TITLE_ID }, data: { peekRow: row.id } },
     h(
       "div",
-      { class: "peek-head" },
-      h(
-        "h2",
-        { class: "peek-title", attrs: { id: PEEK_TITLE_ID, tabindex: "-1" }, data: { focusKey: "peek:title" } },
-        first
-          ? h(
-              "a",
-              { attrs: { href: first.pagePath }, data: k("open") },
-              icon(first.kind === "design" ? "design" : "page"),
-              ...titleWords,
-            )
-          : h("span", {}, icon("page"), ...titleWords),
-      ),
-      h(
-        "button",
-        { type: "button", class: "peek-close", data: { focusKey: "peek:close" }, onClick: opts.onClose },
-        "Close",
-      ),
+      { class: "peek-bar" },
+      h("span", { class: "peek-label" }, "Peek"),
+      row.issue ? h("span", { class: "peek-key key-chip" }, row.issue.key) : null,
+      close,
     ),
-    stateBlock(row.state.words, row.state.code, { failed: row.working?.status === "failed" }),
-    holder ? h("p", { class: "peek-holder muted" }, `With ${holder}`) : null,
-    row.documents.length
-      ? h(
-          "section",
-          { class: "peek-section", aria: { label: "Documents" } },
-          h("h3", { class: "peek-sub" }, "Documents"),
-          h(
-            "ul",
-            { class: "peek-docs" },
-            ...row.documents.map((d) =>
-              h(
-                "li",
-                {},
+    h(
+      "div",
+      { class: "peek-body" },
+      h(
+        "div",
+        { class: "peek-head" },
+        h(
+          "h2",
+          { class: "peek-title", attrs: { id: PEEK_TITLE_ID, tabindex: "-1" }, data: { focusKey: "peek:title" } },
+          first
+            ? h("a", { attrs: { href: first.pagePath }, data: k("open") }, ...titleWords)
+            : h("span", {}, ...titleWords),
+        ),
+        firstBox
+          ? h("p", { class: "peek-meta muted" }, `v${firstBox.version} by ${firstBox.by} · `, timeEl(firstBox.at))
+          : null,
+      ),
+      h(
+        "div",
+        { class: "peek-state" },
+        h("strong", { class: `peek-headline tone-${toneOf(row.state.code, { failed })}` }, words.headline),
+        words.sentence ? h("span", { class: `st-sentence${failed ? " tone-bad" : ""}` }, words.sentence) : null,
+        holder ? h("span", { class: "peek-holder muted" }, `With ${holder}`) : null,
+      ),
+      reviewersSection(details),
+      row.documents.length
+        ? h(
+            "section",
+            { class: "peek-section", aria: { label: "Documents" } },
+            h("h3", { class: "peek-sub" }, "Documents"),
+            h(
+              "ul",
+              { class: "peek-docs" },
+              ...row.documents.map((d) =>
                 h(
-                  "a",
-                  { attrs: { href: d.pagePath }, data: k(`doc-${d.id}`) },
-                  icon(d.kind === "design" ? "design" : "page"),
-                  d.title,
+                  "li",
+                  {},
+                  h(
+                    "a",
+                    { attrs: { href: d.pagePath }, data: k(`doc-${d.id}`) },
+                    icon(d.kind === "design" ? "design" : "page"),
+                    d.title,
+                  ),
+                  stateChip(d.words, DOC_TONE[d.state]),
                 ),
-                stateChip(d.words, DOC_TONE[d.state]),
               ),
             ),
-          ),
-        )
-      : null,
-    items.length
-      ? h(
-          "section",
-          { class: "peek-section", aria: { label: "Actions" } },
-          h("h3", { class: "peek-sub" }, "Actions"),
-          h(
+          )
+        : null,
+      lead || items.length
+        ? h(
             "div",
             { class: "peek-actions" },
-            ...items.map((it) => {
-              const b = iconButton(it.label, it.icon ?? "more", it.onChoose, { danger: it.danger === true });
-              b.dataset.focusKey = `peek:${row.id}:${it.key}`;
-              return b;
-            }),
-          ),
-        )
-      : null,
-    status,
+            lead,
+            ...items.map((it) =>
+              h(
+                "button",
+                {
+                  type: "button",
+                  class: `peek-btn${it.danger ? " tonal-bad" : ""}`,
+                  data: { focusKey: `peek:${row.id}:${it.key}` },
+                  onClick: it.onChoose,
+                },
+                it.label,
+              ),
+            ),
+          )
+        : null,
+      status,
+    ),
   );
 }

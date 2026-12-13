@@ -398,14 +398,20 @@ Waiting for me, Approve is a second button. Waiting for me's **Order** (oldest
 wait first, or newest first) is remembered in the browser.
 
 A click on a card's or row's body (not its title, buttons or **⋯**), or
-**Enter** or **Space** on the focused card, opens a **peek** side panel beside
-the view on Waiting for me, Active and Done, as cards or as a list. It shows
-only what the row already carries: the title linking to the document, the
-card's state label and detail line, who has it, each document with its own
-state words, and the same actions as the card's **⋯** (Approve included). The
-card is marked selected; **Escape** or **Close** closes the panel and returns
-focus to the card. It stays open through live updates and closes on another
-view or search, or when the row leaves the view.
+**Space** on the focused card, opens the **Peek** panel at the page's right
+edge on Waiting for me, Active and Done, as cards or as a list (**Enter** on
+the focused card opens its page). It shows the issue key, the title linking
+to the document with its version, writer and time, the card's state label and
+detail line, who has it, each document's reviewers with their Review-tab
+chips, each document with its own state words, and the card's lead and the
+same actions as its **⋯** (Approve included). The version, writer and
+reviewers come from `GET /web/api/work/peek?ids=<documentId>,…` (at most 50
+ids), which answers only for the documents the member can read and leaves the
+rest out; MCP's `list_work` does not carry them. The card is marked selected;
+**Escape** or **Close peek** closes the panel and returns focus to the card.
+It stays open through live updates (fetching the details again when the row
+changes) and closes on another view or search, or when the row leaves the
+view.
 
 **Recently opened** (in the sidebar) shows the last 5 documents a person
 opened, each as its title and then its set's name, which is cut short before

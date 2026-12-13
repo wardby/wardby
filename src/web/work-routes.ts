@@ -26,6 +26,7 @@ import { linkTrackerProject, trackerLinkOptions } from "../core/work/tracker-lin
 import { resolveStanding } from "../core/teams/standing.js";
 import { withProjectPage } from "../core/projects/page.js";
 import { countOpenProjects, getProject, listProjects, type ProjectRef } from "../core/work/projects.js";
+import { PEEK_MAX_DOCUMENTS, peekDocuments } from "../core/work/peek.js";
 import { listWork } from "../core/work/rows.js";
 import { recentFor } from "../core/work/visits.js";
 import { workViewerOf, type WorkViewer } from "../core/work/loader.js";
@@ -96,6 +97,7 @@ export function matchWorkRoute(
     if (sub === "/counts") return read((m) => counts(deps, m, q));
     if (sub === "/project") return read((m) => project(deps, m, q));
     if (sub === "/link-options") return read((m) => linkOptions(deps, m, q));
+    if (sub === "/peek") return read((m) => peek(deps, m, q));
     if (sub === "/events") return { page: false, run: () => openWorkStream(req, res, deps) };
   }
   if (method === "POST") {
@@ -235,6 +237,18 @@ async function linkOptions(deps: WebDeps, m: Member, q: URLSearchParams) {
   if (!issue) throw new Error("invalid_request");
   const { provider, key } = parseIssueRef(issue);
   return trackerLinkOptions(deps.db, { provider, key, viewer: viewerOf(m), roles: await memberRoles(deps, m) });
+}
+
+/**
+ * The Work card peek's details (core/work/peek.ts): `ids` is a row's document ids, comma-separated; only those this
+ * member can read come back.
+ */
+async function peek(deps: WebDeps, m: Member, q: URLSearchParams) {
+  const raw = optional(q, "ids", PEEK_MAX_DOCUMENTS * 65);
+  if (!raw) throw new Error("invalid_request");
+  const ids = raw.split(",");
+  if (ids.length > PEEK_MAX_DOCUMENTS || !ids.every((id) => ID.test(id))) throw new Error("invalid_request");
+  return { documents: await peekDocuments(deps.db, viewerOf(m), ids) };
 }
 
 /** Links the issue's Jira project or GitHub repository to one of the member's agents (core/work/tracker-links.ts). */

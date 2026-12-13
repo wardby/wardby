@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { WorkApi, WorkRowView } from "./work-api.js";
+import type { PeekDocumentView, WorkApi, WorkRowView } from "./work-api.js";
 import { renderCard, renderRowTable, type CardContext } from "./work-cards.js";
 import { peekTarget, renderPeek } from "./work-peek.js";
 import type { WorkNav } from "./work-rows.js";
@@ -106,14 +106,100 @@ describe("which clicks open the peek", () => {
   });
 });
 
+const box = (id: string, over: Partial<PeekDocumentView> = {}): PeekDocumentView => ({
+  id,
+  title: `Doc ${id}`,
+  version: 3,
+  by: "planner",
+  at: "2026-12-06T12:00:00Z",
+  pagePath: `/d/${id}`,
+  reviewers: [],
+  ...over,
+});
+
 describe("the peek panel", () => {
+  it("has a bar: Peek, the issue key, and an icon Close named Close peek", () => {
+    const r = row("a", { issue: { provider: "jira", key: "PAY-241", title: null, url: null } });
+    const peek = renderPeek(r, ctx(), { onClose: () => undefined });
+    const bar = peek.querySelector(".peek-bar")!;
+    expect(bar.querySelector(".peek-label")?.textContent).toBe("Peek");
+    expect(bar.querySelector(".peek-key")?.textContent).toBe("PAY-241");
+    const close = bar.querySelector<HTMLButtonElement>(".peek-close")!;
+    expect([close.getAttribute("aria-label"), close.title, close.textContent]).toEqual([
+      "Close peek",
+      "Close peek",
+      "",
+    ]);
+    expect(renderPeek(row("b"), ctx(), { onClose: () => undefined }).querySelector(".peek-key")).toBeNull();
+  });
+
   it("has the title linking to the document page, and the card's own state words", () => {
     const peek = renderPeek(row("a"), ctx(), { onClose: () => undefined });
     const link = peek.querySelector<HTMLAnchorElement>(".peek-title a")!;
     expect(link.getAttribute("href")).toBe("/d/a-1");
     expect(link.textContent).toContain("Feature a");
-    expect(peek.querySelector(".st-chip")?.textContent).toBe("Server headline x");
-    expect(peek.querySelector(".st-sentence")?.textContent).toBe("Server sentence y.");
+    expect(link.textContent).toContain("· Plan");
+    const headline = peek.querySelector(".peek-headline")!;
+    expect(headline.textContent).toBe("Server headline x");
+    expect(headline.className).toBe("peek-headline tone-review");
+    expect(peek.querySelector(".peek-state .st-sentence")?.textContent).toBe("Server sentence y.");
+  });
+
+  it("under the title: the first document's version, who wrote it, and when, once the details have come", () => {
+    expect(renderPeek(row("a"), ctx(), { onClose: () => undefined }).querySelector(".peek-meta")).toBeNull();
+    const peek = renderPeek(row("a"), ctx(), { onClose: () => undefined, details: [box("a-1"), box("a-2")] });
+    const meta = peek.querySelector(".peek-meta")!;
+    expect(meta.textContent).toMatch(/^v3 by planner · \d+ days ago$/);
+    expect(meta.querySelector("time")?.getAttribute("datetime")).toBe("2026-12-06T12:00:00Z");
+  });
+
+  it("lists the reviewers with their own chips; (you) marks the viewer; loading and a failure say so", () => {
+    const details = [
+      box("a-1", {
+        reviewers: [
+          { name: "Dana", chip: "Waiting", you: true, verdict: "none", current: false },
+          { name: "Lee", chip: "Approved v3", you: false, verdict: "approved", current: true },
+          {
+            name: "Kim",
+            chip: "Changes requested v2 · older version",
+            you: false,
+            verdict: "changes_requested",
+            current: false,
+          },
+        ],
+      }),
+      box("a-2"),
+    ];
+    const peek = renderPeek(row("a"), ctx(), { onClose: () => undefined, details });
+    const sec = peek.querySelector(".peek-reviewers")!;
+    expect(sec.querySelector(".peek-sub")?.textContent).toBe("Reviewers");
+    const items = [...sec.querySelectorAll("li")];
+    expect(items.map((li) => li.querySelector(".peek-avatar")?.textContent)).toEqual(["D", "L", "K"]);
+    expect(items.map((li) => li.querySelector(".peek-name")?.textContent)).toEqual(["Dana (you)", "Lee", "Kim"]);
+    expect(items.map((li) => li.querySelector(".peek-chip")?.textContent)).toEqual([
+      "Waiting",
+      "Approved v3",
+      "Changes requested v2 · older version",
+    ]);
+    expect(items.map((li) => li.querySelector(".peek-chip")?.className)).toEqual([
+      "peek-chip tone-changes",
+      "peek-chip tone-ok",
+      "peek-chip tone-end",
+    ]);
+    // With more than one document, each document's reviewers are under its title.
+    expect(sec.querySelector(".peek-doc-name")?.textContent).toBe("Doc a-1");
+    expect(
+      renderPeek(row("a"), ctx(), { onClose: () => undefined, details: "loading" }).querySelector(".peek-reviewers")
+        ?.textContent,
+    ).toBe("ReviewersLoading…");
+    expect(
+      renderPeek(row("a"), ctx(), { onClose: () => undefined, details: "error" }).querySelector(".peek-reviewers")
+        ?.textContent,
+    ).toBe("ReviewersReviewers can't be shown right now.");
+    // Nobody asked: no section.
+    expect(
+      renderPeek(row("a"), ctx(), { onClose: () => undefined, details: [box("a-1")] }).querySelector(".peek-reviewers"),
+    ).toBeNull();
   });
 
   it("says who has it, and nothing when nobody does", () => {
@@ -149,7 +235,7 @@ describe("the peek panel", () => {
     ]);
   });
 
-  it("offers exactly the actions the card's ⋯ lists", () => {
+  it("offers the card's lead first, then exactly the actions the card's ⋯ lists, as words", () => {
     const r = row("a", {
       documents: [docOf("a-1", { canApprove: true })],
       canArchive: true,
@@ -159,7 +245,18 @@ describe("the peek panel", () => {
     const card = renderCard(r, ctx());
     const menu = [...card.querySelectorAll(".w-menu-item")].map((b) => b.textContent);
     const peek = renderPeek(r, ctx(), { onClose: () => undefined });
-    expect([...peek.querySelectorAll(".peek-actions button")].map((b) => b.textContent)).toEqual(menu);
+    const actions = peek.querySelector(".peek-actions")!;
+    const lead = actions.firstElementChild as HTMLAnchorElement;
+    expect([lead.tagName, lead.textContent, lead.getAttribute("href")]).toEqual([
+      "A",
+      "Open to review",
+      card.querySelector(".w-lead")?.getAttribute("href"),
+    ]);
+    // Its own focus key: never the card's (focus would jump back to the card on a redraw).
+    expect(lead.dataset.focusKey).toBe("peek:a:lead");
+    const buttons = [...actions.querySelectorAll<HTMLButtonElement>("button")];
+    expect(buttons.map((b) => b.textContent)).toEqual(menu);
+    expect(buttons.every((b) => b.classList.contains("peek-btn") && !b.querySelector("svg"))).toBe(true);
     expect(menu).toEqual(["Approve v2", "Attach to issue…", "Park…", "Stop…", "Archive…"]);
   });
 

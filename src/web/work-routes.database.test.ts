@@ -564,6 +564,31 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
       expect([notLinked.status, await notLinked.json()]).toEqual([409, { error: "project_pin_not_linked" }]);
     });
 
+    it("peek: a row's documents the viewer can read, with version, writer and reviewers; bad ids are refused", async () => {
+      const { jar } = await session(member);
+      expect((await call(`/web/api/work/peek?ids=${readable}`)).status).toBe(401);
+      const res = await call(`/web/api/work/peek?ids=${readable},${hidden}`, { jar });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        documents: { id: string; version: number; by: string; reviewers: unknown[] }[];
+      };
+      expect(body.documents.map((d) => [d.id, d.version, d.by])).toEqual([[readable, 1, agentId]]);
+      expect(body.documents[0].reviewers).toEqual([]);
+      const out = (await (
+        await call(`/web/api/work/peek?ids=${readable}`, { jar: (await session(outsider)).jar })
+      ).json()) as {
+        documents: unknown[];
+      };
+      expect(out.documents).toEqual([]);
+      expect((await call("/web/api/work/peek", { jar })).status).toBe(400);
+      expect((await call("/web/api/work/peek?ids=bad%20id", { jar })).status).toBe(400);
+      const many = Array.from({ length: 51 }, (_, i) => `d${i}`).join(",");
+      expect((await call(`/web/api/work/peek?ids=${many}`, { jar })).status).toBe(400);
+      expect(
+        (await call(`/web/api/work/peek?ids=${readable}`, { jar: (await guestSession(readable)).jar })).status,
+      ).toBe(404);
+    });
+
     it("never carries a secret value attached to the agent", async () => {
       const stored = await db.document.findUniqueOrThrow({ where: { id: readable }, select: { title: true } });
       expect(stored.title).not.toContain(SECRET);
@@ -580,6 +605,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
           "/web/api/work/projects?done=true",
           "/web/api/work/counts?projects=1",
           `/web/api/work/project?work=${setId}`,
+          `/web/api/work/peek?ids=${readable},${hidden}`,
         ]) {
           const res = await call(path, { jar });
           expect(res.status).toBe(200);

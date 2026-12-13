@@ -189,9 +189,19 @@ export interface CurrentStageView {
     by: string;
     at: string;
     pagePath: string;
-    reviewers: { name: string; chip: string; you: boolean }[];
+    /** `verdict` and `current` are codes (a colour only): `chip` is the words. */
+    reviewers: {
+      name: string;
+      chip: string;
+      you: boolean;
+      verdict: "none" | "approved" | "changes_requested";
+      current: boolean;
+    }[];
   }[];
 }
+
+/** One document as the Work card peek shows it (core/projects/page.ts documentBoxes, as the Current stage box). */
+export type PeekDocumentView = CurrentStageView["documents"][number];
 
 export interface ProjectHistoryView {
   at: string;
@@ -345,6 +355,11 @@ export class WorkApi {
 
   /** Show on issue: turns the issue documents block back on after a person deleted it. */
   /** After issue_not_tracked: the issue's project, whether this person may link it here, and agents to link it to. */
+  /** The peek's details for a row's documents: only those this person can read come back. */
+  peek(ids: readonly string[]): Promise<{ documents: PeekDocumentView[] }> {
+    return this.request("GET", `${API}/peek?${new URLSearchParams({ ids: ids.join(",") }).toString()}`);
+  }
+
   linkOptions(issue: string): Promise<TrackerLinkOptionsView> {
     return this.request("GET", `${API}/link-options?${new URLSearchParams({ issue }).toString()}`);
   }
