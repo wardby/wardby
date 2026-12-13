@@ -194,6 +194,15 @@ describe("workListCard", () => {
     expect(l.rows.map((r) => r.group)).toEqual(["parked", "working", "others"]);
   });
 
+  it("Active: a done row keeps the Done lane, so no row is left without a group", () => {
+    const l = workListCard({ tab: "active", q: "", result: result([wrow("d", { done: true }), wrow("o", {})]) });
+    expect(l.groups).toEqual([
+      { id: "others", name: "Waiting for others" },
+      { id: "done", name: "Done" },
+    ]);
+    for (const r of l.rows) expect(l.groups.map((g) => g.id)).toContain(r.group);
+  });
+
   it("Waiting for me: Others wait on you, then Only you; Approve as a second button", () => {
     const rows = [
       wrow("a", { tab: "waiting" }, { documents: [wdoc("a1", { canApprove: true, version: 4 })] }),

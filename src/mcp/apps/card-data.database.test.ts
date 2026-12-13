@@ -406,6 +406,8 @@ describe.skipIf(!process.env.DATABASE_URL)("get_document card data (database)", 
     const words = await setMembersWords(db, planSet.documents);
     for (const m of planCard.set!.members) expect(m.words).toBe(words.get(m.id));
     expect(planCard.choose!.notChosen).toBe(documentWords("not_chosen", null).label);
+    // A plan set has no options stage: its choice rejects the ticked candidates.
+    expect(planCard.choose!.stage).toBe(false);
 
     // An option set: two alternatives in one group.
     const optionSet = await db.documentSet.create({

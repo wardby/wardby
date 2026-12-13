@@ -276,8 +276,9 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     statusEl.textContent = "Sending…";
     try {
       const r = await request("tools/call", { name: "review_document", arguments: { documentId, verdict: "approve", versionNumber } });
-      statusEl.textContent = short(r, "Approved");
-      await after();
+      const said = short(r, "Approved");
+      // The reload may redraw the status line, so the result is shown again once it is done.
+      statusEl.textContent = said; await after(); statusEl.textContent = said;
     } catch (e) { statusEl.textContent = failed(e); }
   }
   async function refresh() {
@@ -349,7 +350,10 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
       q.onclick = () => { box.hidden = !box.hidden; q.textContent = "Gone quiet (" + l.quiet.length + ")" + (box.hidden ? " ▸" : " ▾"); };
       quiet = [q, box];
     }
-    $("rows").replaceChildren(...groups, ...quiet);
+    // A row in a group the list does not name is still drawn, after the named groups.
+    const named = new Set((l.groups || []).map((g) => g.id));
+    const loose = l.rows.filter((r) => !named.has(r.group)).map(rowOf);
+    $("rows").replaceChildren(...groups, ...loose, ...quiet);
     // An issue-key search: the matched ref, and (only for a well-formed ref) a fixed question naming it.
     $("issueRow").hidden = !l.issue;
     $("issueText").textContent = l.issue ? "Matched issue " + l.issue : "";
@@ -410,13 +414,17 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
 
   // Choose this option: the web Choose dialog's words. The others stay in the set and read Not chosen (the server's
   // word); the server's ticked candidates go with it (a set with no stage), which a stage ignores.
+  const chosenOver = () => card.choose.stage ? card.choose.candidates : card.choose.candidates.filter((c) => c.ticked);
   RUN.choose_this_option = () => {
     if (!card) return;
-    const others = card.choose ? card.choose.candidates.map((c) => c.title) : [];
+    // Named: those the choice leaves Not chosen. A stage's choice: every other option; a set with no stage: only the
+    // ticked candidates it rejects.
+    const others = card.choose ? chosenOver().map((c) => c.title) : [];
     const joined = others.length < 2 ? others.join("") : others.slice(0, -1).join(", ") + " and " + others[others.length - 1];
+    const verbs = others.length === 1 ? " stays in the set and reads " : " stay in the set and read ";
     $("chooseTitle").textContent = "Choose " + card.title + "?";
     $("chooseText").textContent = card.title + " becomes this stage's choice." +
-      (others.length && card.choose ? " " + joined + " stay in the set and read " + card.choose.notChosen + "." : "");
+      (others.length && card.choose ? " " + joined + verbs + card.choose.notChosen + "." : "");
     $("chooseConfirm").replaceChildren(); withIcon($("chooseConfirm"), "choose").append("Choose " + card.title);
     $("chooseStep").hidden = false;
   };
@@ -424,7 +432,8 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   $("chooseConfirm").onclick = async () => {
     $("status").textContent = "Choosing…";
     try {
-      const reject = card.choose ? card.choose.candidates.filter((c) => c.ticked).map((c) => c.id) : [];
+      // A stage's choice rejects nothing; a set with no stage rejects the ticked candidates.
+      const reject = card.choose && !card.choose.stage ? chosenOver().map((c) => c.id) : [];
       const me = card.set && card.set.members.find((m) => m.current);
       const r = await request("tools/call", { name: "choose_plan_option", arguments: { documentId: card.documentId, versionNumber: card.versionNumber, reject } });
       $("status").textContent = short(r, "Chose " + (me ? me.label : card.title));

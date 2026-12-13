@@ -76,7 +76,15 @@ export interface DocumentCard {
     members: { id: string; label: string; title: string; state: string; words: string; current: boolean }[];
   } | null;
   /** The Choose step: the others it leaves Not chosen (`notChosen`, the state's word) and, in a set with no stage, rejects. */
-  choose: { candidates: { id: string; title: string; label: string; ticked: boolean }[]; notChosen: string } | null;
+  choose: {
+    candidates: { id: string; title: string; label: string; ticked: boolean }[];
+    notChosen: string;
+    /**
+     * An options stage's choice: every other option reads Not chosen and nothing is rejected. False in a set with no
+     * stage, where the choice rejects the ticked candidates only.
+     */
+    stage: boolean;
+  } | null;
   bodyHtml?: string;
   boards?: { name: string; width: number; html: string }[];
 }
@@ -226,7 +234,15 @@ export async function documentCard(
             })),
           }
         : null,
-    choose: candidates.length > 0 ? { candidates, notChosen: documentWords("not_chosen", null).label } : null,
+    choose:
+      candidates.length > 0
+        ? {
+            candidates,
+            notChosen: documentWords("not_chosen", null).label,
+            stage: review.stage?.actions.includes("choose_this_option") ?? false,
+          }
+        : null,
+
   };
   if (content.format === "markdown") {
     // The PDF export's renderer: no script, no handler, no external references.
@@ -295,7 +311,8 @@ const GROUP_ORDER: Record<string, readonly { id: string; name: string }[]> = {
     { id: "blocking", name: WAITING_GROUPS.blocking.name },
     { id: "only", name: WAITING_GROUPS.only.name },
   ],
-  active: LANES.filter((l) => l.id !== "done"),
+  // Every lane, Done included: a row laneOf puts in Done on this tab still has a group.
+  active: LANES,
   approved: [{ id: "done", name: WORK_TAB_NAMES.approved }],
 };
 

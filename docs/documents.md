@@ -180,7 +180,9 @@ offers that person and the card can carry out, with the page's labels and icons:
 which asks what should change and records the verdict with that note; after your
 verdict the card says "You approved vN" or the like), **Approve without waiting** or
 **Force approve** (Claude asks for the note, then calls `force_approve_document`),
-**Choose this option** (a short step: the others stay in the set and read Not chosen),
+**Choose this option** (a short step naming who reads Not chosen after it: every other
+option on an options stage, which rejects nothing; in a set with no stage, only the
+documents the choice rejects),
 and **Start review** for the owner of a draft or **Edit reviewers** while it is in
 review (both ask Claude in the chat, which lists the people you can name and lets you
 choose before it calls `submit_for_review`). Project actions (Park, Stop, Mark project

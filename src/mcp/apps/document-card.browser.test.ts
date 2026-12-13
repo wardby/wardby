@@ -377,6 +377,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
           { id: "doc-3", title: "Third", label: "C", ticked: false },
         ],
         notChosen: "Not chosen",
+        stage: true,
       },
     });
     await sendCard(page, c);
@@ -400,9 +401,36 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
     expect(await text(frame, "#chooseConfirm")).toBe("Choose Rollout plan");
     await frame.locator("#chooseConfirm").click();
     await expect.poll(() => text(frame, "#status")).toBe("Chose A");
-    // The server's ticked candidates go as before (a set with no stage); a stage ignores them.
+    // A stage's choice makes every other option Not chosen and rejects nothing: no reject list is sent.
     const sent = (await calls(page, "tools/call")).filter((x) => x.params?.name === "choose_plan_option");
-    expect(sent.map((x) => x.params?.arguments)).toEqual([{ documentId: "doc-1", versionNumber: 3, reject: ["doc-2"] }]);
+    expect(sent.map((x) => x.params?.arguments)).toEqual([{ documentId: "doc-1", versionNumber: 3, reject: [] }]);
+
+    // A set with no stage: the choice rejects the server's ticked candidates only, and the step names only those.
+    await sendCard(page, { ...c, choose: { ...c.choose!, stage: false } });
+    await expect.poll(() => visible(frame, act("choose_this_option"))).toBe(true);
+    await frame.locator(act("choose_this_option")).click();
+    await expect
+      .poll(() => text(frame, "#chooseText"))
+      .toBe("Rollout plan becomes this stage's choice. Other stays in the set and reads Not chosen.");
+    await frame.locator("#chooseConfirm").click();
+    await expect
+      .poll(async () =>
+        (await calls(page, "tools/call"))
+          .filter((x) => x.params?.name === "choose_plan_option")
+          .map((x) => x.params?.arguments),
+      )
+      .toEqual([
+        { documentId: "doc-1", versionNumber: 3, reject: [] },
+        { documentId: "doc-1", versionNumber: 3, reject: ["doc-2"] },
+      ]);
+    // None ticked: the step names no one.
+    await sendCard(page, {
+      ...c,
+      choose: { ...c.choose!, stage: false, candidates: c.choose!.candidates.map((x) => ({ ...x, ticked: false })) },
+    });
+    await expect.poll(() => visible(frame, act("choose_this_option"))).toBe(true);
+    await frame.locator(act("choose_this_option")).click();
+    await expect.poll(() => text(frame, "#chooseText")).toBe("Rollout plan becomes this stage's choice.");
     await page.close();
   }, 60_000);
 
@@ -501,6 +529,14 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
     await expect
       .poll(async () => (await calls(page, "tools/call")).filter((c) => c.params?.name === "review_document").map((c) => c.params?.arguments))
       .toEqual([{ documentId: "doc-1", verdict: "approve", versionNumber: 3 }]);
+    // The result stays on show after the list reloads.
+    await expect.poll(async () => (await calls(page, "tools/call")).filter((c) => c.params?.name === "list_work").length).toBe(1);
+    await frame.evaluate(() => new Promise((r) => setTimeout(r, 200)));
+    expect(await text(frame, "#listStatus")).toBe("Approved");
+
+    // A row whose group the list does not name is still drawn, after the named groups.
+    await sendList(page, list({ rows: [{ ...list().rows[0], title: "Odd one", group: "elsewhere" }] }));
+    await expect.poll(() => frame.locator("#rows .wrow .t").allTextContents()).toEqual(["Odd one"]);
     await page.close();
   }, 60_000);
 
