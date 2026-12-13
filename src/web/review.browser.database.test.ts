@@ -49,6 +49,91 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const shownVersion = (p: Page) => p.locator(".badge", { hasText: /^v\d+$/ }).textContent();
     const owner = (ids: { owner: string }) => ({ kind: "principal" as const, principalId: ids.owner });
 
+    it("on a project's options stage the owner picks an option from the overview; it reads Chosen, the others Not chosen", async () => {
+      const dana = await server.member("Dana Chooser");
+      const lee = await server.member("Lee Approver");
+      const db = server.db;
+      const as = (principalId: string) => ({ kind: "principal" as const, principalId });
+      const agent = await db.agent.create({
+        data: { name: `writer-${Date.now()}`, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: dana.principalId },
+      });
+      const router = await db.agent.create({
+        data: { name: `router-${Date.now()}`, systemPrompt: "t", model: "t", budgetUsd: 1, ownerId: dana.principalId },
+      });
+      const set = await db.documentSet.create({
+        data: { agentId: agent.id, ownerId: dana.principalId, name: "directions" },
+        select: { id: true },
+      });
+      const mk = async (title: string, extra: { option?: string; partOfId?: string } = {}) =>
+        (
+          await createDocument(db, TEST_CIPHER, {
+            ownerId: dana.principalId,
+            title,
+            markdown: `# ${title}\n`,
+            agentId: agent.id,
+            setId: set.id,
+            ...extra,
+          })
+        ).id;
+      const overview = await mk("Directions overview");
+      const a = await mk("Direction A", { option: "direction-a", partOfId: overview });
+      const b = await mk("Direction B", { option: "direction-b", partOfId: overview });
+      const project = await db.project.create({
+        data: { ownerId: dana.principalId, triggerKind: "request", routerAgentId: router.id },
+        select: { id: true },
+      });
+      try {
+        await db.stage.create({
+          data: { projectId: project.id, position: 0, label: "Directions", setId: set.id, shape: "options" },
+        });
+        await db.resourceGrant.create({
+          data: {
+            resourceType: "document",
+            resourceId: overview,
+            granteeKind: "principal",
+            granteePrincipalId: lee.principalId,
+            granteeKey: `principal:${lee.principalId}`,
+            level: "comment",
+          },
+        });
+        await submitForReview(db, TEST_CIPHER, {
+          documentId: overview,
+          viewer: as(dana.principalId),
+          reviewers: [lee.principalId],
+        });
+        await reviewDocument(db, TEST_CIPHER, {
+          documentId: overview,
+          viewer: as(lee.principalId),
+          verdict: "approve",
+          versionNumber: 1,
+        });
+
+        // The stage bar's Pick an option… opens the compare page; Choose … asks first, with an optional note.
+        const page = await open(dana.cookie, `${overview}?step=choose`);
+        const compare = page.getByRole("dialog", { name: "Choose an option" });
+        await compare.getByRole("heading", { name: "Choose an option" }).waitFor({ timeout: 20_000 });
+        expect(await compare.locator(".cmp-card h3").allTextContents()).toEqual(["Direction A", "Direction B"]);
+        await compare.getByRole("button", { name: "Choose Direction B…" }).click();
+        await compare.getByText("Direction A stay in the set and read Not chosen. Nothing is rejected.").waitFor();
+        await compare.getByRole("textbox", { name: "Note (optional), kept with the choice" }).fill("B reads best.");
+        await compare.getByRole("button", { name: "Choose Direction B", exact: true }).click();
+        await page.getByText("You chose Direction B.").waitFor({ timeout: 20_000 });
+        expect(await page.locator(".overlay.choose").count()).toBe(0);
+
+        const chip = async (id: string) => {
+          const p = await open(dana.cookie, id);
+          const words = await p.locator(".review-banner .rb-text").textContent();
+          await p.context().close();
+          return words?.trim();
+        };
+        await expect.poll(() => chip(b), { timeout: 20_000 }).toBe("Chosen");
+        expect(await chip(a)).toBe("Not chosen · direction-b was picked");
+      } finally {
+        await db.project.delete({ where: { id: project.id } });
+        await db.agent.deleteMany({ where: { id: { in: [agent.id, router.id] } } });
+      }
+    }, 120_000);
+
     it("the owner submits from the page; reviewers approve; the editor locks and reopens", async () => {
       const d = await server.design({
         title: "Plan",

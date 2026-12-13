@@ -41,13 +41,16 @@ export function toneOf(code: string, opts: { failed?: boolean } = {}): Tone {
     case "being_revised":
       return "changes";
     case "choosing":
+    case "option":
       return "choose";
     case "approved":
     case "moved_on":
     case "last_stage_done":
+    case "chosen":
       return "ok";
     case "ended":
     case "not_run":
+    case "content":
       return "end";
     default:
       return "work";

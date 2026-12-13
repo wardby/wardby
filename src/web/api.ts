@@ -62,6 +62,7 @@ import { requireProjectOwner, resolveProjectIssue } from "../core/projects/issue
 import { isProjectActionKind, projectActionArgsProblem, updateProject } from "../core/projects/actions.js";
 import { workingOnSets } from "../core/work/working.js";
 import type { PlanLinksPayload, PlanSetPayload } from "../core/plans/page-payload.js";
+import { optionCards, type OptionCard } from "../core/plans/option-cards.js";
 import {
   readableOptionSet,
   readablePlanSet,
@@ -74,10 +75,12 @@ export type { PlanLinksPayload, PlanSetPayload } from "../core/plans/page-payloa
 import type { PageViewer } from "./page.js";
 import { GUEST_RATE_LIMITS, WEB_RATE_BUCKETS, webRateLimiter } from "./rate-limits.js";
 import { liveAgentWhere } from "../core/live-agent.js";
-import { shownFacts } from "../core/states/model.js";
+import { documentPlacements } from "../core/states/load.js";
+import { shownFacts, type DocumentState } from "../core/states/model.js";
 import {
   approvedCount,
   documentListWords,
+  documentWords,
   ownReviewHeadline,
   waitingForLine,
   RUN_FAILED_DETAIL,
@@ -238,7 +241,7 @@ async function planPayload(
   const planSet: PlanSetPayload = {
     setId: planSetId,
     number: set.number,
-    ...setBar(set.documents, documentId, viewer),
+    ...(await setBar(deps, set.documents, documentId, viewer)),
     ...(await barInputs(deps, set.documents, viewer)),
   };
   if (markdown === null) return { planSet };
@@ -276,7 +279,7 @@ async function optionSetPayload(
       setId,
       name: set.name,
       number: 0,
-      ...setBar(set.documents, documentId, viewer),
+      ...(await setBar(deps, set.documents, documentId, viewer)),
       ...(await barInputs(deps, set.documents, viewer)),
     },
   };
@@ -331,14 +334,29 @@ async function barInputs(
   return inputs.length ? { inputs: inputs.map((d) => ({ ...d, pagePath: `/d/${d.id}` })) } : {};
 }
 
-/** The bar's documents and count, shared by plans and option sets: removed last; a guest's bar is partial. */
-function setBar(
+/**
+ * The bar's documents and count, shared by plans and option sets: removed last; a guest's bar is partial. Each
+ * document is worded by its place in its stage too (an option, the chosen one, Content), as every list words it.
+ */
+async function setBar(
+  deps: WebDeps,
   members: PlanSetDocumentView[],
   documentId: string,
   viewer: Viewer,
-): Omit<PlanSetPayload, "number" | "kind" | "name"> {
+): Promise<Omit<PlanSetPayload, "number" | "kind" | "name">> {
   const guest = viewer.kind === "guest";
+  const placed = await documentPlacements(
+    deps.db,
+    members.map((d) => d.id),
+  );
   const counted = members.filter((d) => !d.removed);
+  // An options stage's options carry their compare-page card (option-cards.ts); a guest never compares.
+  const cards = guest
+    ? new Map<string, OptionCard>()
+    : await optionCards(
+        deps.db,
+        members.filter((d) => placed.get(d.id)?.id !== undefined).map((d) => d.id),
+      );
   const documents = [...members]
     .sort((a, b) => Number(a.removed) - Number(b.removed))
     .map((d) => ({
@@ -352,12 +370,14 @@ function setBar(
         removed: d.removed,
         // A plan's documents: stored rejected, one left the plan (model.ts DocumentFacts.option).
         option: true,
+        ...placed.get(d.id),
       }),
       path: d.path,
       removed: d.removed,
       current: d.id === documentId,
       versionNumber: d.versionNumber,
       ...(d.option ? { option: d.option } : {}),
+      ...(cards.has(d.id) ? { card: cards.get(d.id) } : {}),
       pagePath: guest ? "" : `/d/${d.id}`,
     }));
   const approved = counted.filter((d) => d.reviewState === "approved").length;
@@ -396,6 +416,9 @@ async function workingBar(
 export type WebReview = ReturnType<typeof reviewJson>;
 
 /** The review as the page shows it: names and notes as text; refs (principal ids, guest:<id>) for the owner only. */
+/** Document states that come from the document's place in its stage, not its own stored state. */
+const PLACED = new Set<string>(["option", "chosen", "not_chosen", "content"]);
+
 export function reviewJson(view: ReviewView) {
   const owner = ownerCan(view.can);
   return {
@@ -412,11 +435,15 @@ export function reviewJson(view: ReviewView) {
           forced: view.forced,
         }),
     // A stored rejection of an option or a plan document reads Not chosen; of any other, Changes asked (model.ts).
-    stateWords: documentListWords({
-      reviewState: view.state,
-      version: view.currentVersion,
-      option: view.option,
-    }),
+    // An option, the chosen one, or a document its stage does not count reads its place in the stage (model.ts).
+    stateWords:
+      view.stage?.of === "document" && PLACED.has(view.stage.state)
+        ? documentWords(view.stage.state as DocumentState, null).label
+        : documentListWords({
+            reviewState: view.state,
+            version: view.currentVersion,
+            option: view.option,
+          }),
     // In no set: the headline and who it still waits for (reviewers without a current approval), states/words.ts.
     waitingLine: view.stage
       ? null
@@ -796,6 +823,42 @@ export async function getFrames(
   const manifest = parseManifest(files[MANIFEST_PATH] ?? "");
   const boards = versionFrames(versionId, mode as "play" | "overview", manifest.boards, files);
   sendWebJson(res, 200, { boards });
+}
+
+/**
+ * The compare page's preview of a design option (compare-ui.ts): its current version's first board as the Overview
+ * draws it (no links), served by URL so the frame runs under its own policy, not the framing page's. The policy is the
+ * export sandbox (no script, no origin, nothing fetched but inline styles and data: images and fonts) plus
+ * `frame-ancestors 'self'`: only this site's pages may frame it. The HTML is the stored, already-redacted content the
+ * viewer can read on the design's page (versionFrames), never anything else. Members only: a frame sends no share header.
+ */
+export async function getBoardPreview(
+  res: ServerResponse,
+  deps: WebDeps,
+  documentId: string,
+  viewer: Viewer,
+): Promise<void> {
+  await requireDocumentAccess(deps.db, documentId, viewer, "read");
+  const doc = await deps.db.document.findUnique({ where: { id: documentId }, select: { kind: true } });
+  if (!doc) throw new Error("document_not_found");
+  if (doc.kind !== "design") throw new Error("document_format_mismatch");
+  const current = await getDocument(deps.db, documentId);
+  if (current.content.format !== "boards-v1") throw new Error("document_format_mismatch");
+  const files = current.content.files;
+  const manifest = parseManifest(files[MANIFEST_PATH] ?? "");
+  const first = versionFrames(current.version.id, "overview", manifest.boards, files)[0];
+  if (!first) throw new Error("document_not_found");
+  res
+    .writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy":
+        "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'self'",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+      "cache-control": "no-store",
+      "content-length": Buffer.byteLength(first.html),
+    })
+    .end(first.html);
 }
 
 export async function postThread(

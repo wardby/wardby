@@ -46,6 +46,7 @@ import {
   describeViewer,
   documentPayload,
   getDocumentJson,
+  getBoardPreview,
   getFrames,
   getMentions,
   getReviewCandidates,
@@ -105,7 +106,7 @@ const DOC_PAGE = new RegExp(`^/d/(${ID})$`);
 const SHARE_PAGE = /^\/s\/([A-Za-z0-9_-]{1,200})$/;
 const SHARE_GUEST = /^\/s\/([A-Za-z0-9_-]{1,200})\/guest$/;
 const API_DOC = new RegExp(
-  `^/d/api/(${ID})(?:/(content|threads|send|mentions|fidelity|frames|export|exports|review|review-candidates|share-links|live-ticket))?$`,
+  `^/d/api/(${ID})(?:/(content|threads|send|mentions|fidelity|frames|board-preview|export|exports|review|review-candidates|share-links|live-ticket))?$`,
 );
 const API_THREAD = new RegExp(`^/d/api/threads/(${ID})/(replies|status)$`);
 const API_COMMENT = new RegExp(`^/d/api/comments/(${ID})$`);
@@ -583,6 +584,10 @@ function matchApi(res: ServerResponse, url: URL, method: string, deps: WebDeps):
     }
     if (sub === "frames" && method === "GET") {
       return { write: false, shareReadable: id, run: (v) => getFrames(res, deps, id, v, url.searchParams) };
+    }
+    // A frame's own request carries no share header: members only.
+    if (sub === "board-preview" && method === "GET") {
+      return { write: false, run: (v) => getBoardPreview(res, deps, id, v) };
     }
   }
   return null;

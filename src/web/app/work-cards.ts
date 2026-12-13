@@ -246,7 +246,8 @@ export function rowTime(row: WorkRowView, lane?: Lane): HTMLTimeElement {
  * work and work waiting on others have none, though an owner may still reject there (from the page itself).
  */
 export function leadAction(row: WorkRowView): HTMLElement | null {
-  const choice = row.documents.find((d) => d.canChoose);
+  // Where the server says the choice is made (an options stage's overview, which compares every option).
+  const choice = row.chooseHref;
   const reviewWork = (d: WorkRowView["documents"][number]) =>
     !row.state.done && (d.canApprove || (d.canOpenReview && row.state.tab === "waiting"));
   // The viewer's own verdict first (the document Approve would approve), then any other document to review.
@@ -269,7 +270,7 @@ export function leadAction(row: WorkRowView): HTMLElement | null {
       "a",
       {
         class: "pill primary with-icon w-lead",
-        attrs: { href: withParam(choice.pagePath, "step", "choose") },
+        attrs: { href: choice },
         data: key(row)("choose"),
       },
       icon("choose"),

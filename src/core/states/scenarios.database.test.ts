@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import { actionRowFor, DOC, expectFromDoc, type Expected, type StageContext } from "./doc-expect.test-support.js";
 import { knownGap } from "./known-gaps.test-support.js";
-import { observe, observeProject, type Observed, type ObservedProject } from "./surfaces.test-support.js";
+import { observe, observeProject, underItsSet, type Observed, type ObservedProject } from "./surfaces.test-support.js";
 import { World, type Stage } from "./world.test-support.js";
 
 type Reviewer = "lee" | "priya";
@@ -640,6 +640,49 @@ const OWN_FORCED: Scenario = {
   ],
 };
 
+/**
+ * A document in a set its stage does not count is Content: never reviewed. A single stage counts its current (newest)
+ * document, so the writer's second draft in the set makes the first an older document.
+ */
+const CONTENT: Scenario = {
+  name: "a document its stage does not count is content",
+  steps: [
+    {
+      name: "the router starts the Critique, a single stage on its stage list",
+      act: async (w, s) => {
+        await w.useStageList();
+        s.set("Critique", await w.startFirstStage("Critique"));
+      },
+      expect: [],
+    },
+    {
+      name: "the writer writes a second draft in the Critique's set: the first is an older document",
+      act: async (w, s) => {
+        s.set("Critique first draft", { ...stage(s, "Critique"), label: "Critique first draft" });
+        s.set("Critique", await w.addDocument(stage(s, "Critique"), "Critique second draft"));
+      },
+      expect: [{ stage: "Critique first draft", row: "Content, not in review", context: fresh, surfaces: "page" }],
+      covers: ["Document states › Content"],
+    },
+    {
+      name: "the first draft is under its set, not a card of its own",
+      act: async (w, s) => {
+        const first = await underItsSet(w.db, stage(s, "Critique first draft"), w.owner);
+        expect(first).toEqual({ ownCard: false, words: "Content · not in review" });
+      },
+      expect: [],
+      covers: ["Off the board › Content"],
+    },
+    {
+      name: "the writer sends the first draft for review",
+      act: (w, s) => w.submit(stage(s, "Critique first draft"), [w.lee]),
+      refused: "document_review_state_invalid",
+      expect: [{ stage: "Critique first draft", row: "Content, not in review", context: fresh, surfaces: "page" }],
+      covers: ["Document rules › a document is in a set whose stage does not count it"],
+    },
+  ],
+};
+
 /** Parking keeps the stage's state and adds the Parked marker: out of everyone's Waiting for me until its date. */
 const PARK_UNTIL = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
 const parkedContext = (w: World, names: Reviewer[]): Context => ({
@@ -709,9 +752,28 @@ const CHOOSE: Scenario = {
       act: async (w, s) => {
         await w.approve(stage(s, "Directions"), w.lee);
         await w.approve(stage(s, "Directions"), w.priya);
+        s.set("Directions B", w.option(stage(s, "Directions"), "b"));
+        s.set("Directions C", w.option(stage(s, "Directions"), "c"));
       },
-      expect: [{ stage: "Directions", row: "Choosing", context: (w) => ({ ...awaiting(w, [], 2), options: 3 }) }],
-      covers: ["How a stage gets its state › 7"],
+      expect: [
+        { stage: "Directions", row: "Choosing", context: (w) => ({ ...awaiting(w, [], 2), options: 3 }) },
+        { stage: "Directions B", row: "Option, not chosen yet", context: fresh, surfaces: "page" },
+        { stage: "Directions C", row: "Option, not chosen yet", context: fresh, surfaces: "page" },
+      ],
+      covers: [
+        "How a stage gets its state › 7",
+        "Document states › Option",
+        "Document rules › a document is an option of an options stage",
+      ],
+    },
+    {
+      name: "the options are under their overview, not cards of their own",
+      act: async (w, s) => {
+        const b = await underItsSet(w.db, stage(s, "Directions B"), w.owner);
+        expect(b).toEqual({ ownCard: false, words: "Option · not chosen yet" });
+      },
+      expect: [],
+      covers: ["Off the board › Option"],
     },
     {
       name: "Dana chooses B",
@@ -728,8 +790,29 @@ const CHOOSE: Scenario = {
           context: () => ({ ...fresh(), chosen: "directions-b" }),
           surfaces: "page",
         },
+        { stage: "Directions B", row: "Chosen", context: fresh, surfaces: "page" },
+        {
+          stage: "Directions C",
+          row: "Not chosen",
+          context: () => ({ ...fresh(), chosen: "directions-b" }),
+          surfaces: "page",
+        },
       ],
-      covers: ["Stage-only states › Choosing", "Shapes and what counts › options", "Document states › Not chosen"],
+      covers: [
+        "Stage-only states › Choosing",
+        "Shapes and what counts › options",
+        "Document states › Not chosen",
+        "Document states › Chosen",
+      ],
+    },
+    {
+      name: "the chosen option stays under its overview",
+      act: async (w, s) => {
+        const b = await underItsSet(w.db, stage(s, "Directions B"), w.owner);
+        expect(b).toEqual({ ownCard: false, words: "Chosen" });
+      },
+      expect: [],
+      covers: ["Off the board › Chosen"],
     },
     {
       name: "Dana archives option C",
@@ -1313,6 +1396,7 @@ const SCENARIOS: Scenario[] = [
   CHILDREN_NEXT,
   LONE_APPROVED,
   LOOSE_APPROVED,
+  CONTENT,
   OWN_FORCED,
   LONE_PARKED,
   LONE_STOPPED,

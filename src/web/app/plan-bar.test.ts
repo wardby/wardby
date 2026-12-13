@@ -430,9 +430,9 @@ describe("a native set's bar", () => {
       "concept-b",
       "concept-c",
     ]);
-    // Rejected: struck through, last, with the rejected mark.
+    // Rejected: struck through, last, with the rejected mark, named by its state words.
     expect(host.querySelector(".parts-doc.removed .parts-opt-mark.rejected")?.getAttribute("aria-label")).toBe(
-      "Rejected",
+      "Not chosen",
     );
     expect(host.querySelector('[aria-current="page"]')?.getAttribute("href")).toBe("/d/a");
     // A guest's partial bar: the name only.
@@ -636,7 +636,7 @@ describe("Parts of this feature: a project's stages", () => {
         headline: "Approved · moved on to Plan →",
         line: null,
         documents: [
-          pd("oa", "A title", { option: "a", state: "approved", chosen: true }),
+          pd("oa", "A title", { option: "a", state: "approved", chosen: true, stateWords: "Chosen" }),
           pd("ob", "B title", { option: "b", state: "rejected", removed: true }),
         ],
         chooseHref: null,
@@ -708,11 +708,11 @@ describe("Parts of this feature: a project's stages", () => {
     ]);
     expect(plan.querySelector(".parts-doc.removed s.plan-title")?.textContent).toBe("Old rollout");
     expect(plan.querySelector('[aria-current="page"] .plan-title')?.textContent).toBe("Plan overview");
-    // An options stage: by label, the chosen and the rejected marked.
+    // An options stage: by label, the chosen and the rejected marked, each named by its state words.
     const dirs = stages(host)[1];
     expect([...dirs.querySelectorAll(".parts-opt-mark")].map((m) => m.getAttribute("aria-label"))).toEqual([
       "Chosen",
-      "Rejected",
+      "Not chosen",
     ]);
     expect([...dirs.querySelectorAll(".plan-title")].map((t) => t.textContent)).toEqual(["a", "b"]);
     // Inputs at the bottom: the issue, uncounted.

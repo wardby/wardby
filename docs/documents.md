@@ -1921,16 +1921,38 @@ document and its options point at it with `create_document` `partOf` or
 itself an option, not archived; else `document_part_of_invalid` and nothing is
 created). Once the overview is approved the stage is Choosing, and the
 project's owner chooses with `choose_plan_option` (or the web review API's
-`choose` action): `Stage.chosenDocumentId` is stored with one `chosen` review
+`choose` action, posted to the option, with an optional `note`; on the page,
+**Choose an option** on the overview's Review tab, or **Pick an option…** in the
+stage list, opens the compare page: every live option on a card (its version
+and writer, its state, its open comments and its opening paragraph; a design
+option shows its first board instead, framed from `GET /d/api/<id>/board-preview`,
+which serves that board's HTML, links removed, under its own sandboxed policy
+(`sandbox; default-src 'none'`, framed only by this site, members only); document and design
+pages therefore allow `frame-src 'self'`), side by side or one at a time, each with **Open in full** and **Choose …**, which asks
+first and takes an optional note; an option's own page offers **Choose this
+option**, which asks the same question): `Stage.chosenDocumentId` is stored with one `chosen` review
 event on the overview (the option's label in its note, redacted as any review
-note), the other options read Not chosen, nothing is rejected and `reject` is
-ignored. It is refused with `document_review_state_invalid` unless the stage
+note), the chosen option reads Chosen and the other options read Not chosen
+(before the choice each option reads Option, not chosen yet, and is never
+reviewed itself: `submit_for_review` on an option is refused with
+`document_review_state_invalid`, before or after the choice, and its Review
+tab shows only its own state), nothing is rejected and `reject` is ignored. It is refused with `document_review_state_invalid` unless the stage
 offers Choose an option (Choosing, and the viewer owns the project; an archived
 option is never chosen), and with `document_choice_not_alternative` for a
 document that is not a live option of the overview. The router is told
 `option chosen`. Changing the pick after the stage moved on is Reopen, then
 choose. Loose sets and other shapes keep the choice that rejects the other
 alternatives. Help: `errors/document-part-of-invalid`.
+
+**Documents a stage does not count.** Every document in a stage's set has a
+state. A `single` stage counts one document (its current one, else the newest
+that is not part of another); an `options` stage counts its overview and lists
+its options. Any other live document in the set (an older draft, a note or a
+side document) reads **Content · not in review**: it is never reviewed, it is
+not a card of its own on the Work page (it is listed with its set's documents),
+and `submit_for_review` (or the page's Start review) on it is refused with
+`document_review_state_invalid`. A `bundle` stage counts every document, so it
+has none. Help: `states`.
 
 **Visibility.** `trigger_agent` on a writer with a `reviewRouter` adds
 `reviewsGoTo` (only while it is `router: true` and you can run it).

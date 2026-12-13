@@ -68,6 +68,10 @@ describe("state block", () => {
     expect(toneOf("moved_on")).toBe("ok");
     expect(toneOf("ended")).toBe("end");
     expect(toneOf("being_revised")).toBe("changes");
+    // docs/states.md: an option waits on its stage's choice; the chosen one is done; Content is never in review.
+    expect(toneOf("option")).toBe("choose");
+    expect(toneOf("chosen")).toBe("ok");
+    expect(toneOf("content")).toBe("end");
     expect(toneOf("in_review", { failed: true })).toBe("bad");
   });
 });

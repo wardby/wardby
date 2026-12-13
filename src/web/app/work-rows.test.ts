@@ -42,6 +42,7 @@ const row = (over: Partial<WorkRowView> = {}): WorkRowView => ({
   approvedAt: null,
   documents: [],
   rejectedCount: 0,
+  chooseHref: null,
   canArchive: false,
   archiveIds: [],
   working: null,
@@ -216,23 +217,24 @@ describe("row actions: Choose…", () => {
     blocking: false,
     comingToYou: false,
   };
-  it("links the first option the viewer may choose, with the choice step asked for", () => {
+  it("links where the server says the choice is made: an options stage's overview, which compares every option", () => {
     const { host } = mount(
       row({
         state: choosing as WorkRowView["state"],
         documents: [docView("x"), docView("a", { canChoose: true }), docView("b", { canChoose: true })],
+        chooseHref: "/d/x?step=choose",
       }),
     );
     const link = host.querySelector<HTMLAnchorElement>('.w-actions a[data-focus-key="row:s1:choose"]');
     expect(link?.textContent).toBe("Choose…");
-    expect(link?.getAttribute("href")).toBe("/d/a?step=choose");
+    expect(link?.getAttribute("href")).toBe("/d/x?step=choose");
   });
 
-  it("is not offered when the viewer may not choose; the server's canChoose decides", () => {
+  it("is not offered when the viewer may not choose; the server's chooseHref decides", () => {
     const none = mount(row({ state: choosing as WorkRowView["state"], documents: [docView("a")] }));
     expect(none.host.querySelector('[data-focus-key="row:s1:choose"]')).toBeNull();
-    // A loose option set with an open choice reads in review; the server sets canChoose only where a choice is open.
-    const loose = mount(row({ documents: [docView("a", { canChoose: true })] }));
+    // A loose option set with an open choice reads in review; the server links Choose… only where a choice is open.
+    const loose = mount(row({ documents: [docView("a", { canChoose: true })], chooseHref: "/d/a?step=choose" }));
     expect(loose.host.querySelector('[data-focus-key="row:s1:choose"]')).not.toBeNull();
   });
 });
@@ -361,6 +363,7 @@ describe("row looks", () => {
       row({
         state: choosing as WorkRowView["state"],
         documents: [docView("a", { canApprove: true, canOpenReview: true, canChoose: true })],
+        chooseHref: "/d/a?step=choose",
         canArchive: true,
         archiveIds: ["a"],
       }),
