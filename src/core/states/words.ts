@@ -172,7 +172,8 @@ function baseWords(label: string, v: StageView): { label: string; detail: string
     }
     case "approved": {
       const approved = v.forced
-        ? `Approved without waiting by ${v.forced.by} (${v.forced.skipped.join(", ")} skipped)`
+        ? `Approved without waiting by ${v.forced.by}` +
+          (v.forced.skipped.length > 0 ? ` (${v.forced.skipped.join(", ")} skipped)` : "")
         : "Approved";
       // Not in a project: no router comes next (docs/states.md "Approved, not in a project").
       if (v.facts.done) {
