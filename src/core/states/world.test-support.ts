@@ -237,10 +237,11 @@ export class World {
    * deciding now, if any). A loose set until a review action on it reaches the router; other suites store its stage
    * themselves.
    */
-  async startStage(label: string): Promise<Stage> {
+  async startStage(label: string, options: { router?: boolean } = {}): Promise<Stage> {
+    const routerAgentId = options.router === false ? null : this.router;
     const setId = (
       await this.db.documentSet.create({
-        data: { agentId: this.writer, ownerId: this.owner.id, routerAgentId: this.router, name: label },
+        data: { agentId: this.writer, ownerId: this.owner.id, routerAgentId, name: label },
         select: { id: true },
       })
     ).id;

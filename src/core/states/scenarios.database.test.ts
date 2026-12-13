@@ -406,6 +406,37 @@ const LONE_APPROVED: Scenario = {
   ],
 };
 
+/** A set with no router is approved: it is in no project, and nothing comes next. */
+const LOOSE_APPROVED: Scenario = {
+  name: "a set in no project is approved",
+  steps: [
+    {
+      name: "the writer starts Notes, a set with no router",
+      act: async (w, s) => void s.set("Notes", await w.startStage("Notes", { router: false })),
+      expect: [],
+    },
+    {
+      name: "the writer asks Lee and Priya",
+      act: (w, s) => w.submit(stage(s, "Notes"), [w.lee, w.priya]),
+      expect: [],
+    },
+    {
+      name: "Lee and Priya approve the Notes",
+      act: async (w, s) => {
+        await w.approve(stage(s, "Notes"), w.lee);
+        await w.approve(stage(s, "Notes"), w.priya);
+      },
+      expect: [
+        {
+          stage: "Notes",
+          row: "Approved, not in a project",
+          context: (w) => ({ ...awaiting(w, [], 2), project: "none" }),
+        },
+      ],
+    },
+  ],
+};
+
 /** Parking keeps the stage's state and adds the Parked marker: out of everyone's Waiting for me until its date. */
 const PARK_UNTIL = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
 const parkedContext = (w: World, names: Reviewer[]): Context => ({
@@ -1008,6 +1039,7 @@ const SCENARIOS: Scenario[] = [
   CHILDREN_LAST,
   CHILDREN_NEXT,
   LONE_APPROVED,
+  LOOSE_APPROVED,
   LONE_PARKED,
   LONE_STOPPED,
 ];
@@ -1031,9 +1063,18 @@ const CHECKS: { name: string; pick: (o: Observed) => unknown; want: (e: Expected
   { name: "work.holder", pick: (o) => o.work.facts.holder, want: (e) => e.facts.holder },
   { name: "work.working", pick: (o) => o.work.facts.working, want: (e) => e.facts.working },
   { name: "projects.strip", pick: (o) => o.projects.strip, want: (e) => e.strip },
-  { name: "projects.done", pick: (o) => o.projects.facts.done, want: (e) => e.facts.done },
-  { name: "projects.holder", pick: (o) => o.projects.facts.holder, want: (e) => e.facts.holder },
-  { name: "projects.working", pick: (o) => o.projects.facts.working, want: (e) => e.facts.working },
+  // Not on the Projects strip (its cell is "—"): no row there, so no facts.
+  { name: "projects.done", pick: (o) => o.projects.facts.done, want: (e) => (e.strip === null ? null : e.facts.done) },
+  {
+    name: "projects.holder",
+    pick: (o) => o.projects.facts.holder,
+    want: (e) => (e.strip === null ? null : e.facts.holder),
+  },
+  {
+    name: "projects.working",
+    pick: (o) => o.projects.facts.working,
+    want: (e) => (e.strip === null ? null : e.facts.working),
+  },
   { name: "mcp.code", pick: (o) => o.mcp.code, want: (e) => e.code },
   { name: "mcp.done", pick: (o) => o.mcp.facts.done, want: (e) => e.facts.done },
   { name: "mcp.holder", pick: (o) => o.mcp.facts.holder, want: (e) => e.facts.holder },

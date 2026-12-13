@@ -32,10 +32,7 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   // Task 14: Waiting on children, the router asked after each child project
   "14": [],
   // Task 15: Approved, not in a project
-  "15": [
-    "coverage › Words per state › Approved, not in a project",
-    "coverage › Actions per state › Approved, not in a project",
-  ],
+  "15": [],
   // Task 16: Parked, date passed
   "16": [
     "coverage › Markers › Parked, date passed",
