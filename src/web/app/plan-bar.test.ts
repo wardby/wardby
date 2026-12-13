@@ -4,7 +4,8 @@ import type { PartsDocument, PlanSetPayload, ProjectParts } from "../../core/pla
 import { documentListWords } from "../../core/states/words.js";
 
 /** The server's words for a document (api.ts sends them from states/words.ts). */
-const w = (reviewState: string, removed = false) => documentListWords({ reviewState, version: 1, removed });
+const w = (reviewState: string, removed = false) =>
+  documentListWords({ reviewState, version: 1, removed, option: true });
 import {
   openChoiceStep,
   partsSheetButton,

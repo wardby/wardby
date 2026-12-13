@@ -39,7 +39,7 @@ const row = (id: string, state: Partial<State> = {}, over: Partial<WorkRowView> 
     working: false,
     archived: false,
     tab: "active",
-    words: { stage: "Plan", headline: "In review · 0 of 1 approved", sentence: "Waiting for Someone.", markers: [] },
+    words: { stage: "Plan", headline: "In review · 0 of 1 approved", sentence: "Waiting for Someone." },
     blocking: false,
     comingToYou: false,
     ...state,
@@ -141,7 +141,10 @@ describe("Waiting for me's groups", () => {
       canApprove: true,
       canOpenReview: true,
     });
+    // The row's age is read against the clock: pin it so "11 days" holds on any day.
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
     const table = renderWaitingList(waitingGroups([r], [], "oldest"), ctx());
+    vi.useRealTimers();
     expect([...table.querySelectorAll("thead th")].map((t) => t.textContent)).toEqual([
       "Work",
       "What you are asked",
@@ -168,9 +171,10 @@ describe("Waiting for me's groups", () => {
 describe("cards", () => {
   it("title reads feature · stage (just the feature when they are equal) and links the first document", () => {
     expect(titleParts(row("a"))).toEqual({ feature: "Feature a", stage: "Plan" });
-    expect(titleParts(row("a", { words: { stage: "Feature a", headline: "h", sentence: null, markers: [] } }))).toEqual(
-      { feature: "Feature a", stage: null },
-    );
+    expect(titleParts(row("a", { words: { stage: "Feature a", headline: "h", sentence: null } }))).toEqual({
+      feature: "Feature a",
+      stage: null,
+    });
     const card = renderCard(row("a"), ctx());
     const link = card.querySelector<HTMLAnchorElement>("a.card-link")!;
     expect(link.getAttribute("href")).toBe("/d/a-d");
@@ -181,14 +185,13 @@ describe("cards", () => {
   it("shows the state block from the server's words, never its own", () => {
     const card = renderCard(
       row("a", {
-        words: { stage: "Plan", headline: "Being written", sentence: "w is writing v1.", markers: ["Parked by A"] },
+        words: { stage: "Plan", headline: "Being written · w is writing v1 · Parked by A", sentence: "Detail." },
       }),
       ctx(),
     );
     expect([...card.querySelectorAll(".st-block > *")].map((e) => e.textContent)).toEqual([
-      "Being written",
-      "w is writing v1.",
-      "Parked by A",
+      "Being written · w is writing v1 · Parked by A",
+      "Detail.",
     ]);
   });
 

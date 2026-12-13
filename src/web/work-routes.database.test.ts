@@ -271,10 +271,12 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
           .id;
         await grant(shared, backing, "read");
         type Rows = { rows: { id: string; canArchive: boolean }[] };
-        const rows = (await (
-          await call("/web/api/work?tab=active", { jar: (await session(mate)).jar })
-        ).json()) as Rows;
-        expect(rows.rows.find((r) => r.id === teamSet)).toMatchObject({ canArchive: true });
+        const mateJar = (await session(mate)).jar;
+        const rows = (await (await call("/web/api/work?tab=active", { jar: mateJar })).json()) as Rows;
+        // The Team's draft with no live run is the Team's to pick up (docs/states.md "Being written, no live run":
+        // the owner has it), so it is in the member's Waiting for me.
+        const waiting = (await (await call("/web/api/work?tab=waiting", { jar: mateJar })).json()) as Rows;
+        expect(waiting.rows.find((r) => r.id === teamSet)).toMatchObject({ canArchive: true });
         expect(rows.rows.find((r) => r.id === shared)).toMatchObject({ canArchive: false });
         const out = (await (
           await call("/web/api/work?tab=active", { jar: (await session(outsider)).jar })

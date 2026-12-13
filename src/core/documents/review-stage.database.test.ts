@@ -45,7 +45,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { tim
     await db.$disconnect();
   }, 60_000);
 
-  it("an approved, routed document shows Approved · picking next step; a reviewer who approved is offered only Change my verdict", async () => {
+  it("an approved, routed document shows Approved · the router is choosing what comes next; a reviewer who approved is offered only Change my verdict", async () => {
     const s = await world.startStage("Directions");
     await inProject(s);
     await world.submit(s, [world.lee, world.priya]);
@@ -57,10 +57,9 @@ describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { tim
     expect(owner.stage).toMatchObject({
       of: "stage",
       state: "approved",
-      headline: "Approved · picking next step",
-      line: `${world.router} is choosing what comes next`,
-      markers: [],
-      actions: [],
+      headline: `Approved · ${world.router} is choosing what comes next`,
+      line: null,
+      actions: ["stop"],
     });
     expect(owner.stage?.facts).toMatchObject({ done: false, holder: [world.router], working: true });
     // The router is choosing: nobody reopens it now (M5).
@@ -92,7 +91,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { tim
     expect(lee.stage?.actions).toEqual(["change_my_verdict"]);
     expect(lee.can.force).toBe(false);
     const owner = await view(s, world.owner);
-    expect(owner.stage?.actions).toEqual(["change_reviewers", "end_stage"]);
+    expect(owner.stage?.actions).toEqual(["change_reviewers", "stop"]);
     expect(owner.can.force).toBe(false);
     await expect(
       forceApprove(db, cipher, { documentId: s.documentId, viewer: as(world.owner), note: "go" }),
@@ -115,7 +114,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { tim
     await db.stage.update({ where: { setId: s.setId }, data: { outcome: "moved_on", nextStageId: next.id } });
 
     const owner = await view(s, world.owner);
-    expect(owner.stage).toMatchObject({ state: "moved_on", headline: "Approved · moved on to Outline →", line: null });
+    expect(owner.stage).toMatchObject({ state: "moved_on", headline: "Moved on · to Outline", line: null });
     expect(owner.stage?.facts).toMatchObject({ done: true, holder: [], working: false });
     expect(owner.stage?.actions).toEqual(["reopen"]);
     expect(owner.can.reopen).toBe(true);
@@ -178,14 +177,14 @@ describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { tim
     expect((await view(s, world.owner)).stage?.facts.holder).toEqual(["Lee", "Priya"]);
   });
 
-  it("a loose set ends at Approved, and its owner may reopen it; a document in no set has no stage part", async () => {
+  it("a loose set ends at Approved with no next step, and its owner is offered nothing; a document in no set has no stage part", async () => {
     const s = await world.startStage("Loose");
     await world.submit(s, [world.lee]);
     await world.approve(s, world.lee);
     const owner = await view(s, world.owner);
-    expect(owner.stage).toMatchObject({ state: "approved", headline: "Approved", line: null });
+    expect(owner.stage).toMatchObject({ state: "approved", headline: "Approved · no next step", line: null });
     expect(owner.stage?.facts.done).toBe(true);
-    expect(owner.stage?.actions).toEqual(["reopen"]);
+    expect(owner.stage?.actions).toEqual([]);
     expect(owner.can.reopen).toBe(true);
 
     const lone = await createDocument(db, cipher, { ownerId: world.owner.id, title: "Lone", markdown: "# Lone\n" });
@@ -211,6 +210,6 @@ describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { tim
       permission: "view",
     });
     expect(JSON.stringify(v.stage)).not.toContain(world.writer);
-    expect(v.stage?.line).toBe("the writer is writing v1");
+    expect(v.stage?.headline).toBe("Being written · the writer is writing v1");
   });
 });

@@ -144,7 +144,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     expect(openCount).toBe(1);
     const row = rows.find((r) => r.id === p.id);
     expect(row).toMatchObject({ state: "open", line: "Open", name: "Directions set", href: projectHref(p.id) });
-    expect(row?.strip.stages.map((st) => st.chip)).toEqual(["Directions ✓ → Critique", "Critique · in review"]);
+    expect(row?.strip.stages.map((st) => st.chip)).toEqual(["Directions · Moved on", "Critique · In review"]);
     expect(row?.strip.stages.map((st) => st.code)).toEqual(["moved_on", "in_review"]);
     expect(row?.strip.stages.map((st) => st.here)).toEqual([false, true]);
     expect(row?.strip.here).toBe(p.stageIds[1]);
@@ -205,10 +205,10 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
       });
       const row = (await listProjects(db, owner, { done: false })).rows.find((r) => r.id === p.id);
       expect(row?.strip.stages.map((st) => st.chip)).toEqual([
-        "○ Directions",
-        "Critique ✓ → Plan",
-        "○ Review",
-        "Plan · in review",
+        "Directions · Not run",
+        "Critique · Moved on",
+        "Review · Not run",
+        "Plan · In review",
       ]);
       expect(row?.strip.stages.map((st) => st.code)).toEqual(["not_run", "moved_on", "not_run", "in_review"]);
       expect(row?.strip.stages.map((st) => st.mark)).toEqual(["todo", "done", "todo", "progress"]);
@@ -218,7 +218,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
       await db.stage.update({ where: { id: second.id }, data: { label: "Review" } });
       const later = (await listProjects(db, owner, { done: false })).rows.find((r) => r.id === p.id);
       expect(later?.strip.stages.map((st) => st.code)).toEqual(["not_run", "moved_on", "in_review", "not_run"]);
-      expect(later?.strip.stages.at(-1)?.chip).toBe("○ Plan");
+      expect(later?.strip.stages.at(-1)?.chip).toBe("Plan · Not run");
     } finally {
       await db.project.deleteMany({ where: { routerAgentId: staged } });
       await db.agent.deleteMany({ where: { id: staged } });
@@ -279,11 +279,16 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
 
       const parts = await projectParts(db, owner, b);
       expect(parts).toMatchObject({ name: "Brief set", summary: "Open · stage 2 of 3", issue: null });
-      expect(parts?.stages.map((st) => [st.label, st.mark, st.here, st.optional, st.headline])).toEqual([
-        ["Brief", "done", false, true, "Approved · moved on to Directions →"],
+      // Each stage's words are its states/words.ts label (this fixture's options have no overview, so the count is
+      // not checked here).
+      expect(
+        parts?.stages.map((st) => [st.label, st.mark, st.here, st.optional, st.headline?.split(" · ")[0]]),
+      ).toEqual([
+        ["Brief", "done", false, true, "Moved on"],
         ["Directions", "progress", true, false, "Choosing"],
         ["Build", "todo", false, false, "Not run"],
       ]);
+      expect(parts?.stages[0].headline).toBe("Moved on · to Directions");
       const dirs = parts!.stages[1];
       // In the set first (options in order), what left it last; this page marked.
       expect(dirs.documents.map((d) => [d.title, d.removed, d.current])).toEqual([
@@ -367,7 +372,11 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     const p = await newProject(owner, [["Directions", setId, d]], { state: "parked", parkedById: owner });
     const row = (await listProjects(db, owner, { done: false })).rows.find((r) => r.id === p.id);
     expect(row).toMatchObject({ state: "parked", line: "Parked", holder: [], working: false });
-    expect(row?.strip.stages[0]).toMatchObject({ chip: "Parked", markers: ["parked"], here: true });
+    expect(row?.strip.stages[0]).toMatchObject({
+      chip: "Directions · In review · Parked",
+      markers: ["parked"],
+      here: true,
+    });
     expect(row?.strip.done).toBe(false);
   });
 
@@ -381,7 +390,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     const row = (await listProjects(db, owner, { done: true })).rows.find((r) => r.id === p.id);
     expect(row).toMatchObject({ state: "ended", line: "Ended · by Frank" });
     expect(row?.strip).toMatchObject({ done: true, here: null });
-    expect(row?.strip.stages[0].chip).toBe("Ended");
+    expect(row?.strip.stages[0].chip).toBe("Critique · Ended");
   });
 
   it("the issue lookup finds the project with that issue and the loose sets linked to it", async () => {

@@ -90,7 +90,7 @@ export interface PartsStage {
   here: boolean;
   /** Its router stage list entry says it may be skipped. */
   optional: boolean;
-  /** The stage's page words (states/words.ts stageWords().page): its headline and line; null when unreadable. */
+  /** The stage's page words (states/words.ts stageWords): its label and detail; null when unreadable. */
   headline: string | null;
   line: string | null;
   documents: PartsDocument[];

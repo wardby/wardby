@@ -35,16 +35,16 @@ export const EVENT_LABEL: Record<string, string> = {
  * set, the document's own in none. The page never builds state words of its own.
  */
 export function bannerText(r: ReviewPayload): string {
-  return r.headline;
+  return r.stage?.headline ?? r.headline;
 }
 
 /**
- * The lines under the headline for a document in a set: the stage's line, then one per marker, as the server wrote
- * them. Empty in no set.
+ * The line under the headline for a document in a set: the stage's detail line, as the server wrote it. Empty in no
+ * set.
  */
 export function stageLines(r: ReviewPayload): string[] {
   if (!r.stage) return [];
-  return [...(r.stage.line ? [r.stage.line] : []), ...r.stage.markers];
+  return r.stage.line ? [r.stage.line] : [];
 }
 
 /** The banner's hover text: the headline and its lines on one line. */

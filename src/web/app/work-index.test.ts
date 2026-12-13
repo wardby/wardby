@@ -22,7 +22,7 @@ const list = (title: string, waiting: number, tab: "waiting" | "active" = "activ
         working: true,
         archived: false,
         tab,
-        words: { stage: "Stage", headline: "Headline", sentence: null, markers: [] },
+        words: { stage: "Stage", headline: "Headline", sentence: null },
         blocking: false,
         comingToYou: false,
       },

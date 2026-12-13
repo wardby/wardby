@@ -13,6 +13,7 @@ import { attachIssue, detachIssue, issueOfSet } from "../work/issue-links.js";
 import { resolveProjectIssue } from "./issue.js";
 import { addToSet } from "../documents/set-membership.js";
 import { crumbsFor } from "../work/crumbs.js";
+import { createProject } from "./create.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("project issue (database)", { timeout: 60_000 }, () => {
   const db = createPrismaClient();
@@ -104,12 +105,16 @@ describe.skipIf(!process.env.DATABASE_URL)("project issue (database)", { timeout
     const x = await item(1);
     const y = await item(2);
     const st = await stage(x, y);
-    expect((await loadSetStages(db, [st.setId])).get(st.setId)?.facts.markers.issueToConfirm).toBe(true);
+    // Both issues are named: the set's pending one and the project's.
+    expect((await loadSetStages(db, [st.setId])).get(st.setId)?.facts.markers.issueToConfirm).toEqual({
+      set: expect.stringMatching(/-2$/),
+      project: expect.stringMatching(/-1$/),
+    });
     const out = await resolveProjectIssue(db, { stage: { stageId: st.stageId }, use: "project", who: ownerId });
     expect(out).toEqual({ projectId: st.projectId, stageId: st.stageId, workItemId: x });
     expect(await pendingOf(st.setId)).toBeNull();
     expect(await issueOf(st.projectId)).toBe(x);
-    expect((await loadSetStages(db, [st.setId])).get(st.setId)?.facts.markers.issueToConfirm).toBe(false);
+    expect((await loadSetStages(db, [st.setId])).get(st.setId)?.facts.markers.issueToConfirm).toBeNull();
     // Nothing left to confirm.
     expect(await codeOf(resolveProjectIssue(db, { stage: { setId: st.setId }, use: "project", who: ownerId }))).toBe(
       "project_issue_not_pending",
@@ -287,15 +292,18 @@ describe.skipIf(!process.env.DATABASE_URL)("project issue (database)", { timeout
     expect(await issueOf(rival)).toBe(contested);
   });
 
-  it("a document in no set that is a stage shows its project's issue in the breadcrumb", async () => {
+  it("a document handed to a router on its own is in its stage's set, under its project's issue in the breadcrumb", async () => {
     const projectIssue = await item(920);
     const lone = (await createDocument(db, cipher, { ownerId, title: "Lone crumb", markdown: "# x\n" })).id;
-    const projectId = (
-      await db.project.create({
-        data: { ownerId, routerAgentId: writer, triggerKind: "document", workItemId: projectIssue },
-      })
-    ).id;
-    await db.stage.create({ data: { projectId, position: 0, label: "Lone crumb", currentDocumentId: lone } });
+    const { projectId } = await createProject(db, {
+      ownerId,
+      routerAgentId: writer,
+      triggerKind: "document",
+      documentId: lone,
+    });
+    await db.project.update({ where: { id: projectId }, data: { workItemId: projectIssue } });
+    const { setId } = await db.document.findUniqueOrThrow({ where: { id: lone }, select: { setId: true } });
+    expect((await db.stage.findFirstOrThrow({ where: { projectId } })).setId).toBe(setId);
     const labels = (await crumbsFor(db, lone, { kind: "principal", principalId: ownerId }, null)).map((c) => c.label);
     expect(labels.some((l) => l.startsWith(`${jira}-920`))).toBe(true);
   });

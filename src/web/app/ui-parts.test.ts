@@ -36,21 +36,19 @@ describe("timeEl", () => {
 });
 
 describe("state block", () => {
-  it("draws the server's words as given, coloured by the code only", () => {
+  it("draws the server's words as given, coloured by the code only; a failed run's detail is red", () => {
     const el = stateBlock(
       {
-        headline: "In review · 1 of 2 approved",
-        sentence: "Waiting for Dana",
-        markers: ["The last run failed. Retry, or end the stage."],
+        headline: "In review · 1 of 2 approved · waiting for Dana · run failed",
+        sentence: "The last run failed. Retry, or stop.",
       },
       "in_review",
+      { failed: true },
     );
     expect([...el.children].map((c) => c.textContent)).toEqual([
-      "In review · 1 of 2 approved",
-      "Waiting for Dana",
-      "The last run failed. Retry, or end the stage.",
+      "In review · 1 of 2 approved · waiting for Dana · run failed",
+      "The last run failed. Retry, or stop.",
     ]);
-    expect(el.firstElementChild?.className).toContain("tone-review");
     expect(el.lastElementChild?.className).toContain("tone-bad");
     expect(el.textContent).not.toContain("in_review");
   });

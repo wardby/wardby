@@ -153,7 +153,7 @@ export async function documentCard(
 /** One work row as the list card shows it: stored text, the issue's key only, and the row's document buttons. */
 export interface WorkCardRow {
   title: string;
-  /** The row's Work card line, from the state model (stageWords().work). */
+  /** The row's state label, from the state model (stageWords().label). */
   state: string;
   /** The issue key only (never the tracker's title or url). */
   issue: string | null;

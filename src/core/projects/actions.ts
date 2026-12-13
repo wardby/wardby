@@ -10,7 +10,7 @@
  * | park        | open         | state parked, parkedUntil (optional), parkedById                              |
  * | change_date | parked       | parkedUntil                                                                   |
  * | unpark      | parked       | state open; parkedUntil and parkedById cleared                                |
- * | reopen      | done, ended  | state open; the end fields cleared, and the stages' `ended` outcome cleared   |
+ * | reopen      | done, ended  | state open; the end fields cleared, and the stages' ended and last-done outcomes cleared |
  *
  * Anything else is project_action_invalid; arguments that do not fit the action are invalid_request. The state
  * change is one conditional update, so two owners acting at once cannot both succeed from the same state.
@@ -27,7 +27,8 @@ import { documentSecretValues } from "../documents/redact.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import type { ProjectState } from "../states/model.js";
 import { workViewer, type WorkWho } from "../work/loader.js";
-import { replayHeldActions } from "../review-routing/hook.js";
+import { drainQueuedRouting, replayHeldActions } from "../review-routing/hook.js";
+import { notifyParentRouter } from "./parent.js";
 import { requireProjectOwnerById } from "./issue.js";
 
 export const PROJECT_ACTION_KINDS = ["stop", "mark_done", "park", "change_date", "unpark", "reopen"] as const;
@@ -175,7 +176,7 @@ export async function updateProject(
         ? { parkedUntil: until }
         : input.action === "unpark"
           ? { state: "open", parkedUntil: null, parkedById: null }
-          : { state: "open", endKind: null, endReason: null, endedById: null, endedAt: null };
+          : { state: "open", endKind: null, endReason: null, endedById: null, endedAt: null, reopenedAt: now };
 
   const result = await db.$transaction(async (tx): Promise<ProjectActionResult> => {
     const changed = await tx.project.updateMany({
@@ -192,8 +193,12 @@ export async function updateProject(
       });
       if (current) await tx.stage.update({ where: { id: current.id }, data: { outcome: "ended" } });
     } else if (input.action === "reopen") {
-      // History is kept: documents, versions and other outcomes stay; only the ending is undone.
-      await tx.stage.updateMany({ where: { projectId: project.id, outcome: "ended" }, data: { outcome: null } });
+      // History is kept: documents, versions and other outcomes stay; only the ending (or the finish, finish.ts) is
+      // undone.
+      await tx.stage.updateMany({
+        where: { projectId: project.id, outcome: { in: ["ended", "last_done"] } },
+        data: { outcome: null },
+      });
     }
     const after = await tx.project.findUniqueOrThrow({
       where: { id: project.id },
@@ -208,6 +213,8 @@ export async function updateProject(
     };
   });
   if (input.action === "unpark" || input.action === "reopen") await routeHeldActions(db, project.id);
+  // A child project that ended: its parent's router is asked what comes next (docs/states.md, children stage).
+  if (ending && (await notifyParentRouter(db, project.id))) await drainQueuedRouting(db);
   return result;
 }
 

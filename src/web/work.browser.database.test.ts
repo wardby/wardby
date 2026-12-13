@@ -72,8 +72,32 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
   };
   const set = async (ownerId: string, agentId: string, name: string) =>
     (await server.db.documentSet.create({ data: { agentId, ownerId, name }, select: { id: true } })).id;
+  /**
+   * A writer's live run, shared by the drafts made below: a draft an agent is writing is on Active (a draft with no
+   * live run is its owner's, on Waiting for me: docs/states.md "Being written, no live run").
+   */
+  let liveRun: string | undefined;
+  const writing = async (ownerId: string) => {
+    if (!liveRun) {
+      const w = await agent(ownerId, `pm-writer-${run}`);
+      liveRun = (
+        await server.db.run.create({
+          data: { agentId: w.id, status: "running", trigger: "manual", startedAt: new Date() },
+        })
+      ).id;
+    }
+    return liveRun;
+  };
   const doc = async (ownerId: string, title: string, opts: { agentId?: string; setId?: string; runId?: string } = {}) =>
-    (await createDocument(server.db, TEST_CIPHER, { ownerId, title, markdown: `# ${title}\n`, ...opts })).id;
+    (
+      await createDocument(server.db, TEST_CIPHER, {
+        ownerId,
+        title,
+        markdown: `# ${title}\n`,
+        ...opts,
+        runId: opts.runId ?? (await writing(ownerId)),
+      })
+    ).id;
   const approve = (id: string) => server.db.document.update({ where: { id }, data: { reviewState: "approved" } });
   const grant = (documentId: string, principalId: string, level: string) =>
     server.db.resourceGrant.create({
@@ -278,7 +302,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       .toEqual(["Lead-to-cash", "Quote to order"]);
     const row = p.locator(".work-panel .p-row", { hasText: "Lead-to-cash" });
     expect(await row.locator(".strip").getAttribute("aria-label")).toMatch(
-      /^Concepts ✓ → Stories done, Stories · writing in progress$/,
+      /^Concepts · Moved on done, Stories · Being written in progress$/,
     );
     expect(await row.locator(".w-meta").textContent()).toMatch(/^Open/);
     // The parent's row counts its child projects.
@@ -629,7 +653,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const me = await person("Liv Live");
     const other = await person("Ota Other");
     const a = await agent(me.principalId, `pm-live-${run}`);
-    const r = await server.db.run.create({ data: { agentId: a.id, status: "succeeded", trigger: "manual" } });
+    // The writer's run is live: it has the draft and the working marker shows.
+    const r = await server.db.run.create({
+      data: { agentId: a.id, status: "running", trigger: "manual", startedAt: new Date() },
+    });
     const s = await set(me.principalId, a.id, "Live stories");
     const d = await doc(me.principalId, "Live story", { agentId: a.id, setId: s, runId: r.id });
     await grant(d, other.principalId, "comment");
@@ -642,8 +669,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await server.db.run.update({ where: { id: r.id }, data: { status: "running", startedAt: new Date() } });
     await expect.poll(() => card(p, s).locator("time").getAttribute("data-lead"), { timeout: 10_000 }).toBe("started");
     expect(await card(p, s).locator("time").textContent()).toMatch(/^started /);
+    // The run ends: nobody is writing, so the draft is back with its owner (docs/states.md), and the card says since when.
     await server.db.run.update({ where: { id: r.id }, data: { status: "succeeded", finishedAt: new Date() } });
-    await expect.poll(() => card(p, s).locator("time").getAttribute("data-lead"), { timeout: 10_000 }).toBeNull();
+    await expect.poll(() => card(p, s).locator("time").getAttribute("data-lead"), { timeout: 10_000 }).toBe("waiting");
 
     // A review elsewhere moves the card live: in review, the reviewer has it, so it waits for others.
     await submitForReview(server.db, TEST_CIPHER, {
@@ -652,7 +680,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       reviewers: [other.principalId],
     });
     await expect.poll(() => p.locator(`.lane-others [data-row-id="${s}"]`).count(), { timeout: 10_000 }).toBe(1);
-    expect(await card(p, s).locator(".st-sentence").textContent()).toContain("Ota Other");
+    expect(await card(p, s).locator(".st-chip").textContent()).toContain("waiting for Ota Other");
     await p.context().close();
   }, 90_000);
 
@@ -973,6 +1001,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       markdown: "# By two\n",
       agentId: two.id,
       repository: "acme/web",
+      runId: await writing(me.principalId),
     });
     const p = await open(me.cookie, "/d/?tab=active");
     await expect.poll(async () => (await rowTitles(p)).sort()).toEqual(["By one", "By two"]);
@@ -1265,6 +1294,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
             agentId: a.id,
             setId: s,
             option: `opt-${letter}`,
+            runId: await writing(me.principalId),
           })
         ).id,
       );

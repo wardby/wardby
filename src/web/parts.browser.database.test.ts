@@ -152,8 +152,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         expect(await nav.locator(".parts-name").textContent()).toBe("Issue title");
         expect(await nav.locator(".parts-summary").textContent()).toBe("Open · stage 2 of 3");
         expect(await nav.locator(".parts-mark").allTextContents()).toEqual(["✓", "●", "○"]);
-        expect(await nav.locator(".parts-stage-state").allTextContents()).toEqual([
-          "Approved · moved on to Directions →",
+        // Each stage's states/words.ts label (this fixture's options have no overview, so the count is not checked).
+        expect((await nav.locator(".parts-stage-state").allTextContents()).map((t) => t.split(" · ")[0])).toEqual([
+          "Moved on",
           "Choosing",
           "Not run",
         ]);

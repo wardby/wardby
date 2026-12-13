@@ -148,7 +148,15 @@ export async function readableSetInputs(
   if (ids.length === 0) return [];
   const rows = await db.document.findMany({
     where: { id: { in: ids } },
-    select: { id: true, title: true, kind: true, reviewState: true, currentVersion: { select: { number: true } } },
+    select: {
+      id: true,
+      title: true,
+      kind: true,
+      reviewState: true,
+      option: true,
+      planSetId: true,
+      currentVersion: { select: { number: true } },
+    },
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
   const out: SetInputView[] = [];
@@ -160,7 +168,11 @@ export async function readableSetInputs(
       title: d.title,
       kind: d.kind === "design" ? "design" : "document",
       reviewState: d.reviewState,
-      stateWords: documentListWords({ reviewState: d.reviewState, version: d.currentVersion?.number ?? 1 }),
+      stateWords: documentListWords({
+        reviewState: d.reviewState,
+        version: d.currentVersion?.number ?? 1,
+        option: d.option !== null || d.planSetId !== null,
+      }),
     });
   }
   return out;

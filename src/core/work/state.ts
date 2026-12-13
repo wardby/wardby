@@ -13,7 +13,7 @@ import type { McpMarker } from "../states/words.js";
 export interface RowState {
   code: StageState;
   markers: McpMarker[];
-  /** The Work card line (stageWords().work): names are display names. */
+  /** The state's one label (stageWords().label), as the Work card and MCP show it: names are display names. */
   line: string;
   done: boolean;
   /** Who has the work, by display name; empty for nobody. */
@@ -31,7 +31,7 @@ export interface RowState {
    * the document page's headline (the state chip) and line (the sentence), and one line per marker. Display text with
    * display names; web only (MCP's rows leave it out, mcp/tools/work.ts mcpRow).
    */
-  words: { stage: string; headline: string; sentence: string | null; markers: string[] };
+  words: { stage: string; headline: string; sentence: string | null };
   /**
    * Web only, for Waiting for me's groups: the stage waits on the viewer alone and on nothing else (review, changes
    * or a choice), so its next step starts when they act.

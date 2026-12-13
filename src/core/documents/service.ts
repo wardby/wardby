@@ -18,7 +18,7 @@ import { formatFor, type DocumentKind } from "./formats/index.js";
 import { documentSecretValues } from "./redact.js";
 import { mergeFilesIntoLatest, mergeIntoLatest } from "./live/merge-latest.js";
 import { getVersionState } from "./live/store.js";
-import { isLocked } from "./review-state.js";
+import { takesNoVersion } from "./review-state.js";
 import { assertNotLocked, recomputeAfterPublish } from "./review.js";
 import { runReviewHooks } from "./review-hooks.js";
 import { stageVersion, versionColumns, writeVersion, type PublishVia } from "./version-write.js";
@@ -158,11 +158,19 @@ export async function publishVersion(
   }
   const doc = await db.document.findUnique({
     where: { id: input.documentId },
-    select: { agentId: true, kind: true, reviewState: true, currentVersionId: true },
+    select: {
+      agentId: true,
+      kind: true,
+      reviewState: true,
+      currentVersionId: true,
+      setId: true,
+      option: true,
+      planSetId: true,
+    },
   });
   if (!doc) throw new Error("document_not_found");
   // Early refusal (the transaction below decides): a locked design must not store orphan file text.
-  if (isLocked(doc.reviewState)) throw new Error("document_locked");
+  if (takesNoVersion(doc)) throw new Error("document_locked");
   const fmt = formatFor(doc.kind);
   const content = contentInput(fmt.kind, input);
   const secrets = await documentSecretValues(db, cipher, doc.agentId);
@@ -264,10 +272,10 @@ export async function previewPublish(
   }
   const doc = await db.document.findUnique({
     where: { id: input.documentId },
-    select: { agentId: true, kind: true, reviewState: true },
+    select: { agentId: true, kind: true, reviewState: true, setId: true, option: true, planSetId: true },
   });
   if (!doc) throw new Error("document_not_found");
-  if (isLocked(doc.reviewState)) throw new Error("document_locked");
+  if (takesNoVersion(doc)) throw new Error("document_locked");
   const fmt = formatFor(doc.kind);
   const prepared = fmt.prepare(contentInput(fmt.kind, input), await documentSecretValues(db, cipher, doc.agentId));
   const last = await db.documentVersion.aggregate({

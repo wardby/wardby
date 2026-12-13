@@ -1446,8 +1446,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         ]);
         expect(await p.locator(".topbar .crumbs .title").textContent()).toBe("Story: quote");
         // The stage's own words from the state model, then when its run started.
-        const bar = p.getByRole("status").filter({ hasText: "is writing" });
-        expect(await bar.textContent()).toMatch(/^pm-\w+ is writing v1 · started [34] min ago$/);
+        const bar = p.locator(".working-bar");
+        expect(await bar.textContent()).toMatch(/^Being written · pm-\w+ is writing v1 · started [34] min ago$/);
         await p.locator(".topbar .crumbs a", { hasText: "Work" }).click();
         await p.waitForURL(/\/d\/$/);
         await p.context().close();

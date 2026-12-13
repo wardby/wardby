@@ -44,11 +44,9 @@ export interface ReviewStageView {
   state: StageState | DocumentState;
   headline: string;
   line: string | null;
-  /** One line per marker (run failed, update incoming, parked, issue to confirm). */
-  markers: string[];
   facts: Facts;
   /**
-   * What section 13 offers this viewer, in order. It lists actions that have no endpoint yet (End stage, Run now,
+   * What section 13 offers this viewer, in order. It lists actions that have no endpoint yet (Run now,
    * Retry and so on); the page shows buttons only for those it can carry out.
    */
   actions: Action[];
@@ -93,6 +91,8 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
       setId: true,
       reviewState: true,
       finalApproverId: true,
+      option: true,
+      planSetId: true,
       currentVersion: { select: { number: true } },
     },
   });
@@ -116,14 +116,17 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
   const project = loaded.projectId ? await projectFor(db, loaded.projectId, viewer) : null;
   const counted = facts.counted.find((d) => d.id === documentId);
   if (!counted) {
-    const own = facts.options.find((d) => d.id === documentId) ?? {
+    const option = facts.options.find((d) => d.id === documentId);
+    const own = option ?? {
       id: documentId,
       reviewState: doc.reviewState,
       version: doc.currentVersion?.number ?? 1,
       run: null,
       reviewers: [],
+      ...(doc.option || doc.planSetId ? { option: true } : {}),
     };
-    const state = documentState(own, { chosenDocumentId: facts.chosenDocumentId });
+    // Only an option has a choice to lose (documentState: a rejected option is not chosen).
+    const state = documentState(own, option ? { chosenDocumentId: facts.chosenDocumentId } : undefined);
     const chosen = state === "not_chosen" ? await chosenName(db, facts.chosenDocumentId) : null;
     // `main` stored an option that lost a choice as rejected; Reopen is how it comes back until Choose this instead
     // has its own endpoint.
@@ -133,8 +136,7 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
         of: "document",
         label: loaded.label,
         state,
-        ...documentWords(state, chosen),
-        markers: [],
+        ...(({ label, detail }) => ({ headline: label, line: detail }))(documentWords(state, chosen)),
         facts: { done: state === "not_chosen", holder: [], holderIds: [], working: false },
         actions,
         ...(project ? { project } : {}),
@@ -165,15 +167,14 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
   const issueChoice = full.markers.issueToConfirm ? await issueChoiceFor(db, doc.setId, viewer) : null;
   const offered: Action[] = actions.filter((a) => a !== "use_project_issue" && a !== "switch_project_issue");
   if (issueChoice) offered.push("use_project_issue", "switch_project_issue");
-  const words = stageWords(loaded.label, full).page;
+  const words = stageWords(loaded.label, full);
   return {
     view: {
       of: "stage",
       label: loaded.label,
       state: full.state,
-      headline: words.headline,
-      line: words.line,
-      markers: words.markers,
+      headline: words.label,
+      line: words.detail,
       facts: full.facts,
       actions: [...new Set(offered)],
       ...(issueChoice ? { issueChoice } : {}),
@@ -211,8 +212,6 @@ const CLOSED = new Set<StageState>(["ended", "moved_on", "last_stage_done"]);
 
 /** Whether Reject (and so a choice, which rejects the other options) is still open in the document's stage. */
 export const rejectOffered = (stage: ReviewStage): boolean => !CLOSED.has(stage.stageState);
-
-/** A document read on its own (spec section 12's Not chosen and Archived rows; the others by their state name). */
 
 /** The issue to confirm on a stage's set, when the viewer owns the stage's project; else null. */
 async function issueChoiceFor(

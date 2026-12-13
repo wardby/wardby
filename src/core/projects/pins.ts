@@ -171,6 +171,8 @@ export async function pinsFor(
           kind: true,
           reviewState: true,
           setId: true,
+          option: true,
+          planSetId: true,
           currentVersion: { select: { number: true } },
         },
       },
@@ -208,6 +210,7 @@ export async function pinsFor(
       words: documentListWords({
         reviewState: p.document.reviewState,
         version: p.document.currentVersion?.number ?? 1,
+        option: p.document.option !== null || p.document.planSetId !== null,
       }),
       pinnedBy: by,
       note: p.note,

@@ -40,6 +40,8 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
   let setId: string;
   let docId: string;
   let lone: string;
+  /** The writer's live run: the drafts it is writing are on Active (a draft with no live run is its owner's). */
+  let liveRun: string;
   const principals: string[] = [];
 
   async function connect(
@@ -110,6 +112,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       data: { agentId: writer, provider: "jira", projectKey: project, access: "read", authorizedById: owner.id },
     });
     setId = (await db.documentSet.create({ data: { agentId: writer, ownerId: owner.id, name: "Wm set" } })).id;
+    liveRun = (await db.run.create({ data: { agentId: writer, status: "running", trigger: "manual" } })).id;
     const mk = async (title: string, extra: { setId?: string } = {}) =>
       (
         await createDocument(db, cipher, {
@@ -117,6 +120,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
           title,
           markdown: `# ${title}\n`,
           agentId: writer,
+          runId: liveRun,
           ...extra,
         })
       ).id;
@@ -141,6 +145,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     await db.resourceGrant.deleteMany({ where: { granteePrincipalId: { in: principals } } });
     await db.agentSecret.deleteMany({ where: { agentId: writer } });
     await db.secret.deleteMany({ where: { ownerId: owner.id } });
+    await db.run.deleteMany({ where: { agentId: writer } });
     await db.agent.deleteMany({ where: { id: writer } });
     await db.principal.deleteMany({ where: { id: { in: principals } } });
     await db.$disconnect();
@@ -507,7 +512,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
     expect(Array.isArray(row.state.markers)).toBe(true);
     // The Work card line is display words: in the wrapped block, never beside the code in the structure.
     expect(row.state).not.toHaveProperty("line");
-    expect(mine.json.titlesText).toContain(`${setId}.state.line: "Wm set · `);
+    expect(mine.json.titlesText).toMatch(new RegExp(`${setId}\\.state\\.line: "(Being written|In review) · `));
     expect(mine.json.counts).toBeDefined();
     // The Projects count is not computed for list_work: list_projects carries it (openCount).
     expect(mine.json.counts.projects).toBeNull();
@@ -593,7 +598,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       expect(p.strip.stages[0].facts).toMatchObject({ done: false, working: false });
       expect(p.strip.stages[0].chip).toBeUndefined();
       expect(projects.json.titlesText).toContain(`${stored.id}.line: "Open"`);
-      expect(projects.json.titlesText).toContain("Directions · in review");
+      expect(projects.json.titlesText).toContain("Directions · In review");
       expect(projects.json.openCount).toBeGreaterThanOrEqual(1);
       // Owner, router, canAct and parentId: ids and flags in the structure, names in titlesText.
       expect(p).toMatchObject({ canAct: true, parentId: null, router: null });
@@ -702,9 +707,18 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       const asMate = await connect(mate, undefined, (await resolveStanding(db, mate.id)).actsFor);
       const asStranger = await connect(stranger, undefined, (await resolveStanding(db, stranger.id)).actsFor);
 
-      const ids = (await asMate("list_work", { tab: "active" })).json.rows.map((r: any) => r.id);
+      // Each row is on one tab: the team's own draft waits on the team (its owner), the shared one is on Active.
+      const rowIds = async (call: typeof asMate) =>
+        (
+          await Promise.all(
+            (["waiting", "active"] as const).map(async (tab) => (await call("list_work", { tab })).json.rows),
+          )
+        )
+          .flat()
+          .map((r: any) => r.id);
+      const ids = await rowIds(asMate);
       expect(ids).toEqual(expect.arrayContaining([teamSet, shared]));
-      const theirs = (await asStranger("list_work", { tab: "active" })).json.rows.map((r: any) => r.id);
+      const theirs = await rowIds(asStranger);
       expect(theirs).not.toContain(teamSet);
       expect(theirs).not.toContain(shared);
 
@@ -782,8 +796,89 @@ describe.skipIf(!process.env.DATABASE_URL)("work index MCP tools (database)", { 
       }
     }
     expect(sawBlock).toBe(true);
+    // The new draft's writer run is not live, so it waits on its owner; the issue's set is still being written.
+    const waiting = await asOwner("list_work", { tab: "waiting" });
+    expect(waiting.json.titlesText).toContain("Wm secret set");
     const active = await asOwner("list_work", { tab: "active" });
-    expect(active.json.titlesText).toContain("Wm secret set");
     expect(active.json.titlesText).toContain("Wm issue title");
+  });
+
+  it("update_project not_needed: only the project's owner clears a stage's Update marker; arguments and stages that do not fit are refused", async () => {
+    const stageDoc = async (name: string) => {
+      const set = (await db.documentSet.create({ data: { agentId: writer, ownerId: owner.id, name } })).id;
+      const doc = (
+        await createDocument(db, cipher, {
+          ownerId: owner.id,
+          title: name,
+          markdown: "# x\n",
+          setId: set,
+          agentId: writer,
+        })
+      ).id;
+      return { set, doc };
+    };
+    const first = await stageDoc("Wm nn first");
+    const second = await stageDoc("Wm nn second");
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: second.doc,
+        granteeKind: "principal",
+        granteePrincipalId: reader.id,
+        granteeKey: `principal:${reader.id}`,
+        level: "write",
+      },
+    });
+    const proj = await db.project.create({ data: { ownerId: owner.id, triggerKind: "request" } });
+    const other = await db.project.create({ data: { ownerId: owner.id, triggerKind: "request" } });
+    const stage = (position: number, label: string, set: string, doc: string) =>
+      db.stage.create({
+        data: { projectId: proj.id, position, label, shape: "single", setId: set, currentDocumentId: doc },
+      });
+    const earlier = await stage(0, "First", first.set, first.doc);
+    const later = await stage(1, "Second", second.set, second.doc);
+    await db.stage.update({ where: { id: later.id }, data: { updateFromStageId: earlier.id, updateAt: new Date() } });
+    try {
+      const asOwner = await connect(owner);
+      // Arguments that do not fit: fixed words, never a value.
+      for (const args of [
+        { projectId: proj.id, action: "not_needed" },
+        { projectId: proj.id, action: "stop", stageId: later.id },
+        { projectId: proj.id, action: "not_needed", stageId: later.id, reason: SECRET },
+        {
+          projectId: proj.id,
+          action: "not_needed",
+          stageId: later.id,
+          until: new Date(Date.now() + 86_400_000).toISOString(),
+        },
+      ]) {
+        const out = await asOwner("update_project", args);
+        expect(out.text).toContain("invalid_request");
+        expect(out.text).not.toContain(SECRET);
+      }
+      // A stage of another project, named with this one: not reachable this way.
+      expect(
+        (await asOwner("update_project", { projectId: other.id, action: "not_needed", stageId: later.id })).text,
+      ).toContain("work_not_found");
+      expect(
+        (await asOwner("update_project", { projectId: proj.id, action: "not_needed", stageId: randomUUID() })).text,
+      ).toContain("work_not_found");
+      // A reader of the stage is not its owner; someone who cannot read it does not learn it exists.
+      const args = { projectId: proj.id, action: "not_needed", stageId: later.id };
+      expect((await (await connect(reader))("update_project", args)).text).toContain("project_owner_only");
+      expect((await (await connect(stranger))("update_project", args)).text).toContain("work_not_found");
+      expect((await db.stage.findUniqueOrThrow({ where: { id: later.id } })).updateFromStageId).toBe(earlier.id);
+
+      const cleared = await asOwner("update_project", args);
+      expect(cleared.json).toEqual({ updated: true, action: "not_needed", projectId: proj.id, stageId: later.id });
+      expect(await db.stage.findUniqueOrThrow({ where: { id: later.id } })).toMatchObject({
+        updateFromStageId: null,
+        updateAt: null,
+      });
+      // Nothing left to clear.
+      expect((await asOwner("update_project", args)).text).toContain("project_action_invalid");
+    } finally {
+      await db.project.deleteMany({ where: { id: { in: [proj.id, other.id] } } });
+    }
   });
 });

@@ -54,11 +54,13 @@ export function toneOf(code: string, opts: { failed?: boolean } = {}): Tone {
   }
 }
 
-/** The state model's words for one stage, as the page gets them (RowState.words, the review view's stage). */
+/**
+ * The state model's words for one stage, as the page gets them (RowState.words, the review view's stage): the one label
+ * (its markers are part of it) and the detail line.
+ */
 export interface StateWords {
   headline: string;
   sentence: string | null;
-  markers: readonly string[];
 }
 
 /** The chip alone: the headline in the state's colour. */
@@ -70,23 +72,14 @@ export function stateChip(
   return h("span", { class: `st-chip tone-${toneOf(code, opts)}${opts.pill ? " pill" : ""}` }, headline);
 }
 
-/** The chip, its sentence and one line per marker, stacked. */
+/** The chip (the label, markers included) and its detail line, stacked; a failed run's detail is red. */
 export function stateBlock(words: StateWords, code: string, opts: { failed?: boolean } = {}): HTMLElement {
   return h(
     "div",
     { class: "st-block" },
     stateChip(words.headline, code, opts),
-    words.sentence ? h("span", { class: "st-sentence" }, words.sentence) : null,
-    ...words.markers.map((m) => h("span", { class: `st-marker tone-${markerTone(m)}` }, m)),
+    words.sentence ? h("span", { class: `st-sentence${opts.failed ? " tone-bad" : ""}` }, words.sentence) : null,
   );
-}
-
-/**
- * A marker line's colour. The markers are the state model's fixed sentences (words.ts stageWords): a failed run is
- * red, every other marker (parked, update incoming, issue to confirm) amber.
- */
-function markerTone(line: string): Tone {
-  return line.startsWith("The last run failed") ? "bad" : "changes";
 }
 
 const MINUTE = 60_000;

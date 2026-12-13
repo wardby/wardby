@@ -461,7 +461,7 @@ export interface RowGroup {
   secondApprove?: boolean;
 }
 
-/** One list row: Work, the sentence and markers, State, the time, Action. */
+/** One list row: Work, the detail line, State (the label, markers included), the time, Action. */
 function listRow(row: WorkRowView, ctx: CardContext, g: RowGroup): HTMLTableRowElement {
   const { el: status, show } = statusLine(row, ctx.status, key(row));
   const failed = row.working?.status === "failed";
@@ -470,13 +470,7 @@ function listRow(row: WorkRowView, ctx: CardContext, g: RowGroup): HTMLTableRowE
     "tr",
     { class: `wl-row wl-${g.id}`, data: { rowId: row.id } },
     h("td", { class: "wl-work" }, titleLink(row), issueChip(row, ctx.nav)),
-    h(
-      "td",
-      { class: "wl-ask" },
-      w.sentence ? h("span", { class: "st-sentence" }, w.sentence) : null,
-      ...w.markers.map((m) => h("span", { class: "st-marker" }, m)),
-      status,
-    ),
+    h("td", { class: "wl-ask" }, w.sentence ? h("span", { class: "st-sentence" }, w.sentence) : null, status),
     h("td", { class: "wl-state" }, stateChip(w.headline, row.state.code, { failed })),
     h("td", { class: "wl-time" }, rowTime(row, g.lane)),
     h("td", { class: "wl-act" }, actionsOf(row, ctx, show, { secondApprove: g.secondApprove === true })),

@@ -836,7 +836,6 @@ describe("ReviewPanel: the Review tab's order", () => {
           state: "in_review",
           headline: "In review · 0 of 1 approved",
           line: "Waiting for Ada",
-          markers: [],
           facts: { done: false, holder: ["Ada"], working: false },
           actions: ["approve", "request_changes"],
           project: { id: "p", state: "open", actions: ["park", "stop", "mark_done"], parkedUntil: null },

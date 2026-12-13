@@ -50,8 +50,12 @@ There is nothing to run by hand.
 - **Archive.** In a project, the stage's current document, its chosen option and any option while choosing cannot be
   archived (`document_archive_blocked`). Loose sets archive as before. See [Archive](document-review.md#archive).
 - **Project actions.** A project's owner can stop it, mark it done, park it until a date, and reopen it
-  (`update_project`). Nothing starts on a parked, done or ended project; review actions made meanwhile are routed when
-  it reopens.
+  (`update_project`). Nothing starts on a parked, done or ended project. Review actions on a parked project are held and
+  routed when it is unparked; a done or ended project's documents take none (`project_closed`) until it is reopened. A
+  project is done on its own once its last stage is approved and its router starts nothing more.
+- **Documents in no set.** A stage's documents are always in a set. The upgrade puts each document that was a stage on
+  its own into a set of its own, named after it, and moves its issue links and router jobs there; a document in no set
+  handed to a router later is put in its own set the same way.
 - **Stage list (optional).** A router can be given an ordered stage list (`create_agent` / `update_agent` `stages`);
   routers without one work as before. See [A router's stage list](router-stage-list.md).
 

@@ -153,7 +153,7 @@ export function rowState(
     state: {
       code: words.mcp.code,
       markers: words.mcp.markers,
-      line: words.work,
+      line: words.label,
       done,
       holder,
       working,
@@ -161,9 +161,8 @@ export function rowState(
       tab,
       words: {
         stage: loaded.label,
-        headline: words.page.headline,
-        sentence: words.page.line,
-        markers: words.page.markers,
+        headline: words.label,
+        sentence: words.detail,
       },
       blocking,
       comingToYou,
@@ -316,7 +315,6 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
   const setIds = [...new Set(docs.map((d) => d.setId).filter((s): s is string => s !== null))];
   const docIds = docs.map((d) => d.id);
 
-  const loneIds = docs.filter((d) => d.setId === null).map((d) => d.id);
   const [sets, links, projectIssues, working, setStages, docStages, reviewers, events] = await Promise.all([
     setIds.length
       ? db.documentSet.findMany({
@@ -344,17 +342,13 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
         workItem: { select: ISSUE_FIELDS },
       },
     }),
-    // A project's stage is on the project's issue (spec section 9).
-    db.stage.findMany({
-      where: {
-        project: { workItemId: { not: null } },
-        OR: [
-          ...(setIds.length ? [{ setId: { in: setIds } }] : []),
-          ...(loneIds.length ? [{ currentDocumentId: { in: loneIds } }] : []),
-        ],
-      },
-      select: { setId: true, currentDocumentId: true, project: { select: { workItem: { select: ISSUE_FIELDS } } } },
-    }),
+    // A project's stage (always a set, projects/create.ts) is on the project's issue (spec section 9).
+    setIds.length
+      ? db.stage.findMany({
+          where: { project: { workItemId: { not: null } }, setId: { in: setIds } },
+          select: { setId: true, project: { select: { workItem: { select: ISSUE_FIELDS } } } },
+        })
+      : [],
     workingOnSets(db, setIds),
     loadSetStages(db, setIds),
     loadDocumentStages(
@@ -405,7 +399,6 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
     const w = st.project.workItem;
     if (!w) continue;
     if (st.setId) setIssue.set(st.setId, toIssue(w));
-    else if (st.currentDocumentId) docIssues.set(st.currentDocumentId, [toIssue(w)]);
   }
   for (const l of links) {
     if (l.setId) {
@@ -559,7 +552,10 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       approvedAt ??= updatedAt;
     }
 
-    const visible = members.filter((d) => d.state !== "rejected");
+    // An option that lost a choice, or a plan document turned down, leaves the row; any other rejected document goes
+    // back for a redo and stays
+    // (docs/states.md "a document is rejected").
+    const visible = members.filter((d) => d.state !== "rejected" || (d.option === null && d.planSetId === null));
     const rowAgent = set ? liveAgent(set.agentId) : liveAgent(first.agentId);
     const row: WorkRow = {
       id: setId ?? first.id,
@@ -587,7 +583,11 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
           title: d.title,
           kind: d.kind,
           state: d.state,
-          words: documentListWords({ reviewState: d.state, version: d.version }),
+          words: documentListWords({
+            reviewState: d.state,
+            version: d.version,
+            option: d.option !== null || d.planSetId !== null,
+          }),
           option: d.option,
           version: d.version,
           pagePath: `/d/${d.id}`,

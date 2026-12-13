@@ -29,7 +29,6 @@ export interface StageRow {
   id: string;
   projectId: string;
   setId: string | null;
-  currentDocumentId: string | null;
   project: { ownerId: string; workItemId: string | null };
 }
 
@@ -37,28 +36,23 @@ const STAGE_SELECT = {
   id: true,
   projectId: true,
   setId: true,
-  currentDocumentId: true,
   project: { select: { ownerId: true, workItemId: true } },
 } as const;
 
 async function findStage(db: PrismaClient | Tx, ref: StageRef): Promise<StageRow | null> {
   if ("stageId" in ref) return db.stage.findUnique({ where: { id: ref.stageId }, select: STAGE_SELECT });
   if ("setId" in ref) return db.stage.findUnique({ where: { setId: ref.setId }, select: STAGE_SELECT });
-  // A document in a set resolves through its set's stage.
+  // A document resolves through its set's stage: every stage with documents has a set (create.ts).
   const doc = await db.document.findUnique({ where: { id: ref.documentId }, select: { setId: true } });
-  if (!doc) return null;
-  return doc.setId
-    ? db.stage.findUnique({ where: { setId: doc.setId }, select: STAGE_SELECT })
-    : db.stage.findUnique({ where: { currentDocumentId: ref.documentId }, select: STAGE_SELECT });
+  if (!doc?.setId) return null;
+  return db.stage.findUnique({ where: { setId: doc.setId }, select: STAGE_SELECT });
 }
 
 /** Whether the viewer can open one of the stage's documents. */
 async function readsStage(db: PrismaClient, stage: StageRow, viewer: WorkViewer): Promise<boolean> {
   const ids = stage.setId
     ? (await db.document.findMany({ where: { setId: stage.setId }, select: { id: true } })).map((d) => d.id)
-    : stage.currentDocumentId
-      ? [stage.currentDocumentId]
-      : [];
+    : [];
   for (const id of ids) if ((await documentAccess(db, id, accessViewer(viewer))) !== "none") return true;
   return false;
 }
@@ -98,12 +92,11 @@ export async function requireProjectOwnerById(
 }
 
 /**
- * The stage's work as a link target. A stage with neither a set nor a document (a children stage, or one whose set or
- * document is gone) has no link of its own: refused, so no query ever matches links by a null id.
+ * The stage's work as a link target: its set. A stage with no set (a children stage, or one whose set is gone) has no
+ * link of its own: refused, so no query ever matches links by a null id.
  */
-const linkWhere = (stage: { setId: string | null; currentDocumentId: string | null }) => {
+const linkWhere = (stage: { setId: string | null }) => {
   if (stage.setId) return { setId: stage.setId };
-  if (stage.currentDocumentId) return { documentId: stage.currentDocumentId };
   throw new Error("project_issue_not_pending");
 };
 
@@ -235,14 +228,14 @@ async function blocksChanged(db: PrismaClient, before: string | null, after: str
   if (after) await requestBlockWrite(db, after);
 }
 
-/** The stage the work target is, if it is one: a set, or a document in no set. */
+/**
+ * The stage the work target is, if it is one: a set. A document is never a stage of its own (every stage with
+ * documents has a set, create.ts), and a document in a set keeps its own links (a story and its child ticket).
+ */
 export async function stageOfWork(
   db: PrismaClient,
   target: { setId: string } | { documentId: string },
 ): Promise<StageRow | null> {
   if ("setId" in target) return findStage(db, target);
-  // A document in a set keeps its own links (a story and its child ticket): only a document in no set is a stage.
-  const doc = await db.document.findUnique({ where: { id: target.documentId }, select: { setId: true } });
-  if (!doc || doc.setId) return null;
-  return db.stage.findUnique({ where: { currentDocumentId: target.documentId }, select: STAGE_SELECT });
+  return null;
 }

@@ -118,8 +118,8 @@ describe.skipIf(!process.env.DATABASE_URL)("project actions (database)", { timeo
     const loaded = (await loadSetStages(db, [p.current.setId])).get(p.current.setId);
     expect(loaded?.facts.ended).toEqual({ by: "Dana", kind: "stopped", reason: r.endReason });
     const words = stageWords("Critique", stageView(loaded!.facts));
-    expect(words.page.headline).toBe("Ended · stopped by Dana");
-    expect(words.page.line).toBe(r.endReason);
+    expect(words.label).toBe("Ended · stopped by Dana");
+    expect(words.detail).toBe(r.endReason);
     expect(JSON.stringify(words)).not.toContain(SECRET);
 
     // get_project's core shows the state, who, when and the reason (redacted).
@@ -221,7 +221,7 @@ describe.skipIf(!process.env.DATABASE_URL)("project actions (database)", { timeo
     expect(await waiting()).toContain(p.current.setId);
     const list = await listWork(db, ownerId, { tab: "waiting" });
     const card = "rows" in list ? list.rows.find((r) => r.id === p.current.setId) : undefined;
-    expect(card?.state.line).toContain("pick it up or extend");
+    expect(card?.state.line).toContain("· Parked by ");
     expect(card?.state.markers).toEqual(["parked"]);
     // It never restarts by itself: still parked.
     expect((await row(p.projectId)).state).toBe("parked");

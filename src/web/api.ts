@@ -80,7 +80,7 @@ import {
   documentListWords,
   ownReviewHeadline,
   waitingForLine,
-  RUN_FAILED_LINE,
+  RUN_FAILED_DETAIL,
 } from "../core/states/words.js";
 
 const invalid = (): never => {
@@ -346,7 +346,13 @@ function setBar(
       title: d.title,
       kind: d.kind,
       reviewState: d.reviewState,
-      stateWords: documentListWords({ reviewState: d.reviewState, version: d.versionNumber, removed: d.removed }),
+      stateWords: documentListWords({
+        reviewState: d.reviewState,
+        version: d.versionNumber,
+        removed: d.removed,
+        // A plan's documents: stored rejected, one left the plan (model.ts DocumentFacts.option).
+        option: true,
+      }),
       path: d.path,
       removed: d.removed,
       current: d.id === documentId,
@@ -382,7 +388,7 @@ async function workingBar(
     if (!mark || mark.status === "failed") return null;
     return { text: stage.line ?? stage.headline, startedAt: mark.startedAt.toISOString(), status: "working" };
   }
-  if (stage.markers.includes(RUN_FAILED_LINE)) return { text: RUN_FAILED_LINE, startedAt: null, status: "failed" };
+  if (stage.line === RUN_FAILED_DETAIL) return { text: RUN_FAILED_DETAIL, startedAt: null, status: "failed" };
   return null;
 }
 
@@ -405,7 +411,12 @@ export function reviewJson(view: ReviewView) {
           total: view.progress.total,
           forced: view.forced,
         }),
-    stateWords: documentListWords({ reviewState: view.state, version: view.currentVersion }),
+    // In a set, a stored rejection is out of its set (model.ts documentState with a stage): Not chosen.
+    stateWords: documentListWords({
+      reviewState: view.state,
+      version: view.currentVersion,
+      option: view.stage !== null,
+    }),
     // In no set: the headline and who it still waits for (reviewers without a current approval), states/words.ts.
     waitingLine: view.stage
       ? null
@@ -471,7 +482,6 @@ export function reviewJson(view: ReviewView) {
           state: view.stage.state,
           headline: view.stage.headline,
           line: view.stage.line,
-          markers: view.stage.markers,
           // Holder ids stay on the server (shownFacts).
           facts: shownFacts(view.stage.facts),
           actions: view.stage.actions,

@@ -8,7 +8,7 @@
  * - a count sentence: "<n> of <m> …" built from two values ("2 of 3 approved", "1 of 4 done");
  * - an activity sentence: "<someone> is working / writing / starting / choosing";
  * - a state sentence: a literal that starts with one of the state model's own headlines. The headlines are read from
- *   words.ts itself (every `headline:` it writes, up to its first " · "), so a new state is guarded as soon as
+ *   words.ts itself (every `label:` it writes, up to its first " · "), so a new state is guarded as soon as
  *   words.ts names it;
  * - who has it, built from names on the page: "… Waiting for <names>.";
  * - a lock sentence: "… and locked.", "it's locked";
@@ -58,13 +58,13 @@ const STATE_CODES = new Set([
   "waiting_on_children",
 ]);
 
-/** The state model's headlines, as words.ts writes them. */
+/** The state model's headlines: every `label:` words.ts writes (stageWords and documentWords). */
 function stateHeadlines(): string[] {
   const path = join(ROOT, "src/core/states/words.ts");
   const sf = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
   const out = new Set<string>();
   const visit = (n: ts.Node) => {
-    if (ts.isPropertyAssignment(n) && n.name.getText() === "headline") {
+    if (ts.isPropertyAssignment(n) && n.name.getText() === "label") {
       // Every literal the headline can be (both sides of a ternary included), up to its first " · ".
       const each = (t: ts.Node): void => {
         const text = literalText(t);

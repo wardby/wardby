@@ -2146,7 +2146,8 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
           actions: ["unpark", "change_date", "stop", "mark_done"],
           parkedUntil: until,
         });
-        expect(parkedStage.markers[0]).toMatch(/^Parked by /);
+        // The marker is part of the stage's one label (docs/states.md "Words per state").
+        expect(parkedStage.headline).toMatch(/ · Parked by /);
 
         const stopped = await post(id, o, {
           action: "project",

@@ -31,6 +31,7 @@ import { drainQueuedReviewJobs, reserveRouterSlot } from "./queue.js";
 import { createProject, owningProjectOfWork } from "../projects/create.js";
 import { addChildrenStageIfNext } from "../projects/parent.js";
 import { projectStageLines } from "../projects/stage-brief.js";
+import { readyUpdates } from "../states/load.js";
 
 const log = logger.child({ module: "review-routing" });
 
@@ -91,14 +92,11 @@ export async function replayHeldActions(db: PrismaClient, projectId: string): Pr
  * an Unpark and found the project closed both times it looked) are routed now. A no-op when nothing is held.
  */
 export async function replayHeldOnOpenProjects(db: PrismaClient): Promise<number> {
-  const rows = await db.reviewJob.findMany({
-    where: { outcome: "held", heldProjectId: { not: null } },
-    distinct: ["heldProjectId"],
-    select: { heldProjectId: true },
-  });
-  const heldIds = rows.flatMap((r) => (r.heldProjectId ? [r.heldProjectId] : []));
-  if (heldIds.length === 0) return 0;
-  const open = await db.project.findMany({ where: { id: { in: heldIds }, state: "open" }, select: { id: true } });
+  // One query, joined in the database: held rows on projects that stay parked, done or ended are never fetched.
+  const open = await db.$queryRaw<{ id: string }[]>`
+    SELECT DISTINCT p."id" FROM "Project" p
+    JOIN "ReviewJob" j ON j."heldProjectId" = p."id"
+    WHERE j."outcome" = 'held' AND p."state" = 'open'`;
   const ids = open.map((p) => p.id);
   for (const id of ids) await replayHeldActions(db, id);
   return ids.length;
@@ -352,7 +350,8 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       null;
     const note = chose ? choiceWords(chosenNote, chosenOption ?? "") : (events.find((e) => e.note)?.note ?? null);
     // The hand-off makes the project (spec section 6) in the step that queues the router's first job, before any
-    // run starts: the set (or the document in no set) is its first stage. Work already in a project keeps it.
+    // run starts: the set is its first stage (a document in no set is put in a set of its own first). Work already in
+    // a project keeps it.
     const projectId =
       owning?.id ??
       (
@@ -364,6 +363,13 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
           ...(set ? { setId: set.id } : { documentId: doc.id }),
         })
       ).projectId;
+    // The piece of work from here on: a document that became a stage is now in its own set, and its job, queue slot
+    // and issue go by that set, as every later action on it will.
+    const workSetId =
+      set?.id ?? (await db.document.findUnique({ where: { id: doc.id }, select: { setId: true } }))?.setId ?? null;
+    if (!set && workSetId) {
+      await db.reviewJob.update({ where: { id: job.id }, data: { setId: workSetId, documentId: null } });
+    }
     // A router stage list's children entry that is now due becomes the next stage before the router is told the list
     // (projects/parent.ts). Never fails the routing; ids only.
     await addChildrenStageIfNext(db, projectId).catch((err: unknown) =>
@@ -372,6 +378,15 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
         "children stage not added",
       ),
     );
+    // Later stages whose Update is ready: the router is told to bring them up to date (docs/states.md step 3). Never
+    // fails the routing: a failed read routes without them; ids and the error name only.
+    const updates = await readyUpdates(db, projectId).catch((err: unknown) => {
+      log.warn(
+        { projectId, jobId: job.id, errorName: err instanceof Error ? err.name : typeof err },
+        "ready updates not read",
+      );
+      return [];
+    });
     const task = routerTask({
       action: chose ? "option_chosen" : events[events.length - 1].kind,
       // A plan, and a native set's group of alternatives, act as the set; a native set's other documents act on their
@@ -388,6 +403,7 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       byName,
       note,
       builderStarted,
+      ...(updates.length ? { updates } : {}),
       // With a stage list on the router, the task carries it (spec section 2).
       stages: await projectStageLines(db, projectId),
     });
@@ -395,7 +411,7 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     // waits, and the next router run takes every action that waited.
     const slot = await reserveRouterSlot(db, {
       jobId: job.id,
-      key: set?.id ?? doc.id,
+      key: workSetId ?? doc.id,
       task,
       documentIds: [...documentIds, ...inputIds],
     });
@@ -409,7 +425,7 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       triggeredById: startedById,
       jobId: job.id,
       documentIds: [...documentIds, ...inputIds],
-      workItemId: await routedIssue(db, { setId: set?.id ?? null, documentId: doc.id }),
+      workItemId: await routedIssue(db, { setId: workSetId, documentId: doc.id }),
       projectId,
     });
     await db.reviewJob.update({

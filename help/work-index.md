@@ -60,7 +60,7 @@ The sidebar on the left picks what the page shows; the address keeps it (`?tab=`
 
 | View                           | Shows                                                                                                                                                                                                                                                                                                                                     |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Waiting for me** (`waiting`) | Work that is with you: a review you still owe, or work you own that waits on you (choosing an option, or a run that failed). A list in groups; see below.                                                                                                                                                                                 |
+| **Waiting for me** (`waiting`) | Work that is with you: a review you still owe, or work you own that waits on you (choosing an option, a run that failed, or a draft nobody is writing). A list in groups; see below.                                                                                                                                                      |
 | **Active** (`active`)          | A board of five lanes; see below. Work nobody touched for 14 days moves to **Gone quiet**, a collapsed list under the board.                                                                                                                                                                                                              |
 | **Done** (`approved`)          | Finished work, 25 rows at a time, more as you scroll.                                                                                                                                                                                                                                                                                     |
 | **Projects** (`projects`)      | A table of [projects](projects.md): name, issue key, owner and router, the stages as marks, the current stage, the last change, and the owner's actions (Park…, Unpark, Stop…, and in ⋯ Mark project done… and Reopen project…). A switch shows **Open**, **Parked** or **Done and ended**; a child is listed under its parent, marked ↳. |
@@ -95,18 +95,19 @@ Every view has a **Cards** / **List** switch beside its heading. Cards show each
 
 ## Row state
 
-Each row has one state line, the same words the document page and `list_work` use, for example:
+Each row shows its state's one label, the same label the document page and `list_work` show (every state's label is in [States](states.md)), for example:
 
-| Line                                              | Means                                                                   |
-| ------------------------------------------------- | ----------------------------------------------------------------------- |
-| `Directions · being written · feature-writer`     | An agent is writing it.                                                 |
-| `Directions · in review · waiting for Lee, Priya` | The reviewers who still owe a verdict on the current version have it.   |
-| `Directions · changes asked · waiting for Lee`    | Changes were asked; it goes back once the reviewers left have answered. |
-| `Directions · choosing · waiting for Dana`        | Its owner picks one of the options.                                     |
-| `Directions · approved · feature-router choosing` | Approved; the router is choosing the next step.                         |
-| `Done: Directions · moved on to Critique`         | Finished.                                                               |
+| Label                                                     | Means                                                                 |
+| --------------------------------------------------------- | --------------------------------------------------------------------- |
+| `Being written · feature-writer is writing v1`            | An agent is writing it.                                               |
+| `In review · 1 of 3 approved · waiting for Lee and Priya` | The reviewers who still owe a verdict on the current version have it. |
+| `Changes asked · going back for v2`                       | Changes were asked; it goes back for the next version.                |
+| `Choosing · pick one of 3 directions · waiting for Dana`  | Its owner picks one of the options.                                   |
+| `Approved · feature-router is choosing what comes next`   | Approved; the router is choosing the next step.                       |
+| `Approved · no next step`                                 | Approved, in no project: nothing comes next.                          |
+| `Moved on · to Critique`                                  | Finished.                                                             |
 
-A marker can follow the line: `· run failed`, `· update incoming`, `· parked` (or `· parked until <date>`) and `· issue to confirm`. Parked work is out of **Waiting for me**.
+A marker adds to the label, for example `· run failed` or `· Parked by Dana until Mon`. Parked work is out of **Waiting for me** until its date; then it reads `· Parked by Dana · was due Mon` and is back in its owner's Waiting for me (pick it up or extend). It never restarts by itself.
 
 **Recently opened** (at the bottom of the sidebar) lists the last 5 documents you opened, each as its title and then the feature (set) it belongs to. When space is short the feature is cut, never the title; hover for the full text. It is private to you: nobody else sees it, and Wardby keeps your latest 200.
 
@@ -147,7 +148,7 @@ A project starts when work is handed to a router; see [Projects](projects.md) fo
 
 On the project view, a row shows an **agent working** marker while its state says someone is working (being written, being revised, or approved with the router choosing) and a run is live: the agent's name and minutes (`<agent> working · 5 min`), or `starting` before it begins. On a card the same run shows as its time, `started 5 min ago`. A finished row never shows it, even if a run is still live under it; a failed run shows as `· run failed` on the state line instead. It carries no run content.
 
-On a document or design page, breadcrumbs link back to the project and set. A guest sees only the title. On a phone the crumbs fold into one line. A set's document pages also show a bar while that page's own stage is being worked on: the stage's words, such as `<agent> is writing v2 · started 5 min ago`, or the failed-run line after a run fails. Work on a later or child stage does not show on an earlier stage's page.
+On a document or design page, breadcrumbs link back to the project and set. A guest sees only the title. On a phone the crumbs fold into one line. A set's document pages also show a bar while that page's own stage is being worked on: the stage's label, such as `Being revised · <agent> is writing v2 · started 5 min ago`, or the failed-run line after a run fails. Work on a later or child stage does not show on an earlier stage's page.
 
 ## Put work on an issue
 

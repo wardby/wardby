@@ -25,6 +25,11 @@ export interface RouterTaskInput {
   byName: string | null;
   note: string | null;
   builderStarted: boolean;
+  /**
+   * Later stages whose Update is ready (states/load.ts readyUpdates): the earlier stage's new version is approved,
+   * so the router is told to bring each up to date. Absent when there are none.
+   */
+  updates?: { stage: string; from: string; version: number | null }[];
   /** The router's stage list for the work's project (projects/stage-brief.ts); absent or null without one. */
   stages?: StageListLine[] | null;
 }
@@ -105,6 +110,9 @@ export function routerTask(input: RouterTaskInput): string {
   // One line: a multi-line note cannot imitate the task's own lines.
   if (input.note) lines.push(`Note from ${who}: "${oneLine(input.note)}"`);
   if (input.builderStarted) lines.push("The builder for this plan was already started.");
+  for (const u of input.updates ?? []) {
+    lines.push(`Update the ${oneLine(u.stage)} from ${oneLine(u.from)}${u.version === null ? "" : ` v${u.version}`}.`);
+  }
   lines.push(...stageListText(input.stages));
   lines.push(ROUTER_TASK_INSTRUCTION);
   return lines.join("\n");
