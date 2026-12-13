@@ -3,7 +3,7 @@
  * (model.ts): the one label (markers add to it) and the page's detail line, the Work card's line, the Projects strip
  * chip and the MCP code. Names are display names only.
  */
-import { type DocumentState, type StageState, type StageView } from "./model.js";
+import { parkDue, type DocumentState, type StageState, type StageView } from "./model.js";
 
 export interface StageWords {
   code: McpCode;
@@ -43,7 +43,7 @@ export function namesList(names: readonly string[]): string {
 /** "Mon" within the coming week, otherwise "Jan 5". */
 export function shortDate(d: Date, now: Date = new Date()): string {
   const days = (d.getTime() - now.getTime()) / 86_400_000;
-  return days >= 0 && days < 7
+  return days > -7 && days < 7
     ? d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })
     : d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
@@ -68,7 +68,9 @@ export function stageWords(label: string, v: StageView, now: Date = new Date()):
     mcpMarkers.push("update");
   }
   if (v.markers.parked) {
-    const until = v.markers.parked.until ? ` until ${shortDate(v.markers.parked.until, now)}` : "";
+    const at = v.markers.parked.until;
+    // On or after its date it is back with the owner (docs/states.md "Parked, date passed").
+    const until = at ? (parkDue(v.markers.parked, now) ? " · was due " : " until ") + shortDate(at, now) : "";
     shown += ` · Parked by ${v.markers.parked.by}${until}`;
     projects += " · Parked";
     mcpMarkers.push("parked");

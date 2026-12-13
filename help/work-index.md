@@ -70,7 +70,7 @@ Each row shows its state's one label, the same label the document page and `list
 | `Approved · no next step`                                 | Approved, in no project: nothing comes next.                          |
 | `Moved on · to Critique`                                  | Finished.                                                             |
 
-A marker adds to the label, for example `· run failed` or `· Parked by Dana until Mon`. Parked work is out of **Waiting for me**.
+A marker adds to the label, for example `· run failed` or `· Parked by Dana until Mon`. Parked work is out of **Waiting for me** until its date; then it reads `· Parked by Dana · was due Mon` and is back in its owner's Waiting for me (pick it up or extend). It never restarts by itself.
 
 **Recently opened by you** lists the last 5 documents you opened. It is private to you: nobody else sees it, and Wardby keeps your latest 200.
 
