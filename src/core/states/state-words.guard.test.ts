@@ -37,6 +37,16 @@ const ALLOWED: { file: string; text: string; why: string }[] = [
     text: "EVENT_LABEL",
     why: "history event verbs (submitted, approved, archived…), not state words",
   },
+  {
+    file: "src/web/app/compare-ui.ts",
+    text: "# of # (preview)",
+    why: 'a preview frame\'s title ("Home of Homepage B (preview)"): a board of a design, not a count',
+  },
+  {
+    file: "src/web/app/compare-ui.ts",
+    text: "# of #",
+    why: 'the compare page\'s One at a time pager ("2 of 3"), not a state count',
+  },
 ];
 
 const STATE_CODES = new Set([

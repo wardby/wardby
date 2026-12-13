@@ -615,3 +615,41 @@ export function readableFacts(facts: StageFacts, readable: (documentId: string) 
     options: facts.options.filter((d) => readable(d.id)),
   };
 }
+
+/**
+ * Where a document sits in its stage, as every list words it (words.ts documentListWords): an option of an options
+ * stage carries its id and the stage's choice (Option, then Chosen or Not chosen); a document the stage neither counts
+ * nor offers as an option, that is not itself an option or a plan document, is Content; anything else, nothing.
+ */
+export interface Placement {
+  id?: string;
+  chosenDocumentId?: string | null;
+  content?: boolean;
+}
+
+/** A document's placement in its stage's loaded facts (docs/states.md "Shapes and what counts"). */
+export function placementIn(
+  facts: StageFacts,
+  d: { id: string; option: string | null; planSetId: string | null; reviewState: string },
+): Placement {
+  if (facts.options.some((o) => o.id === d.id)) return { id: d.id, chosenDocumentId: facts.chosenDocumentId };
+  if (facts.counted.some((c) => c.id === d.id)) return {};
+  if (d.option !== null || d.planSetId !== null || d.reviewState === "archived") return {};
+  return { content: true };
+}
+
+/** Each document's placement, by id: a document in no set is its own stage and has none. */
+export async function documentPlacements(db: StateDb, documentIds: string[]): Promise<Map<string, Placement>> {
+  const out = new Map<string, Placement>();
+  if (documentIds.length === 0) return out;
+  const docs = await db.document.findMany({
+    where: { id: { in: [...new Set(documentIds)] } },
+    select: { id: true, setId: true, option: true, planSetId: true, reviewState: true },
+  });
+  const stages = await loadSetStages(db, [...new Set(docs.flatMap((d) => (d.setId ? [d.setId] : [])))]);
+  for (const d of docs) {
+    const loaded = d.setId ? stages.get(d.setId) : undefined;
+    out.set(d.id, loaded ? placementIn(loaded.facts, d) : {});
+  }
+  return out;
+}

@@ -8,15 +8,15 @@ describe("readStates", () => {
   const doc = readStates();
 
   it("reads every row of the words, markers, project and actions tables", () => {
-    expect(doc.stateRows).toHaveLength(19);
+    expect(doc.stateRows).toHaveLength(22);
     expect(doc.markerRows).toHaveLength(6);
     expect(doc.projectRows).toHaveLength(4);
-    expect(doc.actionRows).toHaveLength(22);
+    expect(doc.actionRows).toHaveLength(25);
     expect(doc.revisedRows).toHaveLength(4);
   });
 
   it("reads both diagrams' arrows", () => {
-    expect(doc.arrows.filter((a) => a.diagram === "document")).toHaveLength(13);
+    expect(doc.arrows.filter((a) => a.diagram === "document")).toHaveLength(15);
     expect(doc.arrows.filter((a) => a.diagram === "stage")).toHaveLength(14);
     expect(doc.arrows).toContainEqual({ diagram: "stage", from: "approved", to: "changes_asked" });
     expect(doc.arrows).toContainEqual({ diagram: "stage", from: "start", to: "waiting_on_children" });

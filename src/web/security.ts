@@ -17,11 +17,12 @@ const NONCE = /^[A-Za-z0-9+/_-]+={0,2}$/;
  */
 export function pageHeaders(
   nonce: string,
-  opts: { boardStyles?: boolean; diagramFrame?: boolean } = {},
+  opts: { boardStyles?: boolean; frames?: boolean } = {},
 ): Record<string, string> {
   if (!NONCE.test(nonce)) throw new Error("invalid nonce");
-  // A document page may embed only the diagram frame (DIAGRAM_FRAME_PATH); nothing else can be framed.
-  const frame = opts.diagramFrame ? `; frame-src 'self'` : "";
+  // Same-origin frames only: a document page's diagram frame (DIAGRAM_FRAME_PATH) and the compare page's board previews
+  // (/d/api/<id>/board-preview). Only those two let this origin frame them; every other page sends frame-ancestors 'none'.
+  const frame = opts.frames ? `; frame-src 'self'` : "";
   const style = opts.boardStyles ? "style-src 'self' 'unsafe-inline'" : "style-src 'self'";
   const font = opts.boardStyles ? "font-src 'self' data:" : "font-src 'self'";
   return {

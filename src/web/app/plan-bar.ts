@@ -241,10 +241,8 @@ interface Row {
   keepTab?: boolean;
 }
 
-const MARK: Record<NonNullable<Row["mark"]>, { glyph: string; label: string }> = {
-  chosen: { glyph: "✓", label: "Chosen" },
-  rejected: { glyph: "✕", label: "Rejected" },
-};
+/** An option's mark; its name is the row's state words, as the server wrote them. */
+const MARK: Record<NonNullable<Row["mark"]>, string> = { chosen: "✓", rejected: "✕" };
 
 /** One document: its kind (Document or Design), title and, on a second line, its state. The whole row is the link. */
 function docRow(host: HTMLElement, r: Row): HTMLElement {
@@ -255,11 +253,7 @@ function docRow(host: HTMLElement, r: Row): HTMLElement {
   );
   const title = h(r.removed ? "s" : "span", { class: "plan-title" }, r.title);
   const mark = r.mark
-    ? h(
-        "span",
-        { class: `parts-opt-mark ${r.mark}`, title: MARK[r.mark].label, aria: { label: MARK[r.mark].label } },
-        MARK[r.mark].glyph,
-      )
+    ? h("span", { class: `parts-opt-mark ${r.mark}`, title: r.state, aria: { label: r.state } }, MARK[r.mark])
     : null;
   const keep = r.keepTab !== false;
   const link = h(

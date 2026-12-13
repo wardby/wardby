@@ -596,9 +596,9 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
           h("a", { class: "pill neutral", attrs: { href: first.pagePath }, data: key("open") }, icon("page"), "Open"),
         );
     }
-    // Choose…: the first option the viewer may choose, its page opened on the choice step.
-    // A choosing stage, or a loose option set with an open choice (the server only sets canChoose where one is open).
-    const choice = row.documents.find((d) => d.canChoose);
+    // Choose…: where the server says the choice is made (an options stage's overview, which compares every option; a
+    // loose option set's first choosable option), null where the viewer has no open choice.
+    const choice = row.chooseHref;
     if (choice)
       append(
         actions,
@@ -606,7 +606,7 @@ export function renderRow(row: WorkRowView, ctx: RowContext): HTMLLIElement {
           "a",
           {
             class: "pill primary",
-            attrs: { href: withParam(choice.pagePath, "step", "choose") },
+            attrs: { href: choice },
             data: key("choose"),
           },
           icon("choose"),

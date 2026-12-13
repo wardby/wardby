@@ -52,6 +52,8 @@ const NODE: Record<string, string> = {
   LastStageDone: "last_stage_done",
   Ended: "ended",
   Archived: "archived",
+  Option: "option",
+  Chosen: "chosen",
 };
 
 const cellsOf = (line: string): string[] =>

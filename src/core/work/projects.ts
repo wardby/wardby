@@ -11,7 +11,7 @@
 import { pinsFor, type PinnedDocument } from "../projects/pins.js";
 import type { PrismaClient } from "#prisma";
 import { principalNames } from "../documents/comments.js";
-import { loadSetStages, readableFacts } from "../states/load.js";
+import { documentPlacements, loadSetStages, readableFacts } from "../states/load.js";
 import { stageView, type ProjectState, type StageFacts, type StageOutcome, type StageShape } from "../states/model.js";
 import { showOnIssueAccess } from "./block-access.js";
 import { childProjectsDone, documentListWords, stagePosition, stageWords } from "../states/words.js";
@@ -626,6 +626,10 @@ export async function projectParts(db: PrismaClient, who: WorkWho, documentId: s
   const [detail] = await assemble(db, projects, v);
   const extras = partsExtra.get(detail) ?? [];
   const here = detail.strip.stages.findIndex((s) => s.here);
+  const placed = await documentPlacements(
+    db,
+    detail.strip.stages.flatMap((s) => (s.setId ? (v.rowBySet.get(s.setId)?.docs ?? []).map((d) => d.id) : [])),
+  );
   const stages = detail.strip.stages.map((s, i): PartsStage => {
     const extra = extras[i];
     const row = s.label === null ? undefined : s.setId ? v.rowBySet.get(s.setId) : undefined;
@@ -639,6 +643,7 @@ export async function projectParts(db: PrismaClient, who: WorkWho, documentId: s
         version: d.version,
         removed: d.removedFromPlan,
         option: d.option !== null || d.planSetId !== null,
+        ...placed.get(d.id),
       }),
       option: d.option,
       removed: d.removedFromPlan || d.state === "rejected" || d.state === "archived",
@@ -652,7 +657,7 @@ export async function projectParts(db: PrismaClient, who: WorkWho, documentId: s
       (a, b) =>
         Number(a.removed) - Number(b.removed) || (order.get(a.id) ?? docs.length) - (order.get(b.id) ?? docs.length),
     );
-    const chooser = s.code === "choosing" ? row?.row.documents.find((d) => d.canChoose) : undefined;
+    const chooseHref = s.code === "choosing" ? (row?.row.chooseHref ?? null) : null;
     return {
       key: s.stageId ?? `entry-${i}`,
       label: s.label,
@@ -662,7 +667,7 @@ export async function projectParts(db: PrismaClient, who: WorkWho, documentId: s
       headline: extra?.words?.label ?? null,
       line: extra?.words?.detail ?? null,
       documents: docs,
-      chooseHref: chooser ? `${chooser.pagePath}?step=choose` : null,
+      chooseHref,
     };
   });
   const total = stages.length;

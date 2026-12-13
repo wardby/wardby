@@ -66,6 +66,23 @@ describe.skipIf(!process.env.DATABASE_URL)("choose on an options stage (database
     expect(overview.stage?.state).toBe("approved");
   });
 
+  it("an option is never reviewed: Start review is neither offered nor accepted, before or after the choice", async () => {
+    const { w, stage } = await choosing();
+    const owner = { kind: "principal" as const, principalId: w.owner.id };
+    const startReview = (id: string) =>
+      submitForReview(db, cipher, { documentId: id, viewer: owner, reviewers: [w.lee.id] });
+    // Option, not chosen yet.
+    expect((await getReviewView(db, stage.options.a, owner)).can.submit).toBe(false);
+    await expect(startReview(stage.options.a)).rejects.toThrow("document_review_state_invalid");
+    await choose(w, stage.options.b);
+    // Not chosen, and Chosen.
+    for (const id of [stage.options.a, stage.options.b]) {
+      expect((await getReviewView(db, id, owner)).can.submit).toBe(false);
+      await expect(startReview(id)).rejects.toThrow("document_review_state_invalid");
+    }
+    expect(await db.documentReviewer.count({ where: { documentId: { in: Object.values(stage.options) } } })).toBe(0);
+  });
+
   it("keeps the overview writer's secret values out of the stored choice note and the router's task", async () => {
     const { w, stage } = await choosing();
     const fake = `fake-secret-${w.suffix}-value`;

@@ -120,6 +120,7 @@ const ACTION_LABEL: Record<Action, string> = {
   ask_for_new_options: "Ask for new options",
   reopen: "Reopen",
   choose_this_instead: "Choose this instead",
+  choose_this_option: "Choose this option",
   unarchive: "Unarchive",
   retry: "Retry",
   not_needed: "Not needed",
@@ -167,6 +168,29 @@ async function observeActions(db: PrismaClient, stage: Stage, who: Person): Prom
   } catch {
     return [];
   }
+}
+
+/**
+ * Where a document that is not its own card shows on the Work page (docs/states.md "Off the board"): whether any tab
+ * lists it as a card of its own, and its words in its set's card, as its owner sees them.
+ */
+export async function underItsSet(
+  db: PrismaClient,
+  stage: Stage,
+  owner: Person,
+): Promise<{ ownCard: boolean; words: string | null }> {
+  let ownCard = false;
+  let words: string | null = null;
+  for (const tab of ["waiting", "active", "approved"] as const) {
+    const list = await listWork(db, owner.id, { tab });
+    if ("redirect" in list) continue;
+    for (const row of list.rows) {
+      if (row.id === stage.documentId) ownCard = true;
+      const d = row.id === stage.setId ? row.documents.find((x) => x.id === stage.documentId) : undefined;
+      if (d) words = d.words;
+    }
+  }
+  return { ownCard, words };
 }
 
 /** A surface a stage with no set or document does not have (no document page, no Work card, no list_work row). */
