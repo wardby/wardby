@@ -153,13 +153,28 @@ export function tickTimes(root: ParentNode, now: number = Date.now()): void {
   }
 }
 
-/** A button with a 14px line icon beside its words (never an icon alone). */
+/**
+ * A button with a 14px line icon beside its words. With `iconOnly` (a compact toolbar), the words are not shown:
+ * they are the button's label and its tooltip.
+ */
 export function iconButton(
   label: string,
   name: IconName,
   onClick: () => void,
-  opts: { class?: string; danger?: boolean } = {},
+  opts: { class?: string; danger?: boolean; iconOnly?: boolean } = {},
 ): HTMLButtonElement {
+  if (opts.iconOnly)
+    return h(
+      "button",
+      {
+        type: "button",
+        class: `icon-only${opts.danger ? " tonal-bad" : ""}${opts.class ? ` ${opts.class}` : ""}`,
+        title: label,
+        aria: { label },
+        onClick,
+      },
+      icon(name),
+    );
   const b = h(
     "button",
     {

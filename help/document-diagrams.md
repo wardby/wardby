@@ -73,12 +73,17 @@ source stays in the Markdown, so `get_document`, `search_document`,
 It works on the reading page, in the editor, in Wide view and in the History
 tab's version view.
 
-- **Zoom:** the **+** and **−** buttons or the `+` and `-` keys, the mouse
-  wheel (zooms around the pointer), or a trackpad or touch pinch.
+The toolbar's buttons are icons; hover over one (or focus it) to see its name,
+which screen readers also announce.
+
+- **Zoom:** the **Zoom in** and **Zoom out** buttons (magnifiers with a plus
+  and a minus) or the `+` and `-` keys, the mouse wheel (zooms around the
+  pointer), or a trackpad or touch pinch.
 - **Move:** drag the drawing, or use the arrow keys.
-- **Reset** (or `0`) fits the whole diagram to the window again.
-- **Close** or Esc returns to the page, with focus back on the **Full screen**
-  button.
+- **Reset zoom and position** (the circular arrow), or `0`, fits the whole
+  diagram to the window again.
+- **Close full screen** (the ✕) or Esc returns to the page, with focus back on
+  the **Full screen** button.
 
 The full-screen view shows the same drawing as the card, and does not animate
 when your system asks for reduced motion. The button appears once the diagram
@@ -92,8 +97,8 @@ who can comment sees it).
 - **On one shape:** on a flowchart, state, class or ER diagram, **Comment**
   outlines the diagram's shapes. Click the one you mean (or Tab to it and
   press Enter). In full screen, click a shape directly.
-- **On the whole diagram:** choose **Whole diagram** instead (or **Comment** in
-  the full-screen toolbar). Diagrams without shapes to pick, such as sequence
+- **On the whole diagram:** choose **Whole diagram** instead (or **Comment on
+  the whole diagram**, the speech bubble in the full-screen toolbar). Diagrams without shapes to pick, such as sequence
   diagrams, Gantt and pie charts, go straight to a comment on the whole
   diagram.
 - Esc or **Cancel** stops picking.

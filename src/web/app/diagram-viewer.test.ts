@@ -62,10 +62,18 @@ describe("openDiagramViewer", () => {
     const img = dialog.querySelector("img")!;
     expect(img.getAttribute("src")).toBe(SRC);
     expect(img.alt).toBe("Diagram: flowchart LR");
-    // Only an image: no SVG or other markup enters the page.
-    expect(dialog.querySelector("svg, iframe, object, embed")).toBeNull();
-    const labels = [...dialog.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
+    // Only an image: no SVG or other markup of the diagram enters the page (the toolbar's own icons aside).
+    expect(dialog.querySelector(".dv-stage")!.querySelector("svg, iframe, object, embed")).toBeNull();
+    expect(dialog.querySelector("iframe, object, embed")).toBeNull();
+    const buttons = [...dialog.querySelectorAll(".dv-bar button")];
+    const labels = buttons.map((b) => b.getAttribute("aria-label"));
     expect(labels).toEqual(["Zoom out", "Zoom in", "Reset zoom and position", "Close full screen"]);
+    // Icons, not words: each button's words are its label and its tooltip.
+    for (const b of buttons) {
+      expect(b.getAttribute("title")).toBe(b.getAttribute("aria-label"));
+      expect(b.querySelectorAll("svg.icon")).toHaveLength(1);
+      expect(b.textContent?.trim()).toBe("");
+    }
     expect(document.activeElement).toBe(dialog.querySelector(".dv-close"));
     const readout = dialog.querySelector(".dv-zoom")!;
     dialog.querySelector<HTMLButtonElement>(".dv-in")!.click();
@@ -127,7 +135,14 @@ describe("openDiagramViewer", () => {
     boxes[1].click();
     expect(picked).toEqual(["B"]);
     expect(document.querySelector("dialog.diagram-viewer")).not.toBeNull();
-    document.querySelector<HTMLButtonElement>(".dv-comment")!.click();
+    const whole = document.querySelector<HTMLButtonElement>(".dv-comment")!;
+    expect([whole.getAttribute("aria-label"), whole.title]).toEqual([
+      "Comment on the whole diagram",
+      "Comment on the whole diagram",
+    ]);
+    expect(whole.querySelectorAll("svg.icon")).toHaveLength(1);
+    expect(whole.textContent?.trim()).toBe("");
+    whole.click();
     expect(picked).toEqual(["B", "whole"]);
     expect(document.querySelector("dialog.diagram-viewer")).not.toBeNull();
 

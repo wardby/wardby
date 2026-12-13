@@ -156,10 +156,31 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await card.getByRole("button", { name: "Full screen" }).click();
         const dialog = page.getByRole("dialog", { name: "Diagram: flowchart LR, full screen" });
         await expect.poll(() => dialog.isVisible()).toBe(true);
-        // The same image the card shows: nothing else is drawn or inserted.
+        // The same image the card shows: nothing else is drawn or inserted (the toolbar's icons aside).
         expect(await dialog.locator("img").getAttribute("src")).toBe(src);
-        expect(await dialog.locator("svg").count()).toBe(0);
-        expect(await focused(page)).toBe("dv-close");
+        expect(await dialog.locator(".dv-stage svg").count()).toBe(0);
+        // The toolbar shows icons, its words as each button's name and tooltip.
+        const bar = dialog.locator(".dv-bar button");
+        expect(
+          await bar.evaluateAll((bs) =>
+            bs.map((b) => [
+              b.getAttribute("aria-label"),
+              b.getAttribute("title"),
+              b.textContent?.trim(),
+              b.querySelectorAll("svg").length,
+            ]),
+          ),
+        ).toEqual(
+          [
+            "Zoom out",
+            "Zoom in",
+            "Reset zoom and position",
+            // Someone who may comment also has the whole diagram's Comment.
+            ...((await bar.count()) === 5 ? ["Comment on the whole diagram"] : []),
+            "Close full screen",
+          ].map((words) => [words, words, "", 1]),
+        );
+        expect(await focused(page)).toBe("icon-only dv-close");
         // It fills the window.
         const box = (await dialog.boundingBox())!;
         const vp = page.viewportSize()!;

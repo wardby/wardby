@@ -254,10 +254,12 @@ comments and coding agents see ordinary text.
   The code also shows while the cursor is in it. The drawing updates 250 ms
   after the source stops changing.
 - **Full screen** opens the drawing over the whole window, on the reading page,
-  in the editor, in Wide view and in a version view. Zoom with **+** and **−**
-  (or the `+` and `-` keys), the mouse wheel or a trackpad or touch pinch; drag
-  or use the arrow keys to move it; **Reset** (or `0`) fits it to the window
-  again. Esc or **Close** returns to the page, with focus back on the button.
+  in the editor, in Wide view and in a version view. Its toolbar buttons are
+  icons, each named by its tooltip and accessible label. Zoom with **Zoom in**
+  and **Zoom out** (or the `+` and `-` keys), the mouse wheel or a trackpad or
+  touch pinch; drag or use the arrow keys to move it; **Reset zoom and
+  position** (or `0`) fits it to the window again. Esc or **Close full
+  screen** returns to the page, with focus back on the button.
   It shows the same drawing as the card and animates nothing when the system
   asks for reduced motion.
 - **Comment** starts a thread on the diagram (a drawing has no words to
@@ -266,7 +268,7 @@ comments and coding agents see ordinary text.
   shape, or choose **Whole diagram**; Esc or **Cancel** stops. Other diagram
   types (sequence, Gantt, pie and the rest) go straight to a comment on the
   whole diagram. In full screen, people who can comment click a shape there, or
-  **Comment** in its toolbar for the whole diagram; the view stays open and the
+  **Comment on the whole diagram** in its toolbar; the view stays open and the
   comment box opens in it, under the shape (or the toolbar) and following the
   drawing as it is zoomed or moved. Esc closes the comment box first, then full
   screen.

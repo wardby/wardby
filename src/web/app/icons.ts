@@ -110,6 +110,16 @@ const SHAPES = {
     ["circle", 10.5, 10.5, 6.5],
     ["path", "M15.5 15.5 21 21"],
   ],
+  /** Zoom in: a magnifier with a plus. */
+  zoomIn: [
+    ["circle", 10.5, 10.5, 6.5],
+    ["path", "M15.5 15.5 21 21M10.5 7.75v5.5M7.75 10.5h5.5"],
+  ],
+  /** Zoom out: a magnifier with a minus. */
+  zoomOut: [
+    ["circle", 10.5, 10.5, 6.5],
+    ["path", "M15.5 15.5 21 21M7.75 10.5h5.5"],
+  ],
   /** Waiting for me: an inbox. */
   inbox: [["path", "M3 13.5 6.75 4.5h10.5L21 13.5v6H3zM3 13.5h5.25l1.5 3h4.5l1.5-3H21"]],
   /** Active: board columns. */
