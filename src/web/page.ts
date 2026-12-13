@@ -82,6 +82,13 @@ export interface WorkBootstrap {
   view: { kind: "index" } | { kind: "project"; issue?: string; work?: string; project?: string };
 }
 
+/**
+ * Light, Dark or System (app/theme.ts): the saved choice goes on <html> before the first paint, so a page never
+ * flashes the other theme. A fixed script (no request data); storage that cannot be read leaves System.
+ */
+export const THEME_BOOT =
+  'try{var t=localStorage.getItem("wardby.theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}';
+
 /** The browser bundles a page can run (scripts/build-web.mjs ENTRIES). */
 export type PageBundle = "documents" | "designs" | "work";
 
@@ -141,6 +148,7 @@ function sendAppPage(
     `<title>${escapeHtml(input.title)} · Wardby</title>` +
     faviconLink(bundle === "designs" ? "design" : bundle === "work" ? "work" : "document") +
     (css ? `<link rel="stylesheet" href="${STATIC_PREFIX}${escapeHtml(css)}"${sri(cssDigest)}>` : "") +
+    `<script nonce="${nonce}">${THEME_BOOT}</script>` +
     `<script nonce="${nonce}">window.__WARDBY__ = ${scriptJson(input.bootstrap)};</script>` +
     // In the head, deferred and render-blocking: the first paint waits until the app has drawn #app (from the
     // bootstrap's document), so moving between documents crossfades page to page, never through a blank one.

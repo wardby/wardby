@@ -4,16 +4,18 @@
  * only for a server path under /d/.
  */
 import { append, clear, h } from "./dom.js";
+import { relativeText } from "./ui-parts.js";
 
 export interface CrumbView {
   label: string;
   href: string | null;
 }
 
+/** The working bar's mark as the server sends it (api.ts workingBar): the words are the state model's. */
 export interface WorkingBarMark {
-  agentName: string;
-  startedAt: string;
-  status: "starting" | "working" | "failed";
+  text: string;
+  startedAt: string | null;
+  status: "working" | "failed";
 }
 
 /** A relative /d/ path the server sent; anything else is not made a link. */
@@ -65,13 +67,10 @@ export function renderCrumbs(
   return root;
 }
 
-/** "pm-stories is working on this set · started 4 min ago", "pm-stories is starting on this set", or the failure. */
+/** The bar's text: the state model's words, then (while working) how long ago the run started. */
 export function workingBarText(mark: WorkingBarMark, now: number = Date.now()): string {
-  if (mark.status === "failed") return "the last run failed";
-  if (mark.status === "starting") return `${mark.agentName} starting`;
-  const elapsed = Math.floor((now - Date.parse(mark.startedAt)) / 60_000);
-  const minutes = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
-  return `${mark.agentName} is working on this set · started ${minutes} min ago`;
+  if (mark.status !== "working" || !mark.startedAt) return mark.text;
+  return `${mark.text} · ${relativeText(mark.startedAt, now, "started")}`;
 }
 
 /** The bar under the top bar: a dot (decorative) and the text; null when nothing is working. */
@@ -81,7 +80,7 @@ export function renderWorkingBar(mark: WorkingBarMark | null, now: number = Date
     "div",
     {
       class: `working-bar working-bar-${mark.status}`,
-      data: { agent: mark.agentName, started: mark.startedAt, status: mark.status },
+      data: { status: mark.status, ...(mark.startedAt ? { started: mark.startedAt } : {}) },
     },
     h("span", { class: "working-bar-dot", aria: { hidden: "true" } }),
     h("span", { class: "working-bar-text" }, workingBarText(mark, now)),
@@ -114,7 +113,7 @@ export function workingBarHost(initial: WorkingBarMark | null, tickMs = 30_000):
     const bar = renderWorkingBar(mark);
     if (!bar || !mark) return;
     append(el, bar);
-    if (mark.status !== "working") return;
+    if (mark.status !== "working" || !mark.startedAt) return;
     timer = setInterval(() => {
       // The page replaced the region: nothing left to keep current.
       if (!el.isConnected || !el.firstElementChild) return stop();

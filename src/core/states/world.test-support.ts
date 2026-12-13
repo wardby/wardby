@@ -336,6 +336,25 @@ export class World {
     };
   }
 
+  /** The owner writes a document themself, with no run: it is in no set and no project. */
+  async writeOwnDocument(title: string): Promise<Stage> {
+    const doc = await createDocument(this.db, cipher, { ownerId: this.owner.id, title, markdown: `# ${title}\n` });
+    return {
+      label: title,
+      setId: doc.id,
+      documentId: doc.id,
+      // No run and no agent wrote it: the owner sends it for review themself (submitOwn).
+      writerRunId: "",
+      writerAgentId: "",
+      version: 1,
+      reviewers: [],
+      options: {},
+      shape: "single",
+      stageId: null,
+      chosenDocumentId: null,
+    };
+  }
+
   /**
    * The owner picks one option on the options stage (chooseOption stores the stage's `chosenDocumentId`); the others
    * read Not chosen from the stage, and nothing is rejected.
@@ -668,6 +687,19 @@ export class World {
       });
       await this.finish(stage.writerRunId);
     });
+    stage.reviewers = reviewers;
+  }
+
+  /** The owner sends a document they wrote themself for review. */
+  async submitOwn(stage: Stage, reviewers: Person[], finalApprover?: Person): Promise<void> {
+    await this.routed(stage, () =>
+      submitForReview(this.db, cipher, {
+        documentId: stage.documentId,
+        viewer: { kind: "principal", principalId: this.owner.id },
+        reviewers: reviewers.map((r) => r.id),
+        ...(finalApprover ? { finalApproverId: finalApprover.id } : {}),
+      }),
+    );
     stage.reviewers = reviewers;
   }
 

@@ -655,3 +655,11 @@ html.wardby-busy::view-transition {
     min-height: 50vh;
   }
 }
+
+/* Phones: Parts of this feature opens as a sheet from the button above the page (styles.css), so a left panel with
+   nothing else in it (no Layers for a reader) takes no room. */
+@media (max-width: 767px) {
+  .dside.left:not(:has(.layers-toggle:not([hidden]))) {
+    display: none;
+  }
+}

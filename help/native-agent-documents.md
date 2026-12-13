@@ -83,6 +83,7 @@ it, and detach the old one.
 | `doc_publish_version`   | write   | A new version of a document the agent can write. Needs `baseNumber`; `merge` sends only a design's changed files.                                                                                                                                         |
 | `doc_reply_to_thread`   | comment | A reply to a thread on a document the agent can comment on.                                                                                                                                                                                               |
 | `doc_resolve_thread`    | write   | Marks a thread resolved.                                                                                                                                                                                                                                  |
+| `doc_pin`               | write   | Pins (or unpins, `pinned: false`) a document on the project the run works for (0.12.0 and later).                                                                                                                                                         |
 | `doc_submit_for_review` | write   | Submits a document the agent can write to the setting's reviewers.                                                                                                                                                                                        |
 
 Document and comment text reaches the model as untrusted data, never as

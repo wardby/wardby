@@ -11,7 +11,7 @@
  * menu with its key is drawn again).
  */
 import { h } from "./dom.js";
-import { icon } from "./icons.js";
+import { icon, type IconName } from "./icons.js";
 
 export interface OverflowItem {
   label: string;
@@ -21,6 +21,8 @@ export interface OverflowItem {
   danger?: boolean;
   /** An on/off setting (Slack mention messages): drawn as a menuitemcheckbox with this state. */
   checked?: boolean;
+  /** A 14px line icon beside the words (never instead of them). */
+  icon?: IconName;
   onChoose: () => void;
 }
 
@@ -87,6 +89,7 @@ export function overflowMenu(opts: {
           it.onChoose();
         },
       },
+      it.icon ? icon(it.icon) : null,
       it.label,
     ),
   );

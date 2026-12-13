@@ -3,7 +3,14 @@
  * (model.ts): the one label (markers add to it) and the page's detail line, the Work card's line, the Projects strip
  * chip and the MCP code. Names are display names only.
  */
-import { parkDue, type DocumentState, type StageState, type StageView } from "./model.js";
+import {
+  documentState,
+  parkDue,
+  type DocumentState,
+  type ProjectState,
+  type StageState,
+  type StageView,
+} from "./model.js";
 
 export interface StageWords {
   code: McpCode;
@@ -48,6 +55,121 @@ export function shortDate(d: Date, now: Date = new Date()): string {
     : d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
+/** "2 of 3 approved": a stage's or a set's count of approved documents, the one wording every surface uses. */
+export function approvedCount(approved: number, total: number): string {
+  return `${approved} of ${total} approved`;
+}
+
+/** A project's own state line: Open, Parked, Done, or Ended (by whom, when known). */
+export function projectWords(state: ProjectState, endedBy: string | null): string {
+  switch (state) {
+    case "open":
+      return "Open";
+    case "parked":
+      return "Parked";
+    case "done":
+      return "Done";
+    case "ended":
+      return endedBy ? `Ended · by ${endedBy}` : "Ended";
+  }
+}
+
+/** "1 of 3 child projects done". */
+export function childProjectsDone(done: number, total: number): string {
+  return `${done} of ${total} child ${total === 1 ? "project" : "projects"} done`;
+}
+
+/** "stage 2 of 4": where the current stage sits in its project. */
+export function stagePosition(at: number, total: number): string {
+  return `stage ${at} of ${total}`;
+}
+
+/** A stage's detail line once its last run failed (docs/states.md's Run failed marker); the working bar shows it too. */
+export const RUN_FAILED_DETAIL = "The last run failed. Retry, or stop.";
+
+/** A document taken out of its plan: listed last, struck through, with this word. */
+export const REMOVED_WORD = "Removed";
+
+/**
+ * The short words for a document in a list, from its stored state through the state model (model.ts documentState):
+ * `writing` is whether a run is writing it now; `option` whether it is an option or a plan document (model.ts
+ * DocumentFacts.option: stored rejected, it reads Not chosen; any other rejected document goes back for a redo). A
+ * document taken out of its plan reads "Removed".
+ */
+export function documentListWords(d: {
+  reviewState: string;
+  version: number;
+  writing?: boolean;
+  removed?: boolean;
+  option?: boolean;
+}): string {
+  if (d.removed && d.reviewState !== "rejected" && d.reviewState !== "archived") return REMOVED_WORD;
+  const state = documentState({
+    id: "",
+    reviewState: d.reviewState,
+    version: d.version,
+    run: d.writing ? { agent: "", status: "running" } : null,
+    reviewers: [],
+    ...(d.option ? { option: true } : {}),
+  });
+  return documentWords(state, null).label;
+}
+
+/**
+ * The headline of a document in no set (its own review, no stage): its words, the version, and the count once it is
+ * in review (kept when approved). A forced approval says who forced it, over what (the notes are the server's).
+ */
+export function ownReviewHeadline(r: {
+  reviewState: string;
+  version: number;
+  approved: number;
+  total: number;
+  forced?: { byName: string; notes: readonly string[] } | null;
+}): string {
+  if (r.reviewState === "approved" && r.forced) {
+    return [`Approved (forced by ${r.forced.byName})`, ...r.forced.notes].join(" · ");
+  }
+  const head = `${documentListWords(r)} · v${r.version}`;
+  const counting = ["in_review", "changes_requested", "approved"].includes(r.reviewState);
+  return counting && r.total > 0 ? `${head} · ${approvedCount(r.approved, r.total)}` : head;
+}
+
+/** A document in no set, waiting on reviewers: its headline, then who it waits for (none named: the headline alone). */
+export function waitingForLine(headline: string, names: readonly string[]): string {
+  return names.length ? `${headline}. Waiting for ${names.join(", ")}.` : headline;
+}
+
+const ASK_TO_REOPEN_TAIL = "To change it, ask someone who can edit it to reopen it.";
+/** The tail of a locked page's banner for a viewer who may not reopen it. */
+export const ASK_TO_REOPEN = `It's locked. ${ASK_TO_REOPEN_TAIL}`;
+
+/**
+ * A locked page's banner (approved, rejected or archived): its state words and version, that it is locked, and what
+ * the viewer may do. `after` follows the way-out button when the viewer may reopen or unarchive it.
+ */
+export function lockedLine(i: {
+  stateWords: string;
+  version: number;
+  archived: boolean;
+  canAct: boolean;
+  inStage: boolean;
+  agentName: string | null;
+}): { text: string; after: string | null } {
+  const head = `${i.stateWords} (v${i.version})`;
+  if (!i.canAct) {
+    const tail = i.archived
+      ? " To change it, ask its owner to unarchive it."
+      : i.inStage
+        ? ""
+        : ` ${ASK_TO_REOPEN_TAIL}`;
+    return { text: `${head} and locked.${tail}`, after: null };
+  }
+  return {
+    text: `${head}. It's locked, so it can't be edited${i.agentName ? ` or sent to ${i.agentName}` : ""}.`,
+    after: " to make changes.",
+  };
+}
+
 export function stageWords(label: string, v: StageView, now: Date = new Date()): StageWords {
   const base = baseWords(label, v);
   const mcpMarkers: McpMarker[] = [];
@@ -57,7 +179,7 @@ export function stageWords(label: string, v: StageView, now: Date = new Date()):
   if (v.markers.runFailed) {
     shown += " · run failed";
     projects += " · Run failed";
-    detail = "The last run failed. Retry, or stop.";
+    detail = RUN_FAILED_DETAIL;
     mcpMarkers.push("run_failed");
   }
   if (v.markers.update) {

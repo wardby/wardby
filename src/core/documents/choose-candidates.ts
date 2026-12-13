@@ -12,6 +12,8 @@ export interface ChooseInput {
   title: string;
   path: string;
   reviewState: string;
+  /** Its state words from the server (states/words.ts), when the caller has them. */
+  stateWords?: string;
   removed: boolean;
   current: boolean;
   option?: string;
@@ -23,6 +25,8 @@ export interface ChooseCandidate {
   title: string;
   path: string;
   reviewState: string;
+  /** Its state words from the server (states/words.ts), when the caller has them. */
+  stateWords?: string;
   /** Ticked at first: named like the chosen one (option-b/ beside option-a/); every other option of an option set. */
   ticked: boolean;
 }
@@ -52,7 +56,14 @@ export function chooseCandidates(documents: ChooseInput[], kind: SetKind = "plan
           optionGroup(d.option) === group &&
           OPEN_FOR_CHOICE.has(d.reviewState),
       )
-      .map((d) => ({ id: d.id, title: d.title, path: d.path, reviewState: d.reviewState, ticked: true }));
+      .map((d) => ({
+        id: d.id,
+        title: d.title,
+        path: d.path,
+        reviewState: d.reviewState,
+        stateWords: d.stateWords,
+        ticked: true,
+      }));
   }
   const family = optionFamily(chosen.path);
   return documents
@@ -62,6 +73,7 @@ export function chooseCandidates(documents: ChooseInput[], kind: SetKind = "plan
       title: d.title,
       path: d.path,
       reviewState: d.reviewState,
+      stateWords: d.stateWords,
       ticked: family !== null && optionFamily(d.path) === family,
     }));
 }

@@ -154,6 +154,10 @@ export interface ReviewView {
    * facts and the actions offered to this viewer (review-stage.ts). Null for a document in no set.
    */
   stage: ReviewStageView | null;
+  /** In a set. A document in no set reads its words from the state model too, but its actions are its own. */
+  inSet: boolean;
+  /** An option or a plan document: a stored rejection of one reads Not chosen (states/model.ts documentState). */
+  option: boolean;
   /** In a set, narrowed to what `stage.actions` offers: the server never allows what the page does not offer. */
   can: ReviewCan;
 }
@@ -381,7 +385,7 @@ async function ensureCommentAccess(tx: Tx, doc: { id: string; ownerId: string },
 
 /**
  * Refuses an action the document's stage does not offer the viewer (spec section 13), as an action that does not fit
- * the state. A document in no set has no stage: nothing more is checked. Runs after the action's own access checks,
+ * the state. A document in no set is not narrowed: nothing more is checked. Runs after the action's own access checks,
  * so a viewer without the right is still told so first.
  */
 async function requireOffered(
@@ -391,6 +395,8 @@ async function requireOffered(
   offered: (stage: ReviewStage) => boolean,
 ): Promise<void> {
   await requireProjectNotClosed(db, documentId);
+  const doc = await db.document.findUnique({ where: { id: documentId }, select: { setId: true } });
+  if (!doc?.setId) return;
   const stage = await reviewStage(db, documentId, viewer);
   if (stage && !offered(stage)) invalid();
 }
@@ -1423,7 +1429,8 @@ export async function getReviewView(
         atLeast("document", access, "comment")));
   // In a set, each flag is also narrowed to what the stage offers (review-stage.ts); in no set, nothing changes.
   const stage = await reviewStage(db, documentId, viewer);
-  const offers = (ok: (s: ReviewStage) => boolean) => stage === null || ok(stage);
+  // A document in no set reads its words from the state model too, but its actions are not narrowed by it.
+  const offers = (ok: (s: ReviewStage) => boolean) => stage === null || doc.setId === null || ok(stage);
   const archiveRule = owner && state !== "archived" ? await archiveBlock(db, documentId) : null;
   return {
     documentId,
@@ -1454,6 +1461,8 @@ export async function getReviewView(
     })),
     routing: await routingView(db, documentId, viewer, owner, cipher),
     stage: stage?.view ?? null,
+    inSet: doc.setId !== null,
+    option: doc.option !== null || doc.planSetId !== null,
     can: {
       submit: (owner || (viewer.kind === "agent" && atLeast("document", access, "write"))) && SUBMITTABLE.has(state),
       review: canReview && offers(reviewOffered),

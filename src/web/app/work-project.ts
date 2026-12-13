@@ -1,18 +1,26 @@
 /**
  * The project view: `/d/?issue=jira:PROJ-123`, `/d/?work=<setId>` or `/d/?project=<id>`. A project is stored: it
- * starts when work is handed to a router. The view shows the issue key and title (or the project's name), the
- * project's state line, its strip (one chip per stored stage, You are here on the current one), every stage's set in
- * stage order (each the target of its stage's `#stage-<id>` link), its child projects, and, for an issue, the loose
+ * starts when work is handed to a router. The view shows the issue key and title (or the project's name), a line
+ * with the project's state, owner and router, the owner's actions on the project (work-projects.ts), a "Needs you"
+ * box when one of its sets waits on the viewer, a card per stored stage (Current on the current one), every stage's
+ * set in stage order (each the target of its stage's `#stage-<id>` link), its child projects, and, for an issue, the loose
  * sets on that issue that are in no project. The issue's tracker page is linked ("Open in Jira ↗") only when its URL
  * is http(s).
  *
  * Loads carry a generation (a response for an older load is dropped), and redraws keep focus (work-rows.ts).
  */
 import { append, clear, h } from "./dom.js";
+import { icon } from "./icons.js";
+import { EVENT_LABEL } from "./review-model.js";
+import { stateChip, timeEl } from "./ui-parts.js";
 import {
   ApiError,
   workErrorMessage,
   type BlockView,
+  type CurrentStageView,
+  type PinnedView,
+  type ProjectDetailView,
+  type ProjectHistoryView,
   type ProjectPageView,
   type ProjectRef,
   type WorkApi,
@@ -29,7 +37,9 @@ import {
   type RowStatus,
   type WorkNav,
 } from "./work-rows.js";
-import { holderText, renderStrip } from "./work-strip.js";
+import { leadAction, titleLink } from "./work-cards.js";
+import { projectHeadActions } from "./work-projects.js";
+import { holderText, markSymbol } from "./work-strip.js";
 import { keepExisting, pageKey, type PageState } from "./work-view-state.js";
 
 export type { ProjectRef };
@@ -44,6 +54,8 @@ export class WorkProject {
   private error: string | null = null;
   private showError: string | null = null;
   private showing = false;
+  /** A refusal of Unpark (the other actions show theirs in their dialog). */
+  private actionError: string | null = null;
   private gen = 0;
   private readonly expanded = new Set<string>();
   /** Rows' status lines (an Approve's error or lost race) and Archive confirms, kept across refetches. */
@@ -157,6 +169,21 @@ export class WorkProject {
     const issue = v.issue;
     const name = p?.name ?? issue?.title ?? issue?.key ?? v.loose[0]?.title ?? "Work";
     this.onName(issue ? `${issue.key} ${name}` : name, name);
+    const pinnedIds = new Set((p?.pinned ?? []).map((x) => x.documentId));
+    const canPin = new Set(p?.canPin ?? []);
+    const togglePin = (documentId: string, pin: boolean) => {
+      if (!p) return;
+      this.api.pin(p.id, documentId, pin).then(
+        () => {
+          this.actionError = null;
+          this.nav.refresh();
+        },
+        (err: unknown) => {
+          this.actionError = workErrorMessage(err);
+          this.draw();
+        },
+      );
+    };
     const ctx = {
       api: this.api,
       nav: this.nav,
@@ -164,6 +191,7 @@ export class WorkProject {
       confirming: this.confirming,
       status: this.rowStatus,
       anchors: true,
+      ...(p ? { pin: { pinned: pinnedIds, canPin, toggle: togglePin } } : {}),
     };
     append(
       this.el,
@@ -184,51 +212,287 @@ export class WorkProject {
       append(
         this.el,
         h(
+          "p",
+          { class: "p-line muted" },
+          h("span", { class: `p-state p-state-${p.state}` }, p.line),
+          ` · owned by ${p.owner.name}`,
+          p.router ? ` · ${p.router}` : null,
+        ),
+        projectHeadActions(
+          this.api,
+          p,
+          () => {
+            this.actionError = null;
+            this.nav.refresh();
+          },
+          (words) => {
+            this.actionError = words;
+            this.draw();
+          },
+        ),
+        this.actionError ? h("p", { class: "w-error", role: "alert" }, this.actionError) : null,
+        this.needsYou(p),
+        h(
           "div",
           { class: "p-strip" },
-          h("p", { class: `p-state p-state-${p.state}` }, p.line),
-          renderStrip(p.strip.stages, (href, e) => this.stageClick(href, e)),
+          h("h2", { class: "visually-hidden" }, "Stages"),
+          this.stageCards(p),
           holder ? h("p", { class: "muted p-waiting" }, `With ${holder}`) : null,
         ),
+        this.columns(p, canPin, togglePin),
         h("h2", {}, "Work"),
         p.sets.length ? renderRows(p.sets, ctx) : h("p", { class: "muted empty" }, "No work you can open here yet."),
       );
-      if (p.children.length > 0)
-        append(
-          this.el,
-          h("h2", {}, "Child projects"),
-          p.childProjects ? h("p", { class: "muted p-children-count" }, p.childProjects.line) : null,
-          p.childProjects?.hint ? h("p", { class: "p-children-hint" }, p.childProjects.hint) : null,
-          h(
-            "ul",
-            { class: "rows children" },
-            ...p.children.map((c) =>
-              h(
-                "li",
-                { class: "c-row" },
-                h(
-                  "div",
-                  { class: "w-head" },
-                  h(
-                    "a",
-                    {
-                      class: "c-link",
-                      attrs: { href: c.href },
-                      data: { focusKey: `child:${c.id}` },
-                      onClick: navClick(this.nav, c.href),
-                    },
-                    h("span", { class: "c-title" }, c.name),
-                  ),
-                  h("span", { class: `c-state p-state-${c.state}` }, c.line),
-                ),
-              ),
-            ),
-          ),
-        );
     } else {
       append(this.el, h("p", { class: "muted p-none" }, "Not in a project: no router has taken this work yet."));
     }
     if (v.loose.length > 0) append(this.el, h("h2", {}, p ? "Also on this issue" : "Work"), renderRows(v.loose, ctx));
+  }
+
+  /**
+   * Under the stage cards, as the design lays it out: Current stage and History on the left, Pinned and Child projects
+   * on the right. A column with nothing in it is left out; with neither, nothing is drawn.
+   */
+  private columns(
+    p: ProjectDetailView,
+    canPin: ReadonlySet<string>,
+    toggle: (documentId: string, pin: boolean) => void,
+  ): HTMLElement | null {
+    const left = [p.current ? this.currentStage(p.current) : null, p.history?.length ? this.history(p.history) : null];
+    const right = [
+      p.pinned && p.pinned.length ? this.pinnedSection(p.pinned, canPin, toggle) : null,
+      p.children.length > 0 ? this.childProjects(p) : null,
+    ];
+    if (![...left, ...right].some(Boolean)) return null;
+    return h(
+      "div",
+      { class: "p-cols" },
+      h("div", { class: "p-col" }, ...left),
+      right.some(Boolean) ? h("div", { class: "p-col" }, ...right) : null,
+    );
+  }
+
+  /** Current stage: each of its documents you can read, who wrote that version and when, and each reviewer's chip. */
+  private currentStage(c: CurrentStageView): HTMLElement {
+    return h(
+      "section",
+      { class: "p-current", aria: { labelledby: "p-current-h" } },
+      h("h2", { attrs: { id: "p-current-h" } }, `Current stage · ${c.label}`),
+      ...c.documents.map((d) =>
+        h(
+          "div",
+          { class: "p-box p-current-doc" },
+          h(
+            "div",
+            { class: "p-current-head" },
+            h(
+              "a",
+              { class: "p-current-title", attrs: { href: d.pagePath }, data: { focusKey: `current:${d.id}` } },
+              `${d.title} v${d.version}`,
+            ),
+            h("span", { class: "muted" }, `by ${d.by} · `, timeEl(d.at)),
+          ),
+          d.reviewers.length
+            ? h(
+                "ul",
+                { class: "p-current-reviewers" },
+                ...d.reviewers.map((r) =>
+                  h("li", {}, h("span", {}, r.you ? `${r.name} (you)` : r.name), h("span", { class: "muted" }, r.chip)),
+                ),
+              )
+            : null,
+        ),
+      ),
+    );
+  }
+
+  /** History: the newest review events on the project's documents you can read, then the project's start. */
+  private history(entries: readonly ProjectHistoryView[]): HTMLElement {
+    return h(
+      "section",
+      { class: "p-history", aria: { labelledby: "p-history-h" } },
+      h("h2", { attrs: { id: "p-history-h" } }, "History"),
+      h(
+        "ol",
+        { class: "p-history-list" },
+        ...entries.map((e) =>
+          h(
+            "li",
+            {},
+            timeEl(e.at, { class: "p-history-when" }),
+            h(
+              "span",
+              {},
+              ...(e.kind === "project_started"
+                ? ["Project started."]
+                : [
+                    `${e.actor ?? "Someone"} ${EVENT_LABEL[e.kind] ?? e.kind} `,
+                    e.document
+                      ? h(
+                          "a",
+                          { attrs: { href: e.document.pagePath } },
+                          `${e.document.title}${e.version ? ` v${e.version}` : ""}`,
+                        )
+                      : null,
+                    ".",
+                  ]),
+              e.note ? h("span", { class: "p-history-note muted" }, ` “${e.note}”`) : null,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /** Child projects: the count, a hint while waiting, and one row each. */
+  private childProjects(p: ProjectDetailView): HTMLElement {
+    return h(
+      "section",
+      { class: "p-children" },
+      h("h2", {}, "Child projects"),
+      p.childProjects ? h("p", { class: "muted p-children-count" }, p.childProjects.line) : null,
+      p.childProjects?.hint ? h("p", { class: "p-children-hint" }, p.childProjects.hint) : null,
+      h(
+        "ul",
+        { class: "rows children" },
+        ...p.children.map((c) =>
+          h(
+            "li",
+            { class: "c-row" },
+            h(
+              "div",
+              { class: "w-head" },
+              h(
+                "a",
+                {
+                  class: "c-link",
+                  attrs: { href: c.href },
+                  data: { focusKey: `child:${c.id}` },
+                  onClick: navClick(this.nav, c.href),
+                },
+                h("span", { class: "c-title" }, c.name),
+              ),
+              h("span", { class: `c-state p-state-${c.state}` }, c.line),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /** Pinned: the project's pinned documents in pin order, each with its state, who pinned it and why, and Unpin. */
+  private pinnedSection(
+    pins: readonly PinnedView[],
+    canPin: ReadonlySet<string>,
+    toggle: (documentId: string, pin: boolean) => void,
+  ): HTMLElement {
+    return h(
+      "section",
+      { class: "p-pinned", aria: { labelledby: "p-pinned-h" } },
+      h("h2", { attrs: { id: "p-pinned-h" } }, "Pinned"),
+      h(
+        "ul",
+        { class: "p-pins" },
+        ...pins.map((pin) =>
+          h(
+            "li",
+            { class: "p-pin" },
+            h(
+              "div",
+              { class: "p-pin-head" },
+              icon(pin.kind === "design" ? "design" : "page"),
+              h(
+                "a",
+                {
+                  class: "p-pin-title",
+                  attrs: { href: pin.pagePath },
+                  data: { focusKey: `pin:${pin.documentId}` },
+                },
+                pin.title,
+              ),
+              h("span", { class: "p-pin-state muted" }, pin.words),
+              canPin.has(pin.documentId)
+                ? h(
+                    "button",
+                    {
+                      type: "button",
+                      class: "w-pin with-icon on",
+                      aria: { pressed: "true", label: `Unpin ${pin.title}` },
+                      data: { focusKey: `pin:${pin.documentId}:unpin` },
+                      onClick: () => toggle(pin.documentId, false),
+                    },
+                    icon("pin"),
+                    "Unpin",
+                  )
+                : null,
+            ),
+            h("p", { class: "p-pin-meta muted" }, `Pinned by ${pin.pinnedBy}`, pin.note ? ` · ${pin.note}` : null),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /** "Needs you": the first of the project's sets that waits on the viewer, its sentence, and one filled lead. */
+  private needsYou(p: ProjectDetailView): HTMLElement | null {
+    const row = p.sets.find((s) => s.state.tab === "waiting");
+    if (!row) return null;
+    const link = titleLink(row);
+    const href = link.getAttribute("href");
+    const lead = leadAction(row) ?? (href ? h("a", { class: "pill primary w-lead", attrs: { href } }, "Open") : null);
+    // Its own focus keys: the same set's row below keeps its own.
+    for (const el of [link, lead]) if (el?.dataset.focusKey) el.dataset.focusKey = `needs:${el.dataset.focusKey}`;
+    return h(
+      "section",
+      { class: "p-needs", aria: { labelledby: "p-needs-h" } },
+      h("h2", { class: "p-needs-title", attrs: { id: "p-needs-h" } }, "Needs you"),
+      h(
+        "div",
+        { class: "p-needs-body" },
+        h(
+          "div",
+          { class: "p-needs-words" },
+          link,
+          h("span", { class: "p-needs-sentence" }, row.state.words.sentence ?? row.state.words.headline),
+        ),
+        lead,
+      ),
+    );
+  }
+
+  /** A card per stage, in order: its mark, its name (a link to its set), its state chip, and Current on the current one. */
+  private stageCards(p: ProjectDetailView): HTMLElement {
+    return h(
+      "ol",
+      { class: "p-stages" },
+      ...p.strip.stages.map((s) => {
+        const name =
+          s.chip === null
+            ? h("span", { class: "p-stage-name muted" }, "Another stage")
+            : s.href
+              ? h(
+                  "a",
+                  {
+                    class: "p-stage-name stage-name",
+                    attrs: { href: s.href },
+                    onClick: (e: MouseEvent) => this.stageClick(s.href as string, e),
+                  },
+                  s.label ?? s.chip,
+                )
+              : h("span", { class: "p-stage-name" }, s.label ?? s.chip);
+        return h(
+          "li",
+          {
+            class: `p-stage-card stage-${s.mark}${s.here ? " here" : ""}`,
+            data: { code: s.code },
+            ...(s.here ? { attrs: { "aria-current": "step" } } : {}),
+          },
+          h("div", { class: "p-stage-top" }, markSymbol(s.mark), name),
+          s.chip !== null ? stateChip(s.chip, s.code) : null,
+          s.here ? h("span", { class: "here-pill" }, "Current") : null,
+        );
+      }),
+    );
   }
 
   /** The block's status line, with Show on issue when a person turned it off and this viewer may turn it on. */

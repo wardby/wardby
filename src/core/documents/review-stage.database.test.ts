@@ -177,7 +177,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { tim
     expect((await view(s, world.owner)).stage?.facts.holder).toEqual(["Lee", "Priya"]);
   });
 
-  it("a loose set ends at Approved with no next step, and its owner is offered nothing; a document in no set has no stage part", async () => {
+  it("a loose set ends at Approved with no next step, and its owner is offered nothing; a document in no set reads the Work card's words", async () => {
     const s = await world.startStage("Loose");
     await world.submit(s, [world.lee]);
     await world.approve(s, world.lee);
@@ -188,7 +188,11 @@ describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { tim
     expect(owner.can.reopen).toBe(true);
 
     const lone = await createDocument(db, cipher, { ownerId: world.owner.id, title: "Lone", markdown: "# Lone\n" });
-    expect((await view(lone.id, world.owner)).stage).toBeNull();
+    // Its own stage, as the Work card loads it (states/load.ts loadDocumentStages): the same words on both.
+    expect((await view(lone.id, world.owner)).stage).toMatchObject({
+      state: "being_written",
+      headline: "Being written · nobody is writing",
+    });
   });
 
   it("a share-link guest's stage words carry no agent names", async () => {

@@ -70,35 +70,43 @@ export function stripLabel(stages: readonly StageView[]): string {
 export function renderStrip(
   stages: readonly StageView[],
   onNavigate?: (href: string, e: MouseEvent) => void,
+  /**
+   * The Projects list: each stage as a small chip of its mark and label ("(optional)" when the router may skip it);
+   * the stage's words are its title and spoken, not shown.
+   */
+  opts: { compact?: boolean } = {},
 ): HTMLOListElement {
   return h(
     "ol",
-    { class: "strip", aria: { label: stripLabel(stages) } },
+    { class: `strip${opts.compact ? " strip-compact" : ""}`, aria: { label: stripLabel(stages) } },
     ...stages.map((s) => {
       const name =
         s.chip === null
           ? null
-          : s.href
-            ? h(
-                "a",
-                {
-                  class: "stage-name",
-                  attrs: { href: s.href },
-                  ...(onNavigate ? { onClick: (e: MouseEvent) => onNavigate(s.href as string, e) } : {}),
-                },
-                s.chip,
-              )
-            : h("span", { class: "stage-name" }, s.chip);
+          : opts.compact
+            ? h("span", { class: "stage-name" }, s.optional ? `${s.label ?? ""} (optional)` : (s.label ?? ""))
+            : s.href
+              ? h(
+                  "a",
+                  {
+                    class: "stage-name",
+                    attrs: { href: s.href },
+                    ...(onNavigate ? { onClick: (e: MouseEvent) => onNavigate(s.href as string, e) } : {}),
+                  },
+                  s.chip,
+                )
+              : h("span", { class: "stage-name" }, s.chip);
       return h(
         "li",
         {
           class: `stage stage-${s.mark}${s.here ? " here" : ""}${s.chip === null ? " stage-hidden" : ""}`,
           data: { code: s.code },
+          ...(opts.compact && s.chip ? { title: s.chip } : {}),
           ...(s.here ? { attrs: { "aria-current": "step" } } : {}),
         },
         markSymbol(s.mark),
         name,
-        s.here ? h("span", { class: "here-pill" }, "You are here") : null,
+        s.here && !opts.compact ? h("span", { class: "here-pill" }, "You are here") : null,
       );
     }),
   );

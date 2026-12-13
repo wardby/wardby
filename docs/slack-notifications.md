@@ -284,9 +284,10 @@ install or reinstall the app with "Invalid permissions requested"; remove them
 and install again.
 
 The **Connect Slack** item appears in the account menu (the initials at the top
-right of the document, design and work pages) only when `WARDBY_SLACK_BOT_TOKEN`
-and both sign-in variables are set. Without them, people see no Slack item at
-all. Guests never see it.
+right of the document, design and work pages), and in a **Notifications** section
+on the Account page, only when `WARDBY_SLACK_BOT_TOKEN` and both sign-in
+variables are set. Without them, people see no Slack item or section at all.
+Guests never see it.
 
 ### What people do
 
@@ -295,7 +296,7 @@ all. Guests never see it.
    page they started from.
 3. The menu now reads **Slack: @name**, with **Slack message when mentioned**
    (on by default; choose it to turn messages off or on) and **Disconnect
-   Slack**.
+   Slack**. The Account page's **Notifications** section offers the same.
 
 **Slack message when mentioned** is the person's default `comment_mention`
 [subscription](event-subscriptions.md#comment-mentions): `unsubscribe` and

@@ -1,18 +1,23 @@
 /**
- * The work index page (`/d/`, spec §2): the index (tabs, rows, Recently opened) and the project view
- * (`/d/?issue=…`, `/d/?work=…`), switched in place with history.pushState so the address always says what is shown.
+ * The work page (`/d/`, spec §2): a sidebar (work-sidebar.ts: search, the views with their counts, Recently opened)
+ * beside the main area, which shows the index (work-index.ts: Waiting for me, the Active board, Done, Projects) or the
+ * project view (`/d/?issue=…`, `/d/?work=…`), switched in place with history.pushState so the address always says
+ * what is shown.
  *
  * Live: one stream (/web/api/work/events) per page; a `changed` (content-free) refetches the visible view, coalesced.
  * The working markers' minutes tick in the page every 30 s. Every server string is set as text (dom.ts h()).
  */
 import "./styles.css";
 import "./work.css";
-import { mountAccountMenu } from "./account-menu.js";
+import { AccountNotifyApi, mountAccountMenu } from "./account-menu.js";
+import { accountPage } from "./account-page.js";
 import { append, clear, h } from "./dom.js";
 import { coalesce, HiddenStopper, LiveConnection, type LiveState } from "./live.js";
 import { workFaviconHref } from "../favicon.js";
 import { readWorkBootstrap, WorkApi, type ProjectRef, type WorkBootstrap, type WorkQuery } from "./work-api.js";
-import { isTab, WorkIndex } from "./work-index.js";
+import { isTab, throttle, WorkIndex } from "./work-index.js";
+import { WorkSidebar } from "./work-sidebar.js";
+import { tickTimes } from "./ui-parts.js";
 import { readPage, readSaved, restorePlan, writePage, writeSaved, type PageState } from "./work-view-state.js";
 import { WorkProject } from "./work-project.js";
 import { navClick, type WorkNav } from "./work-rows.js";
@@ -27,10 +32,12 @@ declare global {
 /** How often the working markers' minutes are redrawn. */
 const TICK_MS = 30_000;
 
-type Route = { kind: "index"; tab: string | null; query: WorkQuery } | { kind: "project"; ref: ProjectRef };
+type Route =
+  { kind: "index"; tab: string | null; query: WorkQuery } | { kind: "project"; ref: ProjectRef } | { kind: "account" };
 
 function routeOf(loc: Location): Route {
   const q = new URLSearchParams(loc.search);
+  if (q.get("view") === "account") return { kind: "account" };
   const issue = q.get("issue");
   const work = q.get("work");
   if (issue) return { kind: "project", ref: { issue } };
@@ -79,8 +86,6 @@ function main(): void {
     },
   });
   const main = h("main", { class: "work-main" });
-  clear(root);
-  append(root, h("div", { class: "work-page" }, h("header", { class: "topbar" }, crumbs, liveState, account), main));
 
   let route = routeOf(location);
   const nav: WorkNav = {
@@ -98,7 +103,10 @@ function main(): void {
     // The trail starts at Work, as the document and design pages' trails do.
     clear(crumbs);
     if (route.kind === "index") append(crumbs, h("b", { class: "title" }, "Work"));
-    else {
+    else if (route.kind === "account") {
+      append(crumbs, h("a", { attrs: { href: "/d/" }, onClick: navClick(nav, "/d/") }, "Work"));
+      append(crumbs, h("span", { class: "muted" }, "/"), h("b", { class: "title" }, "Account"));
+    } else {
       append(crumbs, h("a", { attrs: { href: "/d/" }, onClick: navClick(nav, "/d/") }, "Work"));
       if (project) append(crumbs, h("span", { class: "muted" }, "/"), h("b", { class: "title" }, project));
     }
@@ -113,7 +121,43 @@ function main(): void {
   };
   // Each page (an index tab, an issue or work view) remembers its own open rows, folds and scroll in this browser tab.
   const pageOf = (key: string) => readPage(() => sessionStorage, key);
-  const index = new WorkIndex(api, nav, (waiting) => setIcon(waiting), pageOf);
+  const sidebar = new WorkSidebar(nav, account);
+  clear(root);
+  append(
+    root,
+    h(
+      "div",
+      { class: "work-page" },
+      sidebar.el,
+      h("div", { class: "work-body" }, h("header", { class: "topbar" }, crumbs, liveState), main),
+    ),
+  );
+  const index = new WorkIndex(
+    api,
+    nav,
+    (waiting) => setIcon(waiting),
+    pageOf,
+    (side) => {
+      if (side.counts) sidebar.setCounts(side.counts);
+      if (side.recent) sidebar.setRecent(side.recent);
+    },
+  );
+  /**
+   * Off the index (a project, the account page) the sidebar fills its own counts and Recently opened: at most once
+   * per 30 s, whatever the live changes. A failure leaves them as they were.
+   */
+  const sideRefresh = throttle(() => {
+    void Promise.all([
+      api.list("waiting", {}).catch(() => null),
+      api.projectCount().catch(() => null),
+      api.recent().catch(() => null),
+    ]).then(([list, projects, recent]) => {
+      if (route.kind === "index") return;
+      if (list && "counts" in list)
+        sidebar.setCounts({ ...list.counts, projects: projects?.projects ?? sidebar.shownCounts?.projects ?? null });
+      if (recent) sidebar.setRecent(recent.rows);
+    });
+  }, 30_000);
   const project = new WorkProject(
     api,
     nav,
@@ -123,6 +167,8 @@ function main(): void {
     },
     pageOf,
   );
+
+  const accountView = accountPage({ name: boot.viewer.name ?? null }, new AccountNotifyApi(() => boot.csrf));
 
   // The server's first frame, so the first paint needs no request.
   const initial = boot.initial;
@@ -148,6 +194,7 @@ function main(): void {
   /** The visible page's key and its open rows and folds. */
   const currentPage = (): { key: string; state: Omit<PageState, "scrollY"> } | null => {
     if (route.kind === "index") return { key: index.pageKey, state: index.pageState() };
+    if (route.kind === "account") return null;
     const key = project.pageKey;
     return key ? { key, state: project.pageState() } : null;
   };
@@ -229,6 +276,13 @@ function main(): void {
     arriving = true;
     if (routeOf(location).kind === "index") restore(fromHistory);
     route = routeOf(location);
+    if (route.kind === "index") {
+      const r = route;
+      sidebar.setRoute(isTab(r.tab) ? r.tab : null, isTab(r.tab) ? r.tab : "active", r.query);
+    } else {
+      sidebar.setRoute(route.kind === "project" ? "projects" : null, null);
+      sideRefresh();
+    }
     drawCrumbs(null);
     setIcon(index.waiting);
     try {
@@ -236,6 +290,11 @@ function main(): void {
         document.title = "Work · Wardby";
         mount(index.el);
         await index.show(isTab(route.tab) ? route.tab : null, route.query);
+        // The default view (a bare /d/) is known once the index has picked it.
+        if (gen === showGen) sidebar.setRoute(index.snapshot().tab, index.snapshot().tab, route.query);
+      } else if (route.kind === "account") {
+        document.title = "Account · Wardby";
+        mount(accountView);
       } else {
         mount(project.el);
         await project.show(route.ref);
@@ -261,7 +320,10 @@ function main(): void {
   });
 
   // Live changes, reconnects and the rows' own actions (attach, detach, archive) all refetch through here.
-  const refresh = coalesce(() => (route.kind === "index" ? index.refresh() : project.refresh()));
+  const refresh = coalesce(() => {
+    if (route.kind !== "index") sideRefresh();
+    return route.kind === "index" ? index.refresh() : route.kind === "project" ? project.refresh() : Promise.resolve();
+  });
 
   // ---- live ----
   const setLive = (state: LiveState) => {
@@ -287,7 +349,10 @@ function main(): void {
     },
   });
   document.addEventListener("visibilitychange", () => stopper.visible(document.visibilityState === "visible"));
-  setInterval(() => tickWorking(main), TICK_MS);
+  setInterval(() => {
+    tickWorking(main);
+    tickTimes(root);
+  }, TICK_MS);
 
   void show();
   live.start();

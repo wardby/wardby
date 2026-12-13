@@ -31,8 +31,8 @@ describe("account menu (the top bar's Signed in as and Sign out)", () => {
     expect(menu.hidden).toBe(false);
     expect(menu.querySelector(".w-menu-header")?.textContent).toBe("Signed in as Dana Owner");
     const out = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-    expect(out.map((b) => b.textContent)).toEqual(["Sign out"]);
-    out[0].click();
+    expect(out.map((b) => b.textContent)).toEqual(["Account and appearance", "Sign out"]);
+    out[1].click();
     expect(signOut).toHaveBeenCalledOnce();
   });
 
@@ -57,7 +57,7 @@ describe("account menu (the top bar's Signed in as and Sign out)", () => {
       notify: { providers: [{ provider: "slack", label: "Slack", account: null, mentions: true }], actions: a },
     });
     document.body.append(wrap);
-    expect(labels(wrap)).toEqual(["Connect Slack", "Sign out"]);
+    expect(labels(wrap)).toEqual(["Connect Slack", "Account and appearance", "Sign out"]);
     wrap.querySelector<HTMLButtonElement>("button.account-button")!.click();
     [...wrap.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')][0].click();
     expect(a.connect).toHaveBeenCalledWith("slack");
@@ -77,7 +77,12 @@ describe("account menu (the top bar's Signed in as and Sign out)", () => {
     document.body.append(wrap);
     const lines = [...wrap.querySelectorAll(".w-menu-header-line")].map((l) => l.textContent);
     expect(lines).toEqual(["Signed in as Dana Owner", "Slack: @dana"]);
-    expect(labels(wrap)).toEqual(["Slack message when mentioned", "Disconnect Slack", "Sign out"]);
+    expect(labels(wrap)).toEqual([
+      "Slack message when mentioned",
+      "Disconnect Slack",
+      "Account and appearance",
+      "Sign out",
+    ]);
     const toggle = wrap.querySelector<HTMLButtonElement>('[role="menuitemcheckbox"]')!;
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     wrap.querySelector<HTMLButtonElement>("button.account-button")!.click();
@@ -92,7 +97,7 @@ describe("account menu (the top bar's Signed in as and Sign out)", () => {
       onSignOut: vi.fn(),
       notify: { providers: [], actions: actions() },
     });
-    expect(labels(none)).toEqual(["Sign out"]);
+    expect(labels(none)).toEqual(["Account and appearance", "Sign out"]);
     const guest = accountMenu({
       name: "Ann",
       guest: true,

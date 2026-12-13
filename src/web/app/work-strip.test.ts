@@ -13,6 +13,7 @@ const stage = (over: Partial<StageView>): StageView => ({
   markers: [],
   facts: { done: false, holder: [], working: false },
   here: false,
+  optional: false,
   href: null,
   ...over,
 });
@@ -21,6 +22,24 @@ const NOW = Date.parse("2026-11-29T12:00:00Z");
 const at = (minutesAgo: number) => new Date(NOW - minutesAgo * 60_000).toISOString();
 
 describe("renderStrip", () => {
+  it("the Projects list's compact strip shows each stage's mark and label, optional ones marked", () => {
+    const el = renderStrip(
+      [
+        stage({ mark: "done", label: "Brief", chip: "Brief ✓" }),
+        stage({ here: true, label: "Plan", chip: "Plan · in review" }),
+        stage({ mark: "todo", label: "Release", chip: "○ Release", optional: true }),
+      ],
+      undefined,
+      { compact: true },
+    );
+    expect([...el.querySelectorAll(".stage-name")].map((n) => n.textContent)).toEqual([
+      "Brief",
+      "Plan",
+      "Release (optional)",
+    ]);
+    expect(el.querySelector(".stage.here")?.getAttribute("title")).toBe("Plan · in review");
+  });
+
   it("draws one chip per stage with the server's words, ✓ ● ○ marks and an accessible label", () => {
     const el = renderStrip([
       stage({ chip: "Directions ✓ → Critique", mark: "done", code: "moved_on", href: "/d/?project=p#stage-a" }),

@@ -14,7 +14,7 @@
  */
 import type { Prisma, PrismaClient } from "#prisma";
 import { documentAccess, type Viewer } from "./access.js";
-import { loadSetStages, readableFacts } from "../states/load.js";
+import { loadDocumentStages, loadSetStages, readableFacts } from "../states/load.js";
 import {
   actionsFor,
   documentState,
@@ -96,9 +96,13 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
       currentVersion: { select: { number: true } },
     },
   });
-  if (!doc?.setId) return null;
-  // loadSetStages reads with the client's model API only, which a transaction client shares.
-  const loaded = (await loadSetStages(db, [doc.setId])).get(doc.setId);
+  if (!doc) return null;
+  // A document in no set is its own stage, loaded as the Work card loads it (states/load.ts loadDocumentStages), so
+  // the page and the card show the same words. Both loaders read with the client's model API only, which a
+  // transaction client shares.
+  const loaded = doc.setId
+    ? (await loadSetStages(db, [doc.setId])).get(doc.setId)
+    : (await loadDocumentStages(db, [documentId])).get(documentId);
   if (!loaded) return null;
   const owner = (await documentAccess(db, documentId, viewer)) === "owner";
   const guest = viewer.kind === "guest";
@@ -164,7 +168,7 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
     actions.push(...theirs.filter((a) => a === "approve_without_waiting"));
   }
   // The issue to confirm is the project owner's to settle (spec section 9), whoever owns the document.
-  const issueChoice = full.markers.issueToConfirm ? await issueChoiceFor(db, doc.setId, viewer) : null;
+  const issueChoice = full.markers.issueToConfirm && doc.setId ? await issueChoiceFor(db, doc.setId, viewer) : null;
   const offered: Action[] = actions.filter((a) => a !== "use_project_issue" && a !== "switch_project_issue");
   if (issueChoice) offered.push("use_project_issue", "switch_project_issue");
   const words = stageWords(loaded.label, full);
