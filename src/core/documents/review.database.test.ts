@@ -216,6 +216,25 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     ]);
   });
 
+  it("Request changes needs a reason: no note or a blank one is refused and nothing is stored", async () => {
+    const id = await doc();
+    await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
+    const ask = (note?: string) =>
+      reviewDocument(db, cipher, {
+        documentId: id,
+        viewer: as(ann),
+        verdict: "request_changes",
+        versionNumber: 1,
+        ...(note !== undefined ? { note } : {}),
+      });
+    await expect(ask()).rejects.toThrow("document_review_state_invalid");
+    await expect(ask("   \n ")).rejects.toThrow("document_review_state_invalid");
+    expect((await eventsOf(id)).map((e) => e.toState)).toEqual(["in_review"]);
+    const v = await ask("Say where card details are kept.");
+    expect(v.state).toBe("changes_requested");
+    expect((await eventsOf(id)).at(-1)?.note).toBe("Say where card details are kept.");
+  });
+
   it("a repeat of the verdict that counts now changes nothing and writes no event", async () => {
     const id = await doc();
     await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
@@ -241,7 +260,13 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     expect((await eventsOf(id)).map((e) => e.kind)).toEqual(["submitted", "approved", "approved"]);
     // Request changes twice: one event.
     const changes = () =>
-      reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 });
+      reviewDocument(db, cipher, {
+        documentId: id,
+        viewer: as(ann),
+        verdict: "request_changes",
+        note: "Needs changes",
+        versionNumber: 1,
+      });
     await changes();
     await changes();
     expect((await eventsOf(id)).map((e) => e.kind)).toEqual(["submitted", "approved", "approved", "changes_requested"]);
@@ -449,7 +474,13 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     await expect(forceApprove(db, cipher, { documentId: id, viewer: as(ann), note: "ship" })).rejects.toThrow(
       "document_review_forbidden",
     );
-    await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 });
+    await reviewDocument(db, cipher, {
+      documentId: id,
+      viewer: as(ann),
+      verdict: "request_changes",
+      note: "Needs changes",
+      versionNumber: 1,
+    });
     const { view, overridden } = await forceApprove(db, cipher, { documentId: id, viewer: as(cat), note: "Deadline" });
     expect(view.state).toBe("approved");
     const rows = await db.documentReviewer.findMany({ where: { documentId: id } });
@@ -636,7 +667,13 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
   it("the force banner does not report changes requested before a reopen as an overridden objection", async () => {
     const id = await doc();
     await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
-    await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 });
+    await reviewDocument(db, cipher, {
+      documentId: id,
+      viewer: as(ann),
+      verdict: "request_changes",
+      note: "Needs changes",
+      versionNumber: 1,
+    });
     await forceApprove(db, cipher, { documentId: id, viewer: as(owner), note: "First" });
     await reopenDocument(db, cipher, { documentId: id, viewer: as(owner) });
     const { view } = await forceApprove(db, cipher, { documentId: id, viewer: as(owner), note: "Second" });
@@ -648,7 +685,13 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
     await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id, ben.id] });
     await forceApprove(db, cipher, { documentId: id, viewer: as(owner), note: "Ship" });
     await expect(
-      reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 }),
+      reviewDocument(db, cipher, {
+        documentId: id,
+        viewer: as(ann),
+        verdict: "request_changes",
+        note: "Needs changes",
+        versionNumber: 1,
+      }),
     ).rejects.toThrow("document_review_state_invalid");
     expect(await stateOf(id)).toBe("approved");
     expect((await getReviewView(db, id, as(ann))).can.review).toBe(false);
@@ -666,6 +709,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
       documentId: id,
       viewer: as(ann),
       verdict: "request_changes",
+      note: "Needs changes",
       versionNumber: 1,
     });
     expect(view.state).toBe("changes_requested");
@@ -674,7 +718,13 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
   it("archive and unarchive (owner only) return to the state before", async () => {
     const id = await doc();
     await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
-    await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 });
+    await reviewDocument(db, cipher, {
+      documentId: id,
+      viewer: as(ann),
+      verdict: "request_changes",
+      note: "Needs changes",
+      versionNumber: 1,
+    });
     await expect(setArchived(db, { documentId: id, viewer: as(ann), archived: true })).rejects.toThrow(
       "document_access_denied",
     );
@@ -1143,7 +1193,13 @@ describe.skipIf(!process.env.DATABASE_URL)("document review (database)", { timeo
   it("a publish while in review recomputes: changes requested on v1 becomes in_review on v2", async () => {
     const id = await doc();
     await submitForReview(db, cipher, { documentId: id, viewer: as(owner), reviewers: [ann.id] });
-    await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 });
+    await reviewDocument(db, cipher, {
+      documentId: id,
+      viewer: as(ann),
+      verdict: "request_changes",
+      note: "Needs changes",
+      versionNumber: 1,
+    });
     expect(await stateOf(id)).toBe("changes_requested");
     await publishVersion(db, cipher, { documentId: id, markdown: "fixed", via: "mcp" });
     expect(await stateOf(id)).toBe("in_review");

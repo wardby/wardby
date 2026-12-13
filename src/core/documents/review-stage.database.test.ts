@@ -125,6 +125,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { tim
       documentId: s.documentId,
       viewer: as(world.lee),
       verdict: "request_changes",
+      note: "Needs changes",
       versionNumber: 1,
     });
     expect(changed.state).toBe("changes_requested");

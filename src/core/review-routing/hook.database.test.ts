@@ -291,7 +291,13 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       await db.project.update({ where: { id: projectId }, data: { state } });
       await expect(reopenDocument(db, cipher, { documentId: id, viewer: as(owner) })).rejects.toThrow("project_closed");
       await expect(
-        reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 }),
+        reviewDocument(db, cipher, {
+          documentId: id,
+          viewer: as(ann),
+          verdict: "request_changes",
+          note: "Needs changes",
+          versionNumber: 1,
+        }),
       ).rejects.toThrow("project_closed");
       await settle();
       expect(calls).toHaveLength(1);
@@ -301,7 +307,13 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     // Opened behind the action's back (no unpark), so the held one stays held; drop it for what follows.
     await db.reviewJob.deleteMany({ where: { heldProjectId: projectId } });
     await db.project.update({ where: { id: projectId }, data: { state: "open" } });
-    await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 });
+    await reviewDocument(db, cipher, {
+      documentId: id,
+      viewer: as(ann),
+      verdict: "request_changes",
+      note: "Needs changes",
+      versionNumber: 1,
+    });
     await settle();
     expect(calls).toHaveLength(2);
     expect(calls[1].projectId).toBe(projectId);
@@ -372,7 +384,13 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
 
     // A held row left on a project that is open (the replay missed it) is routed by the sweep, and only once.
     await updateProject(db, cipher, { projectId, action: "park", who: owner.id });
-    await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 });
+    await reviewDocument(db, cipher, {
+      documentId: id,
+      viewer: as(ann),
+      verdict: "request_changes",
+      note: "Needs changes",
+      versionNumber: 1,
+    });
     await settle();
     expect(await db.reviewJob.count({ where: { heldProjectId: projectId, outcome: "held" } })).toBe(1);
     await db.project.update({ where: { id: projectId }, data: { state: "open" } });
@@ -536,7 +554,13 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     const b = await doc({ setId, option: "b" });
     const c = await doc({ setId, option: "c" });
     const requestChanges = (id: string) =>
-      reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 });
+      reviewDocument(db, cipher, {
+        documentId: id,
+        viewer: as(ann),
+        verdict: "request_changes",
+        note: "Needs changes",
+        versionNumber: 1,
+      });
     const revise = (id: string, text: string) =>
       publishVersion(db, cipher, {
         documentId: id,
@@ -570,7 +594,13 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     expect((await db.document.findUniqueOrThrow({ where: { id: b } })).reviewState).toBe("in_review");
     calls = [];
     // Another request for changes starts a third round.
-    await reviewDocument(db, cipher, { documentId: c, viewer: as(ann), verdict: "request_changes", versionNumber: 2 });
+    await reviewDocument(db, cipher, {
+      documentId: c,
+      viewer: as(ann),
+      verdict: "request_changes",
+      note: "Needs changes",
+      versionNumber: 2,
+    });
     await settle();
     calls = [];
     await revise(c, "third");
@@ -583,7 +613,13 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     const id = await doc({ title: "Pricing" });
     await routed(id);
     await submit(id);
-    await reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 });
+    await reviewDocument(db, cipher, {
+      documentId: id,
+      viewer: as(ann),
+      verdict: "request_changes",
+      note: "Needs changes",
+      versionNumber: 1,
+    });
     await settle();
     calls = [];
     const child = await db.run.create({ data: { agentId: writer } });
@@ -967,7 +1003,13 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     // (docs/states.md, Changes asked), so this comes after the approval without waiting.
     await step(
       () =>
-        reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 2 }),
+        reviewDocument(db, cipher, {
+          documentId: id,
+          viewer: as(ann),
+          verdict: "request_changes",
+          note: "Needs changes",
+          versionNumber: 2,
+        }),
       "changes_requested",
     );
     // The document is now its project's stage's current document, which is never archived (spec section 8); a
@@ -1349,6 +1391,7 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       documentId: api.id,
       viewer: as(owner),
       verdict: "request_changes",
+      note: "Needs changes",
       versionNumber: 1,
     });
     await settle();

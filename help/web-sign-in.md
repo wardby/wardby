@@ -8,6 +8,8 @@ tags:
     documents,
     sign-in,
     oidc,
+    error page,
+    sign out,
     WEB_OIDC_CLIENT_ID,
     WEB_OIDC_CLIENT_SECRET,
     WEB_OIDC_SCOPES,
@@ -44,6 +46,10 @@ If `/d/<id>` answers `document_not_found` for your own documents, or a reviewer 
 Open `https://<your-host>/web/whoami` in the signed-in browser. It returns your Wardby person (`principal.id`, `principal.subject`, the name you are shown as, the email from your profile), where the subject came from (`signIn.subjectFrom`: `{ "claim": "sub" }` by default, or the claim `WEB_OIDC_SUBJECT_CLAIM` names), and when the session expires. Compare `principal.subject` with the subject your MCP client resolves to: if they differ, the two sign-ins are different people. A share-link guest sees only their own name and the link's document and permission. It never returns the session cookie, the CSRF value, or an identity-provider token (none is kept after sign-in). Without a session it answers `web_session_required` (401).
 
 A sign-in must finish in 10 minutes in the same browser. Sessions end after 12 hours idle or 7 days. Errors: `web_login_not_configured`, `web_login_failed`, `web_login_state_invalid`, `web_csrf_failed`, `web_origin_rejected`. See [Documents](documents.md).
+
+## When a page can't be opened
+
+The browser shows one card: what happened (for example **You can’t open this document**, which never says whether the document exists), **Go to Work**, and the error code. When you are signed in it also says **Signed in as <name> · Sign out**: if that is the wrong person, sign out and sign in as the account the document was shared with. See [Document not found](errors/document-not-found.md) for that case.
 
 ## Related
 

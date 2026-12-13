@@ -41,6 +41,7 @@ import { drawOutlines } from "./live-board/outlines.js";
 import { startDesignSession, type DesignSession } from "./live-board/session.js";
 import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
+import { fatalPage } from "./fatal.js";
 import { renderCrumbs, workingBarHost } from "./crumbs.js";
 import { measureFidelity } from "./fidelity.js";
 import { DesignSurface } from "./design-surface.js";
@@ -90,8 +91,7 @@ declare global {
 const MANIFEST_UNREADABLE = "This design's list of boards can't be read. Reload to try again.";
 
 function fatal(root: HTMLElement, message: string): void {
-  clear(root);
-  root.append(h("main", { class: "fatal" }, h("h1", {}, "This design can't be shown"), h("p", {}, message)));
+  fatalPage(root, "This design can’t be shown", message);
 }
 
 /**

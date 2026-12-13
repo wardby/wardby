@@ -231,6 +231,7 @@ describe.skipIf(!process.env.DATABASE_URL)("rejectDocument (database)", () => {
       documentId: id,
       viewer: as(reviewer),
       verdict: "request_changes",
+      note: "Needs changes",
       versionNumber: 1,
     });
     expect((await getReviewView(db, id, asOwner)).state).toBe("changes_requested");

@@ -247,7 +247,7 @@ describe.skipIf(!process.env.DATABASE_URL)("get_document card data (database)", 
     const shortCode = (text: string) => text.match(/^[a-z][a-z0-9_]*(?=:|$)/)?.[0];
     const refusals = [
       await callReader("review_document", { documentId: id, verdict: "approve", versionNumber: 1 }),
-      await callReviewer("review_document", { documentId: id, verdict: "request_changes", versionNumber: 99 }),
+      await callReviewer("review_document", { documentId: id, verdict: "request_changes", note: "Needs changes", versionNumber: 99 }),
       await callReviewer("review_document", { documentId: id, verdict: "nope", versionNumber: 1 }),
     ];
     expect(refusals.map((r) => r.isError)).toEqual([true, true, true]);
