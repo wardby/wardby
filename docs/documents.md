@@ -109,7 +109,7 @@ directory.
 | `create_share_link`, `list_share_links`, `revoke_share_link` | write / read      | Manage share links (owner, or writer: own links)                                                                                                                                                                                                                                                     |
 | `send_threads_to_agent`                                      | `documents:write` | Start a coding run from threads; also needs `runs:trigger`                                                                                                                                                                                                                                           |
 | `submit_for_review`                                          | `documents:write` | Submit a document you own for review, or replace its reviewers (`reviewers`, `finalApproverId`, `note`)                                                                                                                                                                                              |
-| `review_document`                                            | `documents:write` | Give a verdict as a named reviewer (`approve` or `request_changes`, on `versionNumber`)                                                                                                                                                                                                              |
+| `review_document`                                            | `documents:write` | Give a verdict as a named reviewer (`approve` or `request_changes`, on `versionNumber`; `note` is required for `request_changes`)                                                                                                                                                                    |
 | `force_approve_document`                                     | `documents:write` | Owner or final approver approves the current version over missing verdicts (`note` required)                                                                                                                                                                                                         |
 | `reject_document`                                            | `documents:write` | Reject a document in a set (not a plan's `plan.md`): it leaves the set; owner, final approver, reviewers (`note`)                                                                                                                                                                                    |
 | `choose_plan_option`                                         | `documents:write` | Approve one option of a plan and reject the listed others, in one transaction (`versionNumber`, `reject`)                                                                                                                                                                                            |
@@ -889,6 +889,26 @@ below offers **Connect Slack**, or once connected the mention switch and
 [Slack notifications](slack-notifications.md#mention-messages-direct-messages)).
 Both themes keep text at a contrast of at least 4.5:1.
 
+When a page cannot be opened, the browser gets an error page: one card with
+what happened in plain words, **Go to Work**, and the error code (the name of
+its article under `help/errors/`). A member signed in on that browser also sees
+**Signed in as <name> · Sign out**, so someone signed in as the wrong person can
+switch. The wording never says whether a document exists:
+
+| Error code                                   | The page says                      |
+| -------------------------------------------- | ---------------------------------- |
+| `document_not_found`                         | You can’t open this document       |
+| `share_link_invalid`, `share_link_not_found` | This share link doesn’t work       |
+| `web_login_failed`                           | Sign-in didn’t finish              |
+| `web_login_not_configured`                   | Sign-in isn’t set up               |
+| `web_assets_missing`                         | This page can’t be shown           |
+| any other 404                                | Page not found                     |
+| any other 403                                | You don’t have access to this page |
+| anything else                                | This page can’t be shown           |
+
+A document, design or Work page that loads but cannot draw shows the same card
+with the reason and **Go to Work** (Work itself offers **Reload**).
+
 ## Live updates
 
 An open document page listens on `GET /d/api/<documentId>/events`, a
@@ -1197,13 +1217,18 @@ reviewer's verdict names the version they read (`review_document` takes
 `versionNumber`); if a newer version was published first it is refused with
 `document_version_conflict`. On the page, the version read is the one shown:
 live updates show a newer version in place, and the buttons name it (**Approve
-vN**, **Request changes on vN**), with **Show changes since vM** when the
+vN**, **Request changes on vN…**), with **Show changes since vM** when the
 reviewer's last verdict was on an older version vM. Only when the page cannot
 show the newer version (unsaved edits or a save conflict) does it offer
 **Review vN** instead, to see what changed. A reviewer is offered only the verdict they have not already given on
 the current version (on a document every reviewer approved, only **Request
-changes on vN**; on a force approval, nothing); repeating a verdict changes
-nothing and records no event.
+changes on vN…**; on a force approval, nothing); repeating a verdict changes
+nothing and records no event. Approve takes an optional note; Request changes
+needs a reason. On the page, **Request changes on vN…** (and **Change my
+verdict: request changes on vN…**) opens a step that asks what needs to change
+and sends nothing until a reason is typed; `review_document` with
+`request_changes` and no note, or only spaces, is refused with
+`document_review_state_invalid`.
 
 - **Force approve**: the owner or the final approver approves the current
   version over missing verdicts and requested changes. A note is required and
@@ -1372,8 +1397,8 @@ accident.
   `readOnly` argument wins over the agent's default.
 - **Switching it.** Members with `write` access: the page's **Read only** switch
   at the right end of the formatting toolbar (a design's canvas toolbar; while
-  it is on, the banner that replaces the toolbar keeps it there) and at the top
-  of the Review tab, the lock banner's **Make editable**, or
+  it is on, the banner that replaces the toolbar keeps it there; screen readers
+  read what it does with it), the lock banner's **Make editable**, or
   `set_document_read_only`. Agents, members with `comment` or `read`, and
   share-link guests cannot. Open pages change in place (the `review` event).
   Each switch is recorded as a review event (`read_only_on`, `read_only_off`)

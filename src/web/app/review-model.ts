@@ -373,13 +373,14 @@ export const raceNote = (verdict: "approve" | "request_changes", current: number
 /** The verdict buttons name the version they judge: the page follows new versions live, so it is the one shown. */
 export const verdictLabels = (read: number) => ({
   approve: `Approve v${read}`,
-  changes: `Request changes on v${read}`,
+  // Opens the step that asks for the reason, so it ends with "…".
+  changes: `Request changes on v${read}…`,
 });
 
 /** Change my verdict, as the verdict button it maps to: the verdict the reviewer has not given. */
 export const changeMyVerdict = {
   approve: (read: number) => `Change my verdict: approve v${read}`,
-  changes: (read: number) => `Change my verdict: request changes on v${read}`,
+  changes: (read: number) => `Change my verdict: request changes on v${read}…`,
 };
 
 /**

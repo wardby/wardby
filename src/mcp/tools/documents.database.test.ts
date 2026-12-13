@@ -706,7 +706,12 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
           .documentId as string;
         await db.document.update({ where: { id: docId }, data: { routerAgentId: router.id } });
         await call("submit_for_review", { documentId: docId, reviewers: [other.id] });
-        await callOther("review_document", { documentId: docId, verdict: "request_changes", versionNumber: 1 });
+        await callOther("review_document", {
+          documentId: docId,
+          verdict: "request_changes",
+          note: "Needs changes",
+          versionNumber: 1,
+        });
         hooked.length = 0;
         const before = await footprint(docId);
         const dry = await call("publish_version", { documentId: docId, baseNumber: 1, edits: swap, dryRun: true });
@@ -2294,6 +2299,19 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       expect(idle.json).toMatchObject({ changed: false, reviewState: "in_review" });
 
       // A change while waiting returns it.
+      // Request changes says why: with no note, or a blank one, it is refused and nothing changes.
+      for (const note of [undefined, "  "]) {
+        const bare = await callOther("review_document", {
+          documentId: id,
+          verdict: "request_changes",
+          versionNumber: 1,
+          ...(note !== undefined ? { note } : {}),
+        });
+        expect(bare.isError).toBe(true);
+        expect(bare.text).toContain("document_review_state_invalid");
+      }
+      expect((await callOwner("get_document", { documentId: id })).json.reviewState).toBe("in_review");
+
       const waiting = callOwner("wait_for_review", { documentId: id, state: "in_review", timeoutSeconds: 20 });
       await new Promise((r) => setTimeout(r, 300));
       const asked = await callOther("review_document", {
@@ -2387,7 +2405,12 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
         // In review, a person's publish records no review action: the router is not told.
         const quiet = await callOwner("publish_version", { documentId: id, baseNumber: 1, markdown: "v2" });
         expect(quiet.json.reviewNote).toBe("Nobody has approved or asked for changes on v1 yet: v2 needs review.");
-        await callOther("review_document", { documentId: id, verdict: "request_changes", versionNumber: 2 });
+        await callOther("review_document", {
+          documentId: id,
+          verdict: "request_changes",
+          note: "Needs changes",
+          versionNumber: 2,
+        });
         // Changes requested: the publish is the review action "revised", which goes to the router.
         const revised = await callOwner("publish_version", { documentId: id, baseNumber: 2, markdown: "v3" });
         expect(revised.json.reviewNote).toBe(
@@ -2655,6 +2678,7 @@ describe.skipIf(!process.env.DATABASE_URL)("document MCP tools (database)", () =
       const verdict = await callOther("review_document", {
         documentId: id,
         verdict: "request_changes",
+        note: "Needs changes",
         versionNumber: 1,
       });
       const mine = (await callOwner("get_document", { documentId: id })).json;

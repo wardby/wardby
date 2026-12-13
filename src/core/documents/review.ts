@@ -643,6 +643,8 @@ export async function reviewDocument(
   const viewer = input.viewer;
   if (viewer.kind === "agent") return denyAgent(db, input.documentId, viewer);
   const doc = await requireDocumentAccess(db, input.documentId, viewer, "comment");
+  // Request changes says why: the writer gets the reason with the comments (Approve's note stays optional).
+  if (input.verdict === "request_changes" && !input.note?.trim()) invalid();
   const note = await storedNote(db, cipher, doc.agentId, input.note);
   const verdict: Verdict = input.verdict === "approve" ? "approved" : "changes_requested";
   const eventIds: string[] = [];

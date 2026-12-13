@@ -221,7 +221,13 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       });
     };
     const verdict = (documentId: string, v: "approve" | "request_changes") =>
-      reviewDocument(db, cipher, { documentId, viewer: as(viewerId), verdict: v, versionNumber: 1 });
+      reviewDocument(db, cipher, {
+        documentId,
+        viewer: as(viewerId),
+        verdict: v,
+        versionNumber: 1,
+        note: "Needs changes",
+      });
 
     // A choice between two options, both asked of the viewer.
     const choice = await newSet("Flag choice");
@@ -678,6 +684,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
         documentId: id,
         viewer: as(named.Priya),
         verdict: "request_changes",
+        note: "Needs changes",
         versionNumber: 1,
       });
       // Changes asked, no run yet: the owner has it; it is not coming to Priya (nothing is being written).

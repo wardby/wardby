@@ -111,6 +111,7 @@ export interface ReviewHost {
 type Form =
   | "none"
   | "submit"
+  | "changes"
   | "force"
   | "reject"
   | "choose"
@@ -119,6 +120,9 @@ type Form =
   | "project_stop"
   | "project_date"
   | "project_done";
+
+/** The id of the Read only switch's description (one switch per page, in the editing row). */
+const READ_ONLY_DESCRIPTION_ID = "ro-switch-desc";
 
 /** How many reviewers show before "Show all". */
 const REVIEWERS_SHOWN = 5;
@@ -149,7 +153,10 @@ function verdictExplain(i: {
   if (i.choose) out.push("Choose this option keeps it and rejects the other options you tick, in one step.");
   if (i.approve)
     out.push(`${i.approve} records your approval of this version; once every reviewer approves, it is approved.`);
-  if (i.changes) out.push(`${i.changes} asks the writer for a new version; your note goes with it.`);
+  if (i.changes)
+    out.push(
+      `${i.changes} asks you what needs to change, then asks the writer for a new version; your reason goes with it.`,
+    );
   if (i.routed !== null)
     out.push(
       i.routed ? "The router then decides what starts next." : "With no router, a verdict starts nothing on its own.",
@@ -193,6 +200,8 @@ export class ReviewPanel {
   private note = "";
   /** The force note as typed: kept across re-renders (a failed force keeps it). */
   private forceNote = "";
+  /** The reason typed in the Request changes step (required: the writer gets it with the comments). */
+  private changesNote = "";
   /** The reject note as typed: kept across re-renders (a failed reject keeps it). */
   private rejectNote = "";
   /** Stop's reason, and the park date as typed ("YYYY-MM-DD"), kept across re-renders. */
@@ -270,18 +279,15 @@ export class ReviewPanel {
   }
 
   private render(): void {
-    // Rebuilt controls must not drop keyboard focus to the page: the panel's switch gets it back, and the lock
-    // banner's Make editable (gone once it is editable) hands it to the editing row's switch.
+    // Rebuilt controls must not drop keyboard focus to the page: the lock banner's Make editable (gone once it is
+    // editable) hands it to the editing row's switch.
     const active = document.activeElement;
-    const fromPanelSwitch =
-      active instanceof HTMLElement && this.host.panel.contains(active) && active.classList.contains("rb-readonly");
     const fromLockBanner = active instanceof HTMLElement && this.host.lockBanner?.contains(active) === true;
     this.renderBanner();
     this.renderLockBanner();
     this.renderReadOnlySlot();
     this.renderPanel();
-    if (fromPanelSwitch) this.host.panel.querySelector<HTMLElement>(".rb-readonly")?.focus();
-    else if (fromLockBanner && !this.host.lockBanner?.contains(document.activeElement))
+    if (fromLockBanner && !this.host.lockBanner?.contains(document.activeElement))
       this.host.readOnlySlot?.querySelector<HTMLElement>(".rb-readonly")?.focus();
   }
 
@@ -298,7 +304,13 @@ export class ReviewPanel {
     slot.hidden = false;
     const existing = slot.querySelector<HTMLButtonElement>("button.rb-readonly");
     if (existing) this.syncReadOnlySwitch(existing);
-    else slot.append(this.readOnlySwitch("row")!);
+    else {
+      // What the switch does is its description, read with it: the hover title alone reaches no touch screen and no
+      // screen reader. While it is on, the lock banner above the document says so in words too.
+      const desc = h("span", { class: "sr-only", attrs: { id: READ_ONLY_DESCRIPTION_ID } });
+      slot.append(this.readOnlySwitch()!, desc);
+      this.syncReadOnlySwitch(slot.querySelector<HTMLButtonElement>("button.rb-readonly")!);
+    }
   }
 
   /**
@@ -372,7 +384,7 @@ export class ReviewPanel {
    * A Read only switch, for a member with write: one click turns it on or off (setReadOnly). It is independent of
    * the review lock, so it stays usable while the document is approved or archived.
    */
-  private readOnlySwitch(where: "row" | "panel"): HTMLButtonElement | null {
+  private readOnlySwitch(): HTMLButtonElement | null {
     if (this.review.can.setReadOnly !== true) return null;
     const b = h(
       "button",
@@ -380,21 +392,22 @@ export class ReviewPanel {
         type: "button",
         role: "switch",
         // The label may be hidden on a narrow screen (styles.css): the name stays.
-        aria: { label: READ_ONLY_SWITCH.label },
+        aria: { label: READ_ONLY_SWITCH.label, describedby: READ_ONLY_DESCRIPTION_ID },
         // The state at the click, not at drawing: the row's switch is updated in place.
         onClick: () => void this.act({ action: "read_only", readOnly: this.review.readOnly !== true }),
       },
       h("span", { class: "rb-track", aria: { hidden: "true" } }),
       h("span", { class: "rb-ro-label", aria: { hidden: "true" } }, READ_ONLY_SWITCH.label),
     );
-    b.dataset.where = where;
     this.syncReadOnlySwitch(b);
     return b;
   }
 
   private syncReadOnlySwitch(b: HTMLButtonElement): void {
     const on = this.review.readOnly === true;
-    b.className = `rb-readonly${b.dataset.where === "panel" ? " rv-readonly" : ""}${on ? " on" : ""}`;
+    b.className = `rb-readonly${on ? " on" : ""}`;
+    const desc = b.ownerDocument.getElementById(READ_ONLY_DESCRIPTION_ID);
+    if (desc) desc.textContent = on ? READ_ONLY_SWITCH.explainOn : READ_ONLY_SWITCH.explainOff;
     b.setAttribute("aria-checked", on ? "true" : "false");
     b.title = on ? READ_ONLY_SWITCH.onTitle : READ_ONLY_SWITCH.offTitle;
     // Not `disabled`: that would drop keyboard focus mid-toggle. A click while busy does nothing (act).
@@ -448,6 +461,7 @@ export class ReviewPanel {
       panel.classList.add("rv-focused");
       panel.append(this.stateLines());
       if (this.form === "submit") panel.append(this.submitForm());
+      if (this.form === "changes") panel.append(this.changesForm());
       if (this.form === "force") panel.append(this.forceForm());
       if (this.form === "reject") panel.append(this.rejectForm());
       if (this.form === "choose") panel.append(this.chooseForm());
@@ -465,17 +479,6 @@ export class ReviewPanel {
     const option = this.review.stage?.of === "document" && OPTION_STATES.has(this.review.stage.state);
     panel.append(this.nextStep());
     if (!option) panel.append(this.stateLines());
-    // The Read only switch again, with what it does (the editing row's switch has only its label).
-    const readOnly = this.readOnlySwitch("panel");
-    if (readOnly)
-      panel.append(
-        h(
-          "div",
-          { class: "rv-readonly-row" },
-          readOnly,
-          h("span", { class: "muted" }, r.readOnly === true ? READ_ONLY_SWITCH.explainOn : READ_ONLY_SWITCH.explainOff),
-        ),
-      );
     const actions = this.sections();
     // On an approved document a reviewer may still request changes: their review, right under the card.
     const own = actions.find((el) => el.dataset.section === "review");
@@ -636,7 +639,7 @@ export class ReviewPanel {
     if (choose) row.append(this.button("Choose this option", () => this.open("choose"), "primary", "choose"));
     if (c.approve)
       row.append(this.button(c.approve, () => void this.verdict("approve"), choose ? "neutral" : "primary", "approve"));
-    if (c.changes) row.append(this.button(c.changes, () => void this.verdict("request_changes"), "neutral", "changes"));
+    if (c.changes) row.append(this.button(c.changes, () => this.openChanges(), "neutral", "changes"));
     // In a native set, say what else in it is still open: approving this approves only this document.
     const alone = c.approve
       ? approveAloneNote(this.host.planDocuments?.() ?? [], this.host.planKind?.() ?? "plan")
@@ -666,6 +669,13 @@ export class ReviewPanel {
         ),
       );
     return box;
+  }
+
+  /** Request changes asks for the reason first; a note already typed in the verdict box starts it. */
+  private openChanges(): void {
+    this.changesNote = this.note;
+    this.open("changes");
+    this.host.panel.querySelector<HTMLTextAreaElement>(".rv-form textarea")?.focus();
   }
 
   private open(form: Form): void {
@@ -1384,6 +1394,53 @@ export class ReviewPanel {
     return form;
   }
 
+  private changesForm(): HTMLElement {
+    const name = `Request changes on v${this.read}`;
+    const form = h("div", { class: "rv-form", role: "group", aria: { label: name } });
+    form.append(h("h3", {}, name), h("p", {}, "Say what needs to change. The writer gets it with your comments."));
+    const reason = h("textarea", {
+      attrs: { placeholder: "What needs to change (required)", rows: "4" },
+      aria: { label: "What needs to change (required)" },
+      onInput: () => {
+        this.changesNote = reason.value;
+        send.disabled = this.busy || reason.value.trim() === "";
+      },
+    });
+    reason.value = this.changesNote;
+    const send = h(
+      "button",
+      {
+        type: "button",
+        class: "primary",
+        disabled: this.busy || this.changesNote.trim() === "",
+        onClick: () => void this.verdict("request_changes", this.changesNote),
+      },
+      icon("changes"),
+      "Request changes",
+    );
+    form.append(
+      reason,
+      h(
+        "div",
+        { class: "rv-actions" },
+        send,
+        h(
+          "button",
+          {
+            type: "button",
+            class: "neutral",
+            onClick: () => {
+              this.form = "none";
+              this.render();
+            },
+          },
+          "Cancel",
+        ),
+      ),
+    );
+    return form;
+  }
+
   private forceForm(): HTMLElement {
     const name = forceLabel(this.review);
     const form = h("div", { class: "rv-form", role: "group", aria: { label: name } });
@@ -1463,11 +1520,12 @@ export class ReviewPanel {
     }
   }
 
-  private async verdict(verdict: "approve" | "request_changes"): Promise<void> {
-    const note = this.note.trim() ? this.note : undefined;
+  private async verdict(verdict: "approve" | "request_changes", typed = this.note): Promise<void> {
+    const note = typed.trim() ? typed : undefined;
     const code = await this.act({ action: "verdict", verdict, versionNumber: this.read, ...(note ? { note } : {}) });
     if (code === null) {
       this.note = "";
+      this.changesNote = "";
       this.raced = null;
       this.render();
       return;

@@ -16,6 +16,7 @@ appliesTo: ">=0.10.0"
 - submitting an option of a project's options stage (it reads Option, Chosen or Not chosen): options are compared and one is chosen, never reviewed;
 - submitting with no reviewers, more than 50, an unknown person, or a guest who is not on one of this document's live comment share links;
 - changing the reviewer list of an approved, rejected or archived document (reopen or unarchive it first);
+- requesting changes with no note, or a note of only spaces (Request changes needs a reason; Approve's note stays optional);
 - force approving a draft, an approved or an archived document, or without a note;
 - a reviewer's verdict on a document the owner or final approver force approved (a force approval is final; a writer reopens it for review);
 - reopening a document that is not approved or rejected;

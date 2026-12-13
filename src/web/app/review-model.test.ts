@@ -111,7 +111,7 @@ describe("review model", () => {
     expect(raceNote("request_changes", 5)).toBe(
       "v5 was published just before your request for changes, so it wasn't recorded. Here's what changed.",
     );
-    expect(verdictLabels(5)).toEqual({ approve: "Approve v5", changes: "Request changes on v5" });
+    expect(verdictLabels(5)).toEqual({ approve: "Approve v5", changes: "Request changes on v5…" });
   });
 
   it("lists who a force would override", () => {
@@ -154,11 +154,11 @@ describe("review model", () => {
     it("in review and changes requested", () => {
       for (const state of ["in_review", "changes_requested"] as const) {
         // The buttons name the version they judge.
-        expect(at(state, "none")).toEqual({ ...none, approve: "Approve v4", changes: "Request changes on v4" });
+        expect(at(state, "none")).toEqual({ ...none, approve: "Approve v4", changes: "Request changes on v4…" });
         expect(at(state, "approved")).toEqual({
           ...none,
           status: "You approved v4",
-          changes: "Request changes on v4",
+          changes: "Request changes on v4…",
         });
         expect(at(state, "changes_requested")).toEqual({
           ...none,
@@ -166,11 +166,11 @@ describe("review model", () => {
           approve: "Approve v4",
         });
         // A lost race (the read version moved to the current one) names it too.
-        expect(at(state, "none", true)).toEqual({ ...none, approve: "Approve v4", changes: "Request changes on v4" });
+        expect(at(state, "none", true)).toEqual({ ...none, approve: "Approve v4", changes: "Request changes on v4…" });
         expect(at(state, "approved", true)).toEqual({
           ...none,
           status: "You approved v4",
-          changes: "Request changes on v4",
+          changes: "Request changes on v4…",
         });
         expect(at(state, "changes_requested", true)).toEqual({
           ...none,
@@ -181,13 +181,13 @@ describe("review model", () => {
     });
 
     it("approved: only Request changes on vN, never Approve", () => {
-      expect(at("approved", "none")).toEqual({ ...none, changes: "Request changes on v4" });
+      expect(at("approved", "none")).toEqual({ ...none, changes: "Request changes on v4…" });
       expect(at("approved", "approved")).toEqual({
         ...none,
         status: "You approved v4",
-        changes: "Request changes on v4",
+        changes: "Request changes on v4…",
       });
-      expect(at("approved", "none", true)).toEqual({ ...none, changes: "Request changes on v4" });
+      expect(at("approved", "none", true)).toEqual({ ...none, changes: "Request changes on v4…" });
       // Forced over this reviewer's request for changes: repeating it changes nothing, Approve is not offered.
       expect(at("approved", "changes_requested")).toEqual({ ...none, status: "You requested changes on v4" });
     });
@@ -212,10 +212,10 @@ describe("review model", () => {
       expect(with_(1)).toEqual({
         ...none,
         approve: "Approve v4",
-        changes: "Request changes on v4",
+        changes: "Request changes on v4…",
         since: "Show changes since v1",
       });
-      expect(with_(null)).toEqual({ ...none, approve: "Approve v4", changes: "Request changes on v4" });
+      expect(with_(null)).toEqual({ ...none, approve: "Approve v4", changes: "Request changes on v4…" });
       expect(with_(4, "changes_requested")).toEqual({
         ...none,
         status: "You requested changes on v4",
@@ -500,7 +500,7 @@ describe("a document in a set: the server's stage words", () => {
     const base = { read: 2, current: 2, raced: false, changeOnly: true };
     expect(verdictControls({ ...base, state: "approved", mine: "approved" })).toMatchObject({
       approve: null,
-      changes: "Change my verdict: request changes on v2",
+      changes: "Change my verdict: request changes on v2…",
     });
     expect(verdictControls({ ...base, state: "changes_requested", mine: "changes_requested" })).toMatchObject({
       approve: "Change my verdict: approve v2",

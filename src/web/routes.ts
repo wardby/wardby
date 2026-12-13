@@ -79,7 +79,14 @@ import {
   type WebDeps,
 } from "./context.js";
 import { clearLoginStateCookie } from "./oidc-login.js";
-import { sendDiagramFrame, sendDocumentPage, sendErrorPage, type PageBootstrap, type PageViewer } from "./page.js";
+import {
+  errorPageCss,
+  sendDiagramFrame,
+  sendDocumentPage,
+  sendErrorPage,
+  type PageBootstrap,
+  type PageViewer,
+} from "./page.js";
 import { GUEST_RATE_LIMITS, WEB_RATE_BUCKETS, webRateLimiter } from "./rate-limits.js";
 import { isSafeReturnTo, loginUrl } from "./return-to.js";
 import { assertCsrf, assertSameOrigin, DIAGRAM_FRAME_PATH } from "./security.js";
@@ -163,14 +170,14 @@ export async function handleWebRequest(
   // The work index (/d, /d/, /web/api/work…): handlers in work-routes.ts.
   const work = matchWorkRoute(req, res, url, method, body, deps);
   if (work) {
-    await (work.page ? guardPage(res, work.run) : guardJson(res, work.run));
+    await (work.page ? guardPage(res, work.run, undefined, { req, deps }) : guardJson(res, work.run));
     return true;
   }
   if (!WEB_PREFIXES.test(path)) return false;
   // The account menu's personal notifications (/web/api/account/…, /web/account/<provider>/callback).
   const account = matchAccountRoute(req, res, url, method, body, deps);
   if (account) {
-    await (account.page ? guardPage(res, account.run) : guardJson(res, account.run));
+    await (account.page ? guardPage(res, account.run, undefined, { req, deps }) : guardJson(res, account.run));
     return true;
   }
   let m: RegExpExecArray | null;
@@ -191,11 +198,11 @@ export async function handleWebRequest(
     return true;
   }
   if (method === "GET" && (m = DOC_PAGE.exec(path))) {
-    await guardPage(res, () => documentPage(req, res, m![1], deps, contextSet(url)));
+    await guardPage(res, () => documentPage(req, res, m![1], deps, contextSet(url)), undefined, { req, deps });
     return true;
   }
   if (method === "GET" && (m = SHARE_PAGE.exec(path))) {
-    await guardPage(res, () => sharePage(req, res, m![1], deps));
+    await guardPage(res, () => sharePage(req, res, m![1], deps), undefined, { req, deps });
     return true;
   }
   if (method === "POST" && (m = SHARE_GUEST.exec(path))) {
@@ -239,7 +246,12 @@ async function guardJson(res: ServerResponse, run: () => Promise<void>): Promise
   }
 }
 
-async function guardPage(res: ServerResponse, run: () => Promise<void>, fallback?: "web_login_failed"): Promise<void> {
+async function guardPage(
+  res: ServerResponse,
+  run: () => Promise<void>,
+  fallback?: "web_login_failed",
+  from?: { req: IncomingMessage; deps: WebDeps },
+): Promise<void> {
   try {
     await run();
   } catch (err) {
@@ -248,7 +260,30 @@ async function guardPage(res: ServerResponse, run: () => Promise<void>, fallback
       return;
     }
     const { code, status } = errorCode(err, fallback);
-    sendErrorPage(res, status, code);
+    sendErrorPage(res, status, code, {}, from ? await errorPageExtras(from.req, from.deps) : { css: null });
+  }
+}
+
+/**
+ * What the error page adds when it can: the app stylesheet, and the member signed in on this browser (their name, and
+ * the CSRF value Sign out posts with, which their own pages already carry). Each part is best effort: the page still
+ * says what went wrong when the assets or the session cannot be read.
+ */
+async function errorPageExtras(
+  req: IncomingMessage,
+  deps: WebDeps,
+): Promise<NonNullable<Parameters<typeof sendErrorPage>[4]>> {
+  const css = await pageAssets(deps).then(
+    (a) => errorPageCss(a.manifest, a.integrity),
+    () => null,
+  );
+  try {
+    const ctx = await resolveContext(req, deps, { touch: false });
+    if (ctx.kind !== "member") return { css };
+    const name = (await principalNames(deps.db, [ctx.principalId])).get(ctx.principalId) ?? "you";
+    return { css, signedIn: { name, csrf: ctx.csrf, logoutUrl: LOGOUT_URL } };
+  } catch {
+    return { css };
   }
 }
 
