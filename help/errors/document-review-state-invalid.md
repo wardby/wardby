@@ -12,6 +12,7 @@ appliesTo: ">=0.10.0"
 `document_review_state_invalid` (HTTP 409). Examples:
 
 - a verdict on a draft or an archived document;
+- submitting a document its stage does not count (it reads Content · not in review: an older draft, a note or a side document);
 - submitting with no reviewers, more than 50, an unknown person, or a guest who is not on one of this document's live comment share links;
 - changing the reviewer list of an approved, rejected or archived document (reopen or unarchive it first);
 - force approving a draft, an approved or an archived document, or without a note;

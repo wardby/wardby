@@ -471,6 +471,8 @@ export async function submitForReview(
         if (!agent?.ownerId || agent.ownerId !== doc.ownerId) throw new Error("document_review_forbidden");
       }
       if (!SUBMITTABLE.has(doc.reviewState)) invalid();
+      // A document its stage does not count is Content and is never reviewed (docs/states.md).
+      if ((await reviewStage(tx, input.documentId, input.viewer))?.view.state === "content") invalid();
       const known = await tx.principal.findMany({
         where: { id: { in: [...principalIds, ...(approver ? [approver] : [])] } },
         select: { id: true },

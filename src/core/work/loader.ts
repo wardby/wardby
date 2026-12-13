@@ -13,7 +13,7 @@ import { optionGroup } from "../documents/option-family.js";
 import { rejectablePlacement } from "../documents/review.js";
 import { isReviewState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
-import { loadDocumentStages, loadSetStages, readableFacts, type LoadedStage } from "../states/load.js";
+import { loadDocumentStages, loadSetStages, placementIn, readableFacts, type LoadedStage } from "../states/load.js";
 import { actionsFor, stageView } from "../states/model.js";
 import { documentListWords, stageWords } from "../states/words.js";
 import type { DocState, RowState } from "./state.js";
@@ -587,6 +587,8 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
             reviewState: d.state,
             version: d.version,
             option: d.option !== null || d.planSetId !== null,
+            // An option reads Option, Chosen or Not chosen; a document its stage does not count, Content.
+            ...(setId !== null ? placementIn(loaded.facts, { ...d, reviewState: d.state }) : {}),
           }),
           option: d.option,
           version: d.version,

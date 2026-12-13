@@ -10,7 +10,18 @@
 
 /** A document's own review lifecycle. How its stage or project ended is not a document fact. */
 export type DocumentState =
-  "being_written" | "being_revised" | "in_review" | "changes_asked" | "approved" | "not_chosen" | "archived";
+  | "being_written"
+  | "being_revised"
+  | "in_review"
+  | "changes_asked"
+  | "approved"
+  | "not_chosen"
+  | "archived"
+  // An option of an options stage before its stage chooses, and the option it chose (never reviewed).
+  | "option"
+  | "chosen"
+  // In a set whose stage does not count it: an older document, a note, a side draft. Never reviewed.
+  | "content";
 
 export type StageState =
   | "not_run"
@@ -149,7 +160,8 @@ export function documentState(d: DocumentFacts, stage?: { chosenDocumentId: stri
   // An option that lost a choice is stored rejected: it reads as not chosen. Any other rejected document goes back
   // for a redo (docs/states.md "a document is rejected"): there is no rejected state.
   if (d.reviewState === "rejected") return stage || d.option ? "not_chosen" : "changes_asked";
-  if (stage?.chosenDocumentId && stage.chosenDocumentId !== d.id) return "not_chosen";
+  // An option of an options stage is never reviewed: Option until its stage chooses, then Chosen or Not chosen.
+  if (stage) return !stage.chosenDocumentId ? "option" : stage.chosenDocumentId === d.id ? "chosen" : "not_chosen";
   switch (d.reviewState) {
     case "approved":
       return "approved";

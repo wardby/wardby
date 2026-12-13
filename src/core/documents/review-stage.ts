@@ -129,8 +129,12 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
       reviewers: [],
       ...(doc.option || doc.planSetId ? { option: true } : {}),
     };
-    // Only an option has a choice to lose (documentState: a rejected option is not chosen).
-    const state = documentState(own, option ? { chosenDocumentId: facts.chosenDocumentId } : undefined);
+    // An option of the stage reads Option, Chosen or Not chosen (documentState). Any other document the stage does
+    // not count, that is not an option or a plan document, is Content: never reviewed (docs/states.md).
+    const content = !option && !doc.option && !doc.planSetId && doc.reviewState !== "archived";
+    const state = content
+      ? "content"
+      : documentState(own, option ? { chosenDocumentId: facts.chosenDocumentId } : undefined);
     const chosen = state === "not_chosen" ? await chosenName(db, facts.chosenDocumentId) : null;
     // `main` stored an option that lost a choice as rejected; Reopen is how it comes back until Choose this instead
     // has its own endpoint.
@@ -141,7 +145,7 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
         label: loaded.label,
         state,
         ...(({ label, detail }) => ({ headline: label, line: detail }))(documentWords(state, chosen)),
-        facts: { done: state === "not_chosen", holder: [], holderIds: [], working: false },
+        facts: { done: state === "not_chosen" || state === "chosen", holder: [], holderIds: [], working: false },
         actions,
         ...(project ? { project } : {}),
       },

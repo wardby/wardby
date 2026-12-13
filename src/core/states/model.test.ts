@@ -46,10 +46,12 @@ describe("documentState", () => {
     expect(documentState({ ...asked, run: { agent: "writer", status: "running" } })).toBe("being_revised");
   });
 
-  it("an option the stage did not choose is not chosen; archived wins", () => {
+  it("an option is Option until its stage chooses, then Chosen or Not chosen; archived wins", () => {
     const option = doc({ id: "b", reviewState: "in_review", run: null });
+    expect(documentState(option, { chosenDocumentId: null })).toBe("option");
+    expect(documentState(doc({ id: "b" }), { chosenDocumentId: null })).toBe("option");
     expect(documentState(option, { chosenDocumentId: "a" })).toBe("not_chosen");
-    expect(documentState(option, { chosenDocumentId: "b" })).toBe("in_review");
+    expect(documentState(option, { chosenDocumentId: "b" })).toBe("chosen");
     expect(documentState({ ...option, reviewState: "archived" }, { chosenDocumentId: "a" })).toBe("archived");
   });
 });

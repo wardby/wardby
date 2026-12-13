@@ -7,6 +7,7 @@
 import type { PrismaClient } from "#prisma";
 import { documentAccess, type Viewer } from "../documents/access.js";
 import { setInputIds } from "../documents/set-inputs.js";
+import { documentPlacements } from "../states/load.js";
 import { documentListWords } from "../states/words.js";
 
 export interface PlanSetDocumentView {
@@ -159,6 +160,7 @@ export async function readableSetInputs(
     },
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
+  const placed = await documentPlacements(db, ids);
   const out: SetInputView[] = [];
   for (const id of ids) {
     const d = byId.get(id);
@@ -172,6 +174,7 @@ export async function readableSetInputs(
         reviewState: d.reviewState,
         version: d.currentVersion?.number ?? 1,
         option: d.option !== null || d.planSetId !== null,
+        ...placed.get(id),
       }),
     });
   }

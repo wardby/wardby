@@ -74,10 +74,11 @@ export type { PlanLinksPayload, PlanSetPayload } from "../core/plans/page-payloa
 import type { PageViewer } from "./page.js";
 import { GUEST_RATE_LIMITS, WEB_RATE_BUCKETS, webRateLimiter } from "./rate-limits.js";
 import { liveAgentWhere } from "../core/live-agent.js";
-import { shownFacts } from "../core/states/model.js";
+import { shownFacts, type DocumentState } from "../core/states/model.js";
 import {
   approvedCount,
   documentListWords,
+  documentWords,
   ownReviewHeadline,
   waitingForLine,
   RUN_FAILED_DETAIL,
@@ -396,6 +397,9 @@ async function workingBar(
 export type WebReview = ReturnType<typeof reviewJson>;
 
 /** The review as the page shows it: names and notes as text; refs (principal ids, guest:<id>) for the owner only. */
+/** Document states that come from the document's place in its stage, not its own stored state. */
+const PLACED = new Set<string>(["option", "chosen", "not_chosen", "content"]);
+
 export function reviewJson(view: ReviewView) {
   const owner = ownerCan(view.can);
   return {
@@ -412,11 +416,15 @@ export function reviewJson(view: ReviewView) {
           forced: view.forced,
         }),
     // A stored rejection of an option or a plan document reads Not chosen; of any other, Changes asked (model.ts).
-    stateWords: documentListWords({
-      reviewState: view.state,
-      version: view.currentVersion,
-      option: view.option,
-    }),
+    // An option, the chosen one, or a document its stage does not count reads its place in the stage (model.ts).
+    stateWords:
+      view.stage?.of === "document" && PLACED.has(view.stage.state)
+        ? documentWords(view.stage.state as DocumentState, null).label
+        : documentListWords({
+            reviewState: view.state,
+            version: view.currentVersion,
+            option: view.option,
+          }),
     // In no set: the headline and who it still waits for (reviewers without a current approval), states/words.ts.
     waitingLine: view.stage
       ? null

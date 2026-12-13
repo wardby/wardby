@@ -61,6 +61,18 @@ describe("the words every list and count shares", () => {
     expect(documentListWords({ reviewState: "rejected", version: 1, option: true })).toBe("Not chosen");
     expect(documentListWords({ reviewState: "rejected", version: 1 })).toBe("Changes asked");
     expect(documentListWords({ reviewState: "archived", version: 1 })).toBe("Archived");
+    // docs/states.md: an option of an options stage, the chosen one, and a document its stage does not count.
+    expect(documentListWords({ reviewState: "draft", version: 1, option: true, chosenDocumentId: null, id: "b" })).toBe(
+      "Option · not chosen yet",
+    );
+    expect(documentListWords({ reviewState: "draft", version: 1, option: true, chosenDocumentId: "b", id: "b" })).toBe(
+      "Chosen",
+    );
+    expect(documentListWords({ reviewState: "draft", version: 1, option: true, chosenDocumentId: "a", id: "b" })).toBe(
+      "Not chosen",
+    );
+    expect(documentListWords({ reviewState: "in_review", version: 1, content: true })).toBe("Content · not in review");
+    expect(documentListWords({ reviewState: "archived", version: 1, content: true })).toBe("Archived");
     // Taken out of its plan: Removed; rejected or archived keep their own words.
     expect(documentListWords({ reviewState: "approved", version: 1, removed: true })).toBe("Removed");
     expect(documentListWords({ reviewState: "rejected", version: 1, removed: true, option: true })).toBe("Not chosen");
