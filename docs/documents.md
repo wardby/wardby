@@ -1257,7 +1257,10 @@ nothing and records no event.
   example "In review · 1 of 2 approved · waiting for Lee", "Approved ·
   feature-router is choosing what comes next", or "Moved on · to Critique".
   Markers such as a failed run or a parked project add to the label; the page
-  may add a detail line under it. The review actions
+  may add a detail line under it. A document in no set shows the same label
+  as its Work card (for example "Approved · no next step" or "Approved without
+  waiting by Dana (Lee skipped) · no next step"), but keeps its own actions.
+  The review actions
   follow the stage too, and the server refuses any action the page does not
   offer, with `document_review_state_invalid`:
   - A reviewer who already gave a verdict is offered **Change my verdict**

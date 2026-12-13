@@ -179,11 +179,13 @@ export interface ReviewPayload {
     }[];
   } | null;
   /**
-   * A document in a set: the words, facts and actions its stage (or, for an option, a not-chosen or an archived
-   * document, its own state) gives this viewer. The page shows these words as they are. Null in no set; older servers
+   * The words, facts and actions its stage (or, for an option, a not-chosen or an archived document, its own state)
+   * gives this viewer; a document in no set is its own stage. The page shows these words as they are. Older servers
    * leave it out.
    */
   stage?: ReviewStagePayload | null;
+  /** In a set. In no set the stage gives the words only: the page's actions are the document's own (`can`). */
+  inSet?: boolean;
   can: {
     submit: boolean;
     review: boolean;

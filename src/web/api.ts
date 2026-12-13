@@ -411,11 +411,11 @@ export function reviewJson(view: ReviewView) {
           total: view.progress.total,
           forced: view.forced,
         }),
-    // In a set, a stored rejection is out of its set (model.ts documentState with a stage): Not chosen.
+    // A stored rejection of an option or a plan document reads Not chosen; of any other, Changes asked (model.ts).
     stateWords: documentListWords({
       reviewState: view.state,
       version: view.currentVersion,
-      option: view.stage !== null,
+      option: view.option,
     }),
     // In no set: the headline and who it still waits for (reviewers without a current approval), states/words.ts.
     waitingLine: view.stage
@@ -474,6 +474,7 @@ export function reviewJson(view: ReviewView) {
           })),
         }
       : null,
+    inSet: view.inSet,
     // Names and states only (review-stage.ts); a guest's carry no agent names.
     stage: view.stage
       ? {

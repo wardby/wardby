@@ -8,10 +8,10 @@ describe("readStates", () => {
   const doc = readStates();
 
   it("reads every row of the words, markers, project and actions tables", () => {
-    expect(doc.stateRows).toHaveLength(18);
+    expect(doc.stateRows).toHaveLength(19);
     expect(doc.markerRows).toHaveLength(6);
     expect(doc.projectRows).toHaveLength(4);
-    expect(doc.actionRows).toHaveLength(21);
+    expect(doc.actionRows).toHaveLength(22);
     expect(doc.revisedRows).toHaveLength(4);
   });
 

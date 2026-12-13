@@ -585,10 +585,10 @@ describe("defaultSideTab: where a page opens with no ?tab=", () => {
   it("opens Review for the owner after a send-back or a failed run", () => {
     expect(defaultSideTab(review({ state: "changes_requested", can: can({ submit: true }) }))).toBe("review");
     expect(defaultSideTab(review({ state: "changes_requested" }))).toBeNull();
-    expect(defaultSideTab(review({ stage: stage("changes_asked", ["end_stage"]) }))).toBe("review");
+    expect(defaultSideTab(review({ stage: stage("changes_asked", ["stop"]) }))).toBe("review");
     // Someone else on a stage with changes asked: no owner action, the usual default.
     expect(defaultSideTab(review({ stage: stage("changes_asked", []) }))).toBeNull();
-    expect(defaultSideTab(review({ stage: stage("being_revised", ["end_stage", "retry"]) }))).toBe("review");
-    expect(defaultSideTab(review({ stage: stage("being_revised", ["end_stage"]) }))).toBeNull();
+    expect(defaultSideTab(review({ stage: stage("being_revised", ["stop", "retry"]) }))).toBe("review");
+    expect(defaultSideTab(review({ stage: stage("being_revised", ["stop"]) }))).toBeNull();
   });
 });

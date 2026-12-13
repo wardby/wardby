@@ -74,6 +74,8 @@ A named reviewer can also request changes on a document every reviewer approved:
 
 A document in a set (a plan, an option set, or a stage of a project) follows its stage. The banner shows the stage's one label, for example "In review · 1 of 2 approved · waiting for Lee", "Approved · feature-router is choosing what comes next", or "Moved on · to Critique". Markers such as a failed run or a parked project add to the label; a detail line may follow.
 
+A document in no set shows the same label as its Work card, for example "In review · 1 of 3 approved · waiting for Lee", "Approved · no next step", or "Approved without waiting by Dana (Lee skipped) · no next step". Its actions are its own: the rest of this section applies to documents in a set.
+
 The actions follow the stage, and the server refuses any action the page does not offer (`document_review_state_invalid`):
 
 - A reviewer who already gave a verdict is offered **Change my verdict**: one button that gives the other verdict. On an approved document they are never offered a fresh Request changes, and nobody is told to ask someone to reopen it. Changing an approval after the stage moved on puts the document back to Changes requested.
@@ -146,7 +148,7 @@ A locked document or design page shows a banner at the top saying why it can't b
 
 ## The page and the Viewer
 
-Every document and design page shows a banner with the state and the approval count (for example "In review · v4 · 1 of 3 approved") and a **Review** tab with the reviewers, their verdicts, the history, and the actions you may take: Start review, Edit reviewers, Approve, Request changes, Force approve, Reopen for review, Archive, Unarchive. The Documents tab of the desktop Viewer lists each document's state as a chip.
+Every document and design page shows a banner with the state and the approval count (for example "In review · 1 of 3 approved · waiting for Lee") and a **Review** tab with the reviewers, their verdicts, the history, and the actions you may take: Start review, Edit reviewers, Approve, Request changes, Force approve, Reopen for review, Archive, Unarchive. The Documents tab of the desktop Viewer lists each document's state as a chip.
 
 ### Choose the reviewers on the page
 

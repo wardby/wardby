@@ -51,7 +51,11 @@ export function stageLines(r: ReviewPayload): string[] {
 export const bannerTitle = (r: ReviewPayload): string => [bannerText(r), ...stageLines(r)].join(" · ");
 
 /** Whether the stage offers the viewer this action (by its code); false in no set. */
-export const stageOffers = (r: ReviewPayload, action: string): boolean => r.stage?.actions.includes(action) === true;
+export const stageOffers = (r: ReviewPayload, action: string): boolean =>
+  inSet(r) && r.stage?.actions.includes(action) === true;
+
+/** In a set (older servers: whether a stage came at all). */
+export const inSet = (r: ReviewPayload): boolean => r.inSet ?? Boolean(r.stage);
 
 /** The key part of a `provider:key` issue ref, as the page shows it (`PROJ-12`, `owner/repo#3`). */
 const refKey = (ref: string): string => ref.slice(ref.indexOf(":") + 1);
@@ -105,7 +109,7 @@ export const PROJECT_ACTION_TEXT = {
 } as const;
 
 /** Force approve's name: in a set it is the final approver's "Approve without waiting" (spec section 7). */
-export const forceLabel = (r: ReviewPayload): string => (r.stage ? "Approve without waiting" : "Force approve");
+export const forceLabel = (r: ReviewPayload): string => (inSet(r) ? "Approve without waiting" : "Force approve");
 
 /** Shown on a rejected plan document to anyone who can't reopen it. */
 export const REJECTED_NOTE =
@@ -379,7 +383,7 @@ export const changeMyVerdict = {
 };
 
 /**
- * Whether the stage offers this reviewer Change my verdict and no plain Approve or Request changes. False in no set.
+ * Whether the stage offers this reviewer Change my verdict and no plain Approve or Request changes.
  */
 export const changeOnly = (r: ReviewPayload): boolean =>
   stageOffers(r, "change_my_verdict") && !stageOffers(r, "approve") && !stageOffers(r, "request_changes");
@@ -468,10 +472,10 @@ export function defaultSideTab(r: ReviewPayload): "review" | null {
   // A reviewer asked on this version who has not given it a verdict (an older verdict does not count).
   const owes = inReview && r.can.review && me !== undefined && (!me.current || me.verdict === "none");
   if (owes) return "review";
-  const actions = r.stage?.actions ?? [];
-  // The stage's owner actions are offered to its owner only: Retry after a failed run, End stage while changes are asked.
+  const actions = inSet(r) ? (r.stage?.actions ?? []) : [];
+  // The stage's owner actions are offered to its owner only: Retry after a failed run, Stop while changes are asked.
   if (actions.includes("retry")) return "review";
-  const sentBack = r.stage ? r.stage.state === "changes_asked" : r.state === "changes_requested";
-  const owner = r.stage ? actions.includes("end_stage") : r.can.submit;
+  const sentBack = inSet(r) && r.stage ? r.stage.state === "changes_asked" : r.state === "changes_requested";
+  const owner = inSet(r) ? actions.includes("stop") : r.can.submit;
   return sentBack && owner ? "review" : null;
 }

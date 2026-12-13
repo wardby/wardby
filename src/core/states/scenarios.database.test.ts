@@ -605,6 +605,41 @@ const LOOSE_APPROVED: Scenario = {
   ],
 };
 
+/** A document its owner wrote, in no set and no project, approved without waiting: the page names who forced it. */
+const OWN_FORCED: Scenario = {
+  name: "a document in no project is approved without waiting",
+  steps: [
+    {
+      name: "Dana writes a document herself and asks Lee and Priya, with herself as final approver",
+      act: async (w, s) => {
+        const own = await w.writeOwnDocument("Notes");
+        s.set("Notes", own);
+        await w.submitOwn(own, [w.lee, w.priya], w.owner);
+      },
+      expect: [],
+    },
+    {
+      name: "Priya approves, then Dana approves without waiting for Lee",
+      act: async (w, s) => {
+        await w.approve(stage(s, "Notes"), w.priya);
+        await w.forceApprove(stage(s, "Notes"), w.owner, "Ship it.");
+      },
+      expect: [
+        {
+          stage: "Notes",
+          row: "Approved without waiting, not in a project",
+          reviewer: "priya",
+          context: (w) => ({
+            ...awaiting(w, [], 1),
+            forced: { by: w.owner.name, skipped: [w.lee.name] },
+            project: "none",
+          }),
+        },
+      ],
+    },
+  ],
+};
+
 /** Parking keeps the stage's state and adds the Parked marker: out of everyone's Waiting for me until its date. */
 const PARK_UNTIL = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
 const parkedContext = (w: World, names: Reviewer[]): Context => ({
@@ -1278,6 +1313,7 @@ const SCENARIOS: Scenario[] = [
   CHILDREN_NEXT,
   LONE_APPROVED,
   LOOSE_APPROVED,
+  OWN_FORCED,
   LONE_PARKED,
   LONE_STOPPED,
 ];

@@ -57,6 +57,7 @@ import {
   MAX_STOP_REASON,
   dateInputValue,
   PROJECT_ACTION_TEXT,
+  inSet,
 } from "./review-model.js";
 
 /** A job's refusal code in plain words. */
@@ -309,7 +310,7 @@ export class ReviewPanel {
       agentName: this.host.agentName?.() ?? null,
       readOnly: r.readOnly === true,
       canSetReadOnly: r.can.setReadOnly === true,
-      inStage: r.stage != null,
+      inStage: inSet(r),
     });
     clear(el);
     el.hidden = b === null;
@@ -702,7 +703,7 @@ export class ReviewPanel {
         // The state's words are the server's (the headline); this line says only who and when.
         const lines = [text(r.forced || !by ? r.headline : `v${r.currentVersion} by ${by.actorName}, ${ago}.`)];
         // In a set the stage decides what comes next (its words are in the banner): nobody is told to ask for a reopen.
-        if (!r.stage) lines.push(text(can.reopen ? "Nothing to do here." : ASK_TO_REOPEN));
+        if (!inSet(r)) lines.push(text(can.reopen ? "Nothing to do here." : ASK_TO_REOPEN));
         else if (!can.review) lines.push(text("Nothing to do here."));
         return card("done", r.stateWords, ...lines);
       }
