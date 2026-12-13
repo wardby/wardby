@@ -30,10 +30,7 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   // Task 13: Issue to confirm names both issues
   "13": [],
   // Task 14: Waiting on children, the router asked after each child project
-  "14": [
-    "coverage › stage diagram › waiting_on_children → moved_on",
-    "coverage › stage diagram › waiting_on_children → last_stage_done",
-  ],
+  "14": [],
   // Task 15: Approved, not in a project
   "15": [
     "coverage › Words per state › Approved, not in a project",

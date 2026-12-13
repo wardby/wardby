@@ -28,6 +28,8 @@ interface Candidate {
   projectId: string;
   stageId: string;
   setId: string;
+  /** A children stage (docs/states.md check 5): its router started nothing more after its child projects. */
+  children?: boolean;
 }
 
 /**
@@ -60,6 +62,44 @@ async function candidates(db: PrismaClient | Tx, projectIds: readonly string[] |
       )`;
 }
 
+/**
+ * Open projects whose newest stage is an open children stage whose child projects have all finished, and whose
+ * router, asked after the last of them, ran (and succeeded) on the project's work (the set of its newest stage that
+ * has one) and left no router job of it queued, starting or held: the router started nothing more.
+ */
+async function childrenCandidates(db: PrismaClient | Tx, projectIds: readonly string[] | null): Promise<Candidate[]> {
+  const only = projectIds ? Prisma.sql`AND p."id" IN (${Prisma.join(projectIds)})` : Prisma.empty;
+  const rows = await db.$queryRaw<Candidate[]>`
+    SELECT p."id" AS "projectId", s."id" AS "stageId", w."setId" AS "setId"
+    FROM "Project" p
+    JOIN LATERAL (
+      SELECT st."id", st."shape", st."outcome" FROM "Stage" st
+      WHERE st."projectId" = p."id" ORDER BY st."position" DESC LIMIT 1
+    ) s ON true
+    JOIN LATERAL (
+      SELECT st."setId" FROM "Stage" st
+      WHERE st."projectId" = p."id" AND st."setId" IS NOT NULL ORDER BY st."position" DESC LIMIT 1
+    ) w ON true
+    WHERE p."state" = 'open' AND s."outcome" IS NULL AND s."shape" = 'children' ${only}
+      AND EXISTS (SELECT 1 FROM "Project" c WHERE c."parentProjectId" = p."id")
+      AND NOT EXISTS (
+        SELECT 1 FROM "Project" c WHERE c."parentProjectId" = p."id" AND c."state" NOT IN ('done', 'ended')
+      )
+      AND EXISTS (
+        SELECT 1 FROM "ReviewJob" j JOIN "Run" r ON r."id" = j."routerRunId"
+        WHERE j."setId" = w."setId" AND r."status" = 'succeeded'
+          AND r."startedAt" >= COALESCE((
+            SELECT max(c."endedAt") FROM "Project" c WHERE c."parentProjectId" = p."id"
+          ), r."startedAt")
+          AND r."startedAt" >= COALESCE(p."reopenedAt", r."startedAt")
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM "ReviewJob" j
+        WHERE j."setId" = w."setId" AND j."outcome" IN ('queued', 'starting', 'held')
+      )`;
+  return rows.map((r) => ({ ...r, children: true }));
+}
+
 /** Whether any run working for the project (its router runs and every run below them) is pending or running. */
 async function hasLiveRun(tx: Tx, projectId: string): Promise<boolean> {
   const rows = await tx.$queryRaw<{ one: number }[]>`
@@ -80,12 +120,14 @@ async function finishOne(db: PrismaClient, c: Candidate, now: Date): Promise<boo
     const locked = await tx.$queryRaw<{ state: string }[]>`
       SELECT "state" FROM "Project" WHERE "id" = ${c.projectId} FOR UPDATE`;
     if (locked[0]?.state !== "open") return false;
-    const still = await candidates(tx, [c.projectId]);
+    const still = await (c.children ? childrenCandidates : candidates)(tx, [c.projectId]);
     if (still.length !== 1 || still[0].stageId !== c.stageId) return false;
     if (await hasLiveRun(tx, c.projectId)) return false;
-    const loaded = (await loadSetStages(tx, [c.setId])).get(c.setId);
-    // The whole stage as stored (every document counted, whoever reads it later): only an approved stage finishes.
-    if (!loaded || stageView(loaded.facts, now).state !== "approved") return false;
+    if (!c.children) {
+      const loaded = (await loadSetStages(tx, [c.setId])).get(c.setId);
+      // The whole stage as stored (every document counted, whoever reads it later): only an approved stage finishes.
+      if (!loaded || stageView(loaded.facts, now).state !== "approved") return false;
+    }
     await tx.stage.update({ where: { id: c.stageId }, data: { outcome: "last_done" } });
     await tx.project.update({ where: { id: c.projectId }, data: { state: "done", endedAt: now } });
     return true;
@@ -93,7 +135,8 @@ async function finishOne(db: PrismaClient, c: Candidate, now: Date): Promise<boo
 }
 
 /**
- * Finishes the open projects whose last stage is approved and whose router started nothing more (all of them, or
+ * Finishes the open projects whose last stage is approved, or is a children stage whose child projects all finished,
+ * and whose router started nothing more (all of them, or
  * only `projectIds`). Returns the ids finished. Never throws: the leader tick goes on to its other chores. A failure
  * reading the candidates is logged and finishes nothing; a failure on one project is logged (ids and the error name)
  * and the others go on; a failed issue-block request after a finish is logged as that, the finish stands.
@@ -107,7 +150,8 @@ export async function finishIdleProjects(
   const errorName = (err: unknown) => (err instanceof Error ? err.name : typeof err);
   let found: Candidate[];
   try {
-    found = await candidates(db, options.projectIds ?? null);
+    const ids = options.projectIds ?? null;
+    found = [...(await candidates(db, ids)), ...(await childrenCandidates(db, ids))];
   } catch (err) {
     log.warn({ errorName: errorName(err) }, "finished projects not read");
     return [];
