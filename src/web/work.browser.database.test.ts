@@ -1146,6 +1146,80 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
+  it("a click on a card's body opens the peek beside the view: the card's words, documents and ⋯ actions; Escape closes it", async () => {
+    const asker = await person("Pam Peeker-owner");
+    const reviewer = await person("Pete Peeker");
+    const a = await agent(asker.principalId);
+    const s = await set(asker.principalId, a.id, "Peek work");
+    const d = await doc(asker.principalId, "Peek story", { agentId: a.id, setId: s });
+    await grant(d, reviewer.principalId, "comment");
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: d,
+      viewer: { kind: "principal", principalId: asker.principalId },
+      reviewers: [reviewer.principalId],
+    });
+    const other = await set(asker.principalId, a.id, "Other work");
+    await doc(asker.principalId, "Other draft", { agentId: a.id, setId: other });
+
+    // Waiting for me, as a list (its default): a click on the row's state cell opens the peek.
+    const p = await open(reviewer.cookie, "/d/?tab=waiting");
+    const row = card(p, s);
+    await row.waitFor();
+    const peek = p.locator(".work-panel .peek");
+    expect(await peek.count()).toBe(0);
+    await row.locator(".wl-state").click();
+    await peek.waitFor();
+    expect(await row.getAttribute("class")).toContain("is-selected");
+    expect(await focusKey(p)).toBe("peek:title");
+    expect(await peek.getByRole("heading", { level: 2 }).textContent()).toContain("Peek work");
+    expect(await peek.locator(".peek-title a").getAttribute("href")).toBe(`/d/${d}`);
+    // The state words are the card's own, from the server.
+    expect(await peek.locator(".st-block .st-chip").textContent()).toBe(
+      await row.locator(".wl-state .st-chip").textContent(),
+    );
+    expect(await peek.locator(".st-block .st-sentence").allTextContents()).toEqual(
+      await row.locator(".wl-ask .st-sentence").allTextContents(),
+    );
+    expect(await peek.locator(".peek-docs li a").allTextContents()).toEqual(["Peek story"]);
+    expect((await peek.locator(".peek-docs .st-chip").textContent())?.length).toBeGreaterThan(0);
+    // The peek sits beside the list, not over it.
+    const box = async (sel: string) =>
+      p
+        .locator(sel)
+        .evaluate((el) =>
+          (el as unknown as { getBoundingClientRect(): { left: number; right: number } }).getBoundingClientRect(),
+        );
+    expect((await box(".work-panel .peek")).left).toBeGreaterThanOrEqual((await box(".work-panel .wl-table")).right);
+    // The actions are the card's ⋯ (Approve included), and Approve works from here.
+    expect(await peek.locator(".peek-actions button").allTextContents()).toEqual(["Approve v1", "Attach to issue…"]);
+    // Escape closes it; focus goes back to the row.
+    await p.keyboard.press("Escape");
+    await expect.poll(() => peek.count()).toBe(0);
+    expect(await focusKey(p)).toBe(`row:${s}:card`);
+    expect(await row.getAttribute("class")).not.toContain("is-selected");
+    // Enter on the focused row opens it again; Approve in it approves and the row leaves Waiting for me.
+    await p.keyboard.press("Enter");
+    await peek.waitFor();
+    await peek.getByRole("button", { name: "Approve v1" }).click();
+    await expect.poll(() => rowTitles(p)).toEqual([]);
+    await expect.poll(() => peek.count()).toBe(0);
+    expect((await server.db.document.findUnique({ where: { id: d } }))?.reviewState).toBe("approved");
+    await p.context().close();
+
+    // Active, as cards: a click on a card's body opens it; another card switches it; Close closes it.
+    const o = await open(asker.cookie, "/d/?tab=active");
+    await card(o, other).waitFor();
+    const opeek = o.locator(".work-panel .peek");
+    await card(o, other).locator(".st-block").click();
+    await expect.poll(() => opeek.locator(".peek-title").textContent()).toContain("Other work");
+    // A click on the title link opens the document, not the peek.
+    expect(await card(o, other).locator("a.card-link").getAttribute("href")).toMatch(/^\/d\//);
+    await opeek.getByRole("button", { name: "Close" }).click();
+    await expect.poll(() => opeek.count()).toBe(0);
+    expect(await focusKey(o)).toBe(`row:${other}:card`);
+    await o.context().close();
+  }, 90_000);
+
   it("Archive… in a card's ⋯ asks in a dialog: Escape keeps it and returns focus, Archive removes it", async () => {
     const me = await person("Ada Archiver");
     const a = await agent(me.principalId);

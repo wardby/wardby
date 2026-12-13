@@ -218,3 +218,118 @@ describe("the views", () => {
     expect(again.el.querySelector<HTMLSelectElement>("#waiting-order")?.value).toBe("newest");
   });
 });
+
+describe("the peek", () => {
+  /** A list of rows named by their titles (each row's id is its title). */
+  const many = (names: string[], tab: "waiting" | "active" = "active"): WorkListView => ({
+    ...list("x", 0, tab),
+    rows: names.map((n) => ({
+      ...list(n, 0, tab).rows[0],
+      documents: [
+        {
+          id: `${n}-d`,
+          title: `Doc ${n}`,
+          kind: "document" as const,
+          state: "draft" as const,
+          words: "Draft",
+          option: null,
+          version: 1,
+          pagePath: `/d/${n}-d`,
+          canApprove: false,
+          canOpenReview: false,
+          canChoose: false,
+        },
+      ],
+    })),
+  });
+  /** An index on the Active board whose Active list answers from `lists` (changeable between loads). */
+  async function activeIndex(lists: { active: string[] }) {
+    const api = {
+      list: (tab: string) =>
+        Promise.resolve(tab === "active" ? many(lists.active) : many([], tab === "waiting" ? "waiting" : "active")),
+      recent: () => Promise.resolve({ rows: [] }),
+      projectCount: () => Promise.resolve({ projects: 0 }),
+    } as unknown as WorkApi;
+    const index = new WorkIndex(api, nav(), undefined, undefined, undefined, memory);
+    document.body.replaceChildren(index.el);
+    await index.show("active", NO_QUERY);
+    return index;
+  }
+  const card = (index: WorkIndex, id: string) => index.el.querySelector<HTMLElement>(`[data-row-id="${id}"]`)!;
+  const peekTitle = (index: WorkIndex) => index.el.querySelector(".peek .peek-title")?.textContent ?? null;
+  const key = (el: HTMLElement, k: string) =>
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+
+  it("a click on a card's body selects it and opens the peek, with focus in the panel", async () => {
+    const index = await activeIndex({ active: ["One", "Two"] });
+    expect(index.el.querySelector(".peek")).toBeNull();
+    card(index, "One").querySelector<HTMLElement>(".st-block")!.click();
+    expect(peekTitle(index)).toContain("One");
+    expect(card(index, "One").classList.contains("is-selected")).toBe(true);
+    expect(card(index, "One").getAttribute("aria-current")).toBe("true");
+    expect(index.el.querySelector(".work-panel")?.classList.contains("peek-open")).toBe(true);
+    expect(document.activeElement?.classList.contains("peek-title")).toBe(true);
+  });
+
+  it("a click on another card switches it; the first is no longer selected", async () => {
+    const index = await activeIndex({ active: ["One", "Two"] });
+    card(index, "One").click();
+    card(index, "Two").click();
+    expect(peekTitle(index)).toContain("Two");
+    expect(card(index, "One").classList.contains("is-selected")).toBe(false);
+    expect(card(index, "One").hasAttribute("aria-current")).toBe(false);
+    expect(card(index, "Two").classList.contains("is-selected")).toBe(true);
+  });
+
+  it("a click on the title does not open it", async () => {
+    const index = await activeIndex({ active: ["One"] });
+    card(index, "One").querySelector<HTMLElement>(".card-feature")!.click();
+    expect(index.el.querySelector(".peek")).toBeNull();
+  });
+
+  it("Enter or Space on the focused card opens it; Escape closes it and puts focus back on the card", async () => {
+    const index = await activeIndex({ active: ["One", "Two"] });
+    card(index, "One").focus();
+    key(card(index, "One"), "Enter");
+    expect(peekTitle(index)).toContain("One");
+    key(document.activeElement as HTMLElement, "Escape");
+    expect(index.el.querySelector(".peek")).toBeNull();
+    expect(document.activeElement).toBe(card(index, "One"));
+    expect(card(index, "One").classList.contains("is-selected")).toBe(false);
+    card(index, "Two").focus();
+    key(card(index, "Two"), " ");
+    expect(peekTitle(index)).toContain("Two");
+  });
+
+  it("Close closes it and puts focus back on the card", async () => {
+    const index = await activeIndex({ active: ["One"] });
+    card(index, "One").click();
+    index.el.querySelector<HTMLButtonElement>(".peek-close")!.click();
+    expect(index.el.querySelector(".peek")).toBeNull();
+    expect(index.el.querySelector(".work-panel")?.classList.contains("peek-open")).toBe(false);
+    expect(document.activeElement).toBe(card(index, "One"));
+  });
+
+  it("stays open across a live refresh, and closes when its row is gone", async () => {
+    const lists = { active: ["One", "Two"] };
+    const index = await activeIndex(lists);
+    card(index, "Two").click();
+    await index.refresh();
+    expect(peekTitle(index)).toContain("Two");
+    expect(card(index, "Two").classList.contains("is-selected")).toBe(true);
+    lists.active = ["One"];
+    await index.refresh();
+    expect(index.el.querySelector(".peek")).toBeNull();
+  });
+
+  it("works the same in the list layout, and closes when the view changes", async () => {
+    const index = await activeIndex({ active: ["One"] });
+    index.el.querySelector<HTMLButtonElement>(".layout-host button:last-child")!.click();
+    const tr = index.el.querySelector<HTMLElement>('tr[data-row-id="One"]')!;
+    tr.querySelector<HTMLElement>(".wl-state")!.click();
+    expect(peekTitle(index)).toContain("One");
+    expect(index.el.querySelector('tr[data-row-id="One"]')?.classList.contains("is-selected")).toBe(true);
+    await index.show("waiting", NO_QUERY);
+    expect(index.el.querySelector(".peek")).toBeNull();
+  });
+});

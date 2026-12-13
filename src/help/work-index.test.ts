@@ -18,6 +18,8 @@ describe("work index help articles", () => {
   it.each([
     ["work index", "work-index"],
     ["dashboard", "work-index"],
+    ["peek", "work-index"],
+    ["card side panel", "work-index"],
     ["list_work", "work-index"],
     ["attach_issue", "work-index"],
     ["issueDocumentsBlock", "issue-documents-block"],

@@ -395,6 +395,16 @@ else **Open to review**) and a **⋯** menu with only what the viewer may do
 Waiting for me, Approve is a second button. Waiting for me's **Order** (oldest
 wait first, or newest first) is remembered in the browser.
 
+A click on a card's or row's body (not its title, buttons or **⋯**), or
+**Enter** or **Space** on the focused card, opens a **peek** side panel beside
+the view on Waiting for me, Active and Done, as cards or as a list. It shows
+only what the row already carries: the title linking to the document, the
+card's state label and detail line, who has it, each document with its own
+state words, and the same actions as the card's **⋯** (Approve included). The
+card is marked selected; **Escape** or **Close** closes the panel and returns
+focus to the card. It stays open through live updates and closes on another
+view or search, or when the row leaves the view.
+
 **Recently opened** (in the sidebar) shows the last 5 documents a person
 opened, each as its title and then its set's name, which is cut short before
 the title is. It is private to that person; Wardby keeps their latest 200 and

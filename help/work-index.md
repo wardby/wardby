@@ -1,7 +1,7 @@
 ---
 id: work-index
 title: The work index (find work, projects and what is waiting for you)
-summary: The /d/ page lists the documents, designs and sets you can read as work to do. A sidebar picks the view (Waiting for me, Active, Done, Projects) with counts, a Search or jump to box (Ctrl K) and Recently opened; Active is a board of five lanes, Waiting for me a grouped list with an Order you pick, and every view has a Cards / List switch. Cards carry a lead button (Choose… or Open to review) and a ⋯ menu (Approve, Attach to issue, Detach, Archive). list_work, list_projects, get_project, attach_issue, detach_issue and resolve_project_issue do the same over MCP.
+summary: The /d/ page lists the documents, designs and sets you can read as work to do. A sidebar picks the view (Waiting for me, Active, Done, Projects) with counts, a Search or jump to box (Ctrl K) and Recently opened; Active is a board of five lanes, Waiting for me a grouped list with an Order you pick, and every view has a Cards / List switch. Cards carry a lead button (Choose… or Open to review) and a ⋯ menu (Approve, Attach to issue, Detach, Archive); clicking a card's body opens a peek side panel with its state, documents and actions. list_work, list_projects, get_project, attach_issue, detach_issue and resolve_project_issue do the same over MCP.
 audience: operator
 tags:
   [
@@ -44,6 +44,9 @@ tags:
     row state,
     state line,
     who has it,
+    peek,
+    side panel,
+    card details,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -139,6 +142,18 @@ A card offers only what the document's own page would offer you, with the same p
 | **Archive…**         | **⋯**, on open work                                      | The owner of every document in the row. It asks first, in a dialog; **Escape** or **Cancel** keeps the work.       |
 
 The **⋯** menu opens with **Enter**, **Space** or the arrow keys; arrows move, **Escape** closes it and puts focus back on its button. Live updates never move focus or close an open menu.
+
+### Peek at a card
+
+Click anywhere on a card or list row except its title, its buttons and **⋯** to open a side panel beside the view, without leaving the page. The card is marked selected, and the panel shows:
+
+- the title, linking to the document;
+- the state label and detail line, the same words as the card;
+- who has it;
+- its documents, each with its own state, linking to its page;
+- the same actions as the card's **⋯** menu (Approve included), with the same permission rules.
+
+With the keyboard, press **Tab** to reach a card and **Enter** or **Space** to open the panel; focus moves into it. **Escape** or **Close** closes it and puts focus back on the card. Clicking another card shows that one instead. It works the same on Waiting for me, Active and Done, as cards or as a list. It stays open through live updates, and closes when you change view or search, or when the work leaves the view. On a narrow screen it slides over the right edge of the page.
 
 If a newer version was published before your approval, the approval is not recorded: the row says so and links the document so you can review what changed. Archived documents leave the index; unarchive one from its own page. A row of a project's stage that still needs one of its documents (the stage's current document, the chosen option, or an option while choosing) has no Archive; see [Archive](document-review.md#archive).
 

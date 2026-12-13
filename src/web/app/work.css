@@ -1003,7 +1003,7 @@ a.c-link:hover .c-title {
   gap: 6px;
 }
 .fold-body .card-list,
-.work-panel > .panel-content > .card-list {
+.work-view > .panel-content > .card-list {
   max-width: 720px;
 }
 .w-card {
@@ -1392,7 +1392,7 @@ a.key-chip:hover {
   }
 }
 .card-list.card-grid,
-.work-panel > .panel-content > .card-list.card-grid {
+.work-view > .panel-content > .card-list.card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 8px;
@@ -1423,7 +1423,7 @@ a.key-chip:hover {
 }
 @media (max-width: 767px) {
   .card-list.card-grid,
-  .work-panel > .panel-content > .card-list.card-grid {
+  .work-view > .panel-content > .card-list.card-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -1816,4 +1816,146 @@ a.key-chip:hover {
   flex: none;
   width: 90px;
   color: var(--mu);
+}
+
+/* ---- the peek (work-peek.ts): one card's row beside the view ---- */
+.work-view {
+  min-width: 0;
+}
+.work-panel.peek-open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+  gap: 16px;
+  align-items: start;
+}
+.peek-host {
+  position: sticky;
+  top: 12px;
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+}
+.w-card[data-row-id],
+.wl-table tr.wl-row {
+  cursor: pointer;
+}
+.w-card:focus-visible,
+.wl-table tr.wl-row:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 1px;
+}
+.w-card.is-selected {
+  border-color: var(--ac);
+  box-shadow: 0 0 0 1px var(--ac);
+}
+.wl-table tr.wl-row.is-selected > td {
+  background: var(--acbg);
+}
+.peek {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+}
+.peek-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.work-main h2.peek-title {
+  font-size: 0.95rem;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.peek-title:focus {
+  outline: none;
+}
+.peek-title:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+.peek-title a {
+  color: var(--tx);
+  text-decoration: none;
+}
+.peek-title a:hover strong {
+  text-decoration: underline;
+}
+.peek-title .icon,
+.peek-docs .icon {
+  width: 13px;
+  height: 13px;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+.peek-close {
+  flex: none;
+}
+.peek-holder {
+  margin: 0;
+}
+.peek-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.peek-sub {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--mu);
+  margin: 0;
+}
+.peek-docs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.peek-docs li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.peek-docs a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.peek-docs .st-chip {
+  flex: none;
+}
+.peek-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* Narrow screens: the peek slides over the view's right edge instead of beside it. */
+@media (max-width: 900px) {
+  .work-panel.peek-open {
+    display: block;
+  }
+  .peek-host {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(360px, 100vw);
+    max-height: none;
+    z-index: 20;
+    box-shadow: -4px 0 16px var(--shadow);
+    background: var(--bg);
+  }
+  .peek {
+    min-height: 100%;
+    border-radius: 0;
+    border-width: 0 0 0 1px;
+  }
 }
