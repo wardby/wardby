@@ -30,6 +30,7 @@ const list = (title: string, waiting: number, tab: "waiting" | "active" = "activ
       approvedAt: null,
       documents: [],
       rejectedCount: 0,
+      chooseHref: null,
       canArchive: false,
       archiveIds: [],
       working: null,

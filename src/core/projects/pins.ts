@@ -19,6 +19,7 @@ import type { PrismaClient } from "#prisma";
 import { requireDocumentAccess, type Viewer } from "../documents/access.js";
 import { principalNames } from "../documents/comments.js";
 import { notifyDocumentChange } from "../documents/events.js";
+import { documentPlacements } from "../states/load.js";
 import { documentListWords } from "../states/words.js";
 import { liveAgentNames } from "../work/loader.js";
 import { storedReason } from "./actions.js";
@@ -198,6 +199,10 @@ export async function pinsFor(
     ),
   ]);
   const agentOfRun = new Map(runs.map((r) => [r.id, agents.get(r.agentId) ?? null]));
+  const placed = await documentPlacements(
+    db,
+    shown.map((p) => p.documentId),
+  );
   for (const p of shown) {
     const by =
       (p.pinnedByRunId ? agentOfRun.get(p.pinnedByRunId) : null) ??
@@ -211,6 +216,7 @@ export async function pinsFor(
         reviewState: p.document.reviewState,
         version: p.document.currentVersion?.number ?? 1,
         option: p.document.option !== null || p.document.planSetId !== null,
+        ...placed.get(p.documentId),
       }),
       pinnedBy: by,
       note: p.note,

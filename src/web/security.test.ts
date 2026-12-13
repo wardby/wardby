@@ -44,8 +44,8 @@ describe("pageHeaders", () => {
     expect(rest).toEqual(plain);
   });
 
-  it("lets a document page frame its own origin (the diagram frame) and nothing else", () => {
-    const csp = pageHeaders("abc123", { diagramFrame: true })["content-security-policy"];
+  it("lets a document page frame its own origin (the diagram frame, board previews) and nothing else", () => {
+    const csp = pageHeaders("abc123", { frames: true })["content-security-policy"];
     expect(csp).toBe(`${pageHeaders("abc123")["content-security-policy"]}; frame-src 'self'`);
     expect(pageHeaders("abc123")["content-security-policy"]).not.toContain("frame-src");
   });

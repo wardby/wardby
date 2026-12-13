@@ -46,10 +46,12 @@ describe("documentState", () => {
     expect(documentState({ ...asked, run: { agent: "writer", status: "running" } })).toBe("being_revised");
   });
 
-  it("an option the stage did not choose is not chosen; archived wins", () => {
+  it("an option is Option until its stage chooses, then Chosen or Not chosen; archived wins", () => {
     const option = doc({ id: "b", reviewState: "in_review", run: null });
+    expect(documentState(option, { chosenDocumentId: null })).toBe("option");
+    expect(documentState(doc({ id: "b" }), { chosenDocumentId: null })).toBe("option");
     expect(documentState(option, { chosenDocumentId: "a" })).toBe("not_chosen");
-    expect(documentState(option, { chosenDocumentId: "b" })).toBe("in_review");
+    expect(documentState(option, { chosenDocumentId: "b" })).toBe("chosen");
     expect(documentState({ ...option, reviewState: "archived" }, { chosenDocumentId: "a" })).toBe("archived");
   });
 });
@@ -367,6 +369,14 @@ describe("documentActions via actionsFor on a document's own state", () => {
     expect(actionsFor({ document: "not_chosen" }, owner)).toEqual(["choose_this_instead"]);
     expect(actionsFor({ document: "archived" }, owner)).toEqual(["unarchive"]);
     expect(actionsFor({ document: "not_chosen" }, { isOwner: false, reviewer: null })).toEqual([]);
+  });
+
+  it("an option: its owner may choose it only while its stage is Choosing", () => {
+    const owner = { isOwner: true } as const;
+    expect(actionsFor({ document: "option", stage: "choosing" }, owner)).toEqual(["choose_this_option"]);
+    expect(actionsFor({ document: "option", stage: "in_review" }, owner)).toEqual([]);
+    expect(actionsFor({ document: "option" }, owner)).toEqual([]);
+    expect(actionsFor({ document: "option", stage: "choosing" }, { isOwner: false, reviewer: null })).toEqual([]);
   });
 });
 

@@ -262,9 +262,9 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
         `<link rel="stylesheet" href="/web/static/${CSS}" integrity="${sri(ASSET_TEXT[CSS])}" crossorigin="anonymous">`,
       );
       expect(html).not.toContain(DJS);
-      // A document page keeps the phase 1 policy exactly.
+      // A document page keeps the phase 1 policy exactly, plus same-origin frames (diagrams, board previews).
       expect(csp).toBe(
-        `default-src 'none'; script-src 'self' 'nonce-${/'nonce-([^']+)'/.exec(csp)![1]}'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
+        `default-src 'none'; script-src 'self' 'nonce-${/'nonce-([^']+)'/.exec(csp)![1]}'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; frame-src 'self'`,
       );
       // The untrusted title is escaped in the <title> and never raw anywhere.
       expect(html).not.toContain("<script>alert(1)</script>");
@@ -378,7 +378,7 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       await writeFile(join(assets, "integrity.json"), integrity);
     });
 
-    it("lets a document page frame the renderer, and names it, only when the build has one", async () => {
+    it("names the renderer only when the build has one; a document page frames its own origin either way (board previews)", async () => {
       const { jar } = await session(member.id);
       const res = await call(`/d/${docId}`, { jar });
       expect(res.headers.get("content-security-policy")).toMatch(/; frame-src 'self'$/);
@@ -386,7 +386,7 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       await writeFile(join(assets, "manifest.json"), manifest);
       try {
         const plain = await call(`/d/${docId}`, { jar });
-        expect(plain.headers.get("content-security-policy")).not.toContain("frame-src");
+        expect(plain.headers.get("content-security-policy")).toMatch(/; frame-src 'self'$/);
         expect(await plain.text()).not.toContain("wardby-diagram-frame");
       } finally {
         await writeFile(join(assets, "manifest.json"), JSON.stringify({ ...JSON.parse(manifest), "mermaid.js": MJS }));
@@ -1676,6 +1676,28 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       expect(await onDoc.json()).toEqual({ error: "document_format_mismatch" });
     });
 
+    it("serves a design's first board as a framed preview: sandboxed, framed only by this site, members only", async () => {
+      const { jar } = await session(owner.id);
+      const res = await call(`/d/api/${designId}/board-preview`, { jar });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
+      expect(res.headers.get("content-security-policy")).toBe(
+        "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'self'",
+      );
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(res.headers.get("content-disposition")).toBeNull();
+      const html = await res.text();
+      expect(html).toContain("Little Fern Coffee — Home");
+      // Overview mode: no links to follow.
+      expect(html).not.toMatch(/<a[^>]*\shref=/);
+      expect((await call(`/d/api/${designId}/board-preview`)).status).toBe(401);
+      const onDoc = await call(`/d/api/${docId}/board-preview`, { jar });
+      expect(onDoc.status).toBe(400);
+      expect(await onDoc.json()).toEqual({ error: "document_format_mismatch" });
+      const out = await session(outsider.id);
+      expect((await call(`/d/api/${designId}/board-preview`, { jar: out.jar })).status).toBe(404);
+    });
+
     it("never returns the agent's secret values, raw or decoded, from the design API, frames or fidelity samples", async () => {
       const files = coffee();
       files["boards/home.html"] = files["boards/home.html"].replace(
@@ -1710,6 +1732,8 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
         await (await call(`/d/api/${id}/frames?mode=play`, { jar })).text(),
         await (await call(`/d/api/${id}/frames?mode=overview`, { jar })).text(),
         await (await call(`/d/api/${id}/versions/1`, { jar })).text(),
+        // The preview is HTML, not JSON: wrapped as a JSON string so the same decoding (text, attributes) runs on it.
+        JSON.stringify(await (await call(`/d/api/${id}/board-preview`, { jar })).text()),
       ];
       const api = JSON.parse(responses[0]) as { version: { warnings: Array<{ kind: string; samples?: string[] }> } };
       expect(api.version.warnings.find((w) => w.kind === "fidelity")?.samples).toEqual([
@@ -1717,6 +1741,7 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
         ".b title: [REDACTED]",
       ]);
       expect(responses[1]).toContain("[REDACTED]");
+      expect(responses[4]).toContain("[REDACTED]");
       for (const text of responses) {
         for (const decoded of decodedStrings(text)) {
           expect(decoded).not.toContain(SECRET);

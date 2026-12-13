@@ -726,6 +726,158 @@ describe("ReviewPanel: Choose this option in a native set", () => {
   });
 });
 
+describe("ReviewPanel: choosing on a project's options stage", () => {
+  const can = (over: Partial<ReviewPayload["can"]>): ReviewPayload["can"] => ({
+    submit: false,
+    review: false,
+    force: false,
+    reopen: false,
+    archive: false,
+    unarchive: false,
+    ...over,
+  });
+  const stage = (state: string, of: "stage" | "document", actions: string[]) => ({
+    of,
+    label: "Directions",
+    state,
+    headline: state === "option" ? "Option · not chosen yet" : "Choosing · pick one of 2 directions",
+    line: null,
+    facts: { done: false, holder: [], working: false },
+    actions,
+  });
+  const doc = (id: string, title: string, option: string | undefined, reviewState: string, current = false) => ({
+    id,
+    title,
+    kind: "document" as const,
+    reviewState,
+    stateWords: option ? "Option · not chosen yet" : "Approved",
+    path: option ?? "overview",
+    ...(option ? { option } : {}),
+    removed: false,
+    current,
+    versionNumber: 1,
+    pagePath: `/d/${id}`,
+  });
+  function mount(review: ReviewPayload, documents: ReturnType<typeof doc>[]) {
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    document.body.append(banner, panel);
+    const reviewCall = vi.fn((_body: unknown) => Promise.resolve({ review }));
+    const reviewOf = vi.fn((_id: string, _body: unknown) => Promise.resolve({ review }));
+    const host: ReviewHost = {
+      api: { review: reviewCall, reviewOf } as unknown as Api,
+      banner,
+      panel,
+      showReviewTab: vi.fn(),
+      showChanges: vi.fn(),
+      loadLatest: vi.fn(() => Promise.resolve()),
+      onLock: vi.fn(),
+      onState: vi.fn(),
+      planDocuments: () => documents,
+      planKind: () => "options",
+    };
+    const rp = new ReviewPanel(host, review, review.currentVersion);
+    return { panel, reviewCall, reviewOf, rp, host };
+  }
+  const button = (panel: HTMLElement, label: string) =>
+    [...panel.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label);
+  const docs = [
+    doc("ov", "Directions overview", undefined, "approved"),
+    doc("a", "Direction A", "direction-a", "draft"),
+    doc("b", "Direction B", "direction-b", "draft"),
+  ];
+
+  const overlayButton = (label: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>(".overlay.choose button")].find(
+      (b) => (b.getAttribute("aria-label") ?? b.textContent) === label,
+    );
+
+  it("an option's page: Choose this option asks first, then chooses it; nothing is rejected", async () => {
+    const pageDocs = docs.map((d) => ({ ...d, current: d.id === "a" }));
+    const review: ReviewPayload = {
+      ...payload(1),
+      state: "draft",
+      reviewers: [],
+      inSet: true,
+      stage: stage("option", "document", ["choose_this_option"]),
+      can: can({ choose: true }),
+    };
+    const { panel, reviewCall, host } = mount(review, pageDocs);
+    button(panel, "Choose this option")!.click();
+    const dialog = document.querySelector(".overlay.choose .cmp-confirm");
+    expect(dialog?.querySelector("h3")?.textContent).toBe("Choose Direction A?");
+    expect(dialog?.textContent).toContain("Direction B stay in the set and read Not chosen. Nothing is rejected.");
+    overlayButton("Choose Direction A")!.click();
+    await vi.waitFor(() => expect(reviewCall).toHaveBeenCalled());
+    expect(reviewCall.mock.calls[0][0]).toEqual({ action: "choose", versionNumber: 1, reject: [] });
+    await vi.waitFor(() => expect(document.querySelector(".overlay.choose")).toBeNull());
+    // The page reloads, so the set bar shows the choice too (Chosen, Not chosen), not only the Review tab.
+    expect(host.loadLatest).toHaveBeenCalledTimes(1);
+  });
+
+  it("an option that is not chosen says so and offers no review: its card is the stage's own words", () => {
+    const pageDocs = docs.map((d) => ({ ...d, current: d.id === "a" }));
+    const review: ReviewPayload = {
+      ...payload(1),
+      state: "draft",
+      reviewers: [],
+      inSet: true,
+      stage: { ...stage("not_chosen", "document", []), headline: "Not chosen", line: "direction-b was picked" },
+      can: can({ submit: false }),
+    };
+    const { panel } = mount(review, pageDocs);
+    const next = panel.querySelector<HTMLElement>(".rv-card")!;
+    expect(next.querySelector("h3")?.textContent).toBe("Not chosen");
+    expect(next.textContent).toContain("direction-b was picked");
+    expect(panel.textContent).not.toContain("Not in review yet");
+    expect(panel.textContent).not.toContain("hasn't asked for reviews");
+    expect(button(panel, "Start review")).toBeUndefined();
+    // The card holds the option's words: they are not repeated under it.
+    expect(panel.textContent.split("direction-b was picked")).toHaveLength(2);
+  });
+
+  it("the overview: Choose an option opens the compare page, and the pick is posted to that option with its note", async () => {
+    const pageDocs = docs.map((d) => ({ ...d, current: d.id === "ov" }));
+    const review: ReviewPayload = {
+      ...payload(1),
+      state: "approved",
+      inSet: true,
+      stage: stage("choosing", "stage", ["choose_option", "ask_for_new_options", "stop"]),
+      can: can({ choose: true, reject: true }),
+    };
+    const board = { by: "w", openComments: 0, excerpt: null, board: { name: "Home", width: 1280 } };
+    const designDocs = pageDocs.map((d) => (d.id === "b" ? { ...d, kind: "design" as const, card: board } : d));
+    const { panel, reviewOf, rp } = mount(review, designDocs as typeof pageDocs);
+    expect(panel.textContent).not.toContain("Nothing to do here.");
+    expect(rp.startChoose()).toBe(true);
+    const page = document.querySelector<HTMLElement>(".overlay.choose")!;
+    expect(page.textContent).toContain("Choosing · pick one of 2 directions");
+    expect([...page.querySelectorAll(".cmp-card h3")].map((h) => h.textContent)).toEqual([
+      "Direction A",
+      "Direction B",
+    ]);
+    // A design option's card frames its first board from that option's own preview URL.
+    expect(page.querySelector(".cmp-card[aria-label='Direction B'] iframe")?.getAttribute("src")).toBe(
+      "/d/api/b/board-preview",
+    );
+    // A live refresh redraws the panel; the compare page stays open.
+    rp.apply(review);
+    overlayButton("Choose Direction B…")!.click();
+    const note = page.querySelector<HTMLTextAreaElement>(".cmp-confirm textarea")!;
+    note.value = "B reads best.";
+    note.dispatchEvent(new Event("input"));
+    overlayButton("Choose Direction B")!.click();
+    await vi.waitFor(() => expect(reviewOf).toHaveBeenCalled());
+    expect(reviewOf.mock.calls[0]).toEqual([
+      "b",
+      { action: "choose", versionNumber: 1, reject: [], note: "B reads best." },
+    ]);
+    await vi.waitFor(() => expect(panel.textContent).toContain("You chose Direction B."));
+    expect(document.querySelector(".overlay.choose")).toBeNull();
+  });
+});
+
 describe("ReviewPanel: steps have the panel to themselves", () => {
   const can = (over: Partial<ReviewPayload["can"]>): ReviewPayload["can"] => ({
     submit: false,

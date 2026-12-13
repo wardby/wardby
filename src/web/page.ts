@@ -159,7 +159,11 @@ function sendAppPage(
     "</body></html>";
   res
     .writeHead(200, {
-      ...pageHeaders(nonce, { boardStyles: bundle === "designs", diagramFrame }),
+      // Document and design pages frame their own origin: the diagram renderer and an options stage's board previews.
+      ...pageHeaders(nonce, {
+        boardStyles: bundle === "designs",
+        frames: bundle === "documents" || bundle === "designs",
+      }),
       "content-type": "text/html; charset=utf-8",
     })
     .end(html);

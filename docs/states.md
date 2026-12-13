@@ -47,6 +47,12 @@ stateDiagram-v2
     Ended: Stop or Mark done
     Archived: Archived
     Archived: Out of the flow
+    Content: Content
+    Content: Not in review
+    Option: Option
+    Option: Not chosen yet, never reviewed
+    Chosen: Chosen
+    Chosen: Its stage chose it
     LoopStarts --> BeingWritten
     BeingWritten --> InReview
     InReview --> Choosing
@@ -60,6 +66,8 @@ stateDiagram-v2
     Approved --> MovedOn
     Approved --> ProjectDone
     Approved --> BeingWritten: next stage starts, a new document
+    Option --> Chosen
+    Option --> NotChosen
     note right of Ended
         ↻ Reopen sends a done stage back to In review.
         Any open state can be ended by a person.
@@ -69,6 +77,11 @@ stateDiagram-v2
     note right of Archived
         ⇄ From any state. Unarchive returns it
         to the state it was in.
+    end note
+    note right of Content
+        A document its stage does not count:
+        an older document, a note or a side draft.
+        Never reviewed.
     end note
     state "Markers on open states (not states of their own)" as Markers {
         RunFailed: Run failed · writing
@@ -85,9 +98,9 @@ stateDiagram-v2
     classDef off fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
     classDef start fill:#FFFFFF,stroke:#5F5E5A,color:#2C2C2A,stroke-dasharray:4 3
     classDef failed fill:#FAEEDA,stroke:#854F0B,color:#412402
-    class BeingWritten, InReview, Choosing, ChangesAsked, BeingRevised, Approved, Update, KeyOpen open
-    class NotChosen, MovedOn, ProjectDone, Ended, KeyEnded ended
-    class Archived, Parked, KeyOff off
+    class BeingWritten, InReview, Choosing, ChangesAsked, BeingRevised, Approved, Option, Update, KeyOpen open
+    class NotChosen, Chosen, MovedOn, ProjectDone, Ended, KeyEnded ended
+    class Archived, Content, Parked, KeyOff off
     class LoopStarts start
     class RunFailed failed
 ```
@@ -100,19 +113,24 @@ stateDiagram-v2
 | Being revised | `draft` at version 2 or later, or `changes_requested` with a live run                |
 | Approved      | `approved`                                                                           |
 | Not chosen    | an option of an options stage whose stage chose another option                       |
+| Option        | an option of an options stage before its stage chooses                               |
+| Chosen        | the option its options stage chose                                                   |
 | Archived      | `archived`; Unarchive returns the document to the state it was in                    |
+| Content       | any; the document is in a set whose stage does not count it                          |
 
 Document rules:
 
-| When                                                                            | Then                                                                |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Being written or Being revised, with a live run                                 | someone is writing                                                  |
-| Being written or Being revised, no live run (it ended, or a person is drafting) | the owner has it, and the page says so                              |
-| a document is revised                                                           | it gets a new version of the same document, never a new document    |
-| a reviewer changes their mind on an approved document                           | it moves to Changes asked, and later stages get the Update marker   |
-| a document is archived (from any state)                                         | it is off the board: not an outcome                                 |
-| a document is rejected                                                          | it goes back for a redo (Changes asked); there is no rejected state |
-| the owner wants to drop the work                                                | the owner stops it                                                  |
+| When                                                                            | Then                                                                                                                                                                                                |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Being written or Being revised, with a live run                                 | someone is writing                                                                                                                                                                                  |
+| Being written or Being revised, no live run (it ended, or a person is drafting) | the owner has it, and the page says so                                                                                                                                                              |
+| a document is revised                                                           | it gets a new version of the same document, never a new document                                                                                                                                    |
+| a reviewer changes their mind on an approved document                           | it moves to Changes asked, and later stages get the Update marker                                                                                                                                   |
+| a document is archived (from any state)                                         | it is off the board: not an outcome                                                                                                                                                                 |
+| a document is rejected                                                          | it goes back for a redo (Changes asked); there is no rejected state                                                                                                                                 |
+| the owner wants to drop the work                                                | the owner stops it                                                                                                                                                                                  |
+| a document is in a set whose stage does not count it                            | it is Content: never reviewed, and Start review is refused                                                                                                                                          |
+| a document is an option of an options stage                                     | it is Option until its stage chooses, then Chosen or Not chosen; while its stage is Choosing its owner may choose it from its own page (Choose this option) or from the overview (Choose an option) |
 
 When a reviewer asks for changes:
 
@@ -327,15 +345,21 @@ Names in the tables are examples:
 | Last stage done                            | `last_stage_done`     | yes  | nobody    | no      | Last stage done · project done                                                                     | —                                          | Plan · Last stage done                 |
 | Ended by a person, stopped                 | `ended`               | yes  | nobody    | no      | Ended · stopped by Dana                                                                            | the reason, if one was given               | Critique · Ended                       |
 | Ended by a person, marked done             | `ended`               | yes  | nobody    | no      | Ended · project marked done by Dana                                                                | —                                          | Critique · Ended                       |
+| Option, not chosen yet                     | `option`              | no   | nobody    | no      | Option · not chosen yet                                                                            | —                                          | —                                      |
+| Chosen                                     | `chosen`              | yes  | nobody    | no      | Chosen                                                                                             | —                                          | —                                      |
 | Not chosen                                 | `not_chosen`          | yes  | nobody    | no      | Not chosen · B was picked                                                                          | —                                          | —                                      |
 | Archived                                   | `archived`            | —    | nobody    | no      | Archived                                                                                           | Unarchive to bring it back                 | —                                      |
+| Content, not in review                     | `content`             | —    | nobody    | no      | Content · not in review                                                                            | —                                          | —                                      |
 
 Off the board:
 
-| State      | Where it shows                          |
-| ---------- | --------------------------------------- |
-| Not chosen | under its overview, not as its own card |
-| Archived   | not on the Work board                   |
+| State      | Where it shows                                |
+| ---------- | --------------------------------------------- |
+| Option     | under its overview, not as its own card       |
+| Chosen     | under its overview, not as its own card       |
+| Not chosen | under its overview, not as its own card       |
+| Archived   | not on the Work board                         |
+| Content    | with its set's documents, not as its own card |
 
 The Being revised label, by who asked and the open comment threads on the previous version:
 
@@ -385,8 +409,11 @@ Only the actions a viewer may use are offered.
 | Moved on                                   | Change my verdict (the next stage gets an update)                      | Reopen                                        | Request changes                                                     |
 | Last stage done                            | —                                                                      | Reopen                                        | Change my verdict                                                   |
 | Ended by a person                          | —                                                                      | Reopen                                        | any review action                                                   |
+| Option, not chosen yet                     | —                                                                      | Choose this option                            | any review action                                                   |
+| Chosen                                     | —                                                                      | —                                             | any review action                                                   |
 | Not chosen                                 | —                                                                      | Choose this instead                           | any review action                                                   |
 | Archived                                   | —                                                                      | Unarchive                                     | Make current, Choose                                                |
+| Content, not in review                     | —                                                                      | —                                             | Start review, any review action                                     |
 | + Run failed                               | —                                                                      | Retry · Stop                                  | —                                                                   |
 | + Update incoming                          | —                                                                      | Not needed                                    | —                                                                   |
 | + Parked                                   | — (out of Waiting for me)                                              | Unpark · Change date                          | Run now, Retry                                                      |

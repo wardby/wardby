@@ -102,16 +102,27 @@ export function documentListWords(d: {
   writing?: boolean;
   removed?: boolean;
   option?: boolean;
+  /** An option of an options stage: its id and the stage's choice (null before it chooses). */
+  id?: string;
+  chosenDocumentId?: string | null;
+  /** In a set whose stage does not count it (docs/states.md "Content, not in review"). */
+  content?: boolean;
 }): string {
   if (d.removed && d.reviewState !== "rejected" && d.reviewState !== "archived") return REMOVED_WORD;
-  const state = documentState({
-    id: "",
-    reviewState: d.reviewState,
-    version: d.version,
-    run: d.writing ? { agent: "", status: "running" } : null,
-    reviewers: [],
-    ...(d.option ? { option: true } : {}),
-  });
+  if (d.content && d.reviewState !== "archived") return documentWords("content", null).label;
+  const optionsStage =
+    d.option && d.chosenDocumentId !== undefined ? { chosenDocumentId: d.chosenDocumentId } : undefined;
+  const state = documentState(
+    {
+      id: d.id ?? "",
+      reviewState: d.reviewState,
+      version: d.version,
+      run: d.writing ? { agent: "", status: "running" } : null,
+      reviewers: [],
+      ...(d.option ? { option: true } : {}),
+    },
+    optionsStage,
+  );
   return documentWords(state, null).label;
 }
 
@@ -219,6 +230,12 @@ export function documentWords(state: DocumentState, chosen: string | null): { la
       return { label: chosen ? `Not chosen · ${chosen} was picked` : "Not chosen", detail: null };
     case "archived":
       return { label: "Archived", detail: "Unarchive to bring it back" };
+    case "option":
+      return { label: "Option · not chosen yet", detail: null };
+    case "chosen":
+      return { label: "Chosen", detail: null };
+    case "content":
+      return { label: "Content · not in review", detail: null };
     case "being_written":
       return { label: "Being written", detail: null };
     case "being_revised":
