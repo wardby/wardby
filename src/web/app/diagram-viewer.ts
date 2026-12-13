@@ -7,6 +7,8 @@
  */
 import type { DiagramShape } from "./diagram-shapes.js";
 import { h } from "./dom.js";
+import type { IconName } from "./icons.js";
+import { iconButton } from "./ui-parts.js";
 
 /** Shapes with a thread, by source id: the thread's id and whether it is the one open now. */
 export type ViewerMarks = ReadonlyMap<string, { threadId: string; active: boolean }>;
@@ -140,8 +142,9 @@ export function openDiagramViewer(
   mark(withShapes.marks);
   const stage = h("div", { class: `dv-stage${pick ? " can-pick" : ""}` }, layer);
   const readout = h("span", { class: "dv-zoom", aria: { live: "polite" } }, "100%");
-  const button = (cls: string, text: string, aria: string, onClick: () => void) =>
-    h("button", { type: "button", class: cls, title: aria, aria: { label: aria }, onClick }, text);
+  // Icons only: each button's words are its label and tooltip.
+  const button = (cls: string, name: IconName, words: string, onClick: () => void) =>
+    iconButton(words, name, onClick, { iconOnly: true, class: cls });
   const center = () => ({ x: stage.clientWidth / 2, y: stage.clientHeight / 2 });
   let view: ViewState = { scale: 1, x: 0, y: 0 };
   const show = (next: ViewState) => {
@@ -163,12 +166,12 @@ export function openDiagramViewer(
     "div",
     { class: "dv-bar", role: "toolbar", aria: { label: "Diagram view" } },
     h("span", { class: "dv-title" }, label),
-    button("dv-out", "−", "Zoom out", () => zoom(1 / ZOOM_STEP)),
+    button("dv-out", "zoomOut", "Zoom out", () => zoom(1 / ZOOM_STEP)),
     readout,
-    button("dv-in", "+", "Zoom in", () => zoom(ZOOM_STEP)),
-    button("dv-reset", "Reset", "Reset zoom and position", reset),
-    commentWhole ? button("dv-comment", "Comment", "Comment on the whole diagram", () => commentWhole()) : null,
-    button("dv-close", "Close", "Close full screen", () => close()),
+    button("dv-in", "zoomIn", "Zoom in", () => zoom(ZOOM_STEP)),
+    button("dv-reset", "reopen", "Reset zoom and position", reset),
+    commentWhole ? button("dv-comment", "comment", "Comment on the whole diagram", () => commentWhole()) : null,
+    button("dv-close", "reject", "Close full screen", () => close()),
   );
   const dialog = h("dialog", { class: "diagram-viewer", aria: { label: `${label}, full screen` } }, bar, stage);
 

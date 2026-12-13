@@ -91,8 +91,8 @@ describe.skipIf(!process.env.DATABASE_URL)("project page boxes (database)", { ti
         by: writer,
         pagePath: `/d/${plan}`,
         reviewers: [
-          { name: "Lee", chip: "Changes requested v1", you: false },
-          { name: "Dana", chip: "Waiting", you: true },
+          { name: "Lee", chip: "Changes requested v1", you: false, verdict: "changes_requested", current: true },
+          { name: "Dana", chip: "Waiting", you: true, verdict: "none", current: false },
         ],
       }),
     ]);

@@ -54,7 +54,8 @@ import {
 import { readLayout, renderLayoutSwitch, writeLayout, type LayoutView, type WorkLayout } from "./work-layout.js";
 import { NAV } from "./work-sidebar.js";
 import { indexHref, NO_QUERY, pageKey, type PageState, type SavedView } from "./work-view-state.js";
-import { keepFocus, settleStatuses, startRefresh, type RowStatus, type WorkNav } from "./work-rows.js";
+import { peekTarget, renderPeek, type PeekDetails } from "./work-peek.js";
+import { focusByKey, keepFocus, settleStatuses, startRefresh, type RowStatus, type WorkNav } from "./work-rows.js";
 
 export const isTab = (v: string | null): v is Tab => NAV.some((t) => t.id === v);
 
@@ -176,6 +177,15 @@ export class WorkIndex {
     (["waiting", "active", "approved", "projects"] as const).map((v) => [v, readLayout(v)]),
   );
   private readonly layoutHost = h("div", { class: "layout-host" });
+  /** The row the peek shows (work-peek.ts), or null while it is closed. */
+  private peekId: string | null = null;
+  /**
+   * The open peek's details (/web/api/work/peek) for its row as it was (`key`: its last change and documents); a
+   * changed row fetches again, showing the details it had meanwhile.
+   */
+  private peekDetails: { rowId: string; key: string; details: PeekDetails; loading: string | null } | null = null;
+  private readonly main: HTMLElement;
+  private readonly peekHost = h("div", { class: "peek-host", hidden: true });
 
   constructor(
     private readonly api: WorkApi,
@@ -223,13 +233,35 @@ export class WorkIndex {
     this.filterBar = h("div", { class: "work-filters" }, agent.field, repo.field);
 
     this.quiet = this.fold("quiet", "Gone quiet", "Open work with no change for 14 days or more.", () => this.redraw());
+    this.main = h("div", { class: "work-view" }, this.errorHost, this.content, this.quiet.el);
     this.panel = h(
       "div",
       { class: "work-panel", role: "region", aria: { labelledby: "view-title" } },
-      this.errorHost,
-      this.content,
-      this.quiet.el,
+      this.main,
+      this.peekHost,
     );
+    // The peek: a click on a card's body, or Enter or Space on the focused card, opens it; Escape closes it.
+    this.main.addEventListener("click", (e) => {
+      const card = peekTarget(e.target);
+      if (!card?.dataset.rowId || window.getSelection()?.toString()) return;
+      this.openPeek(card.dataset.rowId);
+    });
+    // On the focused card itself: Space peeks, Enter opens its page (its title link).
+    this.main.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const card = e.target instanceof HTMLElement && e.target.dataset.rowId ? e.target : null;
+      if (!card?.dataset.rowId) return;
+      e.preventDefault();
+      if (e.key === " ") this.openPeek(card.dataset.rowId);
+      else card.querySelector<HTMLAnchorElement>("a.card-link")?.click();
+    });
+    // Escape a menu or dialog already handled is theirs; Escape in a field (search, filter) is the field's own.
+    this.el.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || this.peekId === null || e.defaultPrevented) return;
+      if (e.target instanceof Element && e.target.closest("input, select, textarea, [contenteditable='true']")) return;
+      e.preventDefault();
+      this.closePeek();
+    });
     append(
       this.el,
       h(
@@ -294,6 +326,7 @@ export class WorkIndex {
     if (!sameQuery(query, this.query)) {
       this.query = query;
       this.gen++; // a load for the old query must not land
+      this.peekId = null;
       this.waitingList = null;
       this.activeList = null;
       this.doneRecent = null;
@@ -311,6 +344,8 @@ export class WorkIndex {
       tab = (this.counts?.waiting ?? 0) > 0 ? "waiting" : "active";
     }
     const switched = tab !== this.tab;
+    // Another view or narrowing closes the peek.
+    if (switched) this.peekId = null;
     this.tab = tab;
     // Every arrival at a view puts back that view's own folds.
     this.applyPage();
@@ -588,7 +623,93 @@ export class WorkIndex {
       this.drawHead();
       this.drawFilters();
       this.drawPanel();
+      this.drawPeek();
     });
+  }
+
+  /** Opens the peek on a row shown in the view (or switches it there), with focus on its heading. */
+  private openPeek(rowId: string): void {
+    this.peekId = rowId;
+    this.redraw();
+    this.peekHost.querySelector<HTMLElement>(".peek-title")?.focus();
+  }
+
+  /** Closes the peek and puts focus back on its card. */
+  private closePeek(): void {
+    const id = this.peekId;
+    if (id === null) return;
+    this.peekId = null;
+    this.redraw();
+    focusByKey(`row:${id}:card`);
+  }
+
+  /** The row with this id as the visible view has it (the newest list first for its view). */
+  // The Projects tab has no peek: its rows are projects (not WorkRowViews) and carry no data-row-id cards, so a
+  // switch to it closes the peek and nothing here looks there.
+  private rowById(id: string): WorkRowView | null {
+    const lists: (readonly WorkRowView[] | undefined)[] =
+      this.tab === "approved"
+        ? [this.approved?.rows]
+        : [this.waitingList?.rows, this.activeList?.rows, this.activeList?.quiet, this.doneRecent ?? undefined];
+    for (const rows of lists) {
+      const r = rows?.find((x) => x.id === id);
+      if (r) return r;
+    }
+    return null;
+  }
+
+  /**
+   * The peek beside the view: its row's card is marked selected. It closes when its row is no longer shown (a live
+   * refresh moved it off this view).
+   */
+  private drawPeek(): void {
+    const cards = [...this.main.querySelectorAll<HTMLElement>("[data-row-id]")];
+    const shown = this.peekId !== null && cards.some((c) => c.dataset.rowId === this.peekId);
+    const row = shown && this.peekId !== null ? this.rowById(this.peekId) : null;
+    if (!row) this.peekId = null;
+    for (const c of cards) {
+      const on = row !== null && c.dataset.rowId === row.id;
+      c.classList.toggle("is-selected", on);
+      if (on) c.setAttribute("aria-current", "true");
+      else c.removeAttribute("aria-current");
+    }
+    clear(this.peekHost);
+    this.peekHost.hidden = row === null;
+    this.panel.classList.toggle("peek-open", row !== null);
+    if (!row) {
+      this.peekDetails = null;
+      return;
+    }
+    append(
+      this.peekHost,
+      renderPeek(row, this.cardContext(), { onClose: () => this.closePeek(), details: this.detailsFor(row) }),
+    );
+  }
+
+  /** The peek's details for `row`: fetched once per change of the row; what it had shows while a fetch runs. */
+  private detailsFor(row: WorkRowView): PeekDetails {
+    const key = `${row.updatedAt}|${row.documents.map((d) => d.id).join(",")}`;
+    let d = this.peekDetails;
+    if (d?.rowId !== row.id) d = this.peekDetails = { rowId: row.id, key: "", details: "loading", loading: null };
+    if (d.key !== key && d.loading !== key) {
+      d.loading = key;
+      const ids = row.documents.map((x) => x.id);
+      const land = (details: PeekDetails) => {
+        const now = this.peekDetails;
+        if (now?.rowId !== row.id || now.loading !== key) return;
+        this.peekDetails = { rowId: row.id, key, details, loading: null };
+        this.redraw();
+      };
+      if (ids.length === 0) queueMicrotask(() => land([]));
+      else
+        Promise.resolve()
+          .then(() => this.api.peek(ids))
+          .then(
+            (r) => land(r.documents),
+            () => land("error"),
+          );
+    }
+    return d.details;
   }
 
   private drawHead(): void {

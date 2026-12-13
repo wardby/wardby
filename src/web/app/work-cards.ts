@@ -297,6 +297,15 @@ function archiveDialog(row: WorkRowView, ctx: CardContext): void {
   });
 }
 
+/** What a card's ⋯ lists for a row (Approve included): the peek (work-peek.ts) offers the same, with the same handlers. */
+export function cardMenuItems(
+  row: WorkRowView,
+  ctx: CardContext,
+  show: Parameters<typeof approveVersion>[3],
+): OverflowItem[] {
+  return moreItems(row, ctx, show, { approve: true, archive: true });
+}
+
 /** What ⋯ lists for a row: only what the viewer may do. */
 function moreItems(
   row: WorkRowView,
@@ -403,7 +412,11 @@ export function renderCard(row: WorkRowView, ctx: CardContext, lane?: Lane): HTM
   const failed = row.working?.status === "failed";
   return h(
     "article",
-    { class: `w-card${lane ? ` lane-${lane}` : ""}`, data: { rowId: row.id } },
+    {
+      class: `w-card${lane ? ` lane-${lane}` : ""}`,
+      attrs: { tabindex: "0" },
+      data: { rowId: row.id, ...key(row)("card") },
+    },
     h("div", { class: "card-title" }, titleLink(row)),
     stateBlock(row.state.words, row.state.code, { failed }),
     h(
@@ -469,7 +482,7 @@ function listRow(row: WorkRowView, ctx: CardContext, g: RowGroup): HTMLTableRowE
   const w = row.state.words;
   return h(
     "tr",
-    { class: `wl-row wl-${g.id}`, data: { rowId: row.id } },
+    { class: `wl-row wl-${g.id}`, attrs: { tabindex: "0" }, data: { rowId: row.id, ...key(row)("card") } },
     h("td", { class: "wl-work" }, titleLink(row), issueChip(row, ctx.nav)),
     h("td", { class: "wl-ask" }, w.sentence ? h("span", { class: "st-sentence" }, w.sentence) : null, status),
     h("td", { class: "wl-state" }, stateChip(w.headline, row.state.code, { failed })),

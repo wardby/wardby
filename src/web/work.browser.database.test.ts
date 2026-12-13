@@ -1146,6 +1146,131 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.context().close();
   }, 90_000);
 
+  it("a click on a card's body opens the peek beside the view: the card's words, documents and ⋯ actions; Escape closes it", async () => {
+    const asker = await person("Pam Peeker-owner");
+    const reviewer = await person("Pete Peeker");
+    const a = await agent(asker.principalId);
+    const s = await set(asker.principalId, a.id, "Peek work");
+    const d = await doc(asker.principalId, "Peek story", { agentId: a.id, setId: s });
+    await grant(d, reviewer.principalId, "comment");
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: d,
+      viewer: { kind: "principal", principalId: asker.principalId },
+      reviewers: [reviewer.principalId],
+    });
+    const other = await set(asker.principalId, a.id, "Other work");
+    await doc(asker.principalId, "Other draft", { agentId: a.id, setId: other });
+
+    // Waiting for me, as a list (its default): a click on the row's state cell opens the peek.
+    const p = await open(reviewer.cookie, "/d/?tab=waiting");
+    const row = card(p, s);
+    await row.waitFor();
+    const peek = p.locator(".work-panel .peek");
+    expect(await peek.count()).toBe(0);
+    await row.locator(".wl-state").click();
+    await peek.waitFor();
+    expect(await row.getAttribute("class")).toContain("is-selected");
+    expect(await focusKey(p)).toBe("peek:title");
+    expect(await peek.getByRole("heading", { level: 2 }).textContent()).toContain("Peek work");
+    expect(await peek.locator(".peek-title a").getAttribute("href")).toBe(`/d/${d}`);
+    // The state words are the card's own, from the server.
+    expect(await peek.locator(".peek-state .peek-headline").textContent()).toBe(
+      await row.locator(".wl-state .st-chip").textContent(),
+    );
+    expect(await peek.locator(".peek-state .st-sentence").allTextContents()).toEqual(
+      await row.locator(".wl-ask .st-sentence").allTextContents(),
+    );
+    expect(await peek.locator(".peek-docs li a").allTextContents()).toEqual(["Peek story"]);
+    expect((await peek.locator(".peek-docs .st-chip").textContent())?.length).toBeGreaterThan(0);
+    // The bar names it Peek and closes with an icon; under the title, the version and who wrote it.
+    expect(await peek.locator(".peek-bar .peek-label").textContent()).toBe("Peek");
+    expect(await peek.getByRole("button", { name: "Close peek" }).count()).toBe(1);
+    await expect.poll(() => peek.locator(".peek-meta").textContent()).toMatch(/^v1 by pm-.* · /);
+    // The reviewers, with their own chips: the viewer's verdict is still owed.
+    await expect
+      .poll(() => peek.locator(".peek-reviewers li").allTextContents())
+      .toEqual(["PPete Peeker (you)Waiting"]);
+    // The peek is a column at the page's right edge, beside the whole page (the list stops before it).
+    const box = async (sel: string) =>
+      p
+        .locator(sel)
+        .evaluate((el) =>
+          (
+            el as unknown as { getBoundingClientRect(): { left: number; right: number; top: number } }
+          ).getBoundingClientRect(),
+        );
+    const vw = p.viewportSize()!.width;
+    const peekBox = await box(".work-panel .peek-host");
+    expect([Math.round(peekBox.right), Math.round(peekBox.top)]).toEqual([vw, 0]);
+    expect(peekBox.left).toBeGreaterThanOrEqual((await box(".work-panel .wl-table")).right);
+    expect(peekBox.left).toBeGreaterThanOrEqual((await box("header.topbar")).right);
+    // The card's lead, then its ⋯ actions (Approve included) as words; Approve works from here.
+    expect(await peek.locator(".peek-actions .w-lead").textContent()).toBe("Open to review");
+    expect(await peek.locator(".peek-actions button").allTextContents()).toEqual(["Approve v1", "Attach to issue…"]);
+    // Escape closes it; focus goes back to the row.
+    await p.keyboard.press("Escape");
+    await expect.poll(() => peek.count()).toBe(0);
+    expect(await focusKey(p)).toBe(`row:${s}:card`);
+    expect(await row.getAttribute("class")).not.toContain("is-selected");
+    // Space on the focused row opens it again; Approve in it approves and the row leaves Waiting for me.
+    await p.keyboard.press(" ");
+    await peek.waitFor();
+    await peek.getByRole("button", { name: "Approve v1" }).click();
+    await expect.poll(() => rowTitles(p)).toEqual([]);
+    await expect.poll(() => peek.count()).toBe(0);
+    expect((await server.db.document.findUnique({ where: { id: d } }))?.reviewState).toBe("approved");
+    await p.context().close();
+
+    // Active, as cards: a click on a card's body opens it; another card switches it; Close closes it.
+    const o = await open(asker.cookie, "/d/?tab=active");
+    await card(o, other).waitFor();
+    const opeek = o.locator(".work-panel .peek");
+    await card(o, other).locator(".st-block").click();
+    await expect.poll(() => opeek.locator(".peek-title").textContent()).toContain("Other work");
+    // A click on the title link opens the document, not the peek.
+    expect(await card(o, other).locator("a.card-link").getAttribute("href")).toMatch(/^\/d\//);
+    await opeek.getByRole("button", { name: "Close peek" }).click();
+    await expect.poll(() => opeek.count()).toBe(0);
+    expect(await focusKey(o)).toBe(`row:${other}:card`);
+    // Enter on the focused card opens its page.
+    await o.keyboard.press("Enter");
+    await o.waitForURL(/\/d\/[^/?]+$/);
+    await o.context().close();
+  }, 90_000);
+
+  it("on a narrow screen the peek slides over the page, nothing on top of it (the top bar included)", async () => {
+    const me = await person("Nia Narrow");
+    const a = await agent(me.principalId);
+    const s = await set(me.principalId, a.id, "Narrow work");
+    await doc(me.principalId, "Narrow draft", { agentId: a.id, setId: s });
+    const p = await open(me.cookie, "/d/?tab=active", 700);
+    await card(p, s).waitFor();
+    await card(p, s).locator(".st-block").click();
+    const peek = p.locator(".peek");
+    await peek.waitFor();
+    // Every point down the peek's middle, from its top past the top bar, is the peek's own.
+    // (Runs in the page: typed by hand, as this file has no DOM types.)
+    type Box = { left: number; width: number; top: number; bottom: number };
+    type Node = {
+      getBoundingClientRect(): Box;
+      contains(other: unknown): boolean;
+      ownerDocument: { elementFromPoint(x: number, y: number): unknown };
+    };
+    const covered = await peek.evaluate((el) => {
+      const node = el as unknown as Node;
+      const r = node.getBoundingClientRect();
+      const x = r.left + r.width / 2;
+      const out: number[] = [];
+      for (let y = r.top + 2; y < Math.min(r.bottom, 400); y += 8) {
+        const at = node.ownerDocument.elementFromPoint(x, y);
+        if (!at || !node.contains(at)) out.push(Math.round(y));
+      }
+      return out;
+    });
+    expect(covered).toEqual([]);
+    await p.context().close();
+  }, 90_000);
+
   it("Archive… in a card's ⋯ asks in a dialog: Escape keeps it and returns focus, Archive removes it", async () => {
     const me = await person("Ada Archiver");
     const a = await agent(me.principalId);

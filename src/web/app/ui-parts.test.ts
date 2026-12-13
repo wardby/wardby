@@ -1,7 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { h } from "./dom.js";
-import { dialogField, exactDate, openDialog, relativeText, stateBlock, tickTimes, timeEl, toneOf } from "./ui-parts.js";
+import {
+  dialogField,
+  exactDate,
+  iconButton,
+  openDialog,
+  relativeText,
+  stateBlock,
+  tickTimes,
+  timeEl,
+  toneOf,
+} from "./ui-parts.js";
 
 const NOW = Date.parse("2026-12-12T10:00:00Z");
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
@@ -63,6 +73,18 @@ describe("state block", () => {
     expect(toneOf("chosen")).toBe("ok");
     expect(toneOf("content")).toBe("end");
     expect(toneOf("in_review", { failed: true })).toBe("bad");
+  });
+
+  it("maps a document's review state (work-api DocState) to the tone its chip had", () => {
+    expect(toneOf("changes_requested")).toBe("changes");
+    expect(toneOf("rejected")).toBe("end");
+    expect(toneOf("archived")).toBe("end");
+    expect(toneOf("draft")).toBe("work");
+    // The codes it already knew keep their tones.
+    expect(toneOf("in_review")).toBe("review");
+    expect(toneOf("approved")).toBe("ok");
+    expect(toneOf("changes_asked")).toBe("changes");
+    expect(toneOf("being_written")).toBe("work");
   });
 });
 
@@ -150,5 +172,25 @@ describe("openDialog", () => {
     dlg.querySelector<HTMLButtonElement>(".dlg-cancel")!.click();
     await expect(done).resolves.toBe(false);
     expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe("iconButton", () => {
+  it("shows its icon beside its words", () => {
+    const b = iconButton("Archive", "archive", () => undefined);
+    expect(b.textContent).toBe("Archive");
+    expect(b.querySelectorAll("svg.icon")).toHaveLength(1);
+  });
+
+  it("icon only: no words shown; they are its label and tooltip, and a click still runs it", () => {
+    const onClick = vi.fn();
+    const b = iconButton("Zoom in", "zoomIn", onClick, { iconOnly: true, class: "dv-in" });
+    expect(b.textContent).toBe("");
+    expect(b.getAttribute("aria-label")).toBe("Zoom in");
+    expect(b.title).toBe("Zoom in");
+    expect(b.className).toBe("icon-only dv-in");
+    expect(b.querySelectorAll("svg.icon")).toHaveLength(1);
+    b.click();
+    expect(onClick).toHaveBeenCalledOnce();
   });
 });

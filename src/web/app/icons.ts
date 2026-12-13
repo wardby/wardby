@@ -110,6 +110,25 @@ const SHAPES = {
     ["circle", 10.5, 10.5, 6.5],
     ["path", "M15.5 15.5 21 21"],
   ],
+  /** Zoom in: a magnifier with a plus. */
+  zoomIn: [
+    ["circle", 10.5, 10.5, 6.5],
+    ["path", "M15.5 15.5 21 21M10.5 7.75v5.5M7.75 10.5h5.5"],
+  ],
+  /** Zoom out: a magnifier with a minus. */
+  zoomOut: [
+    ["circle", 10.5, 10.5, 6.5],
+    ["path", "M15.5 15.5 21 21M7.75 10.5h5.5"],
+  ],
+  /** Source: code brackets. */
+  code: [["path", "M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15"]],
+  /** Copy: one sheet over another. */
+  copy: [
+    ["rect", 8.5, 8.5, 11.5, 11.5, 1.5],
+    ["path", "M15.5 8.5V5.5A1.5 1.5 0 0 0 14 4H5.5A1.5 1.5 0 0 0 4 5.5V14a1.5 1.5 0 0 0 1.5 1.5h3"],
+  ],
+  /** Full screen: four corners pointing out. */
+  fullscreen: [["path", "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"]],
   /** Waiting for me: an inbox. */
   inbox: [["path", "M3 13.5 6.75 4.5h10.5L21 13.5v6H3zM3 13.5h5.25l1.5 3h4.5l1.5-3H21"]],
   /** Active: board columns. */

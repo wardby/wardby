@@ -251,13 +251,17 @@ comments and coding agents see ordinary text.
 
 - Each diagram is a card with **Source** (show or hide the code), **Comment**
   (for people who can comment), **Full screen** and **Copy** (copy the source).
-  The code also shows while the cursor is in it. The drawing updates 250 ms
+  These buttons, like **Revert** below, are icons, each named by its tooltip
+  and accessible label; **Copy** shows a tick and **Copied** for a moment, and **Source**
+  tells assistive technology whether the code is open. The code also shows while the cursor is in it. The drawing updates 250 ms
   after the source stops changing.
 - **Full screen** opens the drawing over the whole window, on the reading page,
-  in the editor, in Wide view and in a version view. Zoom with **+** and **−**
-  (or the `+` and `-` keys), the mouse wheel or a trackpad or touch pinch; drag
-  or use the arrow keys to move it; **Reset** (or `0`) fits it to the window
-  again. Esc or **Close** returns to the page, with focus back on the button.
+  in the editor, in Wide view and in a version view. Its toolbar buttons are
+  icons, each named by its tooltip and accessible label. Zoom with **Zoom in**
+  and **Zoom out** (or the `+` and `-` keys), the mouse wheel or a trackpad or
+  touch pinch; drag or use the arrow keys to move it; **Reset zoom and
+  position** (or `0`) fits it to the window again. Esc or **Close full
+  screen** returns to the page, with focus back on the button.
   It shows the same drawing as the card and animates nothing when the system
   asks for reduced motion.
 - **Comment** starts a thread on the diagram (a drawing has no words to
@@ -266,7 +270,7 @@ comments and coding agents see ordinary text.
   shape, or choose **Whole diagram**; Esc or **Cancel** stops. Other diagram
   types (sequence, Gantt, pie and the rest) go straight to a comment on the
   whole diagram. In full screen, people who can comment click a shape there, or
-  **Comment** in its toolbar for the whole diagram; the view stays open and the
+  **Comment on the whole diagram** in its toolbar; the view stays open and the
   comment box opens in it, under the shape (or the toolbar) and following the
   drawing as it is zoomed or moved. Esc closes the comment box first, then full
   screen.
@@ -394,6 +398,22 @@ else **Open to review**) and a **⋯** menu with only what the viewer may do
 (**Approve v`n`**, **Attach to issue…** or **Detach**, **Archive…**). On
 Waiting for me, Approve is a second button. Waiting for me's **Order** (oldest
 wait first, or newest first) is remembered in the browser.
+
+A click on a card's or row's body (not its title, buttons or **⋯**), or
+**Space** on the focused card, opens the **Peek** panel at the page's right
+edge on Waiting for me, Active and Done, as cards or as a list (**Enter** on
+the focused card opens its page). It shows the issue key, the title linking
+to the document with its version, writer and time, the card's state label and
+detail line, who has it, each document's reviewers with their Review-tab
+chips, each document with its own state words, and the card's lead and the
+same actions as its **⋯** (Approve included). The version, writer and
+reviewers come from `GET /web/api/work/peek?ids=<documentId>,…` (at most 50
+ids), which answers only for the documents the member can read and leaves the
+rest out; MCP's `list_work` does not carry them. The card is marked selected;
+**Escape** or **Close peek** closes the panel and returns focus to the card.
+It stays open through live updates (fetching the details again when the row
+changes) and closes on another view or search, or when the row leaves the
+view.
 
 **Recently opened** (in the sidebar) shows the last 5 documents a person
 opened, each as its title and then its set's name, which is cut short before
