@@ -24,6 +24,7 @@ import { createDocument, publishVersion } from "../documents/service.js";
 import { ensureNamedSet } from "../documents/sets.js";
 import { createProject } from "../projects/create.js";
 import { finishIdleProjects } from "../projects/finish.js";
+import { clearAppliedUpdates } from "../projects/updates.js";
 import { resolveStartStage } from "../projects/stage-brief.js";
 import { updateProject } from "../projects/actions.js";
 import { dismissStageUpdate } from "../projects/updates.js";
@@ -764,6 +765,7 @@ export class World {
     this.routerRunId = null;
     if (options.finishProjects !== false && this.projectId) {
       await finishIdleProjects(this.db, { projectIds: [this.projectId] });
+      await clearAppliedUpdates(this.db, { projectIds: [this.projectId] });
     }
   }
 }

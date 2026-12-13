@@ -143,7 +143,7 @@ A chip can carry a marker: `· Run failed` (the last run failed), `· Update` (a
 
 ## Update marker
 
-When an earlier stage changes after a later one has started, every later stage is told: its chip adds `· Update`, and its page and Work card add `· Update incoming from Directions v2`: the earlier stage and its current version. Once that version is approved and the router starts an agent on the later stage, it reads `· Being updated from Directions v2`, and **Not needed** is no longer offered. A change is:
+When an earlier stage changes after a later one has started, every later stage is told: its chip adds `· Update`, and its page and Work card add `· Update incoming from Directions v2`: the earlier stage and its current version. Once that version is approved and the router starts an agent on the later stage, it reads `· Being updated from Directions v2`, and **Not needed** is no longer offered. When that agent finishes, the marker goes away. A change is:
 
 - a change of mind: a reviewer asks for changes on an approved document of the earlier stage;
 - a reopen: its owner reopens an approved document of the earlier stage for review;

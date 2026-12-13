@@ -8,6 +8,8 @@
  * Output: ids only. Nothing here logs, and no document text, note or title is read.
  */
 import type { PrismaClient } from "#prisma";
+import { logger } from "../logger.js";
+import { loadSetStages } from "../states/load.js";
 import type { WorkWho } from "../work/loader.js";
 import { requireProjectOwner } from "./issue.js";
 
@@ -45,6 +47,55 @@ export async function markLaterStages(db: Db, eventIds: readonly string[], now: 
     marked += later.count;
   }
   return marked;
+}
+
+const log = logger.child({ component: "project-updates" });
+
+/**
+ * The update is done (docs/states.md "The Update marker, step by step", step 4): a stage whose agent, started on the
+ * update after the earlier stage's new version was approved, finished successfully loses its marker. A marker set
+ * again since it was read (a newer change) is kept. Run by the scheduler leader's sweep next to finishIdleProjects.
+ * Returns the cleared stage ids. Never throws; logs ids and error names only.
+ */
+export async function clearAppliedUpdates(
+  db: PrismaClient,
+  options: { projectIds?: readonly string[] } = {},
+): Promise<string[]> {
+  if (options.projectIds && options.projectIds.length === 0) return [];
+  const cleared: string[] = [];
+  try {
+    const marked = await db.stage.findMany({
+      where: {
+        updateFromStageId: { not: null },
+        setId: { not: null },
+        outcome: null,
+        project: { state: "open" },
+        ...(options.projectIds ? { projectId: { in: [...options.projectIds] } } : {}),
+      },
+      select: { id: true, setId: true, updateAt: true },
+    });
+    const loaded = await loadSetStages(
+      db,
+      marked.flatMap((s) => (s.setId ? [s.setId] : [])),
+    );
+    for (const s of marked) {
+      const facts = s.setId ? loaded.get(s.setId)?.facts : undefined;
+      const approvedAt = facts?.markers.update?.approvedAt;
+      if (!facts || !approvedAt) continue;
+      const done = facts.counted.some(
+        (d) => d.run?.status === "succeeded" && !!d.run.startedAt && d.run.startedAt > approvedAt,
+      );
+      if (!done) continue;
+      const result = await db.stage.updateMany({
+        where: { id: s.id, updateAt: s.updateAt },
+        data: { updateFromStageId: null, updateAt: null },
+      });
+      if (result.count > 0) cleared.push(s.id);
+    }
+  } catch (err) {
+    log.warn({ errorName: err instanceof Error ? err.name : typeof err }, "applied updates not cleared");
+  }
+  return cleared;
 }
 
 /**
