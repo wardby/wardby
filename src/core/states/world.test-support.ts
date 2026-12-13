@@ -445,6 +445,14 @@ export class World {
     return `T${this.suffix.toUpperCase().replace(/[^A-Z]/g, "X")}`;
   }
 
+  /** The router's stage list gains an entry at its end (a stage after the children stage, say). */
+  async addStageListEntry(label: string, shape: "single" | "options" | "bundle"): Promise<void> {
+    await this.db.agent.update({
+      where: { id: this.router },
+      data: { stages: [...World.STAGES, { label, shape, optional: false }] },
+    });
+  }
+
   /** The router uses its stage list from here on (spec section 2's example, World.STAGES). */
   async useStageList(): Promise<void> {
     await this.db.agent.update({ where: { id: this.router }, data: { stages: World.STAGES } });

@@ -913,6 +913,74 @@ const CHILDREN: Scenario = {
   ],
 };
 
+/** Both child projects finished and the router was asked each time (CHILDREN's steps). */
+const ALL_CHILDREN_DONE: Step[] = CHILDREN.steps;
+/** The router's run the last child started is picked up (on the Plan's set, the parent's work). */
+const pickUpParentRouter = (w: World, s: Map<string, Stage>) => w.routerStarts(stage(s, "Plan"));
+
+/** After the children finish, the router starts nothing more: the children stage is the last one done. */
+const CHILDREN_LAST: Scenario = {
+  name: "children, then nothing more",
+  steps: [
+    ...ALL_CHILDREN_DONE,
+    {
+      name: "the router starts nothing more",
+      act: async (w, s) => {
+        await pickUpParentRouter(w, s);
+        await w.routerEnds();
+      },
+      expect: [
+        {
+          stage: "Wait for tickets",
+          row: "Last stage done",
+          context: () => ({ ...children(2, 2)(), ...PROJECT_DONE }),
+          surfaces: "strip",
+        },
+      ],
+      covers: ["Stage-only states › Waiting on children"],
+      project: { row: "Done" },
+    },
+  ],
+};
+
+/** After the children finish, the router starts the next stage on its list. */
+const CHILDREN_NEXT: Scenario = {
+  name: "children, then the next stage",
+  steps: [
+    {
+      name: "the router's list has Release after the children stage",
+      act: async (w) => {
+        await w.startAt("Plan");
+        await w.addStageListEntry("Release", "single");
+      },
+      expect: [],
+    },
+    ...ALL_CHILDREN_DONE.map((st, i) =>
+      i === 0
+        ? {
+            ...st,
+            act: async (w: World, s: Map<string, Stage>) => void s.set("Plan", await w.routerWritesFirst("Plan")),
+          }
+        : st,
+    ),
+    {
+      name: "the router starts the Release",
+      act: async (w, s) => {
+        await pickUpParentRouter(w, s);
+        s.set("Release", await w.routerStartsNext("Release"));
+      },
+      expect: [
+        {
+          stage: "Wait for tickets",
+          row: "Moved on",
+          context: () => ({ ...children(2, 2)(), next: "Release" }),
+          surfaces: "strip",
+        },
+      ],
+    },
+  ],
+};
+
 const SCENARIOS: Scenario[] = [
   SMOOTH,
   CHANGE_OF_MIND,
@@ -937,6 +1005,8 @@ const SCENARIOS: Scenario[] = [
   PARK,
   START_AT,
   CHILDREN,
+  CHILDREN_LAST,
+  CHILDREN_NEXT,
   LONE_APPROVED,
   LONE_PARKED,
   LONE_STOPPED,
