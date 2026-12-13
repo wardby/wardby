@@ -177,14 +177,14 @@ describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { tim
     expect((await view(s, world.owner)).stage?.facts.holder).toEqual(["Lee", "Priya"]);
   });
 
-  it("a loose set ends at Approved, and its owner may reopen it; a document in no set has no stage part", async () => {
+  it("a loose set ends at Approved with no next step, and its owner is offered nothing; a document in no set has no stage part", async () => {
     const s = await world.startStage("Loose");
     await world.submit(s, [world.lee]);
     await world.approve(s, world.lee);
     const owner = await view(s, world.owner);
-    expect(owner.stage).toMatchObject({ state: "approved", headline: "Approved", line: null });
+    expect(owner.stage).toMatchObject({ state: "approved", headline: "Approved · no next step", line: null });
     expect(owner.stage?.facts.done).toBe(true);
-    expect(owner.stage?.actions).toEqual(["reopen"]);
+    expect(owner.stage?.actions).toEqual([]);
     expect(owner.can.reopen).toBe(true);
 
     const lone = await createDocument(db, cipher, { ownerId: world.owner.id, title: "Lone", markdown: "# Lone\n" });

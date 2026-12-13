@@ -398,10 +398,9 @@ export function actionsFor(target: StageView | { document: DocumentState }, view
   // action, projectActions) comes first.
   if (target.projectClosed) return out;
   if (viewer.isOwner) {
-    // A loose set ends at Approved (no router comes next): its owner may reopen it, as at a project's last stage.
-    out.push(
-      ...(target.state === "approved" && target.facts.done ? (["reopen"] as Action[]) : OWNER_ACTIONS[target.state]),
-    );
+    // A set in no project ends at Approved (no router comes next): its owner is offered nothing, never Stop
+    // (docs/states.md "Approved, not in a project").
+    out.push(...(target.state === "approved" && target.facts.done ? [] : OWNER_ACTIONS[target.state]));
     if (target.markers.runFailed) out.push("retry");
     // Not needed is offered only until an agent starts on the update (docs/states.md, step 3).
     if (target.markers.update && !target.markers.update.applying) out.push("not_needed");

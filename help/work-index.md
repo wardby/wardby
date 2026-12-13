@@ -67,6 +67,7 @@ Each row shows its state's one label, the same label the document page and `list
 | `Changes asked · going back for v2`                       | Changes were asked; it goes back for the next version.                |
 | `Choosing · pick one of 3 directions · waiting for Dana`  | Its owner picks one of the options.                                   |
 | `Approved · feature-router is choosing what comes next`   | Approved; the router is choosing the next step.                       |
+| `Approved · no next step`                                 | Approved, in no project: nothing comes next.                          |
 | `Moved on · to Critique`                                  | Finished.                                                             |
 
 A marker adds to the label, for example `· run failed` or `· Parked by Dana until Mon`. Parked work is out of **Waiting for me**.

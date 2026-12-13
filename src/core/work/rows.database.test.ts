@@ -618,7 +618,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
         working: false,
         tab: "approved",
       });
-      expect(done?.row.state.line).toBe("Approved");
+      expect(done?.row.state.line).toBe("Approved · no next step");
       expect(done?.row.working).toBeNull();
     });
 
