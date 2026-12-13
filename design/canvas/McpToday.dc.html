@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MCP cards today</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--ac)}
+button,input{font:inherit;color:inherit}
+::selection{background:var(--sel)}
+.cap{font-size:12px;color:var(--mu);display:flex;gap:8px;align-items:center}
+.host{border:1px dashed var(--line2);border-radius:10px;padding:10px;background:var(--side)}
+.old{--wbg:#ffffff;--wfg:#1d1b16;--wmu:#6b665a;--wline:#e4dfd3;--wok:#2f6b3a;--wwarn:#8a4b12;background:var(--wbg);color:var(--wfg);font:14px/1.45 system-ui,sans-serif;position:relative}
+.olddark{--wbg:#1c1b18;--wfg:#ece8df;--wmu:#a39d8f;--wline:#3a372f;--wok:#7fc28b;--wwarn:#e3a55f}
+.ocard{padding:14px 16px;border:1px solid var(--wline);border-radius:10px;display:flex;flex-direction:column;gap:8px}
+.okind{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--wmu)}
+.ometa{color:var(--wmu);font-size:13px}
+.obtn{font:inherit;padding:6px 12px;border-radius:6px;border:1px solid var(--wline);background:transparent;color:var(--wfg)}
+.obtn.pri{background:var(--wok);border-color:var(--wok);color:var(--wbg)}
+.ochip{font-size:11px;border:1px solid var(--wline);border-radius:999px;padding:1px 8px;color:var(--wmu)}
+.osb{padding:3px 8px;font-size:12px;border-radius:6px;border:1px solid var(--wline);background:transparent;color:var(--wfg)}
+.pin{position:absolute;width:20px;height:20px;border-radius:50%;background:var(--bad);color:#14171c;font:700 11px/20px system-ui,sans-serif;text-align:center;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+.f{display:grid;grid-template-columns:22px 1fr;gap:8px;align-items:start;font-size:12.5px;color:var(--tx2);line-height:1.4}
+.fn{width:20px;height:20px;border-radius:50%;background:var(--bad);color:#14171c;font:700 11px/20px system-ui,sans-serif;text-align:center}
+.h3{margin:0;font-size:12px;color:var(--mu);font-weight:600}
+</style>
+</helmet>
+<div style="{{rootStyle}}">
+  <div style="display: flex; flex-direction: column; gap: 6px; max-width: 1000px">
+    <h1 style="margin: 0; font-size: 18px">Today: the one MCP card page, in its two views</h1>
+    <p style="margin: 0; color: var(--tx2)">Drawn from <code>src/mcp/apps/document-card.ts</code> with sample data: the document card that <code>get_document</code> opens, and the work list that <code>list_work</code> opens. Red numbers are the findings on the right. The card follows the OS theme, not the host’s; switch with the Theme tweak.</p>
+  </div>
+
+  <div style="display: flex; gap: 24px; align-items: flex-start">
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <div class="cap">get_document · in Claude’s chat, 720 px wide · height grows with the content</div>
+      <div class="host" style="width: 720px; box-sizing: border-box">
+        <div class="{{oldClass}}">
+          <div class="ocard">
+            <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px"><span style="color: var(--wmu); margin-right: 4px">Plan 1</span><button class="osb" style="border-color: var(--wfg); font-weight: 600">overview <span style="color: var(--wmu); font-weight: 400">· In review</span></button><button class="osb">build <span style="color: var(--wmu)">· Changes requested</span></button><button class="osb">rollout <span style="color: var(--wmu)">· Draft</span></button></div>
+            <div class="okind">Wardby document</div>
+            <h2 style="font-size: 16px; margin: 0">Plan overview · card-on-file checkout</h2>
+            <div class="ometa">Version 3 · In review · 1 of 2 approved</div>
+            <div style="display: flex; flex-direction: column; gap: 2px; font-size: 13px">
+              <div style="display: flex; gap: 8px; align-items: center"><strong>Dana</strong><span class="ochip">Waiting</span></div>
+              <div style="display: flex; gap: 8px; align-items: center"><span>Lee</span><span class="ochip" style="color: var(--wok); border-color: var(--wok)">Approved v3</span></div>
+            </div>
+            <div class="ometa">Final approver: Dana</div>
+            <div style="height: 520px; border: 1px solid var(--wline); border-radius: 6px; padding: 12px 16px; box-sizing: border-box; font-size: 14px; line-height: 1.55; overflow: hidden">
+              <div style="font-size: 26px; font-weight: 700; line-height: 1.25; margin-bottom: 10px">Plan overview</div>
+              <p style="margin: 0 0 10px">From Directions option B: one saved card per customer, chosen at checkout, with the payment provider holding the card.</p>
+              <div style="font-size: 20px; font-weight: 700; margin-bottom: 6px">What changes</div>
+              <ol style="margin: 0; padding-left: 20px"><li>Card details stay with the payment provider; only a token is kept.</li><li>A failed charge retries once, then asks the customer again.</li><li>A rollback step removes the saved-card table.</li></ol>
+              <p style="margin: 10px 0 0; color: var(--wmu)">… the rest scrolls inside this 520 px frame</p>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap"><button class="obtn pri">Approve</button><button class="obtn">Request changes</button><button class="obtn">Open to review ↗</button></div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center"><span class="ometa">Ask Claude:</span><button class="obtn">Summarise open comments</button><button class="obtn">What changed since the last version?</button><button class="obtn">What still needs deciding?</button></div>
+            <div class="ometa" style="min-height: 1em"></div>
+          </div>
+          <span class="pin" style="left: 452px; top: 12px">6</span>
+          <span class="pin" style="left: 150px; top: 44px">1</span>
+          <span class="pin" style="left: 290px; top: 98px">2</span>
+          <span class="pin" style="left: 668px; top: 64px">8</span>
+          <span class="pin" style="left: 668px; top: 420px">3</span>
+          <span class="pin" style="left: 90px; top: 752px">4</span>
+          <span class="pin" style="left: 410px; top: 752px">7</span>
+          <span class="pin" style="left: 668px; top: 796px">5</span>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <div class="cap">list_work · same page, list view</div>
+      <div class="host" style="width: 520px; box-sizing: border-box">
+        <div class="{{oldClass}}">
+          <div class="ocard">
+            <div class="okind">Wardby work</div>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap"><button class="obtn">Waiting for me 3</button><button class="obtn" style="border-color: var(--wfg)">Active 12</button><button class="obtn">Approved 20</button></div>
+            <div style="display: flex; gap: 8px"><input aria-label="Search work" placeholder="Search titles, sets and issue keys" style="flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--wline); border-radius: 6px; background: transparent"><button class="obtn">Search</button></div>
+            <div style="display: flex; flex-direction: column; gap: 10px">
+              <div style="border-top: 1px solid var(--wline); padding-top: 8px; display: flex; flex-direction: column; gap: 4px"><strong>card-on-file checkout</strong><span style="color: var(--wmu); font-size: 12px">In review · 1 of 2 approved · waiting for Dana · PAY-241 · planner</span><span style="color: var(--wmu); font-size: 12px">2 documents (1 for you) ▸</span></div>
+              <div style="border-top: 1px solid var(--wline); padding-top: 8px; display: flex; flex-direction: column; gap: 4px"><strong>SSO for teams</strong><span style="color: var(--wmu); font-size: 12px">Choosing · pick one of 3 directions · waiting for Dana · designer</span><span style="color: var(--wmu); font-size: 12px">3 documents (2 for you) ▾</span>
+                <span style="text-decoration: underline; text-underline-offset: 2px">A — Admin-first <span style="color: var(--wmu); font-size: 11px; text-decoration: none">In review · choose</span></span>
+                <span style="text-decoration: underline; text-underline-offset: 2px">B — Workspace switcher <span style="color: var(--wmu); font-size: 11px">In review · choose</span></span>
+                <span style="text-decoration: underline; text-underline-offset: 2px">C — Invite links <span style="color: var(--wmu); font-size: 11px">Rejected</span></span>
+              </div>
+              <div style="border-top: 1px solid var(--wline); padding-top: 8px; display: flex; flex-direction: column; gap: 4px"><strong>invoice export</strong><span style="color: var(--wmu); font-size: 12px">Being written · nobody is writing · run failed · OPS-95 · builder</span><span style="text-decoration: underline; text-underline-offset: 2px">Build notes <span style="color: var(--wmu); font-size: 11px">Draft</span></span></div>
+              <span style="color: var(--wmu); font-size: 12px">Gone quiet (1) ▸</span>
+            </div>
+          </div>
+          <span class="pin" style="left: 470px; top: 44px">9</span>
+          <span class="pin" style="left: 250px; top: 172px">9</span>
+          <span class="pin" style="left: 250px; top: 300px">11</span>
+          <span class="pin" style="left: 160px; top: 348px">2</span>
+          <span class="pin" style="left: 130px; top: 382px">10</span>
+          <span class="pin" style="left: 470px; top: 120px">12</span>
+        </div>
+      </div>
+    </div>
+
+    <aside style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; background: var(--side); border: 1px solid var(--line); border-radius: 8px; padding: 14px">
+      <h2 class="h3">What’s wrong (Impeccable critique)</h2>
+      <sc-for list="{{findings}}" as="x" hint-placeholder-count="12">
+        <div class="f"><span class="fn">{{x.n}}</span><span><strong style="color: var(--tx)">{{x.t}}</strong> {{x.d}}</span></div>
+      </sc-for>
+      <p style="margin: 6px 0 0; font-size: 12px; color: var(--mu)">The detector found no pattern issues in the card’s HTML; it does not judge layout, words or states, which is where these findings are.</p>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["dark","light"],"default":"dark"},"oldTheme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1900,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = {
+      dark: '--bg:#14171c;--side:#171a20;--panel:#1c2027;--hover:#232833;--line:#2f3541;--line2:#3a4150;--tx:#e6e9ef;--tx2:#c3c9d4;--mu:#9aa3b2;--ac:#6c9bff;--acbg:#1d2638;--acink:#0c1018;--warn:#f0a33a;--ok:#4cc38a;--bad:#ff8a80;--vio:#b48cff;--sel:#2c4a8a',
+      light: '--bg:#f7f8fa;--side:#eef0f4;--panel:#ffffff;--hover:#e3e7ee;--line:#d8dce3;--line2:#c4cad4;--tx:#171a20;--tx2:#343a46;--mu:#596273;--ac:#2b5cc8;--acbg:#e8eefc;--acink:#ffffff;--warn:#9a5600;--ok:#1d7347;--bad:#b3261e;--vio:#6a4bbf;--sel:#c9d7f7'
+    };
+    var mode = this.props.mode ?? 'dark';
+    var old = this.props.oldTheme ?? 'light';
+    var F = function (n, t, d) { return { n: n, t: t, d: d }; };
+    return {
+      rootStyle: T[mode] + ';width:1900px;height:1100px;box-sizing:border-box;padding:32px;display:flex;flex-direction:column;gap:20px;overflow:hidden;background:var(--bg);color:var(--tx);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif',
+      oldClass: old === 'dark' ? 'old olddark' : 'old',
+      findings: [
+        F('1', 'An eyebrow label eats the first line.', '“WARDBY DOCUMENT” in small caps says nothing the title and the host don’t already say.'),
+        F('2', 'State words are the card’s own, not the state model’s.', 'A local map turns raw review states into “Draft”, “Changes requested”, “Rejected”. There is no stage, no one label from words.ts, no code, no markers (Run failed, Update, Parked, Issue to confirm).'),
+        F('3', 'The body pushes the decision out of sight.', 'A 520 px document frame sits above Approve, so in a chat iframe the reviewer scrolls past the whole text to act.'),
+        F('4', 'Approve is a green primary.', 'The web app’s primary is blue; green reads as “done” before anything is done.'),
+        F('5', 'Ask Claude shouts.', 'Three full buttons, always on, with the same weight as the review actions.'),
+        F('6', 'The set bar repeats raw states.', '“Changes requested”, “Draft” beside each member, not the document list words.'),
+        F('7', 'Actions don’t follow “Actions per state”.', '“Edit reviewers” where the model says Change reviewers; no Approve without waiting, Change my verdict, Stop, Retry, Not needed, Unpark, Reopen, Unarchive, Choose this instead or Ask for new options.'),
+        F('8', 'A different visual world.', 'Warm cream and brown, 14 px type and its own bordered box inside the host’s frame, where the web app is cool slate, 13 px, chip and sentence.'),
+        F('9', 'The list is flat.', 'No lanes like the board (Your turn, Waiting for others, Working, Parked). “(1 for you)”, “needs your approval” and “choose” are badge words outside the state model. The third tab says Approved where the app says Done.'),
+        F('10', '“Gone quiet” is not in the state model.', 'A fold with a name the app does not use anywhere else.'),
+        F('11', 'An option that lost reads “Rejected”.', 'The model says Not chosen · B was picked.'),
+        F('12', 'Feedback is bare text.', 'Loading is a title that says “Loading…”; a refusal is “Refused: code” with no way to learn more; nothing shows while a button works.')
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

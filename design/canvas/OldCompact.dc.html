@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Compact board with saved views</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:#e6e9ef}
+a{color:#6c9bff}a:hover{color:#9dbcff}
+button,select{font:inherit;color:inherit}
+::selection{background:#2c4a8a}
+:focus-visible{outline:2px solid #6c9bff;outline-offset:1px}
+.nav{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:6px;color:#c3c9d4;text-decoration:none;min-height:30px;box-sizing:border-box}
+.nav:hover{background:#232833;color:#e6e9ef}
+.n{margin-left:auto;font-size:11.5px;color:#9aa3b2}
+.card{background:#1c2027;border:1px solid #2f3541;border-radius:7px;padding:7px 9px;display:flex;flex-direction:column;gap:4px}
+.card.sel{border-color:#6c9bff;background:#1d2638}
+.card.over{border-color:#f0a33a}
+.fchip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 4px 0 9px;border:1px solid #2f3541;border-radius:6px;background:#1c2027;color:#c3c9d4}
+.kbd{font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid #3a4150;border-bottom-width:2px;border-radius:4px;padding:2px 5px;color:#c3c9d4;background:#1c2027}
+.opt{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:30px}
+.pick{height:28px;border:1px solid #2f3541;border-radius:6px;background:#14171c;padding:0 8px;color:#e6e9ef}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; display: flex; background: #14171c; overflow: hidden; position: relative">
+  <aside style="width: 230px; flex: none; border-right: 1px solid #2f3541; background: #171a20; padding: 12px 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px">
+    <div style="display: flex; align-items: center; gap: 8px; padding: 4px 8px 10px"><strong style="font-size: 14px">wardby</strong><span style="margin-left: auto; width: 24px; height: 24px; border-radius: 50%; background: #2c4a8a; color: #e6e9ef; font-size: 11px; display: inline-flex; align-items: center; justify-content: center">PR</span></div>
+    <button style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 1px solid #2f3541; border-radius: 6px; background: #1c2027; color: #9aa3b2; cursor: pointer; margin-bottom: 8px">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>Find or do anything<span class="kbd" style="margin-left: auto">Ctrl K</span></button>
+    <a class="nav" href="#"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 9l2.5-6h7L14 9v4H2z M2 9h3.5l1 2h3l1-2H14"/></svg>Waiting for me<span class="n" style="color: #e6e9ef; background: #2c4a8a; border-radius: 999px; padding: 0 6px">7</span></a>
+    <a class="nav" href="#" style="background: #232833; color: #e6e9ef; font-weight: 600"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="3" width="3.5" height="10" rx="1"/><rect x="6.25" y="3" width="3.5" height="7" rx="1"/><rect x="10.5" y="3" width="3.5" height="5" rx="1"/></svg>Active<span class="n">12</span></a>
+    <a class="nav" href="#"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Done<span class="n">41</span></a>
+    <a class="nav" href="#"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 4h4l1.5 1.5H14v7.5H2z"/></svg>Projects<span class="n">6</span></a>
+    <div style="font-size: 12px; color: #9aa3b2; padding: 16px 10px 4px">Saved views</div>
+    <a class="nav" href="#"><span style="width: 8px; height: 8px; border-radius: 2px; background: #6c9bff"></span>Checkout work<span class="n">5</span></a>
+    <a class="nav" href="#"><span style="width: 8px; height: 8px; border-radius: 2px; background: #f0a33a"></span>Overdue reviews<span class="n">2</span></a>
+    <a class="nav" href="#"><span style="width: 8px; height: 8px; border-radius: 2px; background: #4cc38a"></span>Builder’s stages<span class="n">4</span></a>
+    <div style="font-size: 12px; color: #9aa3b2; padding: 16px 10px 4px">Shared with Payments team</div>
+    <a class="nav" href="#"><span style="width: 8px; height: 8px; border-radius: 2px; background: #b48cff"></span>Feature loop pipeline<span class="n">9</span></a>
+    <div style="margin-top: auto; border-top: 1px solid #2f3541; padding-top: 8px">
+      <div style="font-size: 12px; color: #9aa3b2; padding: 4px 10px">Recently opened</div>
+      <a class="nav" href="#" style="font-size: 12.5px"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 2h5l3 3v9H4z M9 2v3h3"/></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Plan · card-on-file checkout</span><span class="n">PAY-241</span></a>
+      <a class="nav" href="#" style="font-size: 12.5px"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 6h12"/></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Design · export to CSV</span><span class="n">OPS-88</span></a>
+      <a class="nav" href="#" style="font-size: 12.5px"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 2h5l3 3v9H4z M9 2v3h3"/></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">QA · rate limits</span><span class="n">API-17</span></a>
+      <a class="nav" href="#" style="font-size: 12.5px"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 2h5l3 3v9H4z M9 2v3h3"/></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Brief · SSO for teams</span></a>
+    </div>
+  </aside>
+
+  <section style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid #2f3541">
+      <h1 style="margin: 0; font-size: 14px">Active</h1>
+      <span style="color: #9aa3b2">· 11 stages</span>
+      <div style="margin-left: 12px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center">
+        <span class="fchip">Repository is payments-app<button aria-label="Remove filter" style="border: 0; background: transparent; color: #9aa3b2; width: 22px; height: 22px; cursor: pointer">×</button></span>
+        <button style="height: 26px; border: 1px dashed #3a4150; border-radius: 6px; background: transparent; color: #9aa3b2; padding: 0 9px; cursor: pointer">+ Filter <span class="kbd">F</span></button>
+      </div>
+      <div style="margin-left: auto; display: flex; gap: 8px; align-items: center">
+        <button style="height: 28px; border: 1px solid #2f3541; border-radius: 6px; background: #1c2027; padding: 0 10px; cursor: pointer">Save view</button>
+        <div role="group" aria-label="Show as" style="display: inline-flex; border: 1px solid #3a4150; border-radius: 6px; overflow: hidden">
+          <button aria-pressed="false" style="height: 26px; border: 0; background: transparent; color: #9aa3b2; padding: 0 10px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h10"/></svg>List</button>
+          <button aria-pressed="true" style="height: 26px; border: 0; border-left: 1px solid #3a4150; background: #1d2638; color: #e6e9ef; font-weight: 600; padding: 0 10px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="3" width="3.5" height="10" rx="1"/><rect x="6.25" y="3" width="3.5" height="7" rx="1"/><rect x="10.5" y="3" width="3.5" height="5" rx="1"/></svg>Board</button>
+        </div>
+        <button style="height: 28px; border: 1px solid #6c9bff; border-radius: 6px; background: #1d2638; padding: 0 10px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center" aria-expanded="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 4h8M12 4h2M2 12h2M6 12h8"/><circle cx="11" cy="4" r="1.5"/><circle cx="5" cy="12" r="1.5"/></svg>Display</button>
+      </div>
+    </div>
+
+    <div style="flex: 1; overflow: hidden; padding: 10px 16px 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; align-items: start">
+      <sc-for list="{{cols}}" as="c" hint-placeholder-count="5">
+        <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+          <div style="display: flex; gap: 7px; align-items: center; height: 26px; font-size: 12px; color: #9aa3b2"><span style="width: 9px; height: 9px; border-radius: 50%; border: 2px solid {{c.color}}; background: {{c.fill}}; box-sizing: border-box"></span><strong style="color: #e6e9ef; font-size: 12.5px">{{c.name}}</strong>{{c.count}}</div>
+          <sc-for list="{{c.cards}}" as="k" hint-placeholder-count="2">
+            <article class="card {{k.cls}}">
+              <div style="display: flex; gap: 6px; align-items: center">
+                <sc-if value="{{k.sel}}" hint-placeholder-val="{{ false }}"><span aria-label="Selected" style="width: 14px; height: 14px; border-radius: 3px; background: #6c9bff; display: inline-flex; align-items: center; justify-content: center; flex: none"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="#14171c" stroke-width="2.6" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg></span></sc-if>
+                <a href="#" style="flex: 1; color: #e6e9ef; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><strong>{{k.stage}}</strong> <span style="color: #9aa3b2">· {{k.feature}}</span></a>
+                <sc-if value="{{k.hasPeople}}" hint-placeholder-val="{{ true }}">
+                  <span role="img" aria-label="{{k.whoName}}" title="{{k.whoName}}" style="display: inline-flex; flex: none; align-items: center">
+                    <sc-for list="{{k.people}}" as="a" hint-placeholder-count="2">
+                      <span aria-hidden="true" style="width: 22px; height: 22px; margin-left: {{a.ml}}; border-radius: 50%; background: {{a.bg}}; box-shadow: 0 0 0 2px {{k.ring}}; color: #e6e9ef; font-size: 9.5px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; position: relative; z-index: {{a.z}}">{{a.t}}</span>
+                    </sc-for>
+                  </span>
+                </sc-if>
+              </div>
+              <span style="font-size: 11.5px; color: {{k.chipColor}}; line-height: 1.35">{{k.chip}}</span>
+              <span style="font-size: 11.5px; color: #9aa3b2; line-height: 1.35">{{k.sentence}}</span>
+              <sc-if value="{{k.update}}" hint-placeholder-val="{{ false }}">
+                <div style="border-top: 1px solid #2f3541; padding-top: 5px; display: flex; flex-direction: column; gap: 5px">
+                  <span style="font-size: 11.5px; color: #e6e9ef">{{k.update}}</span>
+                  <div style="display: flex; gap: 6px"><button style="height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid #6c9bff; background: transparent; color: #6c9bff; font-size: 11.5px; cursor: pointer">Apply update</button><button style="height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid #3a4150; background: transparent; font-size: 11.5px; cursor: pointer">Not needed</button></div>
+                </div>
+              </sc-if>
+              <sc-if value="{{k.foot}}" hint-placeholder-val="{{ false }}">
+                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 11px; color: #9aa3b2">
+                  <sc-if value="{{k.age}}" hint-placeholder-val="{{ false }}"><span style="color: {{k.ageColor}}">{{k.age}}</span></sc-if>
+                  <sc-if value="{{k.tag}}" hint-placeholder-val="{{ false }}"><span style="border: 1px solid {{k.tagColor}}; color: {{k.tagColor}}; border-radius: 4px; padding: 0 5px">{{k.tag}}</span></sc-if>
+                  <sc-if value="{{k.key}}" hint-placeholder-val="{{ false }}"><span style="margin-left: auto; border: 1px solid #2f3541; border-radius: 4px; padding: 0 4px">{{k.key}}</span></sc-if>
+                </div>
+              </sc-if>
+            </article>
+          </sc-for>
+        </div>
+      </sc-for>
+    </div>
+
+    <div style="display: flex; gap: 14px; align-items: center; padding: 8px 16px; border-top: 1px solid #2f3541; color: #9aa3b2; font-size: 12px; flex-wrap: wrap">
+      <span><span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">←</span> <span class="kbd">→</span> move</span>
+      <span><span class="kbd">Enter</span> open</span>
+      <span><span class="kbd">X</span> select</span>
+      <span><span class="kbd">M</span> move to…</span>
+      <span><span class="kbd">A</span> approve</span>
+      <span><span class="kbd">P</span> park…</span>
+      <span><span class="kbd">B</span> board or list</span>
+      <span style="margin-left: auto">Sample work. Chips use the gate’s wording (state/fix-plan).</span>
+    </div>
+  </section>
+
+  <div role="dialog" aria-label="Display options" style="position: absolute; top: 46px; right: 16px; width: 300px; background: #1c2027; border: 1px solid #3a4150; border-radius: 10px; padding: 12px 14px; box-shadow: 0 16px 40px rgba(0,0,0,.45); display: flex; flex-direction: column; gap: 4px">
+    <div class="opt"><span>Columns</span><select class="pick"><option>Lane</option><option>Stage</option><option>Agent</option></select></div>
+    <div class="opt"><span>Rows</span><select class="pick"><option>None</option><option>Project</option><option>Agent</option></select></div>
+    <div class="opt"><span>Order in a column</span><select class="pick"><option>Oldest wait first</option><option>Recently changed</option></select></div>
+    <div style="border-top: 1px solid #2f3541; margin: 6px 0"></div>
+    <label class="opt"><span>Show empty columns</span><input type="checkbox" style="width: 16px; height: 16px; accent-color: #6c9bff"></label>
+    <label class="opt"><span>Show Done older than 14 days</span><input type="checkbox" style="width: 16px; height: 16px; accent-color: #6c9bff"></label>
+    <div style="font-size: 12px; color: #9aa3b2; margin-top: 6px">On each card</div>
+    <div style="display: flex; flex-wrap: wrap; gap: 6px">
+      <sc-for list="{{fields}}" as="f" hint-placeholder-count="5">
+        <button aria-pressed="{{f.on}}" style="height: 26px; padding: 0 9px; border-radius: 999px; border: 1px solid {{f.border}}; background: {{f.bg}}; color: #e6e9ef; font-size: 12px; cursor: pointer">{{f.label}}</button>
+      </sc-for>
+    </div>
+    <div style="display: flex; gap: 8px; margin-top: 10px">
+      <button style="height: 30px; padding: 0 10px; border: 1px solid #2f3541; border-radius: 6px; background: transparent; cursor: pointer">Reset</button>
+      <button style="margin-left: auto; height: 30px; padding: 0 12px; border: 1px solid #6c9bff; border-radius: 6px; background: #6c9bff; color: #0c1018; font-weight: 600; cursor: pointer">Save as my default</button>
+    </div>
+  </div>
+
+  <div role="toolbar" aria-label="2 cards selected" style="position: absolute; left: 50%; bottom: 52px; transform: translateX(-30%); display: flex; gap: 6px; align-items: center; background: #232833; border: 1px solid #3a4150; border-radius: 10px; padding: 6px 8px 6px 14px; box-shadow: 0 12px 30px rgba(0,0,0,.45)">
+    <strong style="margin-right: 6px">2 selected</strong>
+    <button style="height: 30px; padding: 0 12px; border: 1px solid #3a4150; border-radius: 6px; background: transparent; cursor: pointer">Move to…</button>
+    <button style="height: 30px; padding: 0 12px; border: 1px solid #3a4150; border-radius: 6px; background: transparent; cursor: pointer">Park…</button>
+    <span style="color: #9aa3b2; font-size: 12px; margin-left: 6px">Approve isn’t offered: one of them asks you to decide an update</span>
+    <span style="color: #9aa3b2; font-size: 12px; margin-left: 6px"><span class="kbd">Esc</span> clear</span>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var who = { you: ['Pat (you)', '#2c4a8a', 'PR'], s: ['Sam', '#5a3f7a', 'S'], p: ['Priya', '#2f5f4a', 'P'], l: ['Lee', '#5f4a2f', 'L'], m: ['Mara', '#4a5f2f', 'M'], d: ['Dev', '#2f4f5f', 'D'] };
+    var tone = { review: '#6c9bff', changes: '#f0a33a', draft: '#c3c9d4', approved: '#4cc38a', ended: '#9aa3b2', attention: '#ff8a80' };
+    var K = function (o) {
+      var k = Object.assign({ cls: '', sel: false, age: '', key: '', tag: '', tagColor: '#9aa3b2', update: '', ageColor: '#9aa3b2', tone: 'draft' }, o);
+      var ids = k.w ? k.w.split(',') : [];
+      var shown = ids.slice(0, 3).map(function (id, i) { var w = who[id]; return { t: w[2], bg: w[1], ml: i ? '-5px' : '0', z: 10 - i }; });
+      if (ids.length > 3) shown.push({ t: '+' + (ids.length - 3), bg: '#2a303b', ml: '-5px', z: 1 });
+      k.people = shown; k.hasPeople = shown.length > 0;
+      k.whoName = 'Waits on ' + ids.map(function (id) { return who[id][0]; }).join(', ');
+      k.ring = k.sel ? '#1d2638' : '#1c2027';
+      k.chipColor = tone[k.tone];
+      if (k.over) { k.cls = 'over'; k.ageColor = '#f0a33a'; }
+      if (k.sel) k.cls = 'sel';
+      k.foot = !!(k.age || k.tag || k.key);
+      return k;
+    };
+    var cols = [
+      { name: 'Your turn', color: '#6c9bff', fill: '#6c9bff', cards: [
+        K({ stage: 'Plan', feature: 'card-on-file checkout', chip: 'In review · v3 · waiting for Pat · 2 of 4 done', tone: 'review', sentence: 'Waiting for your verdict. If you approve, the Build comes next. If you ask for changes, it goes back for v4.', w: 'you', age: '6 days', over: true, key: 'PAY-241', tag: 'Gate · tier 2', sel: true }),
+        K({ stage: 'Critique', feature: 'onboarding emails', chip: 'In review · waiting for Lee', tone: 'review', sentence: 'Waiting for Lee’s verdict.', update: 'Update from the Directions overview v2: Sam asked for changes.', w: 'you,l', sel: true })
+      ] },
+      { name: 'Waiting for others', color: '#c3c9d4', fill: 'transparent', cards: [
+        K({ stage: 'QA', feature: 'rate limits', chip: 'In review · waiting for Sam', tone: 'review', sentence: 'You approved. If everyone approves, the Review comes next.', w: 's', age: '2 days', key: 'API-17', tag: 'QA: Fail' }),
+        K({ stage: 'Spec', feature: 'billing emails', chip: 'In review · waiting for Lee, Priya, Mara and Dev', tone: 'review', sentence: 'Nothing for you to do.', w: 'l,p,m,d', age: '1 day' })
+      ] },
+      { name: 'Working', color: '#9aa3b2', fill: 'transparent', cards: [
+        K({ stage: 'Plan', feature: 'audit log export', chip: 'Being revised for v2 · 1 of 3 done', tone: 'changes', sentence: 'Being revised to v2 after Sam asked for changes.', key: 'OPS-91' }),
+        K({ stage: 'Directions', feature: 'SSO for teams', chip: 'Being written · 4 min', tone: 'draft', sentence: 'Being written by the designer agent. You’ll be asked to review it once it’s sent.', tag: 'Coming to you', tagColor: '#6c9bff' }),
+        K({ stage: 'Build', feature: 'invoice export', chip: 'Run failed', tone: 'attention', sentence: 'The builder agent stopped before finishing. Try again, or open the run to see why.', key: 'OPS-95' })
+      ] },
+      { name: 'Parked', color: '#6b7383', fill: '#6b7383', cards: [
+        K({ stage: 'Plan', feature: 'dark mode', chip: 'Parked', tone: 'ended', sentence: 'Priya parked it: waiting on next quarter’s budget. Nothing for you to do.' })
+      ] },
+      { name: 'Done', color: '#4cc38a', fill: '#4cc38a', cards: [
+        K({ stage: 'Directions', feature: 'card-on-file checkout', chip: 'Done · Chosen', tone: 'approved', sentence: 'Chosen: it goes on to the Spec.', key: 'PAY-241' }),
+        K({ stage: 'Review', feature: 'rate limits', chip: 'Done · Approved by the reviewer agent', tone: 'approved', sentence: 'Approved. The Release started from it.', key: 'API-17', tag: 'Spot check', tagColor: '#6c9bff' }),
+        K({ stage: 'Build', feature: 'legacy importer', chip: 'Stopped', tone: 'ended', sentence: 'Pat stopped it: replaced by the new importer. No one is asked any more.' })
+      ] }
+    ];
+    cols.forEach(function (c) { c.count = c.name === 'Done' ? c.cards.length + ' · last 14 days' : c.cards.length; });
+    var f = function (label, on) { return { label: label, on: on ? 'true' : 'false', bg: on ? '#1d2638' : 'transparent', border: on ? '#6c9bff' : '#3a4150' }; };
+    return {
+      cols: cols,
+      fields: [f('Sentence', true), f('Who it waits on', true), f('Waiting age', true), f('Issue key', true), f('Loop label', true), f('Agent', false)]
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -165,6 +165,8 @@ our own deployment. Keep all of these out of tracked files:
 - Internal design specs, implementation plans, rollout checklists, and SDD
   ledgers (superpowers or otherwise). These go in `docs/private/`
   (git-ignored), never `docs/superpowers/` or any other tracked path.
+  Design artboards are the exception: they go in `design/` (see "Design
+  canvas"), never `docs/`.
 - Commit or PR history as narrative ("shipped in `feat: …`", "as of PR #n").
 
 If a test turns up something operators genuinely need (a missing step, a
@@ -212,6 +214,43 @@ tables) and the actions offered ("Actions per state"). The owner agrees it.
   apart and conflict.
 - Briefs, plans and reviews that touch states name `docs/states.md` as the
   source of truth.
+
+## Design canvas — STRICT
+
+`design/` is the product design: `design/canvas/` (the design canvas's
+`canvas.json` and one `*.dc.html` per artboard, verbatim), `design/png/` (one
+image per artboard) and a generated `design/README.md`. `main` is the source
+of truth. The maintainer's design canvas is a mirror of it;
+`design/SOURCE.json` records the canvas version and file hashes last synced,
+and the artboard each PNG was drawn from.
+
+- Scope: the canvas covers the signed-in app under `/d/` (work, document,
+  design and account pages) and the MCP app cards. `/admin` and the admin
+  viewer API are not in it, and this section does not apply to them.
+- The design never overrides `docs/states.md` (see "State model"). An artboard
+  shows only the states, markers, words and actions in its tables. Where one
+  differs, the artboard is wrong: fix the artboard, never the code to match
+  it. A design that needs a new or changed state, word or action changes
+  `docs/states.md` first, with the owner's OK, in its own PR before the
+  design PR.
+- Design changes reach `main` only by PR, from anyone: edit `design/canvas/`
+  directly or in a canvas of your own, then run
+  `node scripts/design-sync.mjs`. Never edit `design/README.md` or
+  `design/SOURCE.json` by hand.
+- Before work on those pages or cards, run
+  `node scripts/design-sync.mjs --status <canvas version>`. If the canvas
+  moved, copy its files into `design/canvas/` on a branch and open a PR first;
+  if `main` moved, push `main` to the canvas first. Never edit a canvas that
+  is behind `main`.
+- After a PR that touches `design/canvas/` merges, push the changed files to
+  the canvas and record its new version with
+  `node scripts/design-sync.mjs --synced <version>`.
+- Re-export the PNG of every artboard you change when you can, and record it
+  with `--png-drawn <Board>`; maintainers re-export stale ones.
+- `npm run design:check` must pass.
+- Copy only the canvas's own files, never the viewer runtime it runs on.
+- `design/` is not operator documentation: "Public docs are for operators"
+  does not apply to it, and nothing in `docs/` or `help/` links to it.
 
 ## Common interfaces for like systems — STRICT
 

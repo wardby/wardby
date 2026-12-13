@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MCP document card, every state</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--ac)}
+button{font:inherit;color:inherit}
+::selection{background:var(--sel)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.mini{border:1px dashed var(--line2);border-radius:10px;background:var(--bg);padding:10px 14px;display:flex;flex-direction:column;gap:6px;box-sizing:border-box}
+.who{font-size:11.5px;color:var(--mu)}
+.code{font:11px/1.2 ui-monospace,Menlo,monospace;color:var(--mu);border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+.chip{font-size:12px;font-weight:600;border:1px solid currentColor;border-radius:999px;padding:1px 9px}
+.btn{height:28px;padding:0 11px;gap:6px;border-radius:6px;border:1px solid var(--line2);background:transparent;cursor:pointer;display:inline-flex;align-items:center;white-space:nowrap;font-size:12.5px}
+.pri{border:0;background:var(--ac);color:var(--acink);font-weight:600}
+.danger{color:var(--bad);border-color:var(--bad)}
+.dash{border-style:dashed;color:var(--mu)}
+.q{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;border:1px solid var(--warn);color:var(--warn);font:700 10.5px/1 system-ui,sans-serif}
+.none{font-size:12px;color:var(--mu);font-style:italic}
+.ic{width:15px;height:15px;flex:none}
+</style>
+</helmet>
+<div style="{{rootStyle}}">
+  <div style="display: flex; gap: 32px; align-items: flex-start">
+    <div style="display: flex; flex-direction: column; gap: 6px; max-width: 900px">
+      <h1 style="margin: 0; font-size: 18px">Proposed: the top of the document card in every state it can be in</h1>
+      <p style="margin: 0; color: var(--tx2)">Each tile is the card’s head (where the work is, the label, the code, the actions) as one viewer sees it. Labels are the examples from docs/states.md “Words per state”, actions from “Actions per state”, offered only to the viewer named on the tile. The text preview, reviewers and Ask Claude sit below, as on the In review artboard.</p>
+    </div>
+    <div style="flex: 1; font-size: 12px; color: var(--tx2); background: var(--side); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px">
+      <strong style="color: var(--tx)">Not drawn, because there is no document to open</strong>
+      <span>Not run and Waiting on children are stage-only states with no document, so get_document never opens on them. They show on the work list (next row).</span>
+      <span>Tiles are drawn as in {{claudeMode}}: the card follows Claude’s light or dark. Flip the Theme tweak for the other.</span>
+      <span>As on the web document page: no state code on the card, and a detail line under the label where the state has one.</span>
+    </div>
+  </div>
+  <div style="display: grid; grid-template-columns: 720px 720px; gap: 12px 24px; align-items: start">
+    <sc-for list="{{tiles}}" as="k" hint-placeholder-count="24">
+      <div class="mini">
+        <div style="display: flex; gap: 8px; align-items: center"><span class="who">{{k.who}}</span></div>
+        <div style="font-size: 12px; color: var(--mu)"><strong style="color: var(--tx); font-size: 13.5px">{{k.title}}</strong> · {{k.where}}</div>
+        <div style="line-height: 1.6"><span class="chip" style="color: {{k.tone}}">{{k.chip}}</span> <span style="color: var(--tx2)">{{k.rest}}</span></div>
+        <sc-if value="{{k.detail}}" hint-placeholder-val="{{ false }}"><div style="font-size: 12.5px; color: var(--tx2); display: flex; gap: 6px; align-items: center"><span>{{k.detail}}</span></div></sc-if>
+        <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-height: 28px">
+          <sc-for list="{{k.acts}}" as="a" hint-placeholder-count="2"><button class="btn {{a.c}}"><sc-if value="{{a.d}}" hint-placeholder-val="{{ false }}"><svg class="ic" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{a.d}}"></path></svg></sc-if>{{a.t}}</button></sc-for>
+          <sc-if value="{{k.noActs}}" hint-placeholder-val="{{ false }}"><span class="none">{{k.noActs}}</span></sc-if>
+          <sc-if value="{{k.aq}}" hint-placeholder-val="{{ false }}"><span class="q">{{k.aq}}</span></sc-if>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1600,"height":2250}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = {
+      dark: '--bg:#14171c;--side:#171a20;--panel:#1c2027;--hover:#232833;--line:#2f3541;--line2:#3a4150;--tx:#e6e9ef;--tx2:#c3c9d4;--mu:#9aa3b2;--ac:#6c9bff;--acbg:#1d2638;--acink:#0c1018;--warn:#f0a33a;--ok:#4cc38a;--bad:#ff8a80;--vio:#b48cff;--sel:#2c4a8a',
+      light: '--bg:#f7f8fa;--side:#eef0f4;--panel:#ffffff;--hover:#e3e7ee;--line:#d8dce3;--line2:#c4cad4;--tx:#171a20;--tx2:#343a46;--mu:#596273;--ac:#2b5cc8;--acbg:#e8eefc;--acink:#ffffff;--warn:#9a5600;--ok:#1d7347;--bad:#b3261e;--vio:#6a4bbf;--sel:#c9d7f7'
+    };
+    var mode = this.props.mode ?? 'dark';
+    var tone = { review: 'var(--ac)', changes: 'var(--warn)', work: 'var(--tx2)', ok: 'var(--ok)', end: 'var(--mu)', vio: 'var(--vio)' };
+    var ICON = {"Approve":"M20 6.5 9.5 17 4 11.5","Request changes…":"M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4","Approve without waiting":"M13 3 5 13.5h6L10 21l8-10.5h-6L13 3z","Change reviewers…":"M5.5 8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M3 20v-1.5A4.5 4.5 0 0 1 7.5 14h3a4.5 4.5 0 0 1 4.5 4.5V20M16 4.6a3.5 3.5 0 0 1 0 6.8M21 20v-1.5a4.5 4.5 0 0 0-3-4.2","Stop…":"M7.5 6h9A1.5 1.5 0 0 1 18 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 16.5v-9A1.5 1.5 0 0 1 7.5 6z","Choose B…":"M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0","Choose B":"M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0","Choose…":"M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0","Choose an option…":"M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0","Choose this instead…":"M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0","Reopen…":"M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5","Unarchive":"M4 4h16a1 1 0 0 1 1 1v2.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM5 8.5V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5M12 17v-5.5M9.5 14 12 11.5l2.5 2.5","Unpark":"M6 5v14M10.5 5l9 7-9 7z","Submit for review":"M21 3 10 14M21 3l-7 18-4-7-7-4 18-7z"};
+    ICON['Start review'] = 'M21 3 10 14M21 3l-7 18-4-7-7-4 18-7z'; ICON['Park…'] = 'M8.5 5v14M15.5 5v14'; ICON['Mark project done…'] = 'M4.5 12.5l4.5 4.5 10.5-10.5'; ICON['Choose this option'] = 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0';
+    var A = function (t, c) { return { t: t, c: c || '', d: ICON[t] || '' }; };
+    var K = function (o) {
+      var k = Object.assign({ detail: '', q: '', aq: '', acts: [], noActs: '', t: 'work' }, o);
+      var i = k.label.indexOf(' · ');
+      k.chip = i < 0 ? k.label : k.label.slice(0, i);
+      k.rest = i < 0 ? '' : k.label.slice(i);
+      k.tone = tone[k.t];
+      if (!k.acts.length && !k.noActs) k.noActs = 'Nothing offered to this viewer';
+      return k;
+    };
+    var plan = 'card-on-file checkout · Plan';
+    var dir = 'SSO for teams · Directions';
+    var tiles = [
+      K({ who: 'as Dana · owner', code: 'being_written', title: 'Plan overview', where: plan, label: 'Being written · feature-writer is writing v1', acts: [A('Stop…', 'danger')] }),
+      K({ who: 'as Dana · owner', code: 'being_written', title: 'Plan overview', where: plan, label: 'Being written · nobody is writing', detail: 'Send it for review, or start a run.', acts: [A('Start review'), A('Stop…', 'danger')] }),
+      K({ who: 'as Lee · reviewer', code: 'in_review', title: 'Plan overview', where: plan, label: 'In review · 1 of 3 approved · waiting for Lee and Priya', t: 'review', acts: [A('Approve', 'pri'), A('Request changes…')] }),
+      K({ who: 'as Dana · owner and final approver', code: 'in_review', title: 'Plan overview', where: plan, label: 'In review · 1 of 3 approved · waiting for Lee and Priya', t: 'review', acts: [A('Approve without waiting'), A('Change reviewers…'), A('Park…'), A('Mark project done…'), A('Stop…', 'danger')] }),
+      K({ who: 'as Priya · the reviewer who asked', code: 'changes_asked', title: 'Plan overview', where: plan, label: 'Changes asked · going back for v2', detail: 'Priya asked for changes. Goes back for v2.', t: 'changes', acts: [A('Change my verdict')] }),
+      K({ who: 'as Dana · owner', code: 'being_revised', title: 'Plan overview', where: plan, label: "Being revised · feature-writer is writing v2 for Priya's changes and 3 comments", t: 'changes', acts: [A('Stop…', 'danger')] }),
+      K({ who: 'as Dana · owner', code: 'being_revised', title: 'Plan overview', where: plan, label: 'Being revised · v2 · nobody is writing', detail: 'Send it for review, or start a run.', t: 'changes', acts: [A('Stop…', 'danger')] }),
+      K({ who: 'as Dana · owner', code: 'choosing', title: 'Directions overview', where: dir, label: 'Choosing · pick one of 3 directions · waiting for Dana', t: 'vio', acts: [A('Choose an option…', 'pri'), A('Ask for new options'), A('Stop…', 'danger')] }),
+      K({ who: 'as Lee · reviewer', code: 'approved', title: 'Plan overview', where: plan, label: 'Approved · feature-router is choosing what comes next', t: 'ok', acts: [A('Change my verdict')] }),
+      K({ who: 'as Dana · owner', code: 'approved', title: 'Plan overview', where: plan, label: 'Approved without waiting by Dana (Lee, Priya skipped) · feature-router is choosing what comes next', t: 'ok', acts: [A('Stop…', 'danger')] }),
+      K({ who: 'as Lee · reviewer', code: 'approved', title: 'Limits per plan', where: 'not in a project', label: 'Approved · no next step', t: 'ok', acts: [A('Change my verdict')] }),
+      K({ who: 'as Dana · owner', code: 'moved_on', title: 'Directions overview', where: dir, label: 'Moved on · to Critique', t: 'ok', acts: [A('Reopen…')] }),
+      K({ who: 'as Dana · owner', code: 'last_stage_done', title: 'Release notes', where: 'rate limits · Plan', label: 'Last stage done · project done', t: 'ok', acts: [A('Reopen…')] }),
+      K({ who: 'as Dana · owner', code: 'ended', title: 'Build notes', where: 'legacy importer · Critique', label: 'Ended · stopped by Dana', detail: '[the reason Dana gave, if any]', t: 'end', acts: [A('Reopen…')] }),
+      K({ who: 'as Dana · owner', code: 'ended', title: 'Critique', where: 'legacy importer · Critique', label: 'Ended · project marked done by Dana', t: 'end', acts: [A('Reopen…')] }),
+      K({ who: 'as Dana · owner', code: 'not_chosen', title: 'C · Invite links only', where: dir, label: 'Not chosen · B was picked', t: 'end', acts: [A('Choose this instead…')] }),
+      K({ who: 'as Dana · owner · an option while its stage is Choosing', code: 'option', title: 'B · Workspace switcher', where: dir, label: 'Option · not chosen yet', t: 'vio', acts: [A('Choose this option', 'pri')] }),
+      K({ who: 'as Dana · owner', code: 'chosen', title: 'B · Workspace switcher', where: dir, label: 'Chosen', t: 'ok' }),
+      K({ who: 'as Dana · owner · a document its stage does not count', code: 'content', title: 'Research notes', where: plan, label: 'Content · not in review', t: 'end' }),
+      K({ who: 'as Dana · owner', code: 'archived', title: 'Old pricing notes', where: 'not in a project', label: 'Archived', detail: 'Unarchive to bring it back', t: 'end', acts: [A('Unarchive')] }),
+      K({ who: 'as Dana · owner · marker Run failed', code: 'being_written · run_failed', title: 'Build notes', where: 'invoice export · Build', label: 'Being written · nobody is writing · run failed', detail: 'The last run failed. Retry, or stop.', acts: [A('Retry', 'pri'), A('Stop…', 'danger')] }),
+      K({ who: 'as Dana · owner · marker Update incoming', code: 'in_review · update', title: 'Critique', where: 'onboarding emails · Critique', label: 'In review · 1 of 2 approved · waiting for Sam · Update incoming from Directions v2', t: 'review', acts: [A('Not needed'), A('Change reviewers…'), A('Stop…', 'danger')] }),
+      K({ who: 'as Dana · owner · marker Being updated', code: 'in_review · update', title: 'Critique', where: 'onboarding emails · Critique', label: 'In review · 1 of 2 approved · waiting for Sam · Being updated from Directions v2', t: 'review', acts: [A('Change reviewers…'), A('Stop…', 'danger')] }),
+      K({ who: 'as Dana · owner · marker Parked', code: 'in_review · parked', title: 'Plan overview', where: 'dark mode · Plan', label: 'In review · 1 of 2 approved · waiting for Priya · Parked by Dana until Mon', t: 'review', acts: [A('Unpark'), A('Change date…')] }),
+      K({ who: 'as Dana · owner · parked, date passed', code: 'in_review · parked', title: 'Plan overview', where: 'billing emails · Spec', label: 'In review · 0 of 2 approved · waiting for Lee and Priya · Parked by Dana · was due Mon', t: 'review', acts: [A('Unpark', 'pri'), A('Change date…')] }),
+      K({ who: 'as Dana · owner · marker Issue to confirm', code: 'being_written · issue_conflict', title: 'Spec', where: 'audit log export · Spec', label: 'Being written · feature-writer is writing v1 · Issue to confirm: JIRA-9 or JIRA-123', acts: [A('Use JIRA-123'), A('Switch project to JIRA-9'), A('Stop…', 'danger')] }),
+      K({ who: 'as Lee · reviewer · a document in no set', code: 'in_review', title: 'Limits per plan', where: 'not in a project', label: 'In review · v3 · 1 of 2 approved. Waiting for Lee.', t: 'review', acts: [A('Approve', 'pri'), A('Request changes…')] })
+    ];
+    return {
+      claudeMode: mode === 'dark' ? 'Claude in dark mode' : 'Claude in light mode',
+      rootStyle: T[mode] + ';width:1600px;height:2250px;box-sizing:border-box;padding:32px;display:flex;flex-direction:column;gap:20px;overflow:hidden;background:var(--bg);color:var(--tx);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif',
+      tiles: tiles
+    };
+  }
+}
+</script>
+</body>
+</html>

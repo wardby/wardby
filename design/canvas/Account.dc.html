@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Account</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--ac)}
+button,input,select{font:inherit;color:inherit}
+::selection{background:var(--sel)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.btn{height:30px;padding:0 12px;border-radius:6px;border:1px solid var(--line2);background:transparent;cursor:pointer}
+.box{border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.info{font-size:12px;color:var(--mu)}
+.set{display:grid;grid-template-columns:240px minmax(0,1fr);gap:16px;align-items:start;padding:14px 16px;border-bottom:1px solid var(--line)}
+.seg{height:30px;border:0;padding:0 14px;cursor:pointer;background:transparent;color:var(--tx2)}
+</style>
+</helmet>
+<div style="{{rootStyle}}">
+  <dc-import name="Sidebar" mode="{{mode}}" active="none" hint-size="230px,100%"></dc-import>
+  <section style="flex: 1; min-width: 0; padding: 20px 28px; display: flex; flex-direction: column; gap: 14px">
+    <h1 style="margin: 0; font-size: 20px">Account</h1>
+    <div class="box" style="max-width: 860px">
+      <div class="set">
+        <div><strong>Dana</strong><div class="info">dana@your-org.example · admin</div></div>
+        <div style="display: flex; gap: 8px; align-items: center"><label style="display: flex; flex-direction: column; gap: 4px; flex: 1"><span class="info">Display name</span><input value="Dana" style="height: 30px; border: 1px solid var(--line2); border-radius: 6px; background: var(--bg); padding: 0 8px"></label></div>
+      </div>
+      <div class="set">
+        <div><strong>Appearance</strong><div class="info">Applies in this browser.</div></div>
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <div role="radiogroup" aria-label="Colour mode" style="display: inline-flex; width: max-content; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden">
+            <button role="radio" aria-checked="false" class="seg">Light</button>
+            <button role="radio" aria-checked="false" class="seg" style="border-left: 1px solid var(--line2)">Dark</button>
+            <button role="radio" aria-checked="true" class="seg" style="border-left: 1px solid var(--line2); background: var(--acbg); color: var(--tx); font-weight: 600">System</button>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(3, 160px); gap: 10px">
+            <div style="border: 1px solid var(--line); border-radius: 8px; overflow: hidden"><div style="height: 70px; background: #f7f8fa; display: flex; gap: 6px; padding: 8px; box-sizing: border-box"><span style="width: 30px; background: #eef0f4; border-radius: 3px"></span><span style="flex: 1; background: #ffffff; border: 1px solid #d8dce3; border-radius: 3px"></span></div><div class="info" style="padding: 6px 8px">Light</div></div>
+            <div style="border: 1px solid var(--line); border-radius: 8px; overflow: hidden"><div style="height: 70px; background: #14171c; display: flex; gap: 6px; padding: 8px; box-sizing: border-box"><span style="width: 30px; background: #171a20; border-radius: 3px"></span><span style="flex: 1; background: #1c2027; border: 1px solid #2f3541; border-radius: 3px"></span></div><div class="info" style="padding: 6px 8px">Dark</div></div>
+            <div style="border: 2px solid var(--ac); border-radius: 8px; overflow: hidden"><div style="height: 68px; display: flex"><span style="flex: 1; background: #f7f8fa"></span><span style="flex: 1; background: #14171c"></span></div><div class="info" style="padding: 6px 8px">System · follows your device</div></div>
+          </div>
+          <label style="display: flex; gap: 8px; align-items: center"><input type="checkbox" checked="" style="width: 16px; height: 16px; accent-color: var(--ac)">Compact cards <span class="info">(fewer lines per card on the boards)</span></label>
+        </div>
+      </div>
+      <div class="set">
+        <div><strong>Notifications</strong><div class="info">When something waits on you.</div></div>
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <label style="display: flex; gap: 8px; align-items: center"><input type="checkbox" checked="" style="width: 16px; height: 16px; accent-color: var(--ac)">Email me when my verdict or choice is asked for</label>
+          <label style="display: flex; gap: 8px; align-items: center"><input type="checkbox" style="width: 16px; height: 16px; accent-color: var(--ac)">Email me when a parked project comes back</label>
+          <div style="display: flex; gap: 8px; align-items: center"><span>Slack</span><span class="info">Not connected</span><button class="btn" style="margin-left: 8px">Connect Slack</button></div>
+        </div>
+      </div>
+      <div class="set" style="border-bottom: 0">
+        <div><strong>Keyboard</strong><div class="info">Shortcuts on boards and lists.</div></div>
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <label style="display: flex; gap: 8px; align-items: center"><input type="checkbox" checked="" style="width: 16px; height: 16px; accent-color: var(--ac)">Single-key shortcuts (A approve, P park, C choose)</label>
+          <span class="info">Ctrl K always opens Find or do anything.</span>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":820}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = {
+      dark: '--bg:#14171c;--side:#171a20;--panel:#1c2027;--hover:#232833;--line:#2f3541;--line2:#3a4150;--tx:#e6e9ef;--tx2:#c3c9d4;--mu:#9aa3b2;--ac:#6c9bff;--acbg:#1d2638;--acink:#0c1018;--warn:#f0a33a;--ok:#4cc38a;--bad:#ff8a80;--vio:#b48cff;--sel:#2c4a8a',
+      light: '--bg:#f7f8fa;--side:#eef0f4;--panel:#ffffff;--hover:#e3e7ee;--line:#d8dce3;--line2:#c4cad4;--tx:#171a20;--tx2:#343a46;--mu:#596273;--ac:#2b5cc8;--acbg:#e8eefc;--acink:#ffffff;--warn:#9a5600;--ok:#1d7347;--bad:#b3261e;--vio:#6a4bbf;--sel:#c9d7f7'
+    };
+    var mode = this.props.mode ?? 'dark';
+    return {
+      mode: mode,
+      rootStyle: T[mode] + ';width:1440px;height:820px;display:flex;overflow:hidden;background:var(--bg);color:var(--tx);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif'
+    };
+  }
+}
+</script>
+</body>
+</html>

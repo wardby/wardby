@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Waiting for me list</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--ac)}
+button{font:inherit;color:inherit}
+::selection{background:var(--sel)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.kbd{font:11px/1 ui-monospace,Menlo,monospace;border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:2px 5px;color:var(--tx2);background:var(--panel)}
+.btn{height:28px;padding:0 10px;border-radius:6px;border:1px solid var(--line2);background:transparent;cursor:pointer}
+.row{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,3fr) 110px 70px 230px;gap:12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);min-height:44px;box-sizing:border-box}
+.act{height:28px;padding:0 10px;border-radius:6px;border:1px solid var(--line2);background:transparent;font-size:12px;cursor:pointer;white-space:nowrap}
+</style>
+</helmet>
+<div style="{{rootStyle}}">
+  <dc-import name="Sidebar" mode="{{mode}}" active="waiting" hint-size="230px,100%"></dc-import>
+  <section style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap">
+      <h1 style="margin: 0; font-size: 14px">Waiting for me</h1>
+      <span style="color: var(--mu)">· 5 need you</span>
+      <div style="margin-left: auto; display: flex; gap: 8px; align-items: center">
+        <label style="display: inline-flex; gap: 6px; align-items: center; color: var(--mu)">Order<select style="height: 28px; border: 1px solid var(--line2); border-radius: 6px; background: var(--panel); color: var(--tx); padding: 0 6px"><option>Oldest wait first</option><option>Newest first</option></select></label>
+        <div role="group" aria-label="Show as" style="display: inline-flex; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden">
+          <button aria-pressed="true" style="height: 26px; border: 0; background: var(--acbg); font-weight: 600; padding: 0 10px; cursor: pointer">List</button>
+          <a href="WaitingBoard.dc.html" style="height: 26px; display: inline-flex; align-items: center; border-left: 1px solid var(--line2); color: var(--mu); padding: 0 10px; text-decoration: none">Board</a>
+        </div>
+      </div>
+    </div>
+
+    <div style="flex: 1; overflow: hidden; padding: 6px 16px">
+      <div class="row" style="min-height: 30px; font-size: 12px; color: var(--mu); border-bottom-color: var(--line2)"><span>Work</span><span>What you are asked</span><span>State</span><span>Waiting</span><span style="text-align: right">Action</span></div>
+      <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+        <div style="display: flex; align-items: center; gap: 8px; padding: 12px 12px 4px; font-size: 12.5px">
+          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="var(--mu)" stroke-width="2" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
+          <strong>{{g.name}}</strong><span style="color: var(--mu)">{{g.count}} · {{g.note}}</span>
+        </div>
+        <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
+          <div class="row" style="background: {{r.bg}}; box-shadow: {{r.ring}}; border-radius: {{r.radius}}">
+            <a href="Document.dc.html" style="min-width: 0; color: var(--tx); text-decoration: none; display: flex; gap: 6px; align-items: center"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="var(--mu)" stroke-width="1.5" aria-hidden="true" style="flex: none"><path d="{{r.icon}}"></path></svg><strong style="flex: none">{{r.feature}}</strong><span style="color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">· {{r.stage}}</span><sc-if value="{{r.key}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-size: 11px; color: var(--mu); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px">{{r.key}}</span></sc-if></a>
+            <span style="min-width: 0; color: var(--tx2)">{{r.ask}}</span>
+            <span style="font-size: 12px; color: {{r.tone}}">{{r.state}}</span>
+            <time title="{{r.exact}}" style="font-size: 12px; color: {{r.ageColor}}">{{r.age}}</time>
+            <span style="display: flex; gap: 6px; justify-content: flex-end">
+              <sc-if value="{{r.action}}" hint-placeholder-val="{{ true }}"><button class="act" style="border-color: var(--ac); color: var(--ac)">{{r.action}}</button></sc-if>
+              <sc-if value="{{r.second}}" hint-placeholder-val="{{ false }}"><button class="act">{{r.second}}</button></sc-if>
+              <button aria-label="More actions" class="act" style="width: 28px; padding: 0; border-color: transparent; color: var(--mu)">⋯</button>
+            </span>
+          </div>
+        </sc-for>
+      </sc-for>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 14px 12px 4px; font-size: 12.5px"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="var(--mu)" stroke-width="2" aria-hidden="true"><path d="M6 4l4 4-4 4"></path></svg><strong>Yours to watch</strong><span style="color: var(--mu)">3 · you reviewed it, or you own it and it is moving</span></div>
+    </div>
+
+    <div style="display: flex; gap: 14px; align-items: center; padding: 8px 16px; border-top: 1px solid var(--line); color: var(--mu); font-size: 12px; flex-wrap: wrap">
+      <span><span class="kbd">↑</span> <span class="kbd">↓</span> move</span>
+      <span><span class="kbd">Space</span> peek</span>
+      <span><span class="kbd">A</span> approve</span>
+      <span><span class="kbd">R</span> request changes</span>
+      <span><span class="kbd">C</span> choose</span>
+      <span><span class="kbd">Enter</span> open page</span>
+      <span style="margin-left: auto">The order you pick is remembered in this browser.</span>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":980}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = {
+      dark: '--bg:#14171c;--side:#171a20;--panel:#1c2027;--hover:#232833;--line:#2f3541;--line2:#3a4150;--tx:#e6e9ef;--tx2:#c3c9d4;--mu:#9aa3b2;--ac:#6c9bff;--acbg:#1d2638;--acink:#0c1018;--warn:#f0a33a;--ok:#4cc38a;--bad:#ff8a80;--vio:#b48cff;--sel:#2c4a8a',
+      light: '--bg:#f7f8fa;--side:#eef0f4;--panel:#ffffff;--hover:#e3e7ee;--line:#d8dce3;--line2:#c4cad4;--tx:#171a20;--tx2:#343a46;--mu:#596273;--ac:#2b5cc8;--acbg:#e8eefc;--acink:#ffffff;--warn:#9a5600;--ok:#1d7347;--bad:#b3261e;--vio:#6a4bbf;--sel:#c9d7f7'
+    };
+    var mode = this.props.mode ?? 'dark';
+    var doc = 'M4 2h5l3 3v9H4z M9 2v3h3';
+    var board = 'M2 3h12v10H2z M2 6h12';
+    var tone = { review: 'var(--ac)', vio: 'var(--vio)', warn: 'var(--warn)', mu: 'var(--mu)' };
+    var R = function (o) {
+      var r = Object.assign({ key: '', action: '', second: '', icon: doc, t: 'review', over: false, focus: false }, o);
+      r.tone = tone[r.t];
+      r.ageColor = r.over ? 'var(--warn)' : 'var(--mu)';
+      r.bg = r.focus ? 'var(--acbg)' : 'transparent';
+      r.ring = r.focus ? 'inset 0 0 0 1px var(--ac)' : 'none';
+      r.radius = r.focus ? '6px' : '0';
+      return r;
+    };
+    var groups = [
+      { name: 'Others wait on you', note: 'the next step starts when you act', rows: [
+        R({ feature: 'card-on-file checkout', stage: 'Plan', key: 'PAY-241', ask: 'Give your verdict on v3. Lee approved.', state: 'In review · 1 of 2', age: '6 days', exact: 'Since Dec 4, 09:12', over: true, action: 'Open to review', second: 'Approve', focus: true }),
+        R({ feature: 'SSO for teams', stage: 'Directions', icon: board, ask: 'Pick one of 3 directions.', state: 'Choosing', t: 'vio', age: '1 day', exact: 'Since Dec 11', action: 'Choose…' })
+      ] },
+      { name: 'Only you', note: 'nothing else waits on these yet', rows: [
+        R({ feature: 'pricing page', stage: 'Copy', key: 'WEB-9', ask: 'Give your verdict on v1 (Lee too).', state: 'In review · 0 of 2', age: '2 days', exact: 'Since Dec 10', action: 'Open to review' }),
+        R({ feature: 'invoice export', stage: 'Build', key: 'OPS-95', ask: 'The last run failed. Retry, or end the stage.', state: 'Run failed', t: 'warn', age: '2 h', exact: 'Failed Dec 12, 08:31', action: 'Retry', second: 'End stage…' }),
+        R({ feature: 'billing emails', stage: 'Spec', ask: 'Parked until today: pick it up or extend.', state: 'Parked', t: 'mu', age: 'due today', exact: 'Parked until Dec 12', action: 'Unpark', second: 'Extend…' })
+      ] },
+      { name: 'Coming to you', note: 'not counted: nothing to do yet', rows: [
+        R({ feature: 'usage export', stage: 'Brief', ask: 'You are a reviewer once it is sent.', state: 'Being written', t: 'mu', age: '4 min', exact: 'Started Dec 12, 10:39' }),
+        R({ feature: 'audit log export', stage: 'Plan', key: 'OPS-91', ask: 'You are asked again for v2.', state: 'Being revised', t: 'mu', age: '12 min', exact: 'Started Dec 12, 10:31' })
+      ] }
+    ];
+    groups.forEach(function (g) { g.count = g.rows.length; });
+    return {
+      mode: mode,
+      rootStyle: T[mode] + ';width:1440px;height:980px;display:flex;overflow:hidden;background:var(--bg);color:var(--tx);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif',
+      groups: groups
+    };
+  }
+}
+</script>
+</body>
+</html>

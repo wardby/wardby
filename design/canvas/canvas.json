@@ -1,0 +1,404 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "Account.dc.html": {
+      "h": 820,
+      "page": "drafts",
+      "title": "Account: Light, Dark or System, notifications",
+      "w": 1440,
+      "x": 1520,
+      "y": 3440
+    },
+    "ActiveLight.dc.html": {
+      "h": 900,
+      "page": "drafts",
+      "title": "Active board in Light",
+      "w": 1440,
+      "x": 0,
+      "y": 5480
+    },
+    "Agent.dc.html": {
+      "h": 980,
+      "page": "drafts",
+      "title": "Router agent: stage list editor",
+      "w": 1440,
+      "x": 3040,
+      "y": 2320
+    },
+    "Choose.dc.html": {
+      "h": 1000,
+      "page": "drafts",
+      "title": "Options stage: compare and Choose",
+      "w": 1440,
+      "x": 1520,
+      "y": 2320
+    },
+    "Design.dc.html": {
+      "h": 1000,
+      "page": "drafts",
+      "title": "Design viewer: boards, canvas, pins, Overview, Play, Review",
+      "w": 1440,
+      "x": 2770,
+      "y": 4460
+    },
+    "Dialogs.dc.html": {
+      "h": 900,
+      "page": "drafts",
+      "title": "Park, Stop, Mark project done, Reopen project",
+      "w": 1440,
+      "x": 0,
+      "y": 3440
+    },
+    "DocLight.dc.html": {
+      "h": 1000,
+      "page": "drafts",
+      "title": "Document page in Light",
+      "w": 1440,
+      "x": 1520,
+      "y": 5480
+    },
+    "DocList.dc.html": {
+      "h": 700,
+      "page": "drafts",
+      "title": "Parts of this feature: stages with their documents",
+      "w": 240,
+      "x": 4290,
+      "y": 4460
+    },
+    "Document.dc.html": {
+      "h": 1000,
+      "page": "drafts",
+      "title": "Document page: Review tab",
+      "w": 1440,
+      "x": 0,
+      "y": 2320
+    },
+    "Done.dc.html": {
+      "h": 860,
+      "page": "drafts",
+      "title": "Done: by month, Reopen project, No longer needed fold",
+      "w": 1440,
+      "x": 0,
+      "y": 1100
+    },
+    "Errors.dc.html": {
+      "h": 760,
+      "page": "drafts",
+      "title": "Sign in, page not found, no access",
+      "w": 1440,
+      "x": 3040,
+      "y": 3440
+    },
+    "Help.dc.html": {
+      "h": 900,
+      "page": "drafts",
+      "title": "Help index and article",
+      "w": 1440,
+      "x": 0,
+      "y": 4460
+    },
+    "Main.dc.html": {
+      "h": 900,
+      "page": "drafts",
+      "title": "Active board: lanes, chip and sentence from the state model",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "MustHaves.dc.html": {
+      "h": 2400,
+      "page": "musthaves",
+      "title": "Must-haves from the old branch, and where each lands",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "OldCompact.dc.html": {
+      "h": 900,
+      "page": "original",
+      "title": "Original: compact board",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "OldCompactList.dc.html": {
+      "h": 980,
+      "page": "original",
+      "title": "Original: Waiting for me list",
+      "w": 1440,
+      "x": 1520,
+      "y": 1100
+    },
+    "OldCompactWaiting.dc.html": {
+      "h": 980,
+      "page": "original",
+      "title": "Original: Waiting for me board",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "PhoneDoc.dc.html": {
+      "h": 844,
+      "page": "drafts",
+      "title": "Phone: document Review",
+      "w": 390,
+      "x": 1990,
+      "y": 4460
+    },
+    "PhoneList.dc.html": {
+      "h": 844,
+      "page": "drafts",
+      "title": "Phone: Parts of this feature open",
+      "w": 390,
+      "x": 3040,
+      "y": 5480
+    },
+    "PhoneWork.dc.html": {
+      "h": 844,
+      "page": "drafts",
+      "title": "Phone: Waiting for me",
+      "w": 390,
+      "x": 1520,
+      "y": 4460
+    },
+    "Project.dc.html": {
+      "h": 1100,
+      "page": "drafts",
+      "title": "Project page: needs you first, stages, child projects, pins",
+      "w": 1440,
+      "x": 3040,
+      "y": 1100
+    },
+    "Projects.dc.html": {
+      "h": 900,
+      "page": "drafts",
+      "title": "Projects: stage strip, parent and child projects, project actions",
+      "w": 1440,
+      "x": 1520,
+      "y": 1100
+    },
+    "SetDoc.dc.html": {
+      "h": 1000,
+      "page": "drafts",
+      "title": "Document in a loose set (no stages)",
+      "w": 1440,
+      "x": 0,
+      "y": 6600
+    },
+    "Sidebar.dc.html": {
+      "h": 900,
+      "page": "drafts",
+      "title": "Sidebar component",
+      "w": 230,
+      "x": 2460,
+      "y": 4460
+    },
+    "WaitingBoard.dc.html": {
+      "h": 980,
+      "page": "drafts",
+      "title": "Waiting for me board, with peek",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "WaitingList.dc.html": {
+      "h": 980,
+      "page": "drafts",
+      "title": "Waiting for me as a list",
+      "w": 1440,
+      "x": 3040,
+      "y": 0
+    },
+    "McpToday.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1900,
+      "h": 1100,
+      "title": "MCP cards today: document card and work list, with findings",
+      "page": "mcpapps"
+    },
+    "McpDocReview.dc.html": {
+      "x": 0,
+      "y": 1220,
+      "w": 1600,
+      "h": 900,
+      "title": "Proposed document card: In review, 720 and 380 px",
+      "page": "mcpapps"
+    },
+    "McpDesign.dc.html": {
+      "x": 1680,
+      "y": 1220,
+      "w": 1900,
+      "h": 1000,
+      "title": "Proposed design option card while Choosing, and its Choose step",
+      "page": "mcpapps"
+    },
+    "McpDocStates.dc.html": {
+      "x": 0,
+      "y": 2340,
+      "w": 1600,
+      "h": 2250,
+      "title": "Proposed document card head in every state and marker",
+      "page": "mcpapps"
+    },
+    "McpWorkList.dc.html": {
+      "x": 1680,
+      "y": 2340,
+      "w": 1600,
+      "h": 1150,
+      "title": "Proposed work list card: Active lanes, Waiting for me",
+      "page": "mcpapps"
+    },
+    "McpFeedback.dc.html": {
+      "x": 1680,
+      "y": 3610,
+      "w": 1600,
+      "h": 1050,
+      "title": "Proposed loading, working, refused and empty, Claude light and dark",
+      "page": "mcpapps"
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-12-12T10:50:00Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "launch": {
+    "page": "drafts",
+    "view": "canvas"
+  },
+  "noteOrder": [
+    "t1",
+    "s1",
+    "s2",
+    "t2",
+    "t3",
+    "t4",
+    "s3",
+    "s4"
+  ],
+  "notes": {
+    "s1": {
+      "fill": "blue",
+      "page": "drafts",
+      "text": "Words on every card come from src/core/states/words.ts (page headline, line, markers). Lanes: Your turn = the viewer holds it; Waiting for others = people hold it; Working = an agent or the router holds it; Parked; Done. Each board has a Light/Dark tweak; Account sets Light, Dark or System.",
+      "w": 360,
+      "x": 4560,
+      "y": 0
+    },
+    "s2": {
+      "fill": "orange",
+      "page": "drafts",
+      "text": "Left out because the state model has no such thing yet: gate tiers, spot checks, loop labels, Apply update. The Update marker still shows as words.",
+      "w": 360,
+      "x": 4560,
+      "y": 520
+    },
+    "t1": {
+      "kind": "title1",
+      "maxW": 4480,
+      "page": "drafts",
+      "text": "Every page on the new state model, in the compact board look",
+      "w": 240,
+      "x": 0,
+      "y": -260
+    },
+    "t2": {
+      "kind": "title1",
+      "maxW": 1440,
+      "page": "musthaves",
+      "text": "Must-haves carried from the old branch",
+      "w": 240,
+      "x": 0,
+      "y": -260
+    },
+    "t3": {
+      "kind": "title1",
+      "maxW": 2960,
+      "page": "original",
+      "text": "Original mockups, unchanged",
+      "w": 240,
+      "x": 0,
+      "y": -260
+    },
+    "t4": {
+      "kind": "title1",
+      "page": "mcpapps",
+      "text": "MCP app cards on the new states: proposals",
+      "x": 0,
+      "y": -260,
+      "w": 240,
+      "maxW": 3580
+    },
+    "s3": {
+      "page": "mcpapps",
+      "fill": "orange",
+      "w": 520,
+      "x": 1980,
+      "y": 0,
+      "text": "Owner answers (2026-12-13): Q5 by the owner; the rest follow the web app on main\n\nQ1 No state code on the card (the web page shows none); the model gets it in the text result.\nQ2 Detail lines show under the label, as on the web document page.\nQ3 Reviewer chips keep the shared reviewer-chip.ts words (Waiting, Approved vN).\nQ4 Being written with no live run: Start review (the web picker's word) beside Stop.\nQ5 The link reads Open on web \u2197 in every state (owner).\nQ6 An option shows its own words, Option \u00b7 not chosen yet, and offers Choose this option; Chosen and Content are tiles too (docs/states.md on main).\nQ7 Choose rejects nothing (settled).\nQ8 Rows match the web board: Open to review or Choose\u2026, Approve vN, the rest in \u22ef. No Retry on a row.\nQ9 Third tab: Done.\nQ10 Gone quiet stays (the web board has the fold).\nQ11 A document in no set uses ownReviewHeadline/waitingForLine, as the web page does.\nQ12 Project actions follow the web document page: Park\u2026, Mark project done\u2026, Stop\u2026 for the owner.\nQ13 Refusals show the web's fixed message per code (api.ts), no Ask Claude button. Copy buttons are fine (the web has them).\nQ14 Buttons with no app icon stay words.\nQ15 No host theme: the computer's setting."
+    },
+    "s4": {
+      "page": "mcpapps",
+      "fill": "blue",
+      "w": 420,
+      "x": 2580,
+      "y": 0,
+      "text": "How to read this page: every label, detail line and action is copied from docs/states.md (Words per state, Actions per state), with its example names. Nothing here changes the web artboards on the other pages. Orange Q tags mark words or behaviour that need the owner first. Decided: the MCP card follows Claude\u2019s light or dark, not the computer\u2019s setting; the web app keeps its own Light, Dark or System. Each artboard\u2019s Theme tweak shows Claude in either mode. Button icons are the app's own, from src/web/app/icons.ts (Approve, Request changes, Approve without waiting, Change reviewers, Stop, Choose, Reopen, Unarchive, Unpark, Submit for review)."
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "WaitingBoard.dc.html",
+    "WaitingList.dc.html",
+    "Done.dc.html",
+    "Projects.dc.html",
+    "Project.dc.html",
+    "Document.dc.html",
+    "Choose.dc.html",
+    "Agent.dc.html",
+    "Dialogs.dc.html",
+    "Account.dc.html",
+    "Errors.dc.html",
+    "Help.dc.html",
+    "PhoneWork.dc.html",
+    "PhoneDoc.dc.html",
+    "Sidebar.dc.html",
+    "Design.dc.html",
+    "ActiveLight.dc.html",
+    "DocLight.dc.html",
+    "PhoneList.dc.html",
+    "SetDoc.dc.html",
+    "DocList.dc.html",
+    "MustHaves.dc.html",
+    "OldCompact.dc.html",
+    "OldCompactWaiting.dc.html",
+    "OldCompactList.dc.html",
+    "McpToday.dc.html",
+    "McpDocReview.dc.html",
+    "McpDesign.dc.html",
+    "McpDocStates.dc.html",
+    "McpWorkList.dc.html",
+    "McpFeedback.dc.html"
+  ],
+  "pages": [
+    {
+      "id": "drafts",
+      "name": "Drafts on the new states"
+    },
+    {
+      "id": "musthaves",
+      "name": "Must-haves from the old branch"
+    },
+    {
+      "id": "original",
+      "name": "Original mockups (copy)"
+    },
+    {
+      "id": "mcpapps",
+      "name": "MCP app cards (proposals)"
+    }
+  ],
+  "title": "Work board, all pages on the new states"
+}

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Parts of this feature list</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<nav aria-label="{{label}}" style="{{rootStyle}}">
+  <div style="padding: 2px 8px 10px; display: flex; flex-direction: column; gap: 1px">
+    <strong style="font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{name}}</strong>
+    <span style="font-size: 11.5px; color: var(--mu)">{{summary}}</span>
+  </div>
+  <sc-for list="{{rows}}" as="r" hint-placeholder-count="10">
+    <a href="{{r.href}}" aria-current="{{r.ariaCur}}" style="display: flex; flex-direction: column; gap: 1px; padding: 5px 8px 5px {{r.pad}}; border-radius: 6px; text-decoration: none; color: {{r.color}}; background: {{r.bg}}; margin-top: {{r.gap}}">
+      <span style="display: flex; gap: 6px; align-items: center; min-width: 0">
+        <sc-if value="{{r.icon}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="{{r.kindLabel}}" role="img" style="flex: none; color: {{r.iconTone}}"><path d="{{r.icon}}"></path></svg></sc-if><sc-if value="{{r.mark}}" hint-placeholder-val="{{ true }}"><span style="flex: none; width: 14px; text-align: center; color: {{r.tone}}; font-size: 12px">{{r.mark}}</span></sc-if>
+        <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: {{r.weight}}; font-size: {{r.size}}; text-decoration: {{r.strike}}">{{r.title}}</span>
+        <span style="flex: none; font-size: 11px; color: var(--mu)">{{r.aside}}</span>
+      </span>
+      <sc-if value="{{r.state}}" hint-placeholder-val="{{ false }}"><span style="font-size: 11.5px; color: {{r.stateTone}}; padding-left: 20px; white-space: normal"><sc-if value="{{r.smark}}" hint-placeholder-val="{{ false }}"><span style="color: {{r.tone}}">{{r.smark}} </span></sc-if>{{r.state}}</span></sc-if>
+    </a>
+  </sc-for>
+</nav>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["dark","light"],"default":"dark"},"variant":{"editor":"enum","options":["project","options","design","set"],"default":"project"},"$preview":{"width":240,"height":700}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = {
+      dark: '--bg:#14171c;--side:#171a20;--panel:#1c2027;--hover:#232833;--line:#2f3541;--line2:#3a4150;--tx:#e6e9ef;--tx2:#c3c9d4;--mu:#9aa3b2;--ac:#6c9bff;--acbg:#1d2638;--acink:#0c1018;--warn:#f0a33a;--ok:#4cc38a;--bad:#ff8a80;--vio:#b48cff;--sel:#2c4a8a',
+      light: '--bg:#f7f8fa;--side:#eef0f4;--panel:#ffffff;--hover:#e3e7ee;--line:#d8dce3;--line2:#c4cad4;--tx:#171a20;--tx2:#343a46;--mu:#596273;--ac:#2b5cc8;--acbg:#e8eefc;--acink:#ffffff;--warn:#9a5600;--ok:#1d7347;--bad:#b3261e;--vio:#6a4bbf;--sel:#c9d7f7'
+    };
+    var mode = this.props.mode ?? 'dark';
+    var v = this.props.variant ?? 'project';
+    var tones = { ok: 'var(--ok)', now: 'var(--ac)', todo: 'var(--mu)', no: 'var(--mu)', vio: 'var(--vio)' };
+    // stage row: k='stage'; doc row: k='doc'; heading: k='head'
+    var S = function (title, mark, tone, aside, state) { return { k: 'stage', title: title, mark: mark, tone: tone, aside: aside || '', state: state || '' }; };
+    var D = function (title, mark, tone, state, o) { return Object.assign({ k: 'doc', kind: 'page', title: title, mark: mark, tone: tone, state: state || '' }, o || {}); };
+    var ICON = { page: 'M4 2h5l3 3v9H4z M9 2v3h3', board: 'M2 3h12v10H2z M2 6h12 M6 6v7', issue: 'M6 3H3v10h10v-3 M9 2h5v5 M14 2L7 9' };
+    var H = function (title) { return { k: 'head', title: title, mark: '', tone: 'todo' }; };
+    var name, summary, rows;
+    if (v === 'set') {
+      name = 'Rate limit notes';
+      summary = 'Set · 1 of 3 approved';
+      rows = [
+        D('Overview', '✓', 'ok', '', { top: true }),
+        D('Limits per plan', '●', 'now', 'In review · waiting for Dana', { top: true, cur: true }),
+        D('Burst handling', '●', 'now', 'In review · waiting for Lee', { top: true }),
+        D('Old draft', '', 'no', 'Removed from the set', { top: true, removed: true }),
+        H('Inputs · not counted'),
+        D('API-17 · Jira', '', 'todo', '', { top: true, kind: 'issue' })
+      ];
+    } else if (v === 'options' || v === 'design') {
+      name = 'SSO for teams';
+      summary = 'Open · stage 2 of 4';
+      rows = [
+        S('Brief', '✓', 'ok', '▸'),
+        S('Directions', '●', 'vio', '▾', 'Choosing · pick one of 3'),
+        D('Compare and choose', '', 'vio', 'Pick one of 3', { kind: 'board', cur: v === 'options' }),
+        D('Overview', '✓', 'ok', 'Approved by Lee and Priya'),
+        D('A · Admin-first', '', 'todo', '', { kind: 'board' }),
+        D('B · Workspace switcher', '', 'todo', '3 comments', { kind: 'board', cur: v === 'design' }),
+        D('C · Invite links', '', 'todo', '', { kind: 'board' }),
+        S('Spec', '○', 'todo', '', 'Starts from the chosen option'),
+        S('Build', '○', 'todo', ''),
+        H('Inputs · not counted'),
+        D('SSO-4 · Jira', '', 'todo', '', { top: true, kind: 'issue' })
+      ];
+    } else {
+      name = 'card-on-file checkout';
+      summary = 'Open · stage 3 of 5';
+      rows = [
+        S('Brief', '✓', 'ok', '▸'),
+        S('Directions', '✓', 'ok', '▸', 'Option B chosen'),
+        S('Plan', '●', 'now', '▾', 'In review · 1 of 3 approved'),
+        D('Plan overview', '●', 'now', 'Waiting for Dana', { cur: true }),
+        D('Data model', '✓', 'ok', 'Approved'),
+        D('API changes', '●', 'now', 'Waiting for Dana and Lee'),
+        D('Old rollout', '', 'no', 'Removed', { removed: true }),
+        S('Build', '○', 'todo', ''),
+        S('Release (optional)', '○', 'todo', '', 'The router may skip it'),
+        H('Inputs · not counted'),
+        D('PAY-241 · Jira', '', 'todo', '', { top: true, kind: 'issue' })
+      ];
+    }
+    var first = true;
+    rows = rows.map(function (r) {
+      var cur = !!r.cur;
+      var o = {
+        title: r.title, aside: r.aside || '',
+        mark: r.k === 'doc' ? '' : r.mark,
+        smark: r.k === 'doc' ? r.mark : '',
+        state: r.k === 'doc' && r.mark && !r.state ? (r.mark === '✓' ? 'Approved' : '') : r.state,
+        icon: r.k === 'doc' ? ICON[r.kind] : '',
+        kindLabel: r.k === 'doc' ? ({ page: 'Document', board: 'Design', issue: 'Issue link' })[r.kind] : '',
+        iconTone: r.removed ? 'var(--mu)' : (r.cur ? 'var(--ac)' : 'var(--tx2)'),
+        tone: tones[r.tone] || r.tone,
+        href: r.k === 'head' ? '#' : '#',
+        ariaCur: cur ? 'page' : 'false',
+        bg: cur ? 'var(--hover)' : 'transparent',
+        color: r.k === 'head' ? 'var(--mu)' : (r.removed ? 'var(--mu)' : 'var(--tx)'),
+        weight: r.k === 'stage' || cur ? '600' : '400',
+        size: r.k === 'head' ? '11.5px' : '13px',
+        markSize: r.k === 'doc' ? '10px' : '12px',
+        strike: r.removed ? 'line-through' : 'none',
+        stateTone: r.removed ? 'var(--mu)' : (r.tone === 'ok' ? 'var(--ok)' : 'var(--mu)'),
+        pad: r.k === 'doc' && !r.top ? '24px' : '8px',
+        gap: (r.k === 'stage' && !first) || r.k === 'head' ? '6px' : '0'
+      };
+      if (r.k === 'head') { o.weight = '600'; }
+      first = false;
+      return o;
+    });
+    return {
+      label: v === 'set' ? 'Documents in this set' : 'Parts of this feature',
+      name: name, summary: summary, rows: rows,
+      rootStyle: T[mode] + ';width:100%;height:100%;box-sizing:border-box;padding:12px 8px;display:flex;flex-direction:column;gap:1px;background:var(--side);color:var(--tx);font:13px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden'
+    };
+  }
+}
+</script>
+</body>
+</html>

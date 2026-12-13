@@ -9,3 +9,7 @@ apps/
 src/coding/registry/fixtures/lockfiles
 deploy/helm/*/templates
 src/core/documents/boards/fixtures
+# verbatim copy of the design canvas (scripts/design-sync.mjs checks it)
+design/canvas
+design/SOURCE.json
+design/README.md

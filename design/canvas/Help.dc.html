@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Help index and article</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--ac)}
+button,input{font:inherit;color:inherit}
+::selection{background:var(--sel)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.info{font-size:12px;color:var(--mu)}
+.grp{display:flex;flex-direction:column;gap:4px}
+.grp a{text-decoration:none;color:var(--tx2);padding:3px 0}
+</style>
+</helmet>
+<div style="{{rootStyle}}">
+  <dc-import name="Sidebar" mode="{{mode}}" active="none" hint-size="230px,100%"></dc-import>
+  <aside aria-label="Help topics" style="width: 280px; flex: none; border-right: 1px solid var(--line); padding: 16px; display: flex; flex-direction: column; gap: 14px">
+    <h1 style="margin: 0; font-size: 16px">Help</h1>
+    <label style="display: flex; align-items: center; gap: 8px; height: 32px; border: 1px solid var(--line2); border-radius: 6px; padding: 0 10px; background: var(--panel)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--mu)" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg><input aria-label="Search help" value="park" style="border: 0; background: transparent; outline: none; flex: 1"></label>
+    <div class="grp"><span class="info" style="font-weight: 600">Reviewing work</span><a href="#">Review a document</a><a href="#">Choose an option</a><a href="#" style="color: var(--tx); font-weight: 600">Park, stop, mark done, reopen</a><a href="#">Waiting for me</a></div>
+    <div class="grp"><span class="info" style="font-weight: 600">Projects</span><a href="#">Projects and stages</a><a href="#">A router’s stage list</a><a href="#">Parent and child projects</a><a href="#">Upgrading to stored projects</a></div>
+    <div class="grp"><span class="info" style="font-weight: 600">Designs</span><a href="#">The design viewer</a><a href="#">Comment pins</a></div>
+    <details><summary class="info" style="cursor: pointer">Error codes · 84</summary></details>
+  </aside>
+  <main style="flex: 1; min-width: 0; padding: 24px 40px; display: flex; gap: 40px; overflow: hidden">
+    <article style="max-width: 68ch; display: flex; flex-direction: column; gap: 10px; font-size: 14px; line-height: 1.6">
+      <nav class="info"><a href="#" style="color: var(--mu)">Help</a> › Reviewing work</nav>
+      <h1 style="margin: 0; font-size: 24px; line-height: 1.25">Park, stop, mark done, reopen</h1>
+      <p style="margin: 0; color: var(--tx2)">A project’s owner can pause it, end it, or open it again. Each action is on the project page and on the project’s cards, and says what it will do before it does it.</p>
+      <h2 id="park" style="margin: 10px 0 0; font-size: 17px">Park until a date</h2>
+      <p style="margin: 0; color: var(--tx2)">Parking keeps the project active but starts nothing. Review actions made while it is parked are kept and run when you unpark it. On its date the project comes back to Waiting for me, with “pick it up or extend”.</p>
+      <h2 id="stop" style="margin: 10px 0 0; font-size: 17px">Stop</h2>
+      <p style="margin: 0; color: var(--tx2)">Stopping ends the project: runs stop, no one is asked any more, and it moves to Done as stopped. A reason is required and shown on the card.</p>
+      <h2 id="refused" style="margin: 10px 0 0; font-size: 17px">If an action is refused</h2>
+      <p style="margin: 0; color: var(--tx2)"><code style="font: 13px ui-monospace, Menlo, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px">project_not_open</code> means the project is parked, done or ended. Unpark or reopen it first.</p>
+    </article>
+    <nav aria-label="On this page" style="width: 200px; flex: none; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px">
+      <span class="info" style="font-weight: 600">On this page</span>
+      <a href="#park" style="text-decoration: none">Park until a date</a>
+      <a href="#stop" style="text-decoration: none; color: var(--tx2)">Stop</a>
+      <a href="#refused" style="text-decoration: none; color: var(--tx2)">If an action is refused</a>
+    </nav>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = {
+      dark: '--bg:#14171c;--side:#171a20;--panel:#1c2027;--hover:#232833;--line:#2f3541;--line2:#3a4150;--tx:#e6e9ef;--tx2:#c3c9d4;--mu:#9aa3b2;--ac:#6c9bff;--acbg:#1d2638;--acink:#0c1018;--warn:#f0a33a;--ok:#4cc38a;--bad:#ff8a80;--vio:#b48cff;--sel:#2c4a8a',
+      light: '--bg:#f7f8fa;--side:#eef0f4;--panel:#ffffff;--hover:#e3e7ee;--line:#d8dce3;--line2:#c4cad4;--tx:#171a20;--tx2:#343a46;--mu:#596273;--ac:#2b5cc8;--acbg:#e8eefc;--acink:#ffffff;--warn:#9a5600;--ok:#1d7347;--bad:#b3261e;--vio:#6a4bbf;--sel:#c9d7f7'
+    };
+    var mode = this.props.mode ?? 'dark';
+    return {
+      mode: mode,
+      rootStyle: T[mode] + ';width:1440px;height:900px;display:flex;overflow:hidden;background:var(--bg);color:var(--tx);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif'
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Router stage list editor</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--ac)}
+button,select,input{font:inherit;color:inherit}
+::selection{background:var(--sel)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.btn{height:30px;padding:0 12px;border-radius:6px;border:1px solid var(--line2);background:transparent;cursor:pointer}
+.box{border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.info{font-size:12px;color:var(--mu)}
+.field{height:30px;border:1px solid var(--line2);border-radius:6px;background:var(--bg);padding:0 8px;box-sizing:border-box}
+.srow{display:grid;grid-template-columns:28px 36px minmax(0,1.4fr) 170px 110px 36px;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+</style>
+</helmet>
+<div style="{{rootStyle}}">
+  <dc-import name="Sidebar" mode="{{mode}}" active="agents" hint-size="230px,100%"></dc-import>
+  <section style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+    <nav aria-label="Breadcrumbs" style="padding: 10px 20px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--mu)"><a href="#" style="color: var(--mu)">Agents</a> › <span style="color: var(--tx)">feature-router</span></nav>
+    <div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; max-width: 980px">
+      <header style="display: flex; align-items: flex-start; gap: 12px">
+        <div style="display: flex; flex-direction: column; gap: 3px">
+          <h1 style="margin: 0; font-size: 20px">feature-router</h1>
+          <span class="info">Router · owned by Dana · runs when work is handed to it</span>
+        </div>
+        <div role="tablist" style="margin-left: auto; display: flex; gap: 4px">
+          <button role="tab" aria-selected="false" class="btn" style="border-color: transparent; color: var(--mu)">Prompt</button>
+          <button role="tab" aria-selected="true" class="btn" style="background: var(--acbg); border-color: var(--ac); font-weight: 600">Stage list</button>
+          <button role="tab" aria-selected="false" class="btn" style="border-color: transparent; color: var(--mu)">Budget</button>
+        </div>
+      </header>
+
+      <p style="margin: 0; color: var(--tx2); max-width: 75ch">The stages every project of this router goes through, in order. The router sees this list in its task and names each stage’s set after its label. A router without a list works as before.</p>
+
+      <div role="alert" class="box" style="padding: 10px 12px; border-color: var(--bad); display: flex; gap: 10px; align-items: flex-start">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--bad)" stroke-width="1.6" aria-hidden="true" style="flex: none; margin-top: 1px"><circle cx="8" cy="8" r="6.5"></circle><path d="M8 4.5v4 M8 11v.5"></path></svg>
+        <span style="color: var(--tx2)">Two stages are both called <strong>Spec</strong>. Each label must be unique. <a href="#">Help: agent_stages_invalid</a></span>
+      </div>
+
+      <div class="box" style="overflow: hidden">
+        <div class="srow" style="font-size: 12px; color: var(--mu); padding-top: 6px; padding-bottom: 6px"><span></span><span>#</span><span>Label</span><span>Shape</span><span>Optional</span><span></span></div>
+        <sc-for list="{{stages}}" as="s" hint-placeholder-count="5">
+          <div class="srow" style="background: {{s.bg}}">
+            <button aria-label="Move {{s.label}}" style="width: 28px; height: 28px; border: 0; background: transparent; color: var(--mu); cursor: grab">⠿</button>
+            <span class="info">{{s.n}}</span>
+            <input class="field" value="{{s.label}}" aria-label="Stage {{s.n}} label" aria-invalid="{{s.bad}}" style="border-color: {{s.border}}">
+            <select class="field" aria-label="Stage {{s.n}} shape"><option>{{s.shape}}</option><option>single</option><option>options</option><option>bundle</option><option>children</option></select>
+            <label style="display: inline-flex; gap: 6px; align-items: center"><input type="checkbox" checked="{{s.opt}}" style="width: 16px; height: 16px; accent-color: var(--ac)"><span class="info">Optional</span></label>
+            <button aria-label="Remove {{s.label}}" style="width: 28px; height: 28px; border: 0; background: transparent; color: var(--mu); cursor: pointer">×</button>
+          </div>
+        </sc-for>
+        <div style="padding: 8px 12px"><button class="btn" style="border-style: dashed; color: var(--mu)">+ Add stage</button></div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px">
+        <div class="box" style="padding: 10px"><strong>single</strong><div class="info">One document, reviewed.</div></div>
+        <div class="box" style="padding: 10px"><strong>options</strong><div class="info">An overview with options; the owner chooses one.</div></div>
+        <div class="box" style="padding: 10px"><strong>bundle</strong><div class="info">Several documents reviewed together, like a plan set.</div></div>
+        <div class="box" style="padding: 10px"><strong>children</strong><div class="info">Waits for child projects, one per ticket.</div></div>
+      </div>
+
+      <div style="display: flex; gap: 8px; align-items: center">
+        <span class="info">Projects already past a stage keep their stages. New projects use the new list.</span>
+        <button class="btn" style="margin-left: auto">Discard changes</button>
+        <button style="height: 32px; padding: 0 14px; border-radius: 6px; border: 0; background: var(--ac); color: var(--acink); font-weight: 600; cursor: pointer">Save stage list</button>
+      </div>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":980}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = {
+      dark: '--bg:#14171c;--side:#171a20;--panel:#1c2027;--hover:#232833;--line:#2f3541;--line2:#3a4150;--tx:#e6e9ef;--tx2:#c3c9d4;--mu:#9aa3b2;--ac:#6c9bff;--acbg:#1d2638;--acink:#0c1018;--warn:#f0a33a;--ok:#4cc38a;--bad:#ff8a80;--vio:#b48cff;--sel:#2c4a8a',
+      light: '--bg:#f7f8fa;--side:#eef0f4;--panel:#ffffff;--hover:#e3e7ee;--line:#d8dce3;--line2:#c4cad4;--tx:#171a20;--tx2:#343a46;--mu:#596273;--ac:#2b5cc8;--acbg:#e8eefc;--acink:#ffffff;--warn:#9a5600;--ok:#1d7347;--bad:#b3261e;--vio:#6a4bbf;--sel:#c9d7f7'
+    };
+    var mode = this.props.mode ?? 'dark';
+    var S = function (n, label, shape, opt, bad) { return { n: n, label: label, shape: shape, opt: !!opt, bad: bad ? 'true' : 'false', border: bad ? 'var(--bad)' : 'var(--line2)', bg: 'transparent' }; };
+    return {
+      mode: mode,
+      rootStyle: T[mode] + ';width:1440px;height:980px;display:flex;overflow:hidden;background:var(--bg);color:var(--tx);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif',
+      stages: [S(1, 'Brief', 'single'), S(2, 'Directions', 'options'), S(3, 'Spec', 'single', false, true), S(4, 'Spec', 'bundle', false, true), S(5, 'Tickets', 'children'), S(6, 'Release', 'single', true)]
+    };
+  }
+}
+</script>
+</body>
+</html>

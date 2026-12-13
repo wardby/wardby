@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Compact Waiting for me board</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:#e6e9ef}
+a{color:#6c9bff}a:hover{color:#9dbcff}
+button,select{font:inherit;color:inherit}
+::selection{background:#2c4a8a}
+:focus-visible{outline:2px solid #6c9bff;outline-offset:1px}
+.nav{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:6px;color:#c3c9d4;text-decoration:none;min-height:30px;box-sizing:border-box}
+.nav:hover{background:#232833;color:#e6e9ef}
+.n{margin-left:auto;font-size:11.5px;color:#9aa3b2}
+.card{background:#1c2027;border:1px solid #2f3541;border-radius:7px;padding:7px 9px;display:flex;flex-direction:column;gap:4px}
+.card.focus{border-color:#6c9bff;background:#1d2638;box-shadow:0 0 0 1px #6c9bff}
+.card.over{border-color:#f0a33a}
+.kbd{font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid #3a4150;border-bottom-width:2px;border-radius:4px;padding:2px 5px;color:#c3c9d4;background:#1c2027}
+.act{height:24px;padding:0 9px;border-radius:6px;border:1px solid #3a4150;background:transparent;font-size:12px;cursor:pointer;color:#e6e9ef}
+.btn{height:30px;padding:0 12px;border-radius:6px;border:1px solid #3a4150;background:transparent;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 1440px; height: 980px; display: flex; background: #14171c; overflow: hidden; position: relative">
+  <aside style="width: 220px; flex: none; border-right: 1px solid #2f3541; background: #171a20; padding: 12px 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px">
+    <div style="display: flex; align-items: center; gap: 8px; padding: 4px 8px 10px"><strong style="font-size: 14px">wardby</strong><span style="margin-left: auto; width: 24px; height: 24px; border-radius: 50%; background: #2c4a8a; font-size: 11px; display: inline-flex; align-items: center; justify-content: center">PR</span></div>
+    <button style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 1px solid #2f3541; border-radius: 6px; background: #1c2027; color: #9aa3b2; cursor: pointer; margin-bottom: 8px">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>Find or do anything<span class="kbd" style="margin-left: auto">Ctrl K</span></button>
+    <a class="nav" href="#" style="background: #232833; color: #e6e9ef; font-weight: 600"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 9l2.5-6h7L14 9v4H2z M2 9h3.5l1 2h3l1-2H14"/></svg>Waiting for me<span class="n" style="color: #e6e9ef; background: #2c4a8a; border-radius: 999px; padding: 0 6px">7</span></a>
+    <a class="nav" href="#"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="3" width="3.5" height="10" rx="1"/><rect x="6.25" y="3" width="3.5" height="7" rx="1"/><rect x="10.5" y="3" width="3.5" height="5" rx="1"/></svg>Active<span class="n">12</span></a>
+    <a class="nav" href="#"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Done<span class="n">41</span></a>
+    <a class="nav" href="#"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 4h4l1.5 1.5H14v7.5H2z"/></svg>Projects<span class="n">6</span></a>
+    <div style="font-size: 12px; color: #9aa3b2; padding: 16px 10px 4px">Saved views</div>
+    <a class="nav" href="#"><span style="width: 8px; height: 8px; border-radius: 2px; background: #6c9bff"></span>Checkout work<span class="n">5</span></a>
+    <a class="nav" href="#"><span style="width: 8px; height: 8px; border-radius: 2px; background: #f0a33a"></span>Overdue reviews<span class="n">2</span></a>
+    <a class="nav" href="#"><span style="width: 8px; height: 8px; border-radius: 2px; background: #4cc38a"></span>Builder’s stages<span class="n">4</span></a>
+    <div style="margin-top: auto; border-top: 1px solid #2f3541; padding-top: 8px">
+      <div style="font-size: 12px; color: #9aa3b2; padding: 4px 10px">Recently opened</div>
+      <a class="nav" href="#" style="font-size: 12.5px"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 2h5l3 3v9H4z M9 2v3h3"/></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Plan · card-on-file checkout</span><span class="n">PAY-241</span></a>
+      <a class="nav" href="#" style="font-size: 12.5px"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 6h12"/></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Design · export to CSV</span><span class="n">OPS-88</span></a>
+      <a class="nav" href="#" style="font-size: 12.5px"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 2h5l3 3v9H4z M9 2v3h3"/></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">QA · rate limits</span><span class="n">API-17</span></a>
+      <a class="nav" href="#" style="font-size: 12.5px"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 2h5l3 3v9H4z M9 2v3h3"/></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Brief · SSO for teams</span></a>
+    </div>
+  </aside>
+
+  <section style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid #2f3541">
+      <h1 style="margin: 0; font-size: 14px">Waiting for me</h1>
+      <span style="color: #9aa3b2">· 7 need you · oldest <span style="color: #f0a33a">6 working days</span></span>
+      <div style="margin-left: auto; display: flex; gap: 8px; align-items: center">
+        <button class="btn" style="height: 28px; display: inline-flex; gap: 6px; align-items: center">Order: others first</button>
+        <div role="group" aria-label="Show as" style="display: inline-flex; border: 1px solid #3a4150; border-radius: 6px; overflow: hidden">
+          <button aria-pressed="false" style="height: 26px; border: 0; background: transparent; color: #9aa3b2; padding: 0 10px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h10"/></svg>List</button>
+          <button aria-pressed="true" style="height: 26px; border: 0; border-left: 1px solid #3a4150; background: #1d2638; color: #e6e9ef; font-weight: 600; padding: 0 10px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="3" width="3.5" height="10" rx="1"/><rect x="6.25" y="3" width="3.5" height="7" rx="1"/><rect x="10.5" y="3" width="3.5" height="5" rx="1"/></svg>Board</button>
+        </div>
+        <button class="btn" style="height: 28px">Display</button>
+      </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 10px 14px 6px; font-size: 12px; color: #9aa3b2">
+      <sc-for list="{{cols}}" as="c" hint-placeholder-count="4">
+        <div style="display: flex; gap: 7px; align-items: center"><span style="width: 9px; height: 9px; border-radius: 2px; background: {{c.color}}"></span><strong style="color: #e6e9ef; font-size: 12.5px">{{c.name}}</strong>{{c.count}}</div>
+      </sc-for>
+    </div>
+
+    <div style="flex: 1; overflow: hidden; padding: 0 14px">
+      <sc-for list="{{lanes}}" as="lane" hint-placeholder-count="2">
+        <div style="border-top: 1px solid #2f3541; padding: 6px 0 10px">
+          <div style="display: flex; align-items: center; gap: 8px; height: 26px; font-size: 12.5px">
+            <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="#9aa3b2" stroke-width="2" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+            <strong>{{lane.name}}</strong><span style="color: #9aa3b2">{{lane.count}} · {{lane.note}}</span>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 4px">
+            <sc-for list="{{lane.cols}}" as="col" hint-placeholder-count="4">
+              <div style="display: flex; flex-direction: column; gap: 6px">
+                <sc-for list="{{col}}" as="k" hint-placeholder-count="1">
+                  <article class="card {{k.cls}}">
+                    <a href="#" style="color: #e6e9ef; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><strong>{{k.stage}}</strong> <span style="color: #9aa3b2">{{k.feature}}</span></a>
+                    <span style="font-size: 11.5px; color: #c3c9d4; line-height: 1.35">{{k.ask}}</span>
+                    <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 11.5px; color: {{k.ageColor}}">
+                      <span>{{k.age}}</span>
+                      <sc-if value="{{k.key}}" hint-placeholder-val="{{ false }}"><span style="color: #9aa3b2; border: 1px solid #2f3541; border-radius: 4px; padding: 0 4px">{{k.key}}</span></sc-if>
+                      <button class="act" style="margin-left: auto; border-color: {{k.actBorder}}; color: {{k.actColor}}">{{k.action}}</button>
+                    </div>
+                    <sc-if value="{{k.hint}}" hint-placeholder-val="{{ false }}">
+                      <div style="display: flex; gap: 8px; flex-wrap: wrap; font-size: 11px; color: #9aa3b2; border-top: 1px solid #2f3541; padding-top: 5px; margin-top: 2px"><span><span class="kbd">A</span> approve</span><span><span class="kbd">R</span> changes</span><span><span class="kbd">Space</span> peek</span></div>
+                    </sc-if>
+                  </article>
+                </sc-for>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </sc-for>
+
+      <div style="border-top: 1px solid #2f3541; padding: 8px 0; font-size: 12.5px">
+        <div style="display: flex; align-items: center; gap: 8px; height: 24px"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="#9aa3b2" stroke-width="2" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg><strong>Yours to watch</strong><span style="color: #9aa3b2">3 · moving, reviewed by you, closed while you owed a review</span></div>
+      </div>
+    </div>
+
+    <div style="display: flex; gap: 14px; align-items: center; padding: 8px 16px; border-top: 1px solid #2f3541; color: #9aa3b2; font-size: 12px; flex-wrap: wrap">
+      <span><span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">←</span> <span class="kbd">→</span> move</span>
+      <span><span class="kbd">Space</span> peek</span>
+      <span><span class="kbd">A</span> approve</span>
+      <span><span class="kbd">R</span> request changes</span>
+      <span><span class="kbd">C</span> choose</span>
+      <span><span class="kbd">Enter</span> open page</span>
+      <span><span class="kbd">B</span> board or list</span>
+      <span style="margin-left: auto">Sample work. Wording follows the gate (state/fix-plan).</span>
+    </div>
+  </section>
+
+  <aside aria-label="Peek: Plan · card-on-file checkout" style="width: 380px; flex: none; border-left: 1px solid #2f3541; background: #171a20; display: flex; flex-direction: column">
+    <div style="display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid #2f3541">
+      <span style="font-size: 12px; color: #9aa3b2">Peek</span>
+      <span style="font-size: 11.5px; color: #9aa3b2; border: 1px solid #2f3541; border-radius: 4px; padding: 0 4px">PAY-241</span>
+      <button aria-label="Close peek" style="margin-left: auto; width: 26px; height: 26px; border: 0; background: transparent; color: #9aa3b2; cursor: pointer">×</button>
+    </div>
+    <div style="padding: 14px; display: flex; flex-direction: column; gap: 12px; overflow: hidden">
+      <div>
+        <div style="font-size: 15px"><strong>Plan</strong> <span style="color: #9aa3b2">· card-on-file checkout</span></div>
+        <div style="font-size: 12px; color: #9aa3b2; margin-top: 2px">v3 by planner · published 6 working days ago</div>
+      </div>
+      <div style="display: flex; gap: 6px; flex-wrap: wrap">
+        <span style="font-size: 12px; border: 1px solid #6c9bff; color: #6c9bff; border-radius: 999px; padding: 1px 8px">In review · v3 · waiting for Pat</span>
+        <span style="font-size: 12px; border: 1px solid #f0a33a; color: #f0a33a; border-radius: 999px; padding: 1px 8px">Past the 3-day limit</span>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <span style="font-size: 12px; color: #9aa3b2">Reviewers</span>
+        <div style="display: flex; align-items: center; gap: 8px"><span style="width: 20px; height: 20px; border-radius: 50%; background: #5a3f7a; font-size: 10px; display: inline-flex; align-items: center; justify-content: center">S</span>Sam<span style="margin-left: auto; color: #4cc38a; font-size: 12px">Approved v3</span></div>
+        <div style="display: flex; align-items: center; gap: 8px"><span style="width: 20px; height: 20px; border-radius: 50%; background: #2c4a8a; font-size: 10px; display: inline-flex; align-items: center; justify-content: center">PR</span>Pat (you)<span style="margin-left: auto; color: #f0a33a; font-size: 12px">Owed</span></div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <span style="font-size: 12px; color: #9aa3b2">Changed since v2</span>
+        <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: #c3c9d4">
+          <li>Card details stay with the payment provider; wardby keeps a token only.</li>
+          <li>A failed charge retries once, then asks the customer again.</li>
+          <li>Rollback step added for the saved-card table.</li>
+        </ul>
+      </div>
+      <div style="font-size: 12.5px; color: #c3c9d4; background: #1c2027; border: 1px solid #2f3541; border-radius: 8px; padding: 8px 10px">2 open comments · 1 on its inputs</div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <button class="btn" style="border-color: #4cc38a; color: #4cc38a">Approve v3</button>
+        <button class="btn">Request changes…</button>
+        <button class="btn" style="margin-left: auto; border: 0; color: #6c9bff; text-decoration: underline; padding: 0">Open page</button>
+      </div>
+      <p style="margin: 0; font-size: 12px; color: #9aa3b2">Waiting for your verdict. If you approve, the Build comes next. If you ask for changes, it goes back for v4.</p>
+    </div>
+  </aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":980}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var K = function (o) {
+      var k = Object.assign({ cls: '', key: '', hint: false, ageColor: '#9aa3b2', actBorder: '#3a4150', actColor: '#e6e9ef' }, o);
+      if (k.over) { k.cls = 'over'; k.ageColor = '#f0a33a'; }
+      if (k.focus) { k.cls = 'focus'; k.hint = true; }
+      if (k.go) { k.actBorder = '#4cc38a'; k.actColor = '#4cc38a'; }
+      return k;
+    };
+    var lanes = [
+      { name: 'Others wait on you', note: 'you hold up the next step', cols: [
+        [K({ stage: 'Plan', feature: 'card-on-file checkout', ask: 'Waiting for your verdict. If you approve, the Build comes next. If you ask for changes, it goes back for v4.', age: '6 days', over: true, key: 'PAY-241', action: 'Approve v3', go: true, focus: true })],
+        [K({ stage: 'Design', feature: 'export to CSV', ask: 'Choose A or B; the one you choose goes on to the Build.', age: 'Today', key: 'OPS-88', action: 'Choose…' })],
+        [],
+        [K({ stage: 'Critique', feature: 'onboarding emails', ask: 'Update from the Directions overview v2: Sam asked for changes. Apply update writes Critique v2.', age: '1 day', action: 'Apply update', go: true })]
+      ] },
+      { name: 'Only you', note: 'nothing else waits on these yet', cols: [
+        [
+          K({ stage: 'Plan', feature: 'webhook retries', ask: 'Sam asked for changes, so this goes back for v2 unless Sam changes that verdict. Your verdict is still asked for.', age: '4 days', over: true, key: 'API-22', action: 'Open' }),
+          K({ stage: 'Copy', feature: 'pricing page', ask: 'Waiting for your verdict (Lee too). If everyone approves, the Launch comes next.', age: '2 days', key: 'WEB-9', action: 'Open' })
+        ],
+        [],
+        [K({ stage: 'Review', feature: 'rate limits', ask: 'Spot check: an agent accepted Review. Agree, or reopen it.', age: '1 day', key: 'API-17', action: 'Agree' })],
+        [K({ stage: 'Research', feature: 'expense hub', ask: 'Sent back for v2 · 1 of 4 done. Sam asked for changes. Nothing is writing v2: start it again.', age: 'Today', key: 'EXP-4', action: 'Open' }),
+          K({ stage: 'Brief', feature: 'usage alerts', ask: 'Written but not sent for review · send it, or edit it first', age: 'Yesterday', action: 'Send' })]
+      ] }
+    ];
+    lanes.forEach(function (l) { var n = 0; l.cols.forEach(function (c) { n += c.length; }); l.count = n; });
+    var count = function (i) { return lanes[0].cols[i].length + lanes[1].cols[i].length; };
+    return {
+      lanes: lanes,
+      cols: [
+        { name: 'Review', count: count(0), color: '#6c9bff' },
+        { name: 'Choose', count: count(1), color: '#b48cff' },
+        { name: 'Spot check', count: count(2), color: '#4cc38a' },
+        { name: 'Send or decide', count: count(3), color: '#f0a33a' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

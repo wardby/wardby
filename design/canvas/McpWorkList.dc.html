@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MCP work list card, proposed</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--ac)}
+button,input{font:inherit;color:inherit}
+::selection{background:var(--sel)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.cap{font-size:12px;color:var(--mu)}
+.host{border:1px dashed var(--line2);border-radius:10px;background:var(--bg);box-sizing:border-box}
+.cc{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line)}
+.tb{height:30px;padding:0 10px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--mu);cursor:pointer;white-space:nowrap}
+.tb[aria-pressed="true"]{border-bottom-color:var(--ac);color:var(--tx);font-weight:600}
+.lane{display:flex;gap:7px;align-items:center;height:22px;font-size:12px;color:var(--mu)}
+.dot{width:9px;height:9px;border-radius:50%;border:2px solid;box-sizing:border-box;flex:none}
+.row{border:1px solid var(--line);border-radius:7px;background:var(--panel);padding:7px 9px;display:flex;flex-direction:column;gap:3px}
+.chip{font-size:11.5px;font-weight:600}
+.key{font-size:11px;color:var(--mu);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+.act{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:6px;border:1px solid var(--line2);background:transparent;font-size:12px;cursor:pointer;white-space:nowrap}
+.go{border-color:var(--ac);color:var(--ac)}
+.sub{display:flex;gap:8px;align-items:baseline;font-size:12px;padding-left:10px}
+.sub a{color:var(--tx);text-decoration:underline;text-underline-offset:2px}
+.tog{border:0;background:transparent;color:var(--mu);font-size:11.5px;padding:0;cursor:pointer;text-align:left}
+.q{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;border:1px solid var(--warn);color:var(--warn);font:700 10.5px/1 system-ui,sans-serif}
+.h3{margin:0;font-size:12px;color:var(--mu);font-weight:600}
+.n{display:grid;grid-template-columns:16px 1fr;gap:6px;font-size:12.5px;color:var(--tx2);line-height:1.45}
+.ic{width:15px;height:15px;flex:none}
+</style>
+</helmet>
+<div style="{{rootStyle}}">
+  <div style="display: flex; flex-direction: column; gap: 6px; max-width: 1100px">
+    <h1 style="margin: 0; font-size: 18px">Proposed: the work list card (list_work), Active and Waiting for me</h1>
+    <p style="margin: 0; color: var(--tx2)">Rows read like the board’s cards: feature and stage, the one label as chip and sentence, the age, the issue key. Active groups rows into the board’s lanes, so whose turn it is scans in one look.</p>
+  </div>
+  <div style="display: flex; gap: 24px; align-items: flex-start">
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <span class="cap">list_work, Active tab · {{claudeMode}} · 720 px</span>
+      <div class="host" style="width: 720px">
+        <div class="cc">
+          <div style="display: flex; align-items: flex-end; gap: 8px"><div class="tabs" style="flex: 1"><button class="tb" aria-pressed="false">Waiting for me 4</button><button class="tb" aria-pressed="true">Active 12</button><button class="tb" aria-pressed="false">Done 20</button></div><span class="q" style="margin-bottom: 6px">Q9</span></div>
+          <input type="search" aria-label="Search work" placeholder="Search titles, sets and issue keys" style="height: 30px; border: 1px solid var(--line2); border-radius: 6px; background: var(--panel); padding: 0 9px">
+          <sc-for list="{{lanes}}" as="l" hint-placeholder-count="4">
+            <div style="display: flex; flex-direction: column; gap: 6px">
+              <div class="lane"><span class="dot" style="border-color: {{l.color}}; background: {{l.fill}}"></span><strong style="color: var(--tx)">{{l.name}}</strong>{{l.count}}</div>
+              <sc-for list="{{l.rows}}" as="r" hint-placeholder-count="2">
+                <div class="row" style="border-color: {{r.border}}">
+                  <div style="display: flex; gap: 8px; align-items: center; min-width: 0"><a href="#" style="color: var(--tx); text-decoration: none; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis"><strong>{{r.feature}}</strong> <span style="color: var(--mu)">· {{r.stage}}</span></a><sc-if value="{{r.key}}" hint-placeholder-val="{{ false }}"><span class="key">{{r.key}}</span></sc-if><time style="margin-left: auto; font-size: 11.5px; color: {{r.ageColor}}; white-space: nowrap">{{r.age}}</time></div>
+                  <div style="display: flex; gap: 8px; align-items: flex-start"><span style="flex: 1; min-width: 0; font-size: 12px; line-height: 1.4; color: var(--tx2)"><span class="chip" style="color: {{r.tone}}">{{r.chip}}</span>{{r.rest}}</span><sc-if value="{{r.action}}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; gap: 4px; align-items: center"><button class="act {{r.actCls}}"><sc-if value="{{r.icon}}" hint-placeholder-val="{{ false }}"><svg class="ic" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.icon}}"></path></svg></sc-if>{{r.action}}</button></span></sc-if><sc-if value="{{r.more}}" hint-placeholder-val="{{ false }}"><button class="act" aria-label="More actions" style="align-self: flex-start">⋯</button></sc-if></div>
+                  <sc-if value="{{r.docsLabel}}" hint-placeholder-val="{{ false }}"><button class="tog">{{r.docsLabel}}</button></sc-if>
+                  <sc-for list="{{r.docs}}" as="d" hint-placeholder-count="0"><div class="sub"><a href="#">{{d.t}}</a><span style="color: var(--mu)">{{d.w}}</span></div></sc-for>
+                </div>
+              </sc-for>
+            </div>
+          </sc-for>
+          <div style="display: flex; gap: 8px; align-items: center"><button class="tog" style="font-size: 12px">Gone quiet (1) ▸</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <span class="cap">Waiting for me · {{claudeMode}} · narrow, 380 px</span>
+      <div class="host" style="width: 380px">
+        <div class="cc">
+          <div class="tabs"><button class="tb" aria-pressed="true">Waiting for me 4</button><button class="tb" aria-pressed="false">Active 12</button><button class="tb" aria-pressed="false">Done 20</button></div>
+          <input type="search" aria-label="Search work" placeholder="Search titles, sets and issue keys" style="height: 30px; border: 1px solid var(--line2); border-radius: 6px; background: var(--panel); padding: 0 9px">
+          <sc-for list="{{mine}}" as="l" hint-placeholder-count="2">
+            <div style="display: flex; flex-direction: column; gap: 6px">
+              <div class="lane"><strong style="color: var(--tx)">{{l.name}}</strong>· {{l.count}}</div>
+              <sc-for list="{{l.rows}}" as="r" hint-placeholder-count="2">
+                <div class="row" style="border-color: {{r.border}}">
+                  <div style="display: flex; gap: 8px; align-items: center; min-width: 0"><a href="#" style="color: var(--tx); text-decoration: none; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis"><strong>{{r.feature}}</strong> <span style="color: var(--mu)">· {{r.stage}}</span></a><time style="margin-left: auto; font-size: 11.5px; color: {{r.ageColor}}; white-space: nowrap">{{r.age}}</time></div>
+                  <span style="font-size: 12px; line-height: 1.4; color: var(--tx2)"><span class="chip" style="color: {{r.tone}}">{{r.chip}}</span>{{r.rest}}</span>
+                  <sc-if value="{{r.action}}" hint-placeholder-val="{{ false }}"><button class="act {{r.actCls}}" style="align-self: flex-start">{{r.action}}</button></sc-if><sc-if value="{{r.more}}" hint-placeholder-val="{{ false }}"><button class="act" aria-label="More actions" style="align-self: flex-start">⋯</button></sc-if>
+                </div>
+              </sc-for>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+    </div>
+
+    <aside style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; background: var(--side); border: 1px solid var(--line); border-radius: 8px; padding: 14px">
+      <h2 class="h3">What changed, and why</h2>
+      <sc-for list="{{notes}}" as="x" hint-placeholder-count="7"><div class="n"><span style="color: var(--mu)">{{x.n}}</span><span>{{x.t}}</span></div></sc-for>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1600,"height":1150}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = {
+      dark: '--bg:#14171c;--side:#171a20;--panel:#1c2027;--hover:#232833;--line:#2f3541;--line2:#3a4150;--tx:#e6e9ef;--tx2:#c3c9d4;--mu:#9aa3b2;--ac:#6c9bff;--acbg:#1d2638;--acink:#0c1018;--warn:#f0a33a;--ok:#4cc38a;--bad:#ff8a80;--vio:#b48cff;--sel:#2c4a8a',
+      light: '--bg:#f7f8fa;--side:#eef0f4;--panel:#ffffff;--hover:#e3e7ee;--line:#d8dce3;--line2:#c4cad4;--tx:#171a20;--tx2:#343a46;--mu:#596273;--ac:#2b5cc8;--acbg:#e8eefc;--acink:#ffffff;--warn:#9a5600;--ok:#1d7347;--bad:#b3261e;--vio:#6a4bbf;--sel:#c9d7f7'
+    };
+    var mode = this.props.mode ?? 'dark';
+    var tone = { review: 'var(--ac)', changes: 'var(--warn)', work: 'var(--tx2)', ok: 'var(--ok)', end: 'var(--mu)', vio: 'var(--vio)' };
+    var R = function (o) {
+      var r = Object.assign({ key: '', action: '', go: false, more: false, aq: '', docs: [], docsLabel: '', over: false, t: 'work' }, o);
+      var i = r.label.indexOf(' · ');
+      r.chip = i < 0 ? r.label : r.label.slice(0, i);
+      r.rest = i < 0 ? '' : r.label.slice(i);
+      r.tone = tone[r.t];
+      var ICON2 = {"Approve":"M20 6.5 9.5 17 4 11.5","Request changes…":"M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4","Approve without waiting":"M13 3 5 13.5h6L10 21l8-10.5h-6L13 3z","Change reviewers…":"M5.5 8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M3 20v-1.5A4.5 4.5 0 0 1 7.5 14h3a4.5 4.5 0 0 1 4.5 4.5V20M16 4.6a3.5 3.5 0 0 1 0 6.8M21 20v-1.5a4.5 4.5 0 0 0-3-4.2","Stop…":"M7.5 6h9A1.5 1.5 0 0 1 18 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 16.5v-9A1.5 1.5 0 0 1 7.5 6z","Choose B…":"M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0","Choose B":"M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0","Choose…":"M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0","Choose an option…":"M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0","Choose this instead…":"M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0","Reopen…":"M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5","Unarchive":"M4 4h16a1 1 0 0 1 1 1v2.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM5 8.5V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5M12 17v-5.5M9.5 14 12 11.5l2.5 2.5","Unpark":"M6 5v14M10.5 5l9 7-9 7z","Submit for review":"M21 3 10 14M21 3l-7 18-4-7-7-4 18-7z"};
+      r.icon = ICON2[r.action] || '';
+      r.actCls = r.go ? 'go' : '';
+      r.border = r.over ? 'var(--warn)' : 'var(--line)';
+      r.ageColor = r.over ? 'var(--warn)' : 'var(--mu)';
+      return r;
+    };
+    var D = function (t, w) { return { t: t, w: w }; };
+    var checkout = R({ feature: 'card-on-file checkout', stage: 'Plan', key: 'PAY-241', age: 'waiting 6 days', over: true, label: 'In review · 1 of 2 approved · waiting for Dana', t: 'review', action: 'Open to review', go: true, docsLabel: '3 documents ▾', docs: [D('Plan overview', 'In review'), D('Build', 'Changes asked'), D('Rollout', 'Being written')] });
+    var sso = R({ feature: 'SSO for teams', stage: 'Directions', age: 'waiting 1 day', label: 'Choosing · pick one of 3 directions · waiting for Dana', t: 'vio', action: 'Choose…', go: true, docsLabel: '4 documents ▸' });
+    var invoice = R({ feature: 'invoice export', stage: 'Build', key: 'OPS-95', age: '2 h ago', label: 'Being written · nobody is writing · run failed', more: true });
+    var billing = R({ feature: 'billing emails', stage: 'Spec', age: 'due Mon', over: true, label: 'In review · 0 of 2 approved · waiting for Lee and Priya · Parked by Dana · was due Mon', t: 'review', more: true });
+    var lanes = [
+      { name: 'Your turn', color: 'var(--ac)', fill: 'var(--ac)', rows: [checkout, sso, invoice] },
+      { name: 'Waiting for others', color: 'var(--tx2)', fill: 'transparent', rows: [
+        R({ feature: 'rate limits', stage: 'QA', key: 'API-17', age: 'waiting 2 days', label: 'In review · 0 of 2 approved · waiting for Lee and Priya', t: 'review' }),
+        R({ feature: 'onboarding emails', stage: 'Critique', age: 'waiting 1 day', label: 'In review · 1 of 2 approved · waiting for Sam · Update incoming from Directions v2', t: 'review' })
+      ] },
+      { name: 'Working', color: 'var(--mu)', fill: 'transparent', rows: [
+        R({ feature: 'audit log export', stage: 'Plan', key: 'OPS-91', age: 'started 12 min ago', label: "Being revised · planner is writing v2 for Lee's changes", t: 'changes' }),
+        R({ feature: 'webhook retries', stage: 'Plan', key: 'API-22', age: 'started 3 min ago', label: 'Approved · feature-router is choosing what comes next', t: 'ok' }),
+        R({ feature: 'mobile release', stage: 'Tickets', key: 'MOB-3', age: 'since Dec 8', label: 'Waiting on children · 2 of 5 done' })
+      ] },
+      { name: 'Parked', color: 'var(--mu)', fill: 'var(--mu)', rows: [
+        R({ feature: 'dark mode', stage: 'Plan', age: 'parked 3 days', label: 'In review · 1 of 2 approved · waiting for Priya · Parked by Dana until Jan 5', t: 'review' })
+      ] }
+    ];
+    lanes.forEach(function (l) { l.count = l.rows.length; });
+    var mine = [
+      { name: 'Others wait on you', rows: [checkout, sso] },
+      { name: 'Only you', rows: [invoice, billing] }
+    ];
+    mine.forEach(function (l) { l.count = l.rows.length; });
+    var N = function (n, t) { return { n: n, t: t }; };
+    return {
+      claudeMode: mode === 'dark' ? 'Claude in dark mode' : 'Claude in light mode',
+      rootStyle: T[mode] + ';width:1600px;height:1150px;box-sizing:border-box;padding:32px;display:flex;flex-direction:column;gap:20px;overflow:hidden;background:var(--bg);color:var(--tx);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif',
+      lanes: lanes,
+      mine: mine,
+      notes: [
+        N('1', 'Each row shows the stage’s one label, the same string the board shows (list_work already carries it); the state name is the chip, coloured as on the board.'),
+        N('2', 'Active groups rows into the board’s lanes: Your turn, Waiting for others, Working, Parked. The list data needs each row’s lane; today rows come in one run.'),
+        N('3', 'Waiting for me groups as the phone page does: Others wait on you, Only you.'),
+        N('4', 'Documents under a stage use the document list words: Being written, Changes asked, Not chosen · B was picked. The card’s own words for raw review states, “(1 for you)” and “needs your approval” go.'),
+        N('5', 'As on the web board: the row’s button is Open to review or Choose…, plus Approve where the viewer may approve; Park/Unpark, Stop, Attach to issue and Archive sit in the ⋯ menu. No Retry on a row: it is on the document. The title opens the card in place; Back returns.'),
+        N('6', 'Waited-too-long rows get the board’s warning border and age colour.'),
+        N('7', 'Tabs match the app’s sidebar names, and become underlined tabs instead of three bordered buttons.')
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

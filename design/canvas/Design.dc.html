@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Design viewer</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--ac)}
+button,input{font:inherit;color:inherit}
+::selection{background:var(--sel)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.btn{height:30px;padding:0 10px;border-radius:6px;border:1px solid var(--line2);background:transparent;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.box{border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.info{font-size:12px;color:var(--mu)}
+.h3{margin:0;font-size:12px;color:var(--mu);font-weight:600}
+.pin{position:absolute;width:24px;height:24px;border-radius:50% 50% 50% 0;background:var(--warn);color:#14171c;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;border:0;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+</style>
+</helmet>
+<div style="{{rootStyle}}">
+  <header style="display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 48px; border-bottom: 1px solid var(--line); background: var(--side); flex: none">
+    <nav aria-label="Breadcrumbs" style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--mu)"><a href="Main.dc.html" style="color: var(--mu)">Work</a><span>›</span><a href="Project.dc.html" style="color: var(--mu)">SSO for teams</a><span>›</span><strong style="color: var(--tx)">Directions · B</strong></nav>
+    <span style="font-size: 12px; font-weight: 600; color: var(--vio); border: 1px solid var(--vio); border-radius: 999px; padding: 1px 9px; white-space: nowrap">Choosing</span>
+    <div style="margin-left: auto; display: flex; gap: 6px; align-items: center">
+      <div role="group" aria-label="Device" style="display: inline-flex; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden">
+        <button aria-pressed="true" style="height: 28px; border: 0; background: var(--acbg); font-weight: 600; padding: 0 10px; cursor: pointer">Desktop</button>
+        <button aria-pressed="false" style="height: 28px; border: 0; border-left: 1px solid var(--line2); background: transparent; color: var(--mu); padding: 0 10px; cursor: pointer">Tablet</button>
+        <button aria-pressed="false" style="height: 28px; border: 0; border-left: 1px solid var(--line2); background: transparent; color: var(--mu); padding: 0 10px; cursor: pointer">Phone</button>
+      </div>
+      <button class="btn"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M2.5 2.5h4.5v4.5H2.5z M9 2.5h4.5v4.5H9z M2.5 9h4.5v4.5H2.5z M9 9h4.5v4.5H9z"></path></svg>Overview <span class="info">O</span></button>
+      <button class="btn"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M5 3.5l7 4.5-7 4.5z"></path></svg>Play <span class="info">P</span></button>
+      <button class="btn" aria-pressed="true" style="border-color: var(--warn); color: var(--warn)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M8 14s4-4.2 4-7.5a4 4 0 0 0-8 0C4 9.8 8 14 8 14z M8 6.5v.1"></path></svg>Pins on <span class="info">C</span></button>
+      <button class="btn"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M8 2.5v7.5 M5 7l3 3 3-3 M3 13.5h10"></path></svg>Export ▾</button>
+      <button aria-label="Account menu for Dana" style="width: 28px; height: 28px; border-radius: 50%; border: 0; background: var(--sel); font-weight: 600; font-size: 11px; cursor: pointer">D</button>
+    </div>
+  </header>
+
+  <div style="flex: 1; min-height: 0; display: flex">
+    <div style="width: 250px; flex: none; border-right: 1px solid var(--line); background: var(--side); display: flex; flex-direction: column">
+    <div style="height: 430px; flex: none; border-bottom: 1px solid var(--line)"><dc-import name="DocList" mode="{{mode}}" variant="design" hint-size="250px,430px"></dc-import></div>
+    <aside aria-label="Boards" style="flex: 1; min-height: 0; padding: 12px 10px; display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; align-items: center"><h2 class="h3">Boards in B · 5</h2><span class="info" style="margin-left: auto">Layers</span></div>
+      <input aria-label="Filter boards" placeholder="Filter boards" style="height: 30px; border: 1px solid var(--line2); border-radius: 6px; background: var(--panel); padding: 0 8px">
+      <sc-for list="{{boards}}" as="b" hint-placeholder-count="5">
+        <a href="#" style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; text-decoration: none; color: var(--tx); background: {{b.bg}}; font-weight: {{b.w}}"><span style="width: 34px; height: 22px; flex: none; border: 1px solid var(--line2); border-radius: 3px; background: var(--panel)"></span><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{b.name}}</span><sc-if value="{{b.c}}" hint-placeholder-val="{{ false }}"><span class="info" title="{{b.c}} comments"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" style="vertical-align: -2px"><path d="M2 3h12v8H6l-3 3v-3H2z"></path></svg> {{b.c}}</span></sc-if></a>
+      </sc-for>
+      <div style="margin-top: auto; border: 1px solid var(--warn); border-radius: 8px; padding: 8px; font-size: 12px; color: var(--tx2)">1 board uses a font the viewer can’t load; it shows a fallback. <a href="#">Which one</a></div>
+    </aside>
+    </div>
+
+    <main style="flex: 1; min-width: 0; background: var(--bg); padding: 24px; display: flex; justify-content: center; align-items: flex-start; overflow: hidden">
+      <div style="position: relative; width: 640px; height: 420px; background: #ffffff; border-radius: 6px; box-shadow: 0 8px 30px rgba(0,0,0,.25); padding: 22px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; color: #171a20">
+        <div style="display: flex; align-items: center; gap: 10px"><strong>Acme</strong><span style="margin-left: auto; border: 1px solid #c4cad4; border-radius: 6px; padding: 4px 10px; font-size: 12px">Team: Payments ▾</span></div>
+        <div style="height: 1px; background: #e3e7ee"></div>
+        <strong style="font-size: 18px">Sign in with your company</strong>
+        <span style="font-size: 13px; color: #596273">Pick a team, then sign in with its identity provider.</span>
+        <div style="display: flex; gap: 8px"><span style="flex: 1; height: 40px; border: 1px solid #c4cad4; border-radius: 6px"></span><span style="width: 120px; height: 40px; border-radius: 6px; background: #2b5cc8"></span></div>
+        <button class="pin" style="left: 520px; top: 14px" aria-label="Comment 1 by Lee">1</button>
+        <button class="pin" style="left: 250px; top: 120px" aria-label="Comment 2 by Priya">2</button>
+        <button class="pin" style="left: 560px; top: 168px; background: var(--ac); color: #fff" aria-label="New comment here">+</button>
+      </div>
+    </main>
+
+    <aside aria-label="Review and comments" style="width: 340px; flex: none; border-left: 1px solid var(--line); background: var(--side); display: flex; flex-direction: column">
+      <div role="tablist" style="display: flex; gap: 4px; padding: 8px 12px 0; border-bottom: 1px solid var(--line)">
+        <button role="tab" aria-selected="false" style="height: 32px; padding: 0 10px; border: 0; background: transparent; color: var(--mu); cursor: pointer">Review</button>
+        <button role="tab" aria-selected="true" style="height: 32px; padding: 0 10px; border: 0; border-bottom: 2px solid var(--ac); background: transparent; font-weight: 600; cursor: pointer">Comments 3</button>
+      </div>
+      <div style="padding: 12px 14px; display: flex; flex-direction: column; gap: 12px">
+        <div class="box" style="padding: 10px; display: flex; flex-direction: column; gap: 4px"><span><strong>1</strong> · Lee · <span class="info">Team switcher</span></span><span style="color: var(--tx2)">Should the switcher remember the last team?</span><button class="btn" style="align-self: flex-start; height: 28px">Reply</button></div>
+        <div class="box" style="padding: 10px; display: flex; flex-direction: column; gap: 4px"><span><strong>2</strong> · Priya · <span class="info">Heading</span></span><span style="color: var(--tx2)">“company” reads oddly for small teams.</span><span class="info">Resolved in v2 · heading changed</span></div>
+        <div class="box" style="padding: 10px; display: flex; flex-direction: column; gap: 6px; border-color: var(--ac)"><span class="info">New comment on Primary button</span><textarea rows="2" style="border: 1px solid var(--line2); border-radius: 6px; background: var(--bg); padding: 6px; font: inherit; color: var(--tx)"></textarea><div style="display: flex; gap: 6px; justify-content: flex-end"><button class="btn" style="height: 28px">Cancel</button><button class="btn" style="height: 28px; border: 0; background: var(--ac); color: var(--acink); font-weight: 600">Comment</button></div></div>
+        <span class="info">Choose B from the Directions overview. This option is read only while choosing.</span>
+      </div>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = {
+      dark: '--bg:#14171c;--side:#171a20;--panel:#1c2027;--hover:#232833;--line:#2f3541;--line2:#3a4150;--tx:#e6e9ef;--tx2:#c3c9d4;--mu:#9aa3b2;--ac:#6c9bff;--acbg:#1d2638;--acink:#0c1018;--warn:#f0a33a;--ok:#4cc38a;--bad:#ff8a80;--vio:#b48cff;--sel:#2c4a8a',
+      light: '--bg:#f7f8fa;--side:#eef0f4;--panel:#ffffff;--hover:#e3e7ee;--line:#d8dce3;--line2:#c4cad4;--tx:#171a20;--tx2:#343a46;--mu:#596273;--ac:#2b5cc8;--acbg:#e8eefc;--acink:#ffffff;--warn:#9a5600;--ok:#1d7347;--bad:#b3261e;--vio:#6a4bbf;--sel:#c9d7f7'
+    };
+    var mode = this.props.mode ?? 'dark';
+    var B = function (name, c, cur) { return { name: name, c: c, bg: cur ? 'var(--hover)' : 'transparent', w: cur ? '600' : '400' }; };
+    return {
+      mode: mode,
+      rootStyle: T[mode] + ';width:1440px;height:1000px;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--tx);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif',
+      boards: [B('Sign in', 3, true), B('Team switcher', 1), B('Pick identity provider', 0), B('Signed in', 0), B('Phone · sign in', 0)]
+    };
+  }
+}
+</script>
+</body>
+</html>
