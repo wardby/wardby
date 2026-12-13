@@ -49,7 +49,11 @@ const newest = (rows: RunRow[]) =>
   rows.reduce<RunRow | undefined>((a, r) => (!a || r.startedAt > a.startedAt ? r : a), undefined);
 
 /** The stage facts for each set, keyed by set id. Sets that do not exist are absent. */
-export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<string, LoadedStage>> {
+export async function loadSetStages(
+  db: StateDb,
+  setIds: string[],
+  options: { approvals?: boolean } = {},
+): Promise<Map<string, LoadedStage>> {
   const out = new Map<string, LoadedStage>();
   if (setIds.length === 0) return out;
   const sets = await db.documentSet.findMany({
@@ -79,9 +83,8 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
             select: {
               label: true,
               setId: true,
-              // Its counted document's version, as loadSetStages counts it: the chosen option, else the stage's
-              // current document, else the newest live top-level document of its set.
-              chosenDocument: { select: { currentVersion: { select: { number: true } } } },
+              // Its counted document's version, as loadSetStages counts it: the stage's current document (an options
+              // stage's overview, never its chosen option), else the newest live top-level document of its set.
               currentDocument: { select: { currentVersion: { select: { number: true } } } },
               set: {
                 select: {
@@ -143,11 +146,19 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
     const from = s.stage?.updateFrom;
     if (from?.setId && s.stage?.updateAt) earlierOf.set(s.id, { setId: from.setId, since: s.stage.updateAt });
   }
-  const [runsOfDoc, forcedOf, threadsOf, approvedOf] = await Promise.all([
-    writerRuns(db, docIds, setIds, earlierOf),
+  // An earlier stage read only for its own counted documents (earlierApprovals) needs no approvals of its own.
+  const approvedOf = options.approvals === false ? new Map<string, Date>() : await earlierApprovals(db, earlierOf);
+  // Only a run started under the earlier stage's router after its new version was approved may update this stage
+  // (docs/states.md step 3): before that, a run there (its own revision, by the same agent) is the earlier stage's.
+  const updatersOf = new Map<string, { setId: string; since: Date }>();
+  for (const [setId, e] of earlierOf) {
+    const at = approvedOf.get(setId);
+    if (at) updatersOf.set(setId, { setId: e.setId, since: at });
+  }
+  const [runsOfDoc, forcedOf, threadsOf] = await Promise.all([
+    writerRuns(db, docIds, setIds, updatersOf),
     forcedApprovals(db, docIds),
     openThreads(db, versionIds),
-    earlierApprovals(db, earlierOf),
   ]);
   const people = new Set<string>();
   for (const f of forcedOf.values()) if (f.byId) people.add(f.byId);
@@ -211,11 +222,8 @@ export async function loadSetStages(db: StateDb, setIds: string[]): Promise<Map<
               from: stage.updateFrom.label,
               approvedAt: approvedOf.get(s.id) ?? null,
               version:
-                (
-                  stage.updateFrom.chosenDocument ??
-                  stage.updateFrom.currentDocument ??
-                  stage.updateFrom.set?.documents[0]
-                )?.currentVersion?.number ?? null,
+                (stage.updateFrom.currentDocument ?? stage.updateFrom.set?.documents[0])?.currentVersion?.number ??
+                null,
             }
           : null,
         parked:
@@ -274,14 +282,21 @@ interface ForcedApproval {
 
 /**
  * For each stage with the Update marker (by its set id): when the earlier stage's new version was approved, the
- * newest approval on its set's documents since the marker was set. Ids and times only.
+ * newest approval on its set's documents since the marker was set, once every document the earlier stage counts is
+ * approved (an approval of another document in its set, or of one of several, is not the stage's). Ids and times only.
  */
 async function earlierApprovals(
   db: StateDb,
   earlierOf: Map<string, { setId: string; since: Date }>,
 ): Promise<Map<string, Date>> {
   const out = new Map<string, Date>();
+  if (earlierOf.size === 0) return out;
+  const earlier = await loadSetStages(db, [...new Set([...earlierOf.values()].map((e) => e.setId))], {
+    approvals: false,
+  });
   for (const [setId, e] of earlierOf) {
+    const counted = earlier.get(e.setId)?.facts.counted ?? [];
+    if (counted.length === 0 || counted.some((d) => d.reviewState !== "approved")) continue;
     const ev = await db.documentReviewEvent.findFirst({
       where: { document: { setId: e.setId }, toState: "approved", createdAt: { gt: e.since } },
       orderBy: { createdAt: "desc" },
@@ -521,7 +536,8 @@ async function writerRuns(
       runById.has(id) ? [runById.get(id) as RunRow] : [],
     );
     const ofSet = d.setId ? routerRunsOfSet.get(d.setId) : undefined;
-    // With the Update marker: the earlier stage's router runs, started after the marker, may update this stage.
+    // With the Update marker: the earlier stage's router runs, started after its new version was approved, may
+    // update this stage.
     const earlier = d.setId ? earlierOf.get(d.setId) : undefined;
     const ofEarlier = earlier ? routerRunsOfSet.get(earlier.setId) : undefined;
     for (const r of revising) {
@@ -543,8 +559,26 @@ async function writerRuns(
 }
 
 /**
+ * Whether a stage's Update has been applied (docs/states.md "The Update marker, step by step", step 4): an agent
+ * started on it after the earlier stage's new version was approved finished successfully, and the stage has a version
+ * written since. Ids and times only.
+ */
+export async function updateApplied(db: Pick<PrismaClient, "documentVersion">, facts: StageFacts): Promise<boolean> {
+  const approvedAt = facts.markers.update?.approvedAt;
+  if (!approvedAt) return false;
+  const done = facts.counted.some(
+    (d) => d.run?.status === "succeeded" && !!d.run.startedAt && d.run.startedAt > approvedAt,
+  );
+  if (!done) return false;
+  const written = await db.documentVersion.count({
+    where: { documentId: { in: facts.counted.map((d) => d.id) }, createdAt: { gt: approvedAt } },
+  });
+  return written > 0;
+}
+
+/**
  * The later stages of a project whose Update is ready (docs/states.md "The Update marker, step by step", step 3):
- * the earlier stage's new version was approved since the marker was set, and no agent has started on it yet. The
+ * the earlier stage's new version was approved since the marker was set, and no agent has started on it or applied it. The
  * router is told to update each (review-routing/task.ts). Labels and version numbers only.
  */
 export async function readyUpdates(
@@ -563,7 +597,8 @@ export async function readyUpdates(
     const l = loaded.get(setId);
     if (!l) continue;
     const update = stageView(l.facts).markers.update;
-    if (update?.approvedAt && !update.applying)
+    // Applied but not yet cleared (the leader's sweep clears it): not ready again.
+    if (update?.approvedAt && !update.applying && !(await updateApplied(db, l.facts)))
       out.push({ stage: l.label, from: update.from, version: update.version });
   }
   return out;

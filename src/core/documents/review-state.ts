@@ -52,6 +52,20 @@ export const isReviewState = (v: string): v is ReviewState => (REVIEW_STATES as 
 export const isLocked = (state: string): state is LockedState =>
   state === "approved" || state === "rejected" || state === "archived";
 
+/**
+ * A rejected document that goes back for a redo (docs/states.md "a document is rejected"): in a set, not an option
+ * and not a plan document. Its writer writes the next version into it, which answers the rejection ("revised").
+ */
+export const isRedoable = (d: {
+  reviewState: string;
+  setId: string | null;
+  option: string | null;
+  planSetId: string | null;
+}) => d.reviewState === "rejected" && d.setId !== null && d.option === null && d.planSetId === null;
+
+/** Whether a new version is refused: locked, unless it is a rejected document going back for a redo. */
+export const takesNoVersion = (d: Parameters<typeof isRedoable>[0]) => isLocked(d.reviewState) && !isRedoable(d);
+
 export interface Mark {
   versionNumber: number;
   at: Date;

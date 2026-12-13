@@ -354,6 +354,21 @@ export class World {
     stage.chosenDocumentId = chosen;
   }
 
+  /** The writer adds another document to the stage's set, in a run of its own; returned as a stage to act on it. */
+  async addDocument(stage: Stage, title: string): Promise<Stage> {
+    const writerRunId = await this.run(stage.writerAgentId, "running");
+    const doc = await createDocument(this.db, cipher, {
+      ownerId: this.owner.id,
+      title,
+      markdown: `# ${title}\n`,
+      agentId: stage.writerAgentId,
+      runId: writerRunId,
+      setId: stage.setId,
+    });
+    await this.settle();
+    return { ...stage, label: title, documentId: doc.id, writerRunId, version: 1, reviewers: [], options: {} };
+  }
+
   /** One option of an options stage, as a stage of its own to read its document page (Not chosen, Archived). */
   option(stage: Stage, letter: string): Stage {
     const documentId = stage.options[letter];
@@ -733,10 +748,51 @@ export class World {
     await this.settle();
   }
 
-  /** The agent updating a later stage finishes; the router's run deciding ends, then the leader's sweep runs. */
+  /**
+   * The agent updating a later stage writes its next version and finishes; the router's run deciding ends, then the
+   * leader's sweep runs.
+   */
   async updateDone(stage: Stage): Promise<void> {
+    await this.updateWritten(stage);
+    if (this.projectId) {
+      await finishIdleProjects(this.db, { projectIds: [this.projectId] });
+      await clearAppliedUpdates(this.db, { projectIds: [this.projectId] });
+    }
+  }
+
+  /**
+   * The agent updating a later stage writes its next version and finishes, and the router's run ends, before the
+   * leader's sweep runs.
+   */
+  async updateWritten(stage: Stage): Promise<void> {
+    await publishVersion(this.db, cipher, {
+      documentId: stage.documentId,
+      markdown: `# ${stage.label}\n\nUpdated.\n`,
+      via: "agent",
+      runId: stage.writerRunId,
+    });
+    await this.settle();
+    stage.version += 1;
+    await this.finish(stage.writerRunId);
+    await this.routerEnds({ finishProjects: false });
+  }
+
+  /** The agent updating a later stage finishes without writing anything; the router's run ends, the sweep runs. */
+  async updateEndsWithoutWriting(stage: Stage): Promise<void> {
     await this.finish(stage.writerRunId);
     await this.routerEnds();
+  }
+
+  /** The owner writes the stage's next version on the page (a person's revision, answering the changes asked). */
+  async ownerRevises(stage: Stage): Promise<void> {
+    await publishVersion(this.db, cipher, {
+      documentId: stage.documentId,
+      markdown: `# ${stage.label}\n\nRevised by hand.\n`,
+      via: "editor",
+      createdById: this.owner.id,
+    });
+    await this.settle();
+    stage.version += 1;
   }
 
   /** The revising writer publishes the next version (its run still live: it sends it for review next). */

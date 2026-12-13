@@ -43,6 +43,8 @@ interface Step {
    * A line the router's task carries when this step's events start it, and no other task of the scenario carries.
    */
   told?: string | ((w: World) => string);
+  /** A line no router task this step's events start carries. */
+  notTold?: string;
   /** The error code the app refuses this step's event with; absent: the app allows it. */
   refused?: string;
   /**
@@ -215,11 +217,174 @@ const CHANGE_OF_MIND: Scenario = {
     {
       name: "the Critique's agent finishes the update",
       act: (w, s) => w.updateDone(stage(s, "Critique")),
-      expect: [{ stage: "Critique", row: "Being written, no live run", context: fresh }],
+      // The update is its next version (v2).
+      expect: [{ stage: "Critique", row: "Being revised, no live run", context: () => ({ ...fresh(), version: 2 }) }],
       covers: ["The Update marker, step by step › 4"],
     },
   ],
 };
+
+/**
+ * The Critique is already in review when the Directions changes: once the router starts an agent on it, the agent
+ * has it and is working (docs/states.md markers, Being updated), whatever the Critique's own state.
+ */
+const UPDATE_IN_REVIEW: Scenario = {
+  name: "update while in review",
+  steps: [
+    ...SMOOTH.steps,
+    {
+      name: "the Critique's writer sends it to Lee and Priya",
+      act: (w, s) => w.submit(stage(s, "Critique"), [w.lee, w.priya]),
+      expect: [],
+    },
+    { name: "Priya changes her mind", act: (w, s) => w.requestChanges(stage(s, "Directions"), w.priya), expect: [] },
+    { name: "the router's writer revises the Directions", act: (w, s) => w.revise(stage(s, "Directions")), expect: [] },
+    {
+      name: "Lee and Priya approve the Directions v2",
+      act: async (w, s) => {
+        await w.approve(stage(s, "Directions"), w.lee);
+        await w.approve(stage(s, "Directions"), w.priya);
+      },
+      expect: [],
+    },
+    {
+      name: "the router starts an agent on the Critique",
+      act: async (w, s) => {
+        await w.routerStarts(stage(s, "Directions"));
+        await w.routerUpdates(stage(s, "Critique"));
+      },
+      expect: [
+        {
+          stage: "Critique",
+          row: "In review",
+          markers: ["Being updated"],
+          context: (w) => ({ ...awaiting(w, ["lee", "priya"], 0), update: { from: "Directions", version: 2 } }),
+        },
+      ],
+    },
+  ],
+};
+
+/**
+ * One writer agent writes both stages. While it revises the Directions, the Critique (whose own writer ended) is not
+ * being written: a run started under the Directions' router counts for the Critique only after the new version is
+ * approved.
+ */
+const SHARED_WRITER: Scenario = {
+  name: "one writer on both stages",
+  steps: [
+    ...SMOOTH.steps,
+    {
+      name: "the Critique's writer stops",
+      act: (w, s) => w.writerStops(stage(s, "Critique")),
+      expect: [{ stage: "Critique", row: "Being written, no live run", context: fresh }],
+    },
+    { name: "Priya changes her mind", act: (w, s) => w.requestChanges(stage(s, "Directions"), w.priya), expect: [] },
+    {
+      name: "the router's writer starts revising the Directions",
+      act: async (w, s) => {
+        await w.routerStarts(stage(s, "Directions"));
+        await w.startRevision(stage(s, "Directions"));
+      },
+      expect: [
+        {
+          stage: "Critique",
+          row: "Being written, no live run",
+          markers: ["Update incoming"],
+          context: () => ({ ...fresh(), update: { from: "Directions", version: 1 } }),
+        },
+      ],
+    },
+  ],
+};
+
+/** The agent the router started on the Critique ends without writing: the update was not applied, so it stays. */
+const UPDATE_NOT_WRITTEN: Scenario = (() => {
+  const upTo = CHANGE_OF_MIND.steps.findIndex((st) => st.name === "the Critique's agent finishes the update");
+  return {
+    name: "update not written",
+    steps: [
+      ...CHANGE_OF_MIND.steps.slice(0, upTo),
+      {
+        name: "the Critique's agent ends without writing",
+        act: (w, s) => w.updateEndsWithoutWriting(stage(s, "Critique")),
+        expect: [
+          {
+            stage: "Critique",
+            row: "Being written, no live run",
+            markers: ["Update incoming"],
+            context: () => ({ ...fresh(), update: { from: "Directions", version: 2 } }),
+          },
+        ],
+      },
+    ],
+  };
+})();
+
+/**
+ * The agent the router started on the Critique wrote v2 and finished; before the leader's sweep clears the marker, the
+ * Critique goes to review: the router, asked again, is not told to update the Critique a second time.
+ */
+const UPDATE_TOLD_ONCE: Scenario = (() => {
+  const upTo = CHANGE_OF_MIND.steps.findIndex((st) => st.name === "the Critique's agent finishes the update");
+  return {
+    name: "update told once",
+    steps: [
+      ...CHANGE_OF_MIND.steps.slice(0, upTo),
+      {
+        name: "the Critique's agent writes v2 and ends, before the sweep",
+        act: (w, s) => w.updateWritten(stage(s, "Critique")),
+        expect: [],
+      },
+      {
+        name: "the Critique goes to Lee and Priya",
+        act: (w, s) => w.submit(stage(s, "Critique"), [w.lee, w.priya]),
+        expect: [],
+      },
+    ],
+  };
+})();
+
+/**
+ * A note in the Directions' set is approved while the Directions itself still has changes asked: the Directions'
+ * new version is not approved, so the router is not told to update the Critique.
+ */
+const UPDATE_NOT_READY: Scenario = (() => {
+  const notes = new Map<string, Stage>();
+  return {
+    name: "update not ready",
+    steps: [
+      ...SMOOTH.steps,
+      { name: "Priya changes her mind", act: (w, s) => w.requestChanges(stage(s, "Directions"), w.priya), expect: [] },
+      {
+        name: "the writer adds a note to the Directions' set and sends it to Lee",
+        act: async (w, s) => {
+          const note = await w.addDocument(stage(s, "Directions"), "Directions notes");
+          notes.set("note", note);
+          await w.submit(note, [w.lee]);
+        },
+        expect: [],
+      },
+      {
+        name: "Lee approves the note",
+        act: async (w) => {
+          const note = notes.get("note");
+          if (!note) throw new Error("no note");
+          await w.approve(note, w.lee);
+        },
+        notTold: "Update the Critique",
+        expect: [
+          {
+            stage: "Critique",
+            row: "Being written",
+            markers: ["Update incoming"],
+            context: () => ({ ...fresh(), update: { from: "Directions", version: 1 } }),
+          },
+        ],
+      },
+    ],
+  };
+})();
 
 /**
  * Two rounds on the Directions before it is approved again: the router is told to update the Critique once, at the
@@ -566,6 +731,31 @@ const CHOOSE: Scenario = {
   ],
 };
 
+/**
+ * After a choice the Critique started; Priya changes her mind on the Directions overview and it is revised: the
+ * Critique's Update names the version the options stage counts (its overview's), not the chosen option's.
+ */
+const OPTIONS_UPDATE: Scenario = {
+  name: "update from an options stage",
+  steps: [
+    ...CHOOSE.steps,
+    { name: "the router's run ends", act: (w) => w.routerEnds(), expect: [] },
+    { name: "Priya changes her mind", act: (w, s) => w.requestChanges(stage(s, "Directions"), w.priya), expect: [] },
+    {
+      name: "Dana revises the overview",
+      act: (w, s) => w.ownerRevises(stage(s, "Directions")),
+      expect: [
+        {
+          stage: "Critique",
+          row: "Being written",
+          markers: ["Update incoming"],
+          context: () => ({ ...fresh(), update: { from: "Directions", version: 2 } }),
+        },
+      ],
+    },
+  ],
+};
+
 /** Priya changes her mind while the router is still choosing what comes next: Approved goes back to Changes asked. */
 const CHANGE_OF_MIND_WHILE_APPROVED: Scenario = {
   name: "change of mind while approved",
@@ -750,6 +940,15 @@ const REJECTED: Scenario = {
         },
       ],
       covers: ["Document rules › a document is rejected"],
+    },
+    {
+      // It goes back for a redo: the router's writer writes v2 into the same document, which goes back to review.
+      name: "the router's writer writes v2",
+      act: async (w, s) => {
+        await w.routerStarts(stage(s, "Directions"));
+        await w.revise(stage(s, "Directions"));
+      },
+      expect: [{ stage: "Directions", row: "In review", context: (w) => awaiting(w, ["lee", "priya"], 0) }],
     },
   ],
 };
@@ -1045,6 +1244,12 @@ const SCENARIOS: Scenario[] = [
   SMOOTH,
   CHANGE_OF_MIND,
   UPDATE_AFTER_TWO_ROUNDS,
+  UPDATE_IN_REVIEW,
+  SHARED_WRITER,
+  UPDATE_NOT_WRITTEN,
+  UPDATE_TOLD_ONCE,
+  UPDATE_NOT_READY,
+  OPTIONS_UPDATE,
   ISSUE_TO_CONFIRM,
   REOPEN_EARLIER,
   LAST_STAGE,
@@ -1225,6 +1430,12 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
         (knownGap(actKey) ? it.fails : it)(actKey, () => {
           expect(refused[i]).toBe(step.refused);
         });
+        if (step.notTold) {
+          const line = step.notTold;
+          it(`${scenario.name} › ${step.name} › the router is not told "${line}"`, () => {
+            expect(tasks[i].filter((t) => t.includes(line))).toEqual([]);
+          });
+        }
         if (step.told) {
           const said = step.told;
           const key = `${scenario.name} › ${step.name} › the router is told${typeof said === "string" ? ` "${said}"` : ""}`;

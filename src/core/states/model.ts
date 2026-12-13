@@ -296,6 +296,11 @@ function facts(
   if (markers.issueToConfirm) {
     return { ...facts(s, state, counted, writing, { ...markers, issueToConfirm: null }, now), ...owner };
   }
+  // Being updated: the agent bringing it up to date has it and is working, whatever the state (docs/states.md markers).
+  if (markers.update?.applying) {
+    const agent = counted.find((c) => c.d.run && LIVE.has(c.d.run.status))?.d.run?.agent;
+    if (agent) return { done: false, holder: [agent], holderIds: [agent], working: true };
+  }
   const router: Holders = s.router ? { holder: [s.router], holderIds: [s.router] } : NOBODY;
   switch (state) {
     case "being_written":
