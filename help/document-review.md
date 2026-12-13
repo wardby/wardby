@@ -102,11 +102,11 @@ Everything else can be archived, such as an option that was not chosen or an ear
 
 A document of a set, a [plan](plan-documents.md) or a set made by a native agent (`doc_create` with `set`), can be **rejected** instead of approved, for example a design option nobody chose. The owner, the final approver or a named member reviewer chooses **Reject** in the Review tab (or calls `reject_document`) and gives a note, such as "Option B was chosen". The document becomes Rejected:
 
-- It is read-only, like an approved document. Comments stay open.
+- A plan document or an option is read-only, like an approved document. Comments stay open.
 - A plan document or an option leaves the set: it no longer counts toward the set's approval, and a plan's builder never gets it. The rail still lists it, struck through, as "Rejected", under **Out of the plan** (**Out of the set** for a native agent's set).
 - Rejecting the last document the set was waiting for approves the set, the same as an approval does (for a plan with `onApproved: "build"`, ticket 1 starts).
 - A later planner run does not change a plan's rejected document or bring it back.
-- Any other rejected document (a stage's single document, say) stays in its set and goes back for a redo: its stage reads **Changes asked**.
+- Any other rejected document (a stage's single document, say) stays in its set and goes back for a redo: its stage reads **Changes asked**, and its writer writes the next version into it, which goes back to review.
 
 ### Choose this option
 
