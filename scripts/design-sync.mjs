@@ -52,7 +52,8 @@ export function pngPath(canvas, board) {
   return `png/${page}/${board.replace(/\.dc\.html$/, "")}.png`;
 }
 
-const cell = (s) => String(s).replace(/\|/g, "\\|").replace(/\n/g, " ");
+/** Text safe inside a Markdown table cell: backslashes and pipes escaped, newlines flattened. */
+const cell = (s) => String(s).replace(/[\\|]/g, "\\$&").replace(/\n/g, " ");
 
 /** The README, from canvas.json alone (plus which PNGs exist), so it is the same wherever it is generated. */
 export function renderReadme(canvas, pngs, viewUrl) {

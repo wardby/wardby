@@ -52,6 +52,11 @@ describe("design-sync", () => {
     );
   });
 
+  it("escapes pipes and backslashes in board titles", () => {
+    const canvas = { ...CANVAS, boards: { "A.dc.html": { ...CANVAS.boards["A.dc.html"], title: "a|b\\c" } } };
+    expect(renderReadme(canvas, {})).toContain("| a\\|b\\\\c | 100×50 |");
+  });
+
   it("says which side moved since the last sync", () => {
     const files = { "A.dc.html": sha256("<p>a</p>"), "canvas.json": sha256(JSON.stringify(CANVAS)) };
     const synced = readDesign(fixture({ source: { canvasVersion: "v1", files } }));
