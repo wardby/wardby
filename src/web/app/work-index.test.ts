@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import type { PeekDocumentView, WorkApi, WorkCounts, WorkListView } from "./work-api.js";
+import type { ArchivedListView, PeekDocumentView, WorkApi, WorkCounts, WorkListView } from "./work-api.js";
 import { NO_QUERY, throttle, WorkIndex, type IndexSide } from "./work-index.js";
 
 const list = (title: string, waiting: number, tab: "waiting" | "active" = "active"): WorkListView => ({
@@ -39,7 +39,7 @@ const list = (title: string, waiting: number, tab: "waiting" | "active" = "activ
   ],
   quiet: [],
   next: null,
-  counts: { waiting, active: 1, projects: null, approved: 0 },
+  counts: { waiting, active: 1, projects: null, approved: 0, archived: 0 },
   filters: { agents: [], repositories: [] },
 });
 
@@ -217,6 +217,62 @@ describe("the views", () => {
     // A new page in the same browser starts on the remembered order.
     const again = new WorkIndex(api, nav(), undefined, undefined, undefined, () => storage);
     expect(again.el.querySelector<HTMLSelectElement>("#waiting-order")?.value).toBe("newest");
+  });
+});
+
+describe("the Archived view", () => {
+  const archivedPage = (ids: string[], next: string | null, total: number): ArchivedListView => ({
+    rows: ids.map((id) => ({
+      id,
+      title: `Doc ${id}`,
+      kind: "document" as const,
+      version: 1,
+      pagePath: `/d/${id}`,
+      archivedAt: "2026-12-10T12:00:00Z",
+      canUnarchive: true,
+      set: null,
+    })),
+    next,
+    counts: { waiting: 0, active: 1, projects: null, approved: 0, archived: total },
+    filters: { agents: [], repositories: [] },
+  });
+
+  it("lists archived documents in a table, pages as you scroll, with no Cards or List switch", async () => {
+    const archived = vi.fn((opts: { cursor?: string } = {}) =>
+      Promise.resolve(opts.cursor ? archivedPage(["c"], null, 3) : archivedPage(["a", "b"], "next-1", 3)),
+    );
+    const api = {
+      list: () => Promise.resolve(list("Row", 0)),
+      archived,
+      recent: () => Promise.resolve({ rows: [] }),
+      projectCount: () => Promise.resolve({ projects: 0 }),
+    } as unknown as WorkApi;
+    const { side, onSide } = sideSpy();
+    const index = new WorkIndex(api, nav(), undefined, undefined, onSide, memory);
+    document.body.replaceChildren(index.el);
+    await index.show("archived", NO_QUERY);
+    expect(index.el.querySelector("h1")?.textContent).toBe("Archived");
+    expect(index.el.querySelector(".view-summary")?.textContent).toBe("· 3");
+    expect(side.counts?.archived).toBe(3);
+    const rowIds = () => [...index.el.querySelectorAll(".ar-table tbody a")].map((a) => a.getAttribute("href"));
+    expect(rowIds()).toEqual(["/d/a", "/d/b"]);
+    expect(index.el.querySelector(".layout-host")?.hasChildNodes()).toBe(false);
+    index.el.querySelector<HTMLButtonElement>(".more-sentinel button")!.click();
+    await vi.waitFor(() => expect(rowIds()).toEqual(["/d/a", "/d/b", "/d/c"]));
+    expect(archived).toHaveBeenLastCalledWith({ ...NO_QUERY, cursor: "next-1" });
+  });
+
+  it("says so when nothing is archived", async () => {
+    const api = {
+      list: () => Promise.resolve(list("Row", 0)),
+      archived: () => Promise.resolve(archivedPage([], null, 0)),
+      recent: () => Promise.resolve({ rows: [] }),
+      projectCount: () => Promise.resolve({ projects: 0 }),
+    } as unknown as WorkApi;
+    const index = new WorkIndex(api, nav(), undefined, undefined, undefined, memory);
+    document.body.replaceChildren(index.el);
+    await index.show("archived", NO_QUERY);
+    expect(index.el.querySelector(".empty")?.textContent).toBe("Nothing is archived.");
   });
 });
 

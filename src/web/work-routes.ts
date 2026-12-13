@@ -27,7 +27,7 @@ import { resolveStanding } from "../core/teams/standing.js";
 import { withProjectPage } from "../core/projects/page.js";
 import { countOpenProjects, getProject, listProjects, type ProjectRef } from "../core/work/projects.js";
 import { PEEK_MAX_DOCUMENTS, peekDocuments } from "../core/work/peek.js";
-import { listWork } from "../core/work/rows.js";
+import { listArchived, listWork } from "../core/work/rows.js";
 import { recentFor } from "../core/work/visits.js";
 import { workViewerOf, type WorkViewer } from "../core/work/loader.js";
 import { logger } from "../core/logger.js";
@@ -143,7 +143,7 @@ function targetOf(body: Record<string, unknown>): WorkTarget {
   throw new Error("invalid_request");
 }
 
-const TABS = new Set(["waiting", "active", "approved"]);
+const TABS = new Set(["waiting", "active", "approved", "archived"]);
 
 // ---- handlers -----------------------------------------------------------------
 
@@ -155,14 +155,16 @@ function workList(deps: WebDeps, m: Member, q: URLSearchParams) {
   const repository = optional(q, "repo", MAX_QUERY);
   const search = optional(q, "q", MAX_QUERY);
   const cursor = optional(q, "cursor", MAX_CURSOR);
-  return listWork(deps.db, viewerOf(m), {
-    tab: tab as "waiting" | "active" | "approved",
+  const narrowing = {
     ...(issue ? { issue: parseIssueRef(issue) } : {}),
     ...(agentId ? { agentId } : {}),
     ...(repository ? { repository } : {}),
     ...(search ? { q: search } : {}),
     ...(cursor ? { cursor } : {}),
-  });
+  };
+  // The Archived tab lists archived documents (docs/states.md Off the board), not rows.
+  if (tab === "archived") return listArchived(deps.db, viewerOf(m), narrowing);
+  return listWork(deps.db, viewerOf(m), { tab: tab as "waiting" | "active" | "approved", ...narrowing });
 }
 
 function projectList(deps: WebDeps, m: Member, q: URLSearchParams) {

@@ -89,9 +89,9 @@ A document in no set keeps the rules above.
 
 ## Archive
 
-The owner archives a document from the Review tab (**Archive**, then confirm) or with `archive_document`. An archived document is locked and leaves the document lists and the work index; comments stay open. If it was out for review, its reviewers no longer owe a verdict: it leaves their **Waiting for me**, and their verdicts and the review history stay. An archived document cannot be chosen: unarchive it first.
+The owner archives a document from the Review tab (**Archive**, then confirm) or with `archive_document`. An archived document is locked and leaves the document lists and the work index's other views (a set's row no longer lists it); the work index's **Archived** view lists it, with **Unarchive** for its owner. Comments stay open. If it was out for review, its reviewers no longer owe a verdict: it leaves their **Waiting for me**, and their verdicts and the review history stay. An archived document cannot be chosen: unarchive it first.
 
-**Unarchive** is always allowed and returns the document to the state it had before, reviewers included.
+**Unarchive** (on the Review tab, the locked banner, or the work index's **Archived** view) is always allowed and returns the document to the state it had before, reviewers included.
 
 In a project, a stage keeps the documents it needs. Archive is refused with `document_archive_blocked` (HTTP 409) for:
 

@@ -9,6 +9,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import { actionRowFor, DOC, expectFromDoc, type Expected, type StageContext } from "./doc-expect.test-support.js";
+import { listArchived } from "../work/rows.js";
 import { knownGap } from "./known-gaps.test-support.js";
 import { observe, observeProject, underItsSet, type Observed, type ObservedProject } from "./surfaces.test-support.js";
 import { World, type Stage } from "./world.test-support.js";
@@ -819,6 +820,20 @@ const CHOOSE: Scenario = {
       act: (w, s) => w.archive(stage(s, "Directions C")),
       expect: [{ stage: "Directions C", row: "Archived", context: fresh, surfaces: "page" }],
       covers: ["Document rules › a document is archived (from any state)", "Document states › Archived"],
+    },
+    {
+      name: "the archived option leaves its set's card; the Archived tab lists it",
+      act: async (w, s) => {
+        const c = stage(s, "Directions C");
+        expect(await underItsSet(w.db, c, w.owner)).toEqual({ ownCard: false, words: null });
+        const archived = await listArchived(w.db, w.owner.id, {});
+        expect("rows" in archived && archived.rows.find((r) => r.id === c.documentId)).toMatchObject({
+          set: { id: c.setId, wholeSetArchived: false },
+          canUnarchive: true,
+        });
+      },
+      expect: [],
+      covers: ["Off the board › Archived"],
     },
     {
       name: "Dana unarchives option C",

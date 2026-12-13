@@ -197,6 +197,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       "Active",
       "Done",
       "Projects",
+      "Archived",
     ]);
     expect(await r.locator(".work-index h1").textContent()).toBe("Waiting for me");
 
@@ -208,6 +209,12 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await expect.poll(() => selectedTab(o)).toBe("Done");
     expect(new URL(o.url()).searchParams.get("tab")).toBe("approved");
     await expect.poll(() => o.locator(".work-panel .empty").textContent()).toContain("Nothing done yet");
+    await view(o, "Archived").click();
+    await expect.poll(() => selectedTab(o)).toBe("Archived");
+    expect(new URL(o.url()).searchParams.get("tab")).toBe("archived");
+    await expect.poll(() => o.locator(".work-panel .empty").textContent()).toContain("Nothing is archived");
+    await o.goBack();
+    await expect.poll(() => selectedTab(o)).toBe("Done");
     await o.goBack();
     await expect.poll(() => selectedTab(o)).toBe("Active");
     await r.context().close();

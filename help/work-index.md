@@ -1,7 +1,7 @@
 ---
 id: work-index
 title: The work index (find work, projects and what is waiting for you)
-summary: The /d/ page lists the documents, designs and sets you can read as work to do. A sidebar picks the view (Waiting for me, Active, Done, Projects) with counts, a Search or jump to box (Ctrl K) and Recently opened; Active is a board of five lanes, Waiting for me a grouped list with an Order you pick, and every view has a Cards / List switch. Cards carry a lead button (Choose… or Open to review) and a ⋯ menu (Approve, Attach to issue, Detach, Archive); clicking a card's body opens a Peek panel with its state, reviewers, documents and actions. list_work, list_projects, get_project, attach_issue, detach_issue and resolve_project_issue do the same over MCP.
+summary: The /d/ page lists the documents, designs and sets you can read as work to do. A sidebar picks the view (Waiting for me, Active, Done, Projects, Archived) with counts, a Search or jump to box (Ctrl K) and Recently opened; Active is a board of five lanes, Waiting for me a grouped list with an Order you pick, and every view but Archived has a Cards / List switch. Archived lists archived documents with Unarchive. Cards carry a lead button (Choose… or Open to review) and a ⋯ menu (Approve, Attach to issue, Detach, Archive); clicking a card's body opens a Peek panel with its state, reviewers, documents and actions. list_work, list_projects, get_project, attach_issue, detach_issue and resolve_project_issue do the same over MCP.
 audience: operator
 tags:
   [
@@ -40,6 +40,9 @@ tags:
     open to review,
     choose,
     archive,
+    archived,
+    archived tab,
+    unarchive,
     favicon,
     row state,
     state line,
@@ -68,6 +71,7 @@ The sidebar on the left picks what the page shows; the address keeps it (`?tab=`
 | **Active** (`active`)          | A board of five lanes; see below. Work nobody touched for 14 days moves to **Gone quiet**, a collapsed list under the board.                                                                                                                                                                                                              |
 | **Done** (`approved`)          | Finished work, 25 rows at a time, more as you scroll.                                                                                                                                                                                                                                                                                     |
 | **Projects** (`projects`)      | A table of [projects](projects.md): name, issue key, owner and router, the stages as marks, the current stage, the last change, and the owner's actions (Park…, Unpark, Stop…, and in ⋯ Mark project done… and Reopen project…). A switch shows **Open**, **Parked** or **Done and ended**; a child is listed under its parent, marked ↳. |
+| **Archived** (`archived`)      | Archived documents, newest archived first, 25 at a time: the document, its set (**Whole set archived** when every document in it is), when it was archived, and **Unarchive** if you own it. Unarchive puts the document back in the state it was in.                                                                                     |
 
 Work is finished when it has ended: a set in no project once it is approved, or a project stage that moved on, finished the project or was ended by a person. An approved stage stays open, with the router as the one who has it, until the router stores what comes next: work never reads as done while its router is still choosing.
 
@@ -95,7 +99,7 @@ A list with the columns Work, What you are asked, State, Waiting and Action, in 
 
 ## Cards or List
 
-Every view has a **Cards** / **List** switch beside its heading. Cards show each item as a card: Waiting for me as a board with a column for what you are asked to do (**Review**, **Choose**, **Send or decide**) and its three groups as rows across them, Active as its five lanes; List shows the same items as rows in a table (Active's lanes become row groups, Projects its table). Waiting for me and Projects start as a list, Active and Done as cards. Each view remembers its own choice in this browser.
+Every view but Archived has a **Cards** / **List** switch beside its heading (Archived is always a table). Cards show each item as a card: Waiting for me as a board with a column for what you are asked to do (**Review**, **Choose**, **Send or decide**) and its three groups as rows across them, Active as its five lanes; List shows the same items as rows in a table (Active's lanes become row groups, Projects its table). Waiting for me and Projects start as a list, Active and Done as cards. Each view remembers its own choice in this browser.
 
 ## Row state
 
@@ -159,7 +163,7 @@ The version, writer and reviewers load when the panel opens, and again when the 
 
 With the keyboard, press **Tab** to reach a card, **Space** to open the panel (focus moves into it) and **Enter** to open the card's page. **Escape** or **Close peek** closes the panel and puts focus back on the card. Clicking another card shows that one instead. It works the same on Waiting for me, Active and Done, as cards or as a list. It stays open through live updates, and closes when you change view or search, or when the work leaves the view. On a narrow screen it slides over the page.
 
-If a newer version was published before your approval, the approval is not recorded: the row says so and links the document so you can review what changed. Archived documents leave the index; unarchive one from its own page. A row of a project's stage that still needs one of its documents (the stage's current document, the chosen option, or an option while choosing) has no Archive; see [Archive](document-review.md#archive).
+If a newer version was published before your approval, the approval is not recorded: the row says so and links the document so you can review what changed. An archived document leaves every other view and its set's row: find it on **Archived**, and unarchive it there or from its own page. A row of a project's stage that still needs one of its documents (the stage's current document, the chosen option, or an option while choosing) has no Archive; see [Archive](document-review.md#archive).
 
 ## The project view
 
@@ -187,14 +191,14 @@ Work made before an upgrade to a version with the work index is linked by the up
 
 ## MCP
 
-| Tool                    | Scope             | Does                                                                                                                     |
-| ----------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `list_work`             | `documents:read`  | The tabs as rows; `tab`, `issue`, `agentId`, `repository`, `q`, `cursor`. `counts` per tab, with `counts.projects` null. |
-| `list_projects`         | `documents:read`  | Open and parked projects (`done: true` for done and ended ones), each with its state and stage codes, and `openCount`.   |
-| `get_project`           | `documents:read`  | One project by `issue`, `work` or `project`: stages, sets, child projects, and an issue's loose sets.                    |
-| `attach_issue`          | `documents:write` | Put a set (`setId`) or a document (`documentId`) on an `issue`.                                                          |
-| `detach_issue`          | `documents:write` | Take it off.                                                                                                             |
-| `resolve_project_issue` | `documents:write` | Settle a stage's issue to confirm: `use: "project"` or `"set"` (see [Projects](projects.md#project-issue)).              |
+| Tool                    | Scope             | Does                                                                                                                                                                  |
+| ----------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_work`             | `documents:read`  | The tabs as rows; `tab`, `issue`, `agentId`, `repository`, `q`, `cursor`. `counts` per tab, with `counts.projects` null and `counts.archived` the archived documents. |
+| `list_projects`         | `documents:read`  | Open and parked projects (`done: true` for done and ended ones), each with its state and stage codes, and `openCount`.                                                |
+| `get_project`           | `documents:read`  | One project by `issue`, `work` or `project`: stages, sets, child projects, and an issue's loose sets.                                                                 |
+| `attach_issue`          | `documents:write` | Put a set (`setId`) or a document (`documentId`) on an `issue`.                                                                                                       |
+| `detach_issue`          | `documents:write` | Take it off.                                                                                                                                                          |
+| `resolve_project_issue` | `documents:write` | Settle a stage's issue to confirm: `use: "project"` or `"set"` (see [Projects](projects.md#project-issue)).                                                           |
 
 Each `list_work` row has a `state`: `code` (`not_run`, `being_written`, `being_revised`, `in_review`, `changes_asked`, `choosing`, `waiting_on_children`, `approved`, `moved_on`, `last_stage_done`, `ended`), `markers` (`run_failed`, `update`, `parked`, `issue_conflict`), `done`, `holder` (who has it), `working` and `tab`. The state line and the holder's names are display text and arrive in `titlesText` (`<id>.state.line`, `<id>.state.holder[n]`); the codes are for programs, not for showing beside the words.
 
