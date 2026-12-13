@@ -2562,21 +2562,17 @@ button.bubble .icon {
 .mermaid-copy:hover {
   color: var(--text);
 }
-.mermaid-toggle::before {
-  content: "\203A";
-  display: inline-block;
-  width: 1em;
-  font-size: 1.15em;
-  transition: transform 120ms ease;
-}
-.mermaid-card.is-open .mermaid-toggle::before {
-  transform: rotate(90deg);
+/* Source is open: its icon reads as on. */
+.mermaid-card.is-open .mermaid-toggle {
+  color: var(--text);
+  background: var(--hover);
 }
 .mermaid-spacer {
   flex: 1;
 }
+/* `.mermaid-head` here and below: hiding wins over button.icon-only's display. */
 .mermaid-status,
-.mermaid-revert {
+.mermaid-head .mermaid-revert {
   display: none;
   color: var(--bad);
 }
@@ -2585,18 +2581,21 @@ button.bubble .icon {
   border-radius: 999px;
   background: none;
   font: inherit;
-  padding: 0 0.6rem;
+  padding: 0.1rem 0.5rem;
   cursor: pointer;
 }
-.mermaid-card.has-error:not(.no-drawing) :is(.mermaid-status, .mermaid-revert) {
+.mermaid-card.has-error:not(.no-drawing) .mermaid-status {
   display: inline-block;
 }
+.mermaid-card.has-error:not(.no-drawing) .mermaid-revert {
+  display: inline-flex;
+}
 /* Comment on the whole diagram (text-surface.ts): only where a comment can start now, never in a version view. */
-.mermaid-comment {
+.mermaid-head .mermaid-comment {
   display: none;
 }
 .page.can-comment .editor:not(.version-view) .mermaid-comment {
-  display: inline-block;
+  display: inline-flex;
 }
 /* A diagram with a comment on it: outlined like highlighted words; the thread open (or being written) stronger. */
 .mermaid-card.has-thread {
@@ -2670,7 +2669,7 @@ button.bubble .icon {
   outline-offset: 2px;
 }
 /* Full screen needs a drawing. */
-.mermaid-card:is(.is-loading, .no-drawing) .mermaid-full {
+.mermaid-card:is(.is-loading, .no-drawing) .mermaid-head .mermaid-full {
   display: none;
 }
 .mermaid-canvas {

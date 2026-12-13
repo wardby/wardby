@@ -18,6 +18,7 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { asParseDetail, explainError, type ParseDetail } from "./diagram-errors.js";
 import { shapeSpan, validShapes, type DiagramShape } from "./diagram-shapes.js";
 import { openDiagramViewer, openViewer, type ViewerShapes } from "./diagram-viewer.js";
+import { iconButton } from "./ui-parts.js";
 
 /** A diagram's name for screen readers and the full-screen title: its first source line ("flowchart LR"). */
 export function diagramName(source: string): string {
@@ -395,37 +396,27 @@ function newCard(
   top.contentEditable = "false";
   const head = document.createElement("div");
   head.className = "mermaid-head";
-  const toggle = document.createElement("button");
-  toggle.type = "button";
-  toggle.className = "mermaid-toggle";
-  toggle.textContent = "Source";
-  const copy = document.createElement("button");
-  copy.type = "button";
-  copy.className = "mermaid-copy";
-  copy.textContent = "Copy";
+  // The bar's buttons are icons, each named by its words (aria-label and tooltip); Source's tooltip says what it
+  // will do (Show / Hide source, set where the card opens), and aria-expanded says whether the source is open.
+  // The others' clicks are wired below, once the card exists.
+  const noop = () => undefined;
+  const toggle = iconButton("Source", "code", onToggle, { iconOnly: true, class: "mermaid-toggle" });
+  toggle.title = "Show source";
+  toggle.setAttribute("aria-expanded", "false");
+  const copy = iconButton("Copy", "copy", noop, { iconOnly: true, class: "mermaid-copy" });
   // Shown only while the source does not parse and an earlier drawing is still on screen (dimmed).
   const status = document.createElement("span");
   status.className = "mermaid-status";
   status.textContent = "error";
-  const revert = document.createElement("button");
-  revert.type = "button";
-  revert.className = "mermaid-revert";
-  revert.textContent = "Revert";
-  revert.title = "Put back the source of the drawing shown";
+  // Puts back the source of the drawing shown.
+  const revert = iconButton("Revert", "undo", noop, { iconOnly: true, class: "mermaid-revert" });
   const spacer = document.createElement("span");
   spacer.className = "mermaid-spacer";
   // Shown once something has drawn (styles.css): the drawing on screen, full screen (diagram-viewer.ts).
-  const full = document.createElement("button");
-  full.type = "button";
-  full.className = "mermaid-full";
-  full.textContent = "Full screen";
-  full.title = "Show the diagram full screen";
-  // Comment on the whole diagram: shown only where comments can start now (text-surface.ts, styles.css).
-  const comment = document.createElement("button");
-  comment.type = "button";
-  comment.className = "mermaid-comment";
-  comment.textContent = "Comment";
-  comment.title = "Comment on this diagram, or on one of its shapes";
+  const full = iconButton("Full screen", "fullscreen", noop, { iconOnly: true, class: "mermaid-full" });
+  // Comment on the whole diagram, or on one of its shapes: shown only where comments can start now
+  // (text-surface.ts, styles.css).
+  const comment = iconButton("Comment", "comment", noop, { iconOnly: true, class: "mermaid-comment" });
   // Picking a shape: a line under the header while it lasts.
   const whole = document.createElement("button");
   whole.type = "button";
@@ -445,7 +436,6 @@ function newCard(
   pick.append(pickText, whole, cancel);
   for (const b of [toggle, copy, revert, full, comment, whole, cancel])
     b.addEventListener("mousedown", (e) => e.preventDefault());
-  toggle.addEventListener("click", onToggle);
   head.append(toggle, status, revert, spacer, comment, full, copy);
   const canvas = document.createElement("div");
   canvas.className = "mermaid-canvas";
@@ -533,8 +523,13 @@ function newCard(
   });
   copy.addEventListener("click", () => {
     void navigator.clipboard?.writeText(card.source).then(() => {
-      copy.textContent = "Copied";
-      window.setTimeout(() => (copy.textContent = "Copy"), 1200);
+      // Says so for a moment, the icon kept: the words are its name and tooltip.
+      copy.setAttribute("aria-label", "Copied");
+      copy.title = "Copied";
+      window.setTimeout(() => {
+        copy.setAttribute("aria-label", "Copy");
+        copy.title = "Copy";
+      }, 1200);
     });
   });
   cards.set(id, card);

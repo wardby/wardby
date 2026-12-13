@@ -215,7 +215,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await expect.poll(() => readout(page)).toBe(fit);
         await page.keyboard.press("Escape");
         await expect.poll(() => page.locator(".diagram-viewer").count()).toBe(0);
-        expect(await focused(page)).toBe("mermaid-full");
+        expect(await focused(page)).toBe("icon-only mermaid-full");
       }
 
       it("in the editor, in Wide view: open, zoom, drag, reset, Escape back to the button, under the page CSP", async () => {
@@ -267,7 +267,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         ).toBe("0s");
         await page.locator(".diagram-viewer").getByRole("button", { name: "Close full screen" }).click();
         await expect.poll(() => page.locator(".diagram-viewer").count()).toBe(0);
-        expect(await focused(page)).toBe("mermaid-full");
+        expect(await focused(page)).toBe("icon-only mermaid-full");
         await context.close();
       }, 60_000);
 
@@ -391,6 +391,58 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await context.close();
       }, 90_000);
 
+      it("the card's bar shows icons, each named by its words; Copy says Copied and comes back", async () => {
+        const d = await server.design({
+          title: "Bar",
+          kind: "document",
+          markdown: withDiagram("Intro."),
+          access: "comment",
+        });
+        const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: server.origin });
+        await context.addCookies([d.cookie]);
+        const page = await context.newPage();
+        const seen = watch(page, server.origin);
+        await page.goto(`${server.origin}/d/${d.documentId}`);
+        await drawn(page, 1);
+        const card = page.locator(".mermaid-card");
+        await card.scrollIntoViewIfNeeded();
+        const bar = () =>
+          card.locator(".mermaid-head button").evaluateAll((els) =>
+            els.map((e) => ({
+              label: e.getAttribute("aria-label"),
+              title: e.getAttribute("title"),
+              text: (e.textContent ?? "").trim(),
+              icons: e.querySelectorAll("svg.icon").length,
+            })),
+          );
+        expect(await bar()).toEqual([
+          { label: "Source", title: "Show source", text: "", icons: 1 },
+          { label: "Revert", title: "Revert", text: "", icons: 1 },
+          { label: "Comment", title: "Comment", text: "", icons: 1 },
+          { label: "Full screen", title: "Full screen", text: "", icons: 1 },
+          { label: "Copy", title: "Copy", text: "", icons: 1 },
+        ]);
+        // Source is still a toggle: it says whether the source is open, and its tooltip follows.
+        const source = card.getByRole("button", { name: "Source", exact: true });
+        expect(await source.getAttribute("aria-expanded")).toBe("false");
+        await source.click();
+        await expect.poll(() => source.getAttribute("aria-expanded")).toBe("true");
+        expect(await source.getAttribute("title")).toBe("Hide source");
+        expect(await source.getAttribute("aria-label")).toBe("Source");
+        // Copy copies the source, says so for a moment with its icon kept, then is Copy again.
+        const copy = card.locator(".mermaid-copy");
+        await copy.click();
+        await expect.poll(() => copy.getAttribute("aria-label")).toBe("Copied");
+        expect(await copy.getAttribute("title")).toBe("Copied");
+        expect(await copy.locator("svg.icon").count()).toBe(1);
+        expect(await page.evaluate<string>("navigator.clipboard.readText()")).toContain("Write plan");
+        await expect.poll(() => copy.getAttribute("aria-label"), { timeout: 5_000 }).toBe("Copy");
+        expect(seen.violations).toEqual([]);
+        expect(seen.errors).toEqual([]);
+        await context.close();
+      }, 60_000);
+
       it("Comment, then a shape: a thread on that shape, outlined on the card and in full screen", async () => {
         const d = await server.design({
           title: "Shapes",
@@ -422,7 +474,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         // Esc leaves picking, back on Comment.
         await page.keyboard.press("Escape");
         await expect.poll(() => card.locator(".mermaid-pick").isVisible()).toBe(false);
-        expect(await focused(page)).toBe("mermaid-comment");
+        expect(await focused(page)).toBe("icon-only mermaid-comment");
         // Pick "Reviewed?" from the keyboard.
         await page.keyboard.press("Enter");
         // Whole diagram, then Cancel, then the shapes in order.

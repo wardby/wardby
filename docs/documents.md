@@ -251,7 +251,9 @@ comments and coding agents see ordinary text.
 
 - Each diagram is a card with **Source** (show or hide the code), **Comment**
   (for people who can comment), **Full screen** and **Copy** (copy the source).
-  The code also shows while the cursor is in it. The drawing updates 250 ms
+  These buttons, like **Revert** below, are icons, each named by its tooltip
+  and accessible label; **Copy** shows **Copied** for a moment, and **Source**
+  tells assistive technology whether the code is open. The code also shows while the cursor is in it. The drawing updates 250 ms
   after the source stops changing.
 - **Full screen** opens the drawing over the whole window, on the reading page,
   in the editor, in Wide view and in a version view. Its toolbar buttons are
