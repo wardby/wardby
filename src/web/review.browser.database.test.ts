@@ -46,6 +46,14 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const banner = (p: Page) => p.locator(".review-banner").textContent();
     const editable = (p: Page) => p.locator(".editor .ProseMirror").getAttribute("contenteditable");
     /** The Markdown page's version badge ("v3"). */
+    // Request changes asks for the reason first: the send button stays off until one is typed.
+    const askChanges = async (p: Page, reason: string) => {
+      const step = p.locator(".rv-panel .rv-form");
+      const send = step.getByRole("button", { name: "Request changes", exact: true });
+      expect(await send.isDisabled()).toBe(true);
+      await step.getByRole("textbox", { name: "What needs to change (required)" }).fill(reason);
+      await send.click();
+    };
     const shownVersion = (p: Page) => p.locator(".badge", { hasText: /^v\d+$/ }).textContent();
     const owner = (ids: { owner: string }) => ({ kind: "principal" as const, principalId: ids.owner });
 
@@ -278,9 +286,10 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await banner(a)).toContain("Approved · no next step");
       await a.getByRole("tab", { name: "Review" }).click();
       const verdicts = a.locator(".rv-panel .rv-verdict");
-      expect(await verdicts.getByRole("button").allTextContents()).toEqual(["Request changes on v1"]);
+      expect(await verdicts.getByRole("button").allTextContents()).toEqual(["Request changes on v1…"]);
       expect(await verdicts.textContent()).toContain("You approved v1");
-      await verdicts.getByRole("button", { name: "Request changes on v1" }).click();
+      await verdicts.getByRole("button", { name: "Request changes on v1…" }).click();
+      await askChanges(a, "Say where card details are kept.");
       await expect.poll(() => banner(a)).toContain("Changes asked · going back for v2");
       await expect.poll(() => verdicts.getByRole("button").allTextContents()).toEqual(["Approve v1"]);
       expect(await verdicts.textContent()).toContain("You requested changes on v1");
@@ -631,6 +640,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         documentId: d.documentId,
         viewer: { kind: "principal", principalId: d.principalIds.first },
         verdict: "request_changes",
+        note: "Needs changes",
         versionNumber: 1,
       });
       const o = await open(d.ownerCookie, d.documentId);
@@ -665,7 +675,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const a = await open(d.cookie, d.documentId);
       await a.getByRole("tab", { name: "Review" }).click();
       const verdicts = a.locator(".rv-panel .rv-verdict");
-      await verdicts.getByRole("button", { name: "Request changes on v1" }).click();
+      await verdicts.getByRole("button", { name: "Request changes on v1…" }).click();
+      await askChanges(a, "Say where card details are kept.");
       await expect.poll(() => banner(a)).toContain("Changes asked · going back for v2");
       await publishVersion(server.db, TEST_CIPHER, {
         documentId: d.documentId,
@@ -676,7 +687,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       await expect.poll(() => shownVersion(a)).toBe("v2");
       await expect
         .poll(() => verdicts.getByRole("button").allTextContents())
-        .toEqual(["Approve v2", "Request changes on v2", "Show changes since v1"]);
+        .toEqual(["Approve v2", "Request changes on v2…", "Show changes since v1"]);
       expect(await banner(a)).not.toContain("was published while you were reviewing");
       await verdicts.getByRole("button", { name: "Show changes since v1" }).click();
       await expect.poll(() => a.locator(".vbar").textContent()).toContain("Viewing v2 (latest) — changes since v1");
@@ -1151,6 +1162,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         documentId: d.documentId,
         viewer: { kind: "principal", principalId: d.principalIds.first },
         verdict: "request_changes",
+        note: "Needs changes",
         versionNumber: 1,
       });
       const page = await open(d.cookie, d.documentId);
@@ -1172,7 +1184,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       const verdicts = page.locator(".rv-panel .rv-verdict");
       await expect
         .poll(() => verdicts.getByRole("button").allTextContents())
-        .toEqual(["Approve v3", "Request changes on v3", "Show changes since v1"]);
+        .toEqual(["Approve v3", "Request changes on v3…", "Show changes since v1"]);
       expect(await banner(page)).not.toContain("was published while you were reviewing");
       await verdicts.getByRole("button", { name: "Show changes since v1" }).click();
       await expect.poll(() => page.locator(".vbar").textContent()).toContain("Viewing v3 (latest) — changes since v1");

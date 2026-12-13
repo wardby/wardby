@@ -139,7 +139,10 @@ describe("ReviewPanel: the lock", () => {
     const toggle = slot.querySelector<HTMLButtonElement>("button.rb-readonly")!;
     expect(toggle.getAttribute("role")).toBe("switch");
     expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(host.panel.textContent).toContain("When on, people can't type");
+    // One switch: the Review tab has no second copy. What it does is the switch's own description, read with it.
+    expect(host.panel.querySelector(".rb-readonly")).toBeNull();
+    const described = () => document.getElementById(toggle.getAttribute("aria-describedby") ?? "")?.textContent;
+    expect(described()).toBe("When on, people can't type on this page; comments, review and agents still work.");
     // A keyboard toggle keeps focus on the same switch (updated in place, never disabled).
     toggle.focus();
     toggle.click();
@@ -148,7 +151,8 @@ describe("ReviewPanel: the lock", () => {
     expect(slot.querySelector("button.rb-readonly")).toBe(toggle);
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(document.activeElement).toBe(toggle);
-    expect(host.panel.textContent).toContain("On: nobody can type");
+    expect(described()).toBe("On: nobody can type on this page. Comments, review and agents still work.");
+    expect(host.panel.querySelector(".rb-readonly")).toBeNull();
     new ReviewPanel(host, payload(2), 2);
     expect(slot.hidden).toBe(true);
     expect(slot.querySelector("button.rb-readonly")).toBeNull();
@@ -164,17 +168,94 @@ describe("ReviewPanel: the verdicts offered", () => {
   it("once approved: only Request changes on vN, with what the viewer gave", () => {
     const { host, panel } = setup(null);
     new ReviewPanel(host, { ...payload(2), state: "approved", reviewers: mine("approved") }, 2);
-    expect(buttons(panel)).toEqual(["Request changes on v2"]);
+    expect(buttons(panel)).toEqual(["Request changes on v2…"]);
     expect(panel.querySelector(".rv-verdict")?.textContent).toContain("You approved v2");
   });
 
   it("in review: hides the verdict the viewer already gave on this version", () => {
     const { host, panel } = setup(null);
     const p = new ReviewPanel(host, { ...payload(2), reviewers: mine("approved") }, 2);
-    expect(buttons(panel)).toEqual(["Request changes on v2"]);
+    expect(buttons(panel)).toEqual(["Request changes on v2…"]);
     p.apply({ ...payload(2), state: "changes_requested", reviewers: mine("changes_requested") });
     expect(buttons(panel)).toEqual(["Approve v2"]);
     expect(panel.querySelector(".rv-verdict")?.textContent).toContain("You requested changes on v2");
+  });
+});
+
+describe("ReviewPanel: Request changes asks for the reason first", () => {
+  const verdictButton = (el: HTMLElement, label: string) =>
+    [...el.querySelectorAll<HTMLButtonElement>(".rv-verdict button")].find((b) => b.textContent === label)!;
+  const form = (el: HTMLElement) => el.querySelector<HTMLElement>(".rv-form[aria-label='Request changes on v2']");
+
+  it("opens a form whose Request changes stays off until a reason is typed; Cancel closes it and sends nothing", async () => {
+    const { host, panel } = setup(null);
+    const review = vi.mocked(host.api.review);
+    review.mockResolvedValue({ review: { ...payload(2), state: "changes_requested" } });
+    const p = new ReviewPanel(host, payload(2), 2);
+    verdictButton(panel, "Request changes on v2…").click();
+    expect(review).not.toHaveBeenCalled();
+    const f = form(panel)!;
+    expect(f.querySelector("h3")?.textContent).toBe("Request changes on v2");
+    expect(f.textContent).toContain("Say what needs to change. The writer gets it with your comments.");
+    const reason = f.querySelector<HTMLTextAreaElement>("textarea")!;
+    expect(reason.getAttribute("aria-label")).toBe("What needs to change (required)");
+    expect(document.activeElement).toBe(reason);
+    const send = [...f.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Request changes")!;
+    expect(send.disabled).toBe(true);
+    reason.value = "   ";
+    reason.dispatchEvent(new Event("input"));
+    expect(send.disabled).toBe(true);
+    [...f.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Cancel")!.click();
+    expect(form(panel)).toBeNull();
+    expect(review).not.toHaveBeenCalled();
+
+    verdictButton(panel, "Request changes on v2…").click();
+    const again = form(panel)!.querySelector<HTMLTextAreaElement>("textarea")!;
+    again.value = "Say where card details are kept.";
+    again.dispatchEvent(new Event("input"));
+    [...form(panel)!.querySelectorAll<HTMLButtonElement>("button")]
+      .find((b) => b.textContent === "Request changes")!
+      .click();
+    await vi.waitFor(() =>
+      expect(review).toHaveBeenCalledWith({
+        action: "verdict",
+        verdict: "request_changes",
+        versionNumber: 2,
+        note: "Say where card details are kept.",
+      }),
+    );
+    await vi.waitFor(() => expect(form(panel)).toBeNull());
+    expect(p).toBeTruthy();
+  });
+
+  it("a note already typed in the verdict box starts the reason", () => {
+    const { host, panel } = setup(null);
+    new ReviewPanel(host, payload(2), 2);
+    const note = panel.querySelector<HTMLTextAreaElement>(".rv-verdict textarea")!;
+    note.value = "Too vague on refunds.";
+    note.dispatchEvent(new Event("input"));
+    verdictButton(panel, "Request changes on v2…").click();
+    expect(form(panel)!.querySelector("textarea")!.value).toBe("Too vague on refunds.");
+    const send = [...form(panel)!.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent === "Request changes",
+    )!;
+    expect(send.disabled).toBe(false);
+  });
+
+  it("Change my verdict to request changes asks for the reason too", () => {
+    const { host, panel } = setup(null);
+    new ReviewPanel(
+      host,
+      {
+        ...payload(2),
+        reviewers: [{ ...payload(2).reviewers[0], verdict: "approved", versionNumber: 2, current: true }],
+        stage: { ...(payload(2).stage ?? {}), actions: ["change_my_verdict"] } as ReviewPayload["stage"],
+      },
+      2,
+    );
+    verdictButton(panel, "Change my verdict: request changes on v2…").click();
+    expect(form(panel)).not.toBeNull();
+    expect(host.api.review).not.toHaveBeenCalled();
   });
 });
 
@@ -191,7 +272,7 @@ describe("ReviewPanel: the version the page shows", () => {
     const p = new ReviewPanel(host, asked(1), 1);
     p.apply(asked(2));
     p.showing(2);
-    expect(buttons(panel)).toEqual(["Approve v2", "Request changes on v2", "Show changes since v1"]);
+    expect(buttons(panel)).toEqual(["Approve v2", "Request changes on v2…", "Show changes since v1"]);
     expect(banner.textContent).not.toContain("was published while you were reviewing");
     [...panel.querySelectorAll("button")].find((b) => b.textContent === "Show changes since v1")!.click();
     expect(host.showChanges).toHaveBeenCalledWith(1, 2);
@@ -211,7 +292,7 @@ describe("ReviewPanel: the version the page shows", () => {
     const p = new ReviewPanel(host, payload(1), 1);
     p.apply(payload(2));
     p.showing(2);
-    expect(buttons(panel)).toEqual(["Approve v2", "Request changes on v2"]);
+    expect(buttons(panel)).toEqual(["Approve v2", "Request changes on v2…"]);
   });
 });
 

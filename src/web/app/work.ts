@@ -12,6 +12,7 @@ import "./work.css";
 import { AccountNotifyApi, mountAccountMenu } from "./account-menu.js";
 import { accountPage } from "./account-page.js";
 import { append, clear, h } from "./dom.js";
+import { fatalPage } from "./fatal.js";
 import { coalesce, HiddenStopper, LiveConnection, type LiveState } from "./live.js";
 import { workFaviconHref } from "../favicon.js";
 import { readWorkBootstrap, WorkApi, type ProjectRef, type WorkBootstrap, type WorkQuery } from "./work-api.js";
@@ -53,8 +54,7 @@ function routeOf(loc: Location): Route {
 }
 
 function fatal(root: HTMLElement, message: string): void {
-  clear(root);
-  root.append(h("main", { class: "fatal" }, h("h1", {}, "Work can't be shown"), h("p", {}, message)));
+  fatalPage(root, "Work can’t be shown", message, { onWork: true });
 }
 
 function main(): void {

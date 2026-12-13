@@ -5,6 +5,8 @@ import { escapeHtml, scriptJson } from "../core/html-escape.js";
 import { logger } from "../core/logger.js";
 import { DIAGRAM_FRAME_PATH, diagramFrameHeaders, pageHeaders } from "./security.js";
 import { STATIC_PREFIX, type AssetManifest } from "./static.js";
+import { THEME_BOOT } from "./theme-boot.js";
+import { errorPageHtml, type ErrorPageInput } from "./error-page.js";
 
 /** Who the page is for, as the browser app sees it. Names only: never an email. */
 export interface PageViewer {
@@ -82,12 +84,7 @@ export interface WorkBootstrap {
   view: { kind: "index" } | { kind: "project"; issue?: string; work?: string; project?: string };
 }
 
-/**
- * Light, Dark or System (app/theme.ts): the saved choice goes on <html> before the first paint, so a page never
- * flashes the other theme. A fixed script (no request data); storage that cannot be read leaves System.
- */
-export const THEME_BOOT =
-  'try{var t=localStorage.getItem("wardby.theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}';
+export { THEME_BOOT } from "./theme-boot.js";
 
 /** The browser bundles a page can run (scripts/build-web.mjs ENTRIES). */
 export type PageBundle = "documents" | "designs" | "work";
@@ -169,16 +166,26 @@ function sendAppPage(
     .end(html);
 }
 
-/** A plain error page carrying only a fixed error code (never a message). */
-export function sendErrorPage(res: ServerResponse, status: number, code: string, extraHeaders = {}): void {
+/**
+ * The error page (error-page.ts): fixed wording for a fixed error code (never a message), Go to Work, and, when the
+ * caller knows them, the app's stylesheet and who is signed in.
+ */
+export function sendErrorPage(
+  res: ServerResponse,
+  status: number,
+  code: string,
+  extraHeaders = {},
+  page: Pick<ErrorPageInput, "css" | "signedIn"> = { css: null },
+): void {
   const nonce = newNonce();
-  const safe = escapeHtml(code);
-  const html =
-    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
-    '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    `<title>Wardby</title></head><body><main><h1>This page can't be shown</h1>` +
-    `<p>Error code: <code>${safe}</code></p></main></body></html>`;
+  const html = errorPageHtml({ code, status, nonce, ...page });
   res
     .writeHead(status, { ...pageHeaders(nonce), "content-type": "text/html; charset=utf-8", ...extraHeaders })
     .end(html);
+}
+
+/** The work bundle's stylesheet for an error page, from a manifest already read; null without one. */
+export function errorPageCss(manifest: AssetManifest, integrity: Record<string, string> | null): ErrorPageInput["css"] {
+  const css = manifest["work.css"];
+  return css ? { href: `${STATIC_PREFIX}${css}`, integrity: integrity?.["work.css"] ?? null } : null;
 }

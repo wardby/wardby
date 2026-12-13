@@ -24,6 +24,7 @@ import {
 } from "./api.js";
 import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
+import { fatalPage } from "./fatal.js";
 import { renderCrumbs, workingBarHost } from "./crumbs.js";
 import { documentExportMenu } from "./exports-menu.js";
 import { shareButton } from "./share-ui.js";
@@ -70,8 +71,7 @@ declare global {
 }
 
 function fatal(root: HTMLElement, message: string): void {
-  clear(root);
-  root.append(h("main", { class: "fatal" }, h("h1", {}, "This document can't be shown"), h("p", {}, message)));
+  fatalPage(root, "This document can’t be shown", message);
 }
 
 async function main(): Promise<void> {

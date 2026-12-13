@@ -303,7 +303,14 @@ describe.skipIf(!process.env.DATABASE_URL)("web routes (database)", () => {
       const { jar } = await session(outsider.id);
       const res = await call(`/d/${docId}`, { jar });
       expect(res.status).toBe(404);
-      expect(await res.text()).toContain("document_not_found");
+      const html = await res.text();
+      // The design's card: what happened (never whether it exists), Go to Work, the code, who is signed in.
+      expect(html).toContain("<h1>You can’t open this document</h1>");
+      expect(html).toContain('<a class="primary" href="/d/">Go to Work</a>');
+      expect(html).toContain("Error code: <code>document_not_found</code>");
+      expect(html).toMatch(/Signed in as [^<]+ · <button type="button" class="link" data-logout="\/web\/logout"/);
+      expect(html).not.toContain("Plan <script>");
+      expect(res.headers.get("content-security-policy")).toContain("script-src 'self' 'nonce-");
     });
 
     it("answers 503 web_assets_missing when the asset manifest is absent", async () => {
