@@ -28,6 +28,7 @@ import { runFollowUpHandlersFor } from "./core/run-follow-up-handlers.js";
 import { drainRunFollowUps, type RunFollowUpObserver } from "./core/run-follow-ups.js";
 import { drainQueuedRouting, replayHeldOnOpenProjects } from "./core/review-routing/hook.js";
 import { finishIdleProjects } from "./core/projects/finish.js";
+import { clearAppliedUpdates } from "./core/projects/updates.js";
 import { drainNotifierBatches } from "./core/notifier/batches.js";
 import { startNotifications } from "./core/notifications.js";
 import { httpOrigin } from "./mcp/tools/document-context.js";
@@ -212,6 +213,8 @@ export async function startServe(options: ServeOptions = {}): Promise<ServeHandl
       await drainQueuedRouting(prisma);
       // Projects whose last stage is approved and whose router started nothing more are done (projects/finish.ts).
       await finishIdleProjects(prisma);
+      // Later stages whose update agent finished lose their Update marker (projects/updates.ts).
+      await clearAppliedUpdates(prisma);
       // Notifier agents' due batches: one run per agent with waiting events (core/notifier/batches.ts).
       await drainNotifierBatches({ db: prisma, executor: providers.executor, selfDefects });
       // Scale idle coding-proxy/native-gateway Deployments to zero (no-op unless WARDBY_LOW_POWER=1).

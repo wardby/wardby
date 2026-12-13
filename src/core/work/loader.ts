@@ -135,7 +135,16 @@ export function rowState(
   const mine = holderIds.includes(viewer.principalId) || (isOwner && holderIds.includes(ownerId));
   const tab = archived ? null : done ? "approved" : mine ? "waiting" : "active";
   return {
-    state: { code: words.mcp.code, markers: words.mcp.markers, line: words.work, done, holder, working, archived, tab },
+    state: {
+      code: words.mcp.code,
+      markers: words.mcp.markers,
+      line: words.label,
+      done,
+      holder,
+      working,
+      archived,
+      tab,
+    },
     canChooseOption: actionsFor(view, { isOwner }).includes("choose_option"),
   };
 }
@@ -521,7 +530,10 @@ export async function loadWork(db: PrismaClient, who: WorkWho): Promise<{ rows: 
       approvedAt ??= updatedAt;
     }
 
-    const visible = members.filter((d) => d.state !== "rejected");
+    // An option that lost a choice, or a plan document turned down, leaves the row; any other rejected document goes
+    // back for a redo and stays
+    // (docs/states.md "a document is rejected").
+    const visible = members.filter((d) => d.state !== "rejected" || (d.option === null && d.planSetId === null));
     const rowAgent = set ? liveAgent(set.agentId) : liveAgent(first.agentId);
     const row: WorkRow = {
       id: setId ?? first.id,

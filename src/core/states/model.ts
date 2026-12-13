@@ -36,18 +36,33 @@ export interface DocumentFacts {
   reviewState: string;
   version: number;
   /** The newest run writing this document, if any. */
-  run: { agent: string; status: "pending" | "running" | "succeeded" | "failed" } | null;
+  run: { agent: string; status: "pending" | "running" | "succeeded" | "failed"; startedAt?: Date } | null;
   /** The reviewers asked on the current version and their verdict on it, in the order they were asked. */
   reviewers: { id: string; name: string; verdict: Verdict | null }[];
+  /**
+   * An option of a set, or a plan document: rejecting one takes it out of its set (it lost a choice, or left the
+   * plan). Any other rejected document goes back for a redo.
+   */
+  option?: boolean;
+  /** The current version was approved without waiting: by whom, and the reviewers it skipped. */
+  forced?: { by: string; skipped: string[] };
+  /** The current version was rejected (it goes back for a redo): by whom. */
+  rejectedBy?: string;
+  /** Open comment threads on the current version (absent: none). */
+  openThreads?: number;
 }
 
 export interface StageMarkerFacts {
-  /** An earlier stage changed after this one started. */
-  update: { from: string } | null;
+  /**
+   * An earlier stage changed after this one started: which, and its counted document's version (null when it has
+   * none). `approvedAt`: when that stage's new version was approved, if it has been since. `applying` (set by
+   * stageView): a live run on this stage started after that approval, bringing it up to date (Being updated).
+   */
+  update: { from: string; version: number | null; approvedAt?: Date | null; applying?: boolean } | null;
   /** The project is parked. */
   parked: { until: Date | null; by: string } | null;
   /** The stage's set joined the project with a different issue, and its owner has not confirmed which applies. */
-  issueToConfirm: boolean;
+  issueToConfirm: { set: string; project: string | null } | null;
 }
 
 export interface StageFacts {
@@ -110,6 +125,10 @@ export interface StageView {
   waitingFor: string[];
   /** The agent writing it, when one is. */
   writer: string | null;
+  /** Open comment threads on the version being revised: they go to the writer with the changes asked. */
+  openThreads: number;
+  /** An approved stage's document was approved without waiting: by whom, and who was skipped. */
+  forced: { by: string; skipped: string[] } | null;
   owner: string;
   router: string | null;
   ended: StageFacts["ended"];
@@ -127,8 +146,9 @@ export const parkDue = (parked: { until: Date | null }, now: Date): boolean =>
 /** A document's state. `stage.chosenDocumentId` is passed for an options stage's options only. */
 export function documentState(d: DocumentFacts, stage?: { chosenDocumentId: string | null }): DocumentState {
   if (d.reviewState === "archived") return "archived";
-  // `main` stored an option that lost a choice as rejected; it reads as not chosen.
-  if (d.reviewState === "rejected") return "not_chosen";
+  // An option that lost a choice is stored rejected: it reads as not chosen. Any other rejected document goes back
+  // for a redo (docs/states.md "a document is rejected"): there is no rejected state.
+  if (d.reviewState === "rejected") return stage || d.option ? "not_chosen" : "changes_asked";
   if (stage?.chosenDocumentId && stage.chosenDocumentId !== d.id) return "not_chosen";
   switch (d.reviewState) {
     case "approved":
@@ -146,7 +166,7 @@ export function documentState(d: DocumentFacts, stage?: { chosenDocumentId: stri
 const WORST_FIRST: DocumentState[] = ["being_written", "being_revised", "changes_asked", "in_review", "approved"];
 
 const CLOSED = new Set<StageState>(["moved_on", "last_stage_done", "ended"]);
-const NO_MARKERS: StageMarkerFacts = { update: null, parked: null, issueToConfirm: false };
+const NO_MARKERS: StageMarkerFacts = { update: null, parked: null, issueToConfirm: null };
 
 /**
  * The stage's state, facts and markers. `now` decides only whether a parked stage's date has come (spec section 5):
@@ -162,6 +182,11 @@ export function stageView(s: StageFacts, now: Date = new Date()): StageView {
   const writing = counted.find((c) => c.state === state && (state === "being_written" || state === "being_revised"));
   const runFailed = open && writing?.d.run?.status === "failed";
   const markers = { runFailed, ...(open ? s.markers : NO_MARKERS) };
+  if (markers.update) {
+    const approvedAt = markers.update.approvedAt;
+    const run = counted.find((c) => c.d.run && LIVE.has(c.d.run.status))?.d.run;
+    markers.update = { ...markers.update, applying: !!(approvedAt && run?.startedAt && run.startedAt > approvedAt) };
+  }
   const focus = (counted.find((c) => c.state === state) ?? counted[0])?.d ?? null;
   const reviewers = focus?.reviewers ?? [];
   return {
@@ -178,9 +203,15 @@ export function stageView(s: StageFacts, now: Date = new Date()): StageView {
         ? focus.version + 1
         : (focus?.version ?? 1),
     review: { approved: reviewers.filter((r) => r.verdict === "approved").length, total: reviewers.length },
-    askedBy: reviewers.filter((r) => r.verdict === "changes_requested").map((r) => r.name),
+    askedBy: [
+      ...reviewers.filter((r) => r.verdict === "changes_requested").map((r) => r.name),
+      ...(state === "changes_asked" && focus?.rejectedBy ? [focus.rejectedBy] : []),
+    ],
     waitingFor: reviewers.filter((r) => r.verdict === null).map((r) => r.name),
-    writer: writing?.d.run?.agent ?? null,
+    // A writer only while its run is live: a run that ended (or a person drafting) leaves nobody writing.
+    writer: writing?.d.run && LIVE.has(writing.d.run.status) ? writing.d.run.agent : null,
+    forced: state === "approved" ? (focus?.forced ?? null) : null,
+    openThreads: focus?.openThreads ?? 0,
     owner: s.owner.name,
     router: s.router,
     ended: s.ended ?? null,
@@ -202,7 +233,11 @@ function combine(
   if (projectClosed && s.outcome === "last_done") return "last_stage_done";
   let worst: StageState;
   if (s.shape === "children") {
-    worst = s.children.every((c) => c === "done" || c === "ended") ? "approved" : "waiting_on_children";
+    // Check 6: never done by its children; the router, asked after each child project finishes, moves it on (the
+    // stored moved-on outcome, check 4) or starts nothing more (last done, check 5).
+    if (s.outcome === "moved_on") return "moved_on";
+    if (s.outcome === "last_done") return "last_stage_done";
+    return "waiting_on_children";
   } else if (counted.length === 0) {
     // Nothing counted (its current document archived, say): a stored moved-on or last-done outcome still stands.
     if (s.outcome === "moved_on") return "moved_on";
@@ -257,19 +292,31 @@ function facts(
   // extend"). It never restarts by itself.
   if (markers.parked) return { done: false, ...(parkDue(markers.parked, now) ? owner : NOBODY), working: false };
   if (markers.runFailed) return { done: false, ...owner, working: false };
+  // The owner settles which issue applies; whether someone is working stays the state's own.
+  if (markers.issueToConfirm) {
+    return { ...facts(s, state, counted, writing, { ...markers, issueToConfirm: null }, now), ...owner };
+  }
+  // Being updated: the agent bringing it up to date has it and is working, whatever the state (docs/states.md markers).
+  if (markers.update?.applying) {
+    const agent = counted.find((c) => c.d.run && LIVE.has(c.d.run.status))?.d.run?.agent;
+    if (agent) return { done: false, holder: [agent], holderIds: [agent], working: true };
+  }
   const router: Holders = s.router ? { holder: [s.router], holderIds: [s.router] } : NOBODY;
   switch (state) {
     case "being_written":
     case "being_revised": {
-      const agent = writing?.run?.agent;
-      return { done: false, ...(agent ? { holder: [agent], holderIds: [agent] } : NOBODY), working: true };
+      // No live run (it ended, or a person is drafting): the owner has it and nobody is working.
+      const agent = writing?.run && LIVE.has(writing.run.status) ? writing.run.agent : null;
+      return agent
+        ? { done: false, holder: [agent], holderIds: [agent], working: true }
+        : { done: false, ...owner, working: false };
     }
     case "in_review":
       return { done: false, ...owing(counted, "in_review"), working: false };
-    case "changes_asked": {
-      const left = owing(counted, "changes_asked");
-      return { done: false, ...(left.holder.length > 0 ? left : router), working: false };
-    }
+    case "changes_asked":
+      // It goes back for the next version at once, without waiting for the reviewers left (docs/states.md "When a
+      // reviewer asks for changes"): the router has it.
+      return { done: false, ...router, working: false };
     case "choosing":
       return { done: false, ...owner, working: false };
     case "approved":
@@ -281,7 +328,8 @@ function facts(
 
 export type Action =
   | "run_now"
-  | "end_stage"
+  /** The project's Stop (projects/actions.ts updateProject), offered on every open stage. */
+  | "stop"
   | "change_reviewers"
   | "approve"
   | "request_changes"
@@ -307,13 +355,14 @@ export interface Viewer {
 
 const OWNER_ACTIONS: Record<StageState, Action[]> = {
   not_run: ["run_now"],
-  being_written: ["end_stage"],
-  being_revised: ["end_stage"],
-  in_review: ["change_reviewers", "end_stage"],
-  changes_asked: ["end_stage"],
-  choosing: ["choose_option", "ask_for_new_options", "end_stage"],
-  waiting_on_children: ["end_stage"],
-  approved: [],
+  being_written: ["stop"],
+  being_revised: ["stop"],
+  in_review: ["change_reviewers", "stop"],
+  changes_asked: ["stop"],
+  choosing: ["choose_option", "ask_for_new_options", "stop"],
+  waiting_on_children: ["stop"],
+  // The router is choosing: the owner may still stop the project.
+  approved: ["stop"],
   moved_on: ["reopen"],
   last_stage_done: ["reopen"],
   ended: ["reopen"],
@@ -321,12 +370,14 @@ const OWNER_ACTIONS: Record<StageState, Action[]> = {
 
 function reviewerActions(state: StageState, r: NonNullable<Viewer["reviewer"]>): Action[] {
   switch (state) {
-    case "in_review":
-    case "changes_asked": {
+    case "in_review": {
       // The final approver may approve without waiting while others still owe, whatever their own verdict.
       const own: Action[] = r.verdict !== null ? ["change_my_verdict"] : ["approve", "request_changes"];
       return r.finalApprover ? [...own, "approve_without_waiting"] : own;
     }
+    case "changes_asked":
+      // Only the asker, until the next version starts; a reviewer who had not answered reviews the next version.
+      return r.verdict === "changes_requested" ? ["change_my_verdict"] : [];
     case "approved":
     case "moved_on":
       return r.verdict !== null ? ["change_my_verdict"] : [];
@@ -352,12 +403,12 @@ export function actionsFor(target: StageView | { document: DocumentState }, view
   // action, projectActions) comes first.
   if (target.projectClosed) return out;
   if (viewer.isOwner) {
-    // A loose set ends at Approved (no router comes next): its owner may reopen it, as at a project's last stage.
-    out.push(
-      ...(target.state === "approved" && target.facts.done ? (["reopen"] as Action[]) : OWNER_ACTIONS[target.state]),
-    );
+    // A set in no project ends at Approved (no router comes next): its owner is offered nothing, never Stop
+    // (docs/states.md "Approved, not in a project").
+    out.push(...(target.state === "approved" && target.facts.done ? [] : OWNER_ACTIONS[target.state]));
     if (target.markers.runFailed) out.push("retry");
-    if (target.markers.update) out.push("not_needed");
+    // Not needed is offered only until an agent starts on the update (docs/states.md, step 3).
+    if (target.markers.update && !target.markers.update.applying) out.push("not_needed");
     if (target.markers.issueToConfirm) out.push("use_project_issue", "switch_project_issue");
     if (target.markers.parked) {
       for (const a of ["run_now", "retry"] as const) {

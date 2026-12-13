@@ -274,7 +274,7 @@ describe.skipIf(!process.env.DATABASE_URL)("createProject (database)", { timeout
       expect(await linkOf(j.setId)).toMatchObject({ workItemId: y, detachedAt: null, pending: true });
       expect(await issueOf(j.projectId)).toBe(x);
       const loaded = (await loadSetStages(db, [j.setId])).get(j.setId);
-      expect(loaded?.facts.markers.issueToConfirm).toBe(true);
+      expect(loaded?.facts.markers.issueToConfirm).toEqual({ set: `CP-${s}-py`, project: `CP-${s}-px` });
       // Until the owner confirms, the project's issue is the set's everywhere it is read.
       expect(await issueOfSet(db, j.setId)).toBe(x);
       expect(await routedIssue(db, { setId: j.setId, documentId: null })).toBe(x);

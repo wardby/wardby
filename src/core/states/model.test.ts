@@ -27,7 +27,7 @@ const stage = (over: Partial<StageFacts> = {}): StageFacts => ({
   children: [],
   owner: { id: "dana", name: "Dana" },
   router: "router",
-  markers: { update: null, parked: null, issueToConfirm: false },
+  markers: { update: null, parked: null, issueToConfirm: null },
   ...over,
 });
 
@@ -81,10 +81,12 @@ describe("stageView: the combine rule", () => {
     expect(stageView(stage({ shape: "options", counted: [approved], chosenDocumentId: "b" })).state).toBe("approved");
   });
 
-  it("a children stage waits until every child project is done or ended", () => {
+  it("a children stage waits until the router moves it on or starts nothing more, even once its children finish", () => {
     const children = stage({ shape: "children", counted: [], children: ["done", "open", "ended"] });
     expect(stageView(children).state).toBe("waiting_on_children");
-    expect(stageView({ ...children, children: ["done", "ended"] }).state).toBe("approved");
+    expect(stageView({ ...children, children: ["done", "ended"] }).state).toBe("waiting_on_children");
+    expect(stageView({ ...children, children: ["done", "ended"], outcome: "moved_on" }).state).toBe("moved_on");
+    expect(stageView({ ...children, children: ["done", "ended"], outcome: "last_done" }).state).toBe("last_stage_done");
   });
 });
 
@@ -111,11 +113,13 @@ describe("review fixes", () => {
     expect(stageView(stage({ counted: [], outcome: "moved_on", nextStageLabel: "C" })).state).toBe("moved_on");
   });
 
-  it("the final approver may approve without waiting after their own verdict, and with changes asked", () => {
-    const d = doc({ reviewState: "changes_requested", run: null });
-    const v = stageView(stage({ counted: [d] }));
+  it("the final approver may approve without waiting after their own verdict; with changes asked, not at all", () => {
     const fa = { isOwner: false, reviewer: { verdict: "approved" as const, finalApprover: true } };
-    expect(actionsFor(v, fa)).toEqual(["change_my_verdict", "approve_without_waiting"]);
+    const inReview = stageView(stage({ counted: [doc({ reviewState: "in_review", run: null })] }));
+    expect(actionsFor(inReview, fa)).toEqual(["change_my_verdict", "approve_without_waiting"]);
+    // Changes asked goes back at once: only the asker may change their verdict.
+    const asked = stageView(stage({ counted: [doc({ reviewState: "changes_requested", run: null })] }));
+    expect(actionsFor(asked, fa)).toEqual([]);
   });
 
   it("two reviewers with one name both hold the work", () => {
@@ -146,10 +150,10 @@ describe("stageView: the three facts", () => {
     });
   });
 
-  it("changes asked: reviewers left, then the router", () => {
+  it("changes asked: the router has it at once, with reviewers left or not", () => {
     const left = reviewers(["Lee", null], ["Priya", "changes_requested"]);
     const d = doc({ reviewState: "changes_requested", run: null, reviewers: left });
-    expect(stageView(stage({ counted: [d] })).facts.holder).toEqual(["Lee"]);
+    expect(stageView(stage({ counted: [d] })).facts.holder).toEqual(["router"]);
     const answered = { ...d, reviewers: reviewers(["Lee", "approved"], ["Priya", "changes_requested"]) };
     expect(stageView(stage({ counted: [answered] })).facts.holder).toEqual(["router"]);
   });
@@ -214,9 +218,9 @@ describe("stageView: loose sets and legacy documents", () => {
   });
 
   it("a legacy rejected option reads as not chosen and is not counted", () => {
-    expect(documentState(doc({ reviewState: "rejected", run: null }))).toBe("not_chosen");
-    const kept = doc({ id: "a", reviewState: "approved", run: null });
-    const lost = doc({ id: "b", reviewState: "rejected", run: null });
+    expect(documentState(doc({ reviewState: "rejected", run: null, option: true }))).toBe("not_chosen");
+    const kept = doc({ id: "a", reviewState: "approved", run: null, option: true });
+    const lost = doc({ id: "b", reviewState: "rejected", run: null, option: true });
     expect(stageView(stage({ shape: "bundle", counted: [kept, lost] })).state).toBe("approved");
   });
 });
@@ -231,7 +235,7 @@ describe("stageView: markers", () => {
 
   it("parked: nobody has it", () => {
     const v = stageView(
-      stage({ markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: false } }),
+      stage({ markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: null } }),
     );
     expect(v.markers.parked).toEqual({ until: null, by: "Dana" });
     expect(v.facts).toEqual({ done: false, holder: [], holderIds: [], working: false });
@@ -241,7 +245,7 @@ describe("stageView: markers", () => {
     const until = new Date("2026-12-14T12:00:00Z");
     const parked = stage({
       counted: [doc({ reviewState: "in_review", run: null })],
-      markers: { update: null, parked: { until, by: "Dana" }, issueToConfirm: false },
+      markers: { update: null, parked: { until, by: "Dana" }, issueToConfirm: null },
     });
     const before = stageView(parked, new Date("2026-12-14T11:59:59Z"));
     expect(before.facts).toEqual({ done: false, holder: [], holderIds: [], working: false });
@@ -251,7 +255,7 @@ describe("stageView: markers", () => {
       expect(due.facts).toEqual({ done: false, holder: ["Dana"], holderIds: ["dana"], working: false });
     }
     // No date: nobody, whenever it is read.
-    const open = stage({ markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: false } });
+    const open = stage({ markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: null } });
     expect(stageView(open, new Date("2030-01-01T00:00:00Z")).facts.holder).toEqual([]);
   });
 
@@ -261,10 +265,14 @@ describe("stageView: markers", () => {
         outcome: "moved_on",
         nextStageLabel: "Critique",
         counted: [doc({ reviewState: "approved", run: null })],
-        markers: { update: { from: "Directions" }, parked: { until: null, by: "Dana" }, issueToConfirm: true },
+        markers: {
+          update: { from: "Directions", version: 1 },
+          parked: { until: null, by: "Dana" },
+          issueToConfirm: { set: "JIRA-9", project: "JIRA-123" },
+        },
       }),
     );
-    expect(v.markers).toEqual({ runFailed: false, update: null, parked: null, issueToConfirm: false });
+    expect(v.markers).toEqual({ runFailed: false, update: null, parked: null, issueToConfirm: null });
   });
 });
 
@@ -282,7 +290,7 @@ describe("actionsFor (spec section 13)", () => {
   });
 
   it("being written or revised: the owner may end the stage; nobody reviews", () => {
-    expect(actionsFor(view(), owner)).toEqual(["end_stage"]);
+    expect(actionsFor(view(), owner)).toEqual(["stop"]);
     expect(actionsFor(view(), lee(null))).toEqual([]);
   });
 
@@ -294,26 +302,26 @@ describe("actionsFor (spec section 13)", () => {
       "approve_without_waiting",
     ]);
     expect(actionsFor(inReview, lee("approved"))).toEqual(["change_my_verdict"]);
-    expect(actionsFor(inReview, owner)).toEqual(["change_reviewers", "end_stage"]);
+    expect(actionsFor(inReview, owner)).toEqual(["change_reviewers", "stop"]);
   });
 
-  it("changes asked: reviewers left still answer; the asker may change their verdict", () => {
+  it("changes asked: a reviewer left is offered nothing on this version; the asker may change their verdict", () => {
     const asked = view({ counted: [doc({ reviewState: "changes_requested", run: null })] });
-    expect(actionsFor(asked, lee(null))).toEqual(["approve", "request_changes"]);
+    expect(actionsFor(asked, lee(null))).toEqual([]);
     expect(actionsFor(asked, lee("changes_requested"))).toEqual(["change_my_verdict"]);
-    expect(actionsFor(asked, owner)).toEqual(["end_stage"]);
+    expect(actionsFor(asked, owner)).toEqual(["stop"]);
   });
 
   it("choosing: only the owner acts", () => {
     const choosing = view({ shape: "options", counted: [doc({ reviewState: "approved", run: null })] });
-    expect(actionsFor(choosing, owner)).toEqual(["choose_option", "ask_for_new_options", "end_stage"]);
+    expect(actionsFor(choosing, owner)).toEqual(["choose_option", "ask_for_new_options", "stop"]);
     expect(actionsFor(choosing, lee("approved"))).toEqual([]);
   });
 
-  it("approved: a reviewer may change their verdict; never Request changes; nothing for the owner", () => {
+  it("approved: a reviewer may change their verdict; never Request changes; the owner may stop", () => {
     const approved = view({ counted: [doc({ reviewState: "approved", run: null })] });
     expect(actionsFor(approved, lee("approved"))).toEqual(["change_my_verdict"]);
-    expect(actionsFor(approved, owner)).toEqual([]);
+    expect(actionsFor(approved, owner)).toEqual(["stop"]);
   });
 
   it("moved on: the owner may reopen; a reviewer may change their verdict", () => {
@@ -336,16 +344,20 @@ describe("actionsFor (spec section 13)", () => {
 
   it("markers add and take away owner actions", () => {
     const failed = view({ counted: [doc({ run: { agent: "writer", status: "failed" } })] });
-    expect(actionsFor(failed, owner)).toEqual(["end_stage", "retry"]);
-    const updating = view({ markers: { update: { from: "Directions" }, parked: null, issueToConfirm: false } });
-    expect(actionsFor(updating, owner)).toEqual(["end_stage", "not_needed"]);
+    expect(actionsFor(failed, owner)).toEqual(["stop", "retry"]);
+    const updating = view({
+      markers: { update: { from: "Directions", version: 1 }, parked: null, issueToConfirm: null },
+    });
+    expect(actionsFor(updating, owner)).toEqual(["stop", "not_needed"]);
     const parkedNotRun = view({
       started: false,
-      markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: false },
+      markers: { update: null, parked: { until: null, by: "Dana" }, issueToConfirm: null },
     });
     expect(actionsFor(parkedNotRun, owner)).toEqual(["unpark", "change_park_date"]);
-    const conflict = view({ markers: { update: null, parked: null, issueToConfirm: true } });
-    expect(actionsFor(conflict, owner)).toEqual(["end_stage", "use_project_issue", "switch_project_issue"]);
+    const conflict = view({
+      markers: { update: null, parked: null, issueToConfirm: { set: "JIRA-9", project: "JIRA-123" } },
+    });
+    expect(actionsFor(conflict, owner)).toEqual(["stop", "use_project_issue", "switch_project_issue"]);
   });
 });
 

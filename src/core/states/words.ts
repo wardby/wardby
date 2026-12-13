@@ -1,20 +1,37 @@
 /**
- * The words every surface shows for a stage (spec section 12), written once from its view (model.ts): the document
- * page's headline and line, the Work card's line, the Projects strip chip and the MCP code. Markers add a page line,
- * a suffix on the Work card and chip, and an MCP marker code. Names are display names only.
+ * The words every surface shows for a stage (docs/states.md "Words per state"), written once from its view
+ * (model.ts): the one label (markers add to it) and the page's detail line, the Work card's line, the Projects strip
+ * chip and the MCP code. Names are display names only.
  */
-import { parkDue, type StageState, type StageView } from "./model.js";
+import { parkDue, type DocumentState, type StageState, type StageView } from "./model.js";
 
 export interface StageWords {
-  page: { headline: string; line: string | null; markers: string[] };
-  /** The Work card line; finished stages start "Done: ". */
-  work: string;
-  /** The Projects strip chip. */
+  code: McpCode;
+  /** The one label (docs/states.md "Words per state"): the document page, the Work card and MCP show it. */
+  label: string;
+  /** The document page's detail line under the label; it adds information and never renames the state. */
+  detail: string | null;
+  /** The Projects strip chip: the stage's name and the state's name, with each marker's strip word. */
   projects: string;
   mcp: { code: McpCode; markers: McpMarker[] };
 }
 
 export type McpCode = StageState;
+
+/** The state names the Projects strip shows (docs/states.md "Words per state", Projects strip column). */
+const STATE_NAME: Record<StageState, string> = {
+  not_run: "Not run",
+  being_written: "Being written",
+  being_revised: "Being revised",
+  in_review: "In review",
+  changes_asked: "Changes asked",
+  choosing: "Choosing",
+  waiting_on_children: "Waiting on children",
+  approved: "Approved",
+  moved_on: "Moved on",
+  last_stage_done: "Last stage done",
+  ended: "Ended",
+};
 export type McpMarker = "run_failed" | "update" | "parked" | "issue_conflict";
 
 /** "Lee", "Lee and Priya", "Dana, Lee and Priya". */
@@ -26,147 +43,162 @@ export function namesList(names: readonly string[]): string {
 /** "Mon" within the coming week, otherwise "Jan 5". */
 export function shortDate(d: Date, now: Date = new Date()): string {
   const days = (d.getTime() - now.getTime()) / 86_400_000;
-  return days >= 0 && days < 7
+  return days > -7 && days < 7
     ? d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })
     : d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
 export function stageWords(label: string, v: StageView, now: Date = new Date()): StageWords {
   const base = baseWords(label, v);
-  const markers: string[] = [];
   const mcpMarkers: McpMarker[] = [];
-  let work = base.work;
-  let projects = base.projects;
+  let shown = base.label;
+  let detail = base.detail;
+  let projects = `${label} · ${STATE_NAME[base.code]}`;
   if (v.markers.runFailed) {
-    markers.push("The last run failed. Retry, or end the stage.");
-    work += " · run failed";
-    projects += " · failed";
+    shown += " · run failed";
+    projects += " · Run failed";
+    detail = "The last run failed. Retry, or stop.";
     mcpMarkers.push("run_failed");
   }
   if (v.markers.update) {
-    markers.push(`Update incoming from ${v.markers.update.from}`);
-    work += " · update incoming";
-    projects += " · update";
+    const { from, version } = v.markers.update;
+    const what = v.markers.update.applying ? "Being updated" : "Update incoming";
+    shown += ` · ${what} from ${from}${version === null ? "" : ` v${version}`}`;
+    projects += " · Update";
     mcpMarkers.push("update");
   }
   if (v.markers.parked) {
-    const until = v.markers.parked.until ? ` · until ${shortDate(v.markers.parked.until, now)}` : "";
-    // On or after its date it is back with the owner (spec section 5).
-    const due = parkDue(v.markers.parked, now) ? " · pick it up or extend" : "";
-    markers.push(`Parked by ${v.markers.parked.by}${until}${due}`);
-    work += v.markers.parked.until ? ` · parked until ${shortDate(v.markers.parked.until, now)}${due}` : " · parked";
-    projects = "Parked";
+    const at = v.markers.parked.until;
+    // On or after its date it is back with the owner (docs/states.md "Parked, date passed").
+    const until = at ? (parkDue(v.markers.parked, now) ? " · was due " : " until ") + shortDate(at, now) : "";
+    shown += ` · Parked by ${v.markers.parked.by}${until}`;
+    projects += " · Parked";
     mcpMarkers.push("parked");
   }
   if (v.markers.issueToConfirm) {
-    markers.push("Issue to confirm");
-    work += " · issue to confirm";
-    projects += " · confirm issue";
+    const { set, project } = v.markers.issueToConfirm;
+    shown += ` · Issue to confirm: ${project ? `${set} or ${project}` : set}`;
+    projects += " · Issue to confirm";
     mcpMarkers.push("issue_conflict");
   }
-  return { page: { ...base.page, markers }, work, projects, mcp: { code: base.code, markers: mcpMarkers } };
+  return {
+    code: base.code,
+    label: shown,
+    detail,
+    projects,
+    mcp: { code: base.code, markers: mcpMarkers },
+  };
 }
 
-function baseWords(
-  label: string,
-  v: StageView,
-): { page: { headline: string; line: string | null }; work: string; projects: string; code: McpCode } {
-  const writer = v.writer ?? "the writer";
+/** A document read on its own (an option, an archived document): docs/states.md's Not chosen and Archived rows. */
+export function documentWords(state: DocumentState, chosen: string | null): { label: string; detail: string | null } {
+  switch (state) {
+    case "not_chosen":
+      return { label: chosen ? `Not chosen · ${chosen} was picked` : "Not chosen", detail: null };
+    case "archived":
+      return { label: "Archived", detail: "Unarchive to bring it back" };
+    case "being_written":
+      return { label: "Being written", detail: null };
+    case "being_revised":
+      return { label: "Being revised", detail: null };
+    case "in_review":
+      return { label: "In review", detail: null };
+    case "changes_asked":
+      return { label: "Changes asked", detail: null };
+    case "approved":
+      return { label: "Approved", detail: null };
+  }
+}
+
+/** " for Priya's changes and 3 comments" (docs/states.md's Being revised label table); empty when nobody asked. */
+function revisedFor(v: StageView): string {
+  if (v.askedBy.length === 0) return "";
+  const own = v.askedBy.map((n) => `${n}'s`);
+  const who = own.length === 1 ? own[0] : `${own.slice(0, -1).join(", ")} and ${own[own.length - 1]}`;
+  const comments = v.openThreads === 0 ? "" : ` and ${v.openThreads} ${v.openThreads === 1 ? "comment" : "comments"}`;
+  return ` for ${who} changes${comments}`;
+}
+
+function baseWords(label: string, v: StageView): { label: string; detail: string | null; code: McpCode } {
   switch (v.state) {
     case "not_run":
       return {
-        page: { headline: "Not run", line: null },
-        work: `${label} · not run`,
-        projects: `○ ${label}`,
+        label: "Not run",
+        detail: null,
         code: "not_run",
       };
     case "being_written":
       return {
-        page: { headline: "Being written", line: `${writer} is writing v${v.version}` },
-        work: `${label} · being written · ${writer}`,
-        projects: `${label} · writing`,
+        label: v.writer ? `Being written · ${v.writer} is writing v${v.version}` : "Being written · nobody is writing",
+        detail: v.writer ? null : "Send it for review, or start a run.",
         code: "being_written",
       };
     case "being_revised": {
       return {
-        page: { headline: `Being revised · v${v.version}`, line: `${writer} is writing v${v.version}` },
-        work: `${label} · being revised · ${writer}`,
-        projects: `${label} · revising`,
+        label: v.writer
+          ? `Being revised · ${v.writer} is writing v${v.version}${revisedFor(v)}`
+          : `Being revised · v${v.version} · nobody is writing`,
+        detail: v.writer ? null : "Send it for review, or start a run.",
         code: "being_revised",
       };
     }
     case "in_review":
       return {
-        page: {
-          headline: `In review · ${v.review.approved} of ${v.review.total} approved`,
-          line: v.waitingFor.length > 0 ? `Waiting for ${namesList(v.waitingFor)}` : null,
-        },
-        work: `${label} · in review · waiting for ${v.waitingFor.join(", ")}`,
-        projects: `${label} · in review`,
+        label:
+          `In review · ${v.review.approved} of ${v.review.total} approved` +
+          (v.waitingFor.length > 0 ? ` · waiting for ${namesList(v.waitingFor)}` : ""),
+        detail: null,
         code: "in_review",
       };
     case "changes_asked": {
-      const left = v.waitingFor;
-      const once = left.length > 0 ? ` once ${namesList(left)} ${left.length > 1 ? "answer" : "answers"}` : "";
       return {
-        page: {
-          headline: "Changes asked",
-          line: `${namesList(v.askedBy) || "A reviewer"} asked for changes. Goes back for v${v.version + 1}${once}.`,
-        },
-        work:
-          left.length > 0
-            ? `${label} · changes asked · waiting for ${left.join(", ")}`
-            : `${label} · changes asked · going back for v${v.version + 1}`,
-        projects: `${label} · changes`,
+        label: `Changes asked · going back for v${v.version + 1}`,
+        detail: `${namesList(v.askedBy) || "A reviewer"} asked for changes. Goes back for v${v.version + 1}.`,
         code: "changes_asked",
       };
     }
     case "choosing":
       return {
-        page: { headline: "Choosing", line: `Pick one of ${v.optionCount} directions` },
-        work: `${label} · choosing · waiting for ${v.owner}`,
-        projects: `${label} · choosing`,
+        label: `Choosing · pick one of ${v.optionCount} directions · waiting for ${v.owner}`,
+        detail: null,
         code: "choosing",
       };
     case "waiting_on_children": {
-      const left = v.children.total - v.children.done;
       return {
-        page: { headline: "Waiting on child projects", line: `${v.children.done} of ${v.children.total} done` },
-        work: `${label} · ${v.children.done} of ${v.children.total} done`,
-        projects: `Waiting on ${left} ${left === 1 ? "ticket" : "tickets"}`,
+        label: `Waiting on children · ${v.children.done} of ${v.children.total} done`,
+        detail: null,
         code: "waiting_on_children",
       };
     }
-    case "approved":
+    case "approved": {
+      const approved = v.forced
+        ? `Approved without waiting by ${v.forced.by}` +
+          (v.forced.skipped.length > 0 ? ` (${v.forced.skipped.join(", ")} skipped)` : "")
+        : "Approved";
+      // Not in a project: no router comes next (docs/states.md "Approved, not in a project").
       if (v.facts.done) {
         return {
-          page: { headline: "Approved", line: null },
-          work: `Done: ${label} · approved`,
-          projects: `${label} ✓`,
+          label: `${approved} · no next step`,
+          detail: null,
           code: "approved",
         };
       }
       return {
-        page: {
-          headline: "Approved · picking next step",
-          line: `${v.router ?? "The router"} is choosing what comes next`,
-        },
-        work: `${label} · approved · ${v.router ?? "router"} choosing`,
-        projects: `${label} ✓ · next…`,
+        label: `${approved} · ${v.router ?? "the router"} is choosing what comes next`,
+        detail: null,
         code: "approved",
       };
+    }
     case "moved_on":
       return {
-        page: { headline: `Approved · moved on to ${v.nextStageLabel ?? "the next stage"} →`, line: null },
-        work: `Done: ${label} · moved on to ${v.nextStageLabel ?? "the next stage"}`,
-        projects: `${label} ✓ → ${v.nextStageLabel ?? "next"}`,
+        label: `Moved on · to ${v.nextStageLabel ?? "the next stage"}`,
+        detail: null,
         code: "moved_on",
       };
     case "last_stage_done":
       return {
-        page: { headline: "Approved · project done", line: null },
-        work: `Done: ${label} · project done`,
-        projects: "Done",
+        label: "Last stage done · project done",
+        detail: null,
         code: "last_stage_done",
       };
     case "ended": {
@@ -176,9 +208,8 @@ function baseWords(
           ? `stopped by ${v.ended.by}`
           : `project marked done by ${v.ended.by}`;
       return {
-        page: { headline: `Ended · ${how}`, line: v.ended?.reason ?? null },
-        work: `Done: ${label} · ${how}`,
-        projects: "Ended",
+        label: `Ended · ${how}`,
+        detail: v.ended?.reason ?? null,
         code: "ended",
       };
     }

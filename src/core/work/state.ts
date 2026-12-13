@@ -13,7 +13,7 @@ import type { McpMarker } from "../states/words.js";
 export interface RowState {
   code: StageState;
   markers: McpMarker[];
-  /** The Work card line (stageWords().work): names are display names. */
+  /** The state's one label (stageWords().label), as the Work card and MCP show it: names are display names. */
   line: string;
   done: boolean;
   /** Who has the work, by display name; empty for nobody. */

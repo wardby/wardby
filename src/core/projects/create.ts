@@ -367,7 +367,13 @@ async function addStageIn(
     data: { projectId, position: last ? last.position + 1 : 0, label, shape, setId: input.setId },
     select: { id: true },
   });
-  const from = (await actedOnStage(db, projectId, input.runId)) ?? (await previousStage(db, projectId, stage.id));
+  // The stage the router acted on. When it already moved on to a children stage, the router was asked on that same
+  // work after a child project finished (projects/parent.ts notifyParentRouter): the children stage moves on.
+  const acted = await actedOnStage(db, projectId, input.runId);
+  const next = acted?.nextStageId
+    ? await db.stage.findUnique({ where: { id: acted.nextStageId }, select: { ...LINK, shape: true } })
+    : null;
+  const from = next?.shape === "children" ? next : (acted ?? (await previousStage(db, projectId, stage.id)));
   if (from && from.nextStageId === null) {
     await db.stage.update({
       where: { id: from.id },

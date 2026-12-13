@@ -44,7 +44,7 @@ import {
   computeReviewState,
   countsNow,
   forceCounts,
-  isLocked,
+  isRedoable,
   isReviewState,
   overriddenReviewerIds,
   overrideSentence,
@@ -52,6 +52,7 @@ import {
   type ReviewEventKind,
   type ReviewState,
   type RuleInput,
+  takesNoVersion,
   type Verdict,
 } from "./review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
@@ -1118,11 +1119,17 @@ export async function assertPageEditable(db: Pick<PrismaClient, "document">, doc
   if (row.readOnly) throw new Error("document_read_only");
 }
 
-/** In publishVersion's transaction, before the version is written: refuses an approved or archived document. */
+/**
+ * In publishVersion's transaction, before the version is written: refuses an approved or archived document, and a
+ * rejected one unless it goes back for a redo (isRedoable).
+ */
 export async function assertNotLocked(tx: Tx, documentId: string): Promise<void> {
-  const row = await tx.document.findUnique({ where: { id: documentId }, select: { reviewState: true } });
+  const row = await tx.document.findUnique({
+    where: { id: documentId },
+    select: { reviewState: true, setId: true, option: true, planSetId: true },
+  });
   if (!row) throw new Error("document_not_found");
-  if (isLocked(row.reviewState)) throw new Error("document_locked");
+  if (takesNoVersion(row)) throw new Error("document_locked");
 }
 
 /**
@@ -1139,7 +1146,10 @@ export async function recomputeAfterPublish(
   author: { principalId?: string; runId?: string; agentId?: string | null } = {},
 ): Promise<string | null> {
   const { doc, rule, lastEventAt } = await readReview(tx, documentId);
-  if (doc.reviewState !== "in_review" && doc.reviewState !== "changes_requested") return null;
+  // A rejected document going back for a redo: its next version answers the rejection, as a revision answers
+  // changes asked, and it is counted again (rejectDocument took it out).
+  const redo = isRedoable(doc);
+  if (doc.reviewState !== "in_review" && doc.reviewState !== "changes_requested" && !redo) return null;
   const to = computeReviewState(rule);
   const viewer: Viewer | null = author.runId
     ? { kind: "agent", agentId: author.agentId ?? doc.agentId ?? "", runId: author.runId }
@@ -1167,6 +1177,7 @@ export async function recomputeAfterPublish(
     to,
     versionNumber: rule.currentVersion,
     at: await actionTime(tx, lastEventAt),
+    ...(redo ? { extra: { removedFromPlan: false } } : {}),
   });
 }
 

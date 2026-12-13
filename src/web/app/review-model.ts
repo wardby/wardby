@@ -54,12 +54,12 @@ export function bannerText(r: ReviewPayload): string {
 }
 
 /**
- * The lines under the headline for a document in a set: the stage's line, then one per marker, as the server wrote
- * them. Empty in no set.
+ * The line under the headline for a document in a set: the stage's detail line, as the server wrote it. Empty in no
+ * set.
  */
 export function stageLines(r: ReviewPayload): string[] {
   if (!r.stage) return [];
-  return [...(r.stage.line ? [r.stage.line] : []), ...r.stage.markers];
+  return r.stage.line ? [r.stage.line] : [];
 }
 
 /** The banner's hover text: the headline and its lines on one line. */

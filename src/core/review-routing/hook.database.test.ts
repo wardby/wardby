@@ -957,17 +957,19 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
       "reviewers_changed",
     );
     await step(
-      () =>
-        reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 1 }),
-      "changes_requested",
-    );
-    await step(
       () => forceApprove(db, cipher, { documentId: id, viewer: as(owner), note: "ship it" }),
       "force_approved",
     );
     // The router moved on from it (as addStageForRunSet records): its owner may reopen it for review.
     await db.stage.update({ where: { currentDocumentId: id }, data: { outcome: "moved_on" } });
     await step(() => reopenDocument(db, cipher, { documentId: id, viewer: as(owner) }), "reopened");
+    // Changes are asked on the reopened version: once asked, the final approver may no longer approve without waiting
+    // (docs/states.md, Changes asked), so this comes after the approval without waiting.
+    await step(
+      () =>
+        reviewDocument(db, cipher, { documentId: id, viewer: as(ann), verdict: "request_changes", versionNumber: 2 }),
+      "changes_requested",
+    );
     // The document is now its project's stage's current document, which is never archived (spec section 8); a
     // document of a routed set is archived and unarchived as on main, and each routes once.
     const kept = await nativeSet(`Archive ${s}`);

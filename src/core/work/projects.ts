@@ -222,7 +222,7 @@ function setlessFacts(
     markers: {
       update: null,
       parked: p.state === "parked" ? { until: p.parkedUntil ?? null, by: nameOf(p.parkedById) } : null,
-      issueToConfirm: false,
+      issueToConfirm: null,
     },
     ended:
       s.outcome === "ended"
@@ -272,7 +272,7 @@ function notRunInputs(p: ProjectRecord, nameOf: (id: string | null) => string): 
       markers: {
         update: null,
         parked: p.state === "parked" ? { until: p.parkedUntil ?? null, by: nameOf(p.parkedById) } : null,
-        issueToConfirm: false,
+        issueToConfirm: null,
       },
     }),
     href: null,

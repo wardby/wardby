@@ -27,7 +27,8 @@ import { documentSecretValues } from "../documents/redact.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import type { ProjectState } from "../states/model.js";
 import { workViewer, type WorkWho } from "../work/loader.js";
-import { replayHeldActions } from "../review-routing/hook.js";
+import { drainQueuedRouting, replayHeldActions } from "../review-routing/hook.js";
+import { notifyParentRouter } from "./parent.js";
 import { requireProjectOwnerById } from "./issue.js";
 
 export const PROJECT_ACTION_KINDS = ["stop", "mark_done", "park", "change_date", "unpark", "reopen"] as const;
@@ -208,6 +209,8 @@ export async function updateProject(
     };
   });
   if (input.action === "unpark" || input.action === "reopen") await routeHeldActions(db, project.id);
+  // A child project that ended: its parent's router is asked what comes next (docs/states.md, children stage).
+  if (ending && (await notifyParentRouter(db, project.id))) await drainQueuedRouting(db);
   return result;
 }
 

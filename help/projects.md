@@ -78,7 +78,7 @@ A person creating a document or a set, or an agent run with no router, does not 
 
 Each set that a run inside the project writes (the router's own run, or an agent it started) becomes the project's next stage, named after the set; a plan set's stage is named **Plan**. The stage the router acted on then reads **Approved · moved on to** the new stage once it is approved. A stage's documents are reviewed one by one, as in a loose set; a set already in a project never starts another.
 
-**The project finishes** when its last stage is approved and its router, told of the approval, starts nothing more: once the router's run after the newest review action on that stage ends and nothing in the project is still running or waiting to be routed, the stage reads **Approved · project done** and the project is **Done**. The scheduler checks for this on each tick. Until then the stage reads **Approved · picking next step**.
+**The project finishes** when its last stage is approved and its router, told of the approval, starts nothing more: once the router's run after the newest review action on that stage ends and nothing in the project is still running or waiting to be routed, the stage reads **Last stage done · project done** and the project is **Done**. The scheduler checks for this on each tick. Until then the stage reads **Approved · feature-router is choosing what comes next** (with your router's name).
 
 When the router has a [stage list](router-stage-list.md), the stages follow it instead: a set becomes the list entry its name matches, else the next entry that is not optional, and takes that entry's label and shape (`single`, `options`, `bundle`, `children`). A set that names an entry already started, or comes past the end of the list, stays a loose set. `request_work` `startAt` starts the work at a later entry: the first set becomes that stage, and the entries before it show as Not run.
 
@@ -95,7 +95,7 @@ Projects are stored records. Work made before the upgrade to a version with stor
 | Done   | The last stage was approved and the router started nothing more. |
 | Ended  | A person stopped it or marked it done (**Ended · by** …).        |
 
-Open and parked projects are on the Projects tab; done and ended ones are under **Done**.
+Open and parked projects are on the Projects tab; done and ended ones are under **Done**. What every stage and document state means, and the words each surface shows, is in [What each state means](states.md).
 
 ## Project actions
 
@@ -124,33 +124,32 @@ The stage then reads **Ended · stopped by** you (with your reason under it) or 
 
 ## Stage chips
 
-Each project row shows one chip per stage, in order, with **You are here** on the current stage. The chip says the stage's state, for example:
+Each project row shows one chip per stage, in order, with **You are here** on the current stage. The chip is the stage's name and its state's name (every state is in [States](states.md)), for example:
 
-| Chip                      | Means                                         |
-| ------------------------- | --------------------------------------------- |
-| `○ Critique`              | Not run yet (a stage on the router's list)    |
-| `Directions · writing`    | An agent is writing it                        |
-| `Directions · in review`  | Waiting on reviewers                          |
-| `Directions · changes`    | Changes were asked for                        |
-| `Directions · choosing`   | The owner picks one of the options            |
-| `Directions ✓ · next…`    | Approved; the router is picking the next step |
-| `Directions ✓ → Critique` | Approved and moved on to Critique             |
-| `Waiting on 1 ticket`     | A children stage: a child project is open     |
-| `Done`                    | The last stage finished                       |
-| `Ended`                   | A person ended it                             |
-| `Parked`                  | The project is parked                         |
+| Chip                                     | Means                                                                       |
+| ---------------------------------------- | --------------------------------------------------------------------------- |
+| `Critique · Not run`                     | Not run yet (a stage on the router's list)                                  |
+| `Directions · Being written`             | An agent is writing it                                                      |
+| `Directions · In review`                 | Waiting on reviewers                                                        |
+| `Directions · Changes asked`             | Changes were asked for                                                      |
+| `Directions · Choosing`                  | The owner picks one of the options                                          |
+| `Directions · Approved`                  | Approved; the router is picking the next step                               |
+| `Directions · Moved on`                  | Approved and moved on to the next stage                                     |
+| `Wait for tickets · Waiting on children` | A children stage: waiting for its child projects and the router's next step |
+| `Critique · Last stage done`             | The last stage finished                                                     |
+| `Critique · Ended`                       | A person ended it                                                           |
 
-A chip can carry a marker: `· failed` (the last run failed), `· update` (an earlier stage changed after this one started, see [Update marker](#update-marker)), `· confirm issue` (the set joined with a different issue: see [Project issue](#project-issue)). You see a project you own, or one whose stage documents you can read; a stage you cannot read keeps its mark and loses its name.
+A chip can carry a marker: `· Run failed` (the last run failed), `· Update` (an earlier stage changed after this one started, see [Update marker](#update-marker)), `· Parked` (the project is parked), `· Issue to confirm` (the set joined with a different issue: see [Project issue](#project-issue)). You see a project you own, or one whose stage documents you can read; a stage you cannot read keeps its mark and loses its name.
 
 ## Update marker
 
-When an earlier stage changes after a later one has started, every later stage is told: its chip reads `· update`, its Work card `· update incoming`, and its page **Update incoming from** the earlier stage. A change is:
+When an earlier stage changes after a later one has started, every later stage is told: its chip adds `· Update`, and its page and Work card add `· Update incoming from Directions v2`: the earlier stage and its current version. Once that version is approved and the router starts an agent on the later stage, it reads `· Being updated from Directions v2`, and **Not needed** is no longer offered. When that agent finishes, the marker goes away. A change is:
 
 - a change of mind: a reviewer asks for changes on an approved document of the earlier stage;
 - a reopen: its owner reopens an approved document of the earlier stage for review;
 - a brief change: the earlier stage's document gets a new version (a revision).
 
-The router hears of the change as of any review action. The marker shows while the later stage is open and stays until the project's owner says the update is **Not needed**, over MCP: `update_project` with `action: "not_needed"` and the stage's `stageId`. The stage's page has no Not needed button yet. A stage with no marker answers [`project_action_invalid`](errors/project-action-invalid.md).
+The router hears of the change as of any review action. Once the earlier stage's new version is approved, the router's task also says "Update the Critique from Directions v2." for each later stage not yet being updated. The marker shows while the later stage is open and stays until the project's owner says the update is **Not needed**, over MCP: `update_project` with `action: "not_needed"` and the stage's `stageId`. The stage's page has no Not needed button yet. A stage with no marker answers [`project_action_invalid`](errors/project-action-invalid.md).
 
 ## Project issue
 
@@ -158,12 +157,12 @@ A project has at most one issue, and an issue belongs to at most one project. Lo
 
 When a set becomes a project's stage, the project's issue applies and the set's own link is removed (a document in no set brings its links to its new set first):
 
-| The set's issue                                    | What happens                                                                                          |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| None, or the same as the project's                 | The set's link is removed.                                                                            |
-| The project has none, and no other project has it  | The set's issue becomes the project's; the set's link is removed.                                     |
-| The project has none, another project has it       | The set keeps its own link; the project stays without an issue.                                       |
-| Different from the project's (the router added it) | The set joins and the stage shows **Issue to confirm**; the project's issue applies until you answer. |
+| The set's issue                                    | What happens                                                                                                                                                                          |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| None, or the same as the project's                 | The set's link is removed.                                                                                                                                                            |
+| The project has none, and no other project has it  | The set's issue becomes the project's; the set's link is removed.                                                                                                                     |
+| The project has none, another project has it       | The set keeps its own link; the project stays without an issue.                                                                                                                       |
+| Different from the project's (the router added it) | The set joins and the stage shows **Issue to confirm: JIRA-9 or JIRA-123** (the set's issue, then the project's); it waits for you, and the project's issue applies until you answer. |
 
 **Issue to confirm.** On a document page of that stage, the project's owner sees two buttons on the Review tab:
 

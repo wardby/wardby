@@ -72,12 +72,13 @@ A named reviewer can also request changes on a document every reviewer approved:
 
 ## Documents in a set
 
-A document in a set (a plan, an option set, or a stage of a project) follows its stage. The banner shows the stage's state and who has it, for example "In review · 1 of 2 approved" with "Waiting for Lee", "Approved · picking next step" while the router chooses what comes next, or "Approved · moved on to Critique →". Markers such as a failed run or a parked project add a line each.
+A document in a set (a plan, an option set, or a stage of a project) follows its stage. The banner shows the stage's one label, for example "In review · 1 of 2 approved · waiting for Lee", "Approved · feature-router is choosing what comes next", or "Moved on · to Critique". Markers such as a failed run or a parked project add to the label; a detail line may follow.
 
 The actions follow the stage, and the server refuses any action the page does not offer (`document_review_state_invalid`):
 
 - A reviewer who already gave a verdict is offered **Change my verdict**: one button that gives the other verdict. On an approved document they are never offered a fresh Request changes, and nobody is told to ask someone to reopen it. Changing an approval after the stage moved on puts the document back to Changes requested.
-- **Approve without waiting** is force approve in a set. Only the final approver may use it, while the document is in review. The owner does not force approve a document in a set: name the owner as final approver if they should be able to.
+- When a reviewer asks for changes, the document goes back for the next version at once: the router has it, a reviewer who had not answered is offered nothing on this version and reviews the next one, and only the reviewer who asked may change their verdict until the next version starts.
+- **Approve without waiting** is force approve in a set. Only the final approver may use it, while the document is in review. The owner does not force approve a document in a set: name the owner as final approver if they should be able to. Afterwards the stage reads "Approved without waiting by Dana (Priya skipped)", naming who approved and the reviewers who had not answered.
 - **Reopen for review** is the owner's, once the stage is done: moved on, the project's last stage, or ended by a person. A set outside any project is done once approved. A rejected document comes back the same way.
 - While a new version is being written, or after a person ended the stage, reviewers are offered no verdict.
 
@@ -101,10 +102,11 @@ Everything else can be archived, such as an option that was not chosen or an ear
 
 A document of a set, a [plan](plan-documents.md) or a set made by a native agent (`doc_create` with `set`), can be **rejected** instead of approved, for example a design option nobody chose. The owner, the final approver or a named member reviewer chooses **Reject** in the Review tab (or calls `reject_document`) and gives a note, such as "Option B was chosen". The document becomes Rejected:
 
-- It is read-only, like an approved document. Comments stay open.
-- It leaves the set: it no longer counts toward the set's approval, and a plan's builder never gets it. The rail still lists it, struck through, as "Rejected", under **Out of the plan** (**Out of the set** for a native agent's set).
+- A plan document or an option is read-only, like an approved document. Comments stay open.
+- A plan document or an option leaves the set: it no longer counts toward the set's approval, and a plan's builder never gets it. The rail still lists it, struck through, as "Rejected", under **Out of the plan** (**Out of the set** for a native agent's set).
 - Rejecting the last document the set was waiting for approves the set, the same as an approval does (for a plan with `onApproved: "build"`, ticket 1 starts).
 - A later planner run does not change a plan's rejected document or bring it back.
+- Any other rejected document (a stage's single document, say) stays in its set and goes back for a redo: its stage reads **Changes asked**, and its writer writes the next version into it, which goes back to review.
 
 ### Choose this option
 

@@ -130,9 +130,10 @@ export interface ReviewStagePayload {
   label: string;
   /** A state code (core/states/model.ts); the page shows `headline`, never the code. */
   state: string;
+  /** The state's one label, markers included (core/states/words.ts). */
   headline: string;
+  /** The detail line under it. */
   line: string | null;
-  markers: string[];
   facts: { done: boolean; holder: string[]; working: boolean };
   /** Every action offered, by code, including ones the page has no button for yet. */
   actions: string[];

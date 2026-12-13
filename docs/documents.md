@@ -370,9 +370,10 @@ owner while the owner has it: choosing an option, or after a failed run) is on
 Waiting for me; the rest is on Active. An approved project stage stays on
 Active, held by its router, until the router stores the next step. Parked work
 is out of Waiting for me. Each row shows one state line, the same words the
-document page and `list_work` use (for example `Directions · in review ·
-waiting for Lee, Priya` or `Done: Directions · moved on to Critique`), with
-markers such as `· run failed` or `· parked until <date>` after it.
+document page and `list_work` use: the state's one label from
+[States](states.md) (for example `In review · 1 of 3 approved · waiting for
+Lee and Priya` or `Moved on · to Critique`), with markers such as
+`· run failed` added to it.
 
 **Recently opened by you** shows the last 5 documents a person opened. It is
 private to that person; Wardby keeps their latest 200 and records an open at
@@ -397,15 +398,17 @@ stopped it or marked it done. A project is **Done** when its last stage is
 approved and its router, told of the approval, starts nothing more: once the
 router's run after the newest review action on that stage ends and nothing in
 the project is still running or waiting to be routed, the scheduler leader
-records the stage as **Approved · project done** and the project as done.
-Until then the stage reads **Approved · picking next step**. When an earlier
+records the stage as **Last stage done · project done** and the project as done.
+Until then the stage reads **Approved · <router> is choosing what comes next**. When an earlier
 stage changes after a later one started (a change of mind or a reopen on an
 approved document, or a new version of one), every later stage carries the
-**Update** marker (`· update` on its chip, **Update incoming from** the earlier
-stage on its page) until the owner says **Not needed** (over MCP only:
-`update_project` `not_needed`; the page has no button for it yet). Its strip shows one chip per stage, in order,
-with that stage's state (`Directions ✓ → Critique`, `Critique · in review`, `○
-Plan` for a stage not run yet) and **You are here** on the current stage. A
+**Update** marker (`· Update` on its chip; `· Update incoming from Directions v2`,
+the earlier stage and its current version, on its page and Work card) until the owner says **Not needed** (over MCP only:
+`update_project` `not_needed`; the page has no button for it yet). Once that version is approved and the router
+starts an agent on the later stage, the marker reads `· Being updated from Directions v2`, and Not needed is no
+longer offered. When that agent finishes, the marker goes away. Its strip shows one chip per stage, in order,
+with that stage's name and state (`Directions · Moved on`, `Critique · In
+review`, `Plan · Not run` for a stage not run yet) and **You are here** on the current stage. A
 viewer sees a project they own, or whose stage documents they can read; a stage
 they cannot read keeps its mark and loses its name.
 
@@ -569,8 +572,9 @@ removed:
   another project already holds it, in which case the set keeps its own link
   and the project stays without an issue;
 - a different issue, when the router added the set: the set joins, its link
-  waits for the project's owner, and the stage shows **Issue to confirm**
-  (marker `issue_conflict`). Until the owner answers, the project's issue
+  waits for the project's owner, and the stage shows **Issue to confirm:
+  JIRA-9 or JIRA-123** (the set's issue, then the project's; marker
+  `issue_conflict`), and the owner has it. Until the owner answers, the project's issue
   applies. The owner picks **Use `KEY`** (keep the project's issue; the set's
   link is removed) or **Switch project to `KEY`** (the project takes the set's
   issue and the old one is no longer the project's), on the document page's
@@ -1042,6 +1046,9 @@ with `{"baseNumber": <n>}` (CSRF and `Origin` as for every change).
 
 ## Review states
 
+These are the stored review states. What each state shows on the page, the Work board, Projects and MCP, including
+work handed to a router, is in [States](states.md).
+
 A whole document or design has a review state, separate from its comment
 threads: **draft** (the default), **in review**, **changes requested**,
 **approved**, **rejected** (plan documents only) and **archived**. The owner submits it for review (`submit_for_review`,
@@ -1142,16 +1149,21 @@ nothing and records no event.
     document its owner holds can be archived, as before.
 - **Documents in a set follow their stage.** For a document in a set (a plan, an
   option set, or a stage of a project), the page's banner shows the stage's
-  state, not the document's alone: for example "In review · 1 of 2 approved"
-  with "Waiting for Lee", "Approved · picking next step" while the router
-  chooses what comes next, or "Approved · moved on to Critique →". Markers such
-  as a failed run or a parked project add a line each. The review actions
+  state's one label (see [States](states.md)), not the document's alone: for
+  example "In review · 1 of 2 approved · waiting for Lee", "Approved ·
+  feature-router is choosing what comes next", or "Moved on · to Critique".
+  Markers such as a failed run or a parked project add to the label; the page
+  may add a detail line under it. The review actions
   follow the stage too, and the server refuses any action the page does not
   offer, with `document_review_state_invalid`:
   - A reviewer who already gave a verdict is offered **Change my verdict**
     (one button that gives the other verdict), never a fresh Request changes.
     Once the stage has moved on, changing an approval puts the document back to
     changes requested. Nobody is told to ask someone to reopen it.
+  - When a reviewer asks for changes, the document goes back for the next
+    version at once: the router has it, a reviewer who had not answered is
+    offered nothing on this version (they review the next one), and only the
+    asker may change their verdict until the next version starts.
   - **Approve without waiting** (force approve in a set) is the final
     approver's, while the document is in review; the owner does not force
     approve a document in a set. Name the owner as final approver if they
@@ -1686,7 +1698,9 @@ note.
 
 **The router's task.** Fixed text written by Wardby: the action, the documents
 by id (with option labels, titles and review states), the set a document is
-in, who acted, the note, and "The builder for this plan was already started." when the plan's `onApproved` is `build`. It carries no
+in, who acted, the note, and "The builder for this plan was already started." when the plan's `onApproved` is `build`, and "Update the Critique
+from Directions v2." for each later stage whose update is ready (the earlier stage's new version is approved and no
+agent has started on the later stage yet). It carries no
 document content. The router and the agents it starts read those documents by id
 with `doc_get` for the length of their run. A router with `documentTools` also
 lists in `doc_list` the documents made by the agents it started and the agents
@@ -1742,7 +1756,7 @@ it). With a list:
   gets no stage and stays loose;
 - `request_work` `startAt` stores the project's start stage
   (`Project.startStage`): the first set becomes that entry;
-- the Projects strip shows list entries with no stage as Not run (`○ Label`,
+- the Projects strip shows list entries with no stage as Not run (`Label · Not run`,
   code `not_run`, `stageId` null): before the start stage, passed over, and
   after the last stage while the project is open or parked; optional entries
   only once started, nothing past the list, and nothing when no stage of the
@@ -1753,12 +1767,14 @@ it). With a list:
   reached even with none). It is added when a routed review action reaches it,
   or when a child project gets the project as its parent (from its issue or by
   hand); the stage before it then reads **moved on**. The stage counts the
-  project's child projects: its chip reads `Waiting on 1 ticket` (code
-  `waiting_on_children`, while the project stays `open`) until every child
-  project is done or ended, then it reads approved. A child project finishing
-  does not start the parent's router by itself: the router picks the next step
-  on the parent's next routed review action, or the owner marks the parent
-  done. A stuck child is ended, or the parent is marked done.
+  project's child projects: its chip reads `Wait for tickets · Waiting on children` (code
+  `waiting_on_children`, while the project stays `open`) until the router
+  starts the next stage (moved on) or starts nothing more (last stage done),
+  even once every child project is done or ended. Each time a child project
+  finishes (done, marked done or stopped), the parent's router is asked what
+  comes next, with the task line "Child project <id> is done: 1 of 2 done."
+  (ids and counts only). It starts once the parent's previous router run has
+  ended, and not while the parent is parked, done or ended. A stuck child is ended, or the parent is marked done.
 
 Without a list the router decides freely, each set is a `bundle` stage named
 after the set, and only started stages are shown. There is no web form for the

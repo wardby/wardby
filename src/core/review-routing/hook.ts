@@ -31,6 +31,7 @@ import { drainQueuedReviewJobs, reserveRouterSlot } from "./queue.js";
 import { createProject, owningProjectOfWork } from "../projects/create.js";
 import { addChildrenStageIfNext } from "../projects/parent.js";
 import { projectStageLines } from "../projects/stage-brief.js";
+import { readyUpdates } from "../states/load.js";
 
 const log = logger.child({ module: "review-routing" });
 
@@ -377,6 +378,15 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
         "children stage not added",
       ),
     );
+    // Later stages whose Update is ready: the router is told to bring them up to date (docs/states.md step 3). Never
+    // fails the routing: a failed read routes without them; ids and the error name only.
+    const updates = await readyUpdates(db, projectId).catch((err: unknown) => {
+      log.warn(
+        { projectId, jobId: job.id, errorName: err instanceof Error ? err.name : typeof err },
+        "ready updates not read",
+      );
+      return [];
+    });
     const task = routerTask({
       action: chose ? "option_chosen" : events[events.length - 1].kind,
       // A plan, and a native set's group of alternatives, act as the set; a native set's other documents act on their
@@ -393,6 +403,7 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
       byName,
       note,
       builderStarted,
+      ...(updates.length ? { updates } : {}),
       // With a stage list on the router, the task carries it (spec section 2).
       stages: await projectStageLines(db, projectId),
     });

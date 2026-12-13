@@ -10,11 +10,21 @@
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "#prisma";
 import { setReviewActionHook } from "../documents/review-hooks.js";
-import { chooseOption, reopenDocument, reviewDocument, submitForReview } from "../documents/review.js";
+import {
+  chooseOption,
+  forceApprove,
+  rejectDocument,
+  reopenDocument,
+  reviewDocument,
+  setArchived,
+  submitForReview,
+} from "../documents/review.js";
+import { createThread } from "../documents/comments.js";
 import { createDocument, publishVersion } from "../documents/service.js";
 import { ensureNamedSet } from "../documents/sets.js";
 import { createProject } from "../projects/create.js";
 import { finishIdleProjects } from "../projects/finish.js";
+import { clearAppliedUpdates } from "../projects/updates.js";
 import { resolveStartStage } from "../projects/stage-brief.js";
 import { updateProject } from "../projects/actions.js";
 import { dismissStageUpdate } from "../projects/updates.js";
@@ -56,8 +66,11 @@ export interface Stage {
   reviewers: Person[];
   /** An options stage's option documents, by letter (the stage's `documentId` is its overview). */
   options: Record<string, string>;
-  /** The stage's shape: an options stage once it has options; a children stage has no set or document. */
-  shape: "single" | "options" | "children";
+  /**
+   * The stage's shape: an options stage once it has options; a children stage has no set or document; "not_run" is a
+   * router stage list entry the project has not run (no stored stage, no set: on the strip by its label only).
+   */
+  shape: "single" | "options" | "children" | "not_run";
   /** The stored `Stage` row, once the router has taken the work. */
   stageId: string | null;
   /** The chosen option's document, once the owner chose. */
@@ -85,6 +98,8 @@ export class World {
   readonly children: string[] = [];
   /** The routing the hook started in the background for each action, awaited after it (settle). */
   private pending: Promise<void>[] = [];
+  /** Every task the router hook started the router with, in order. */
+  readonly routerTasks: string[] = [];
   /** Whether the real review router hook is installed (setUp's `routing`). */
   private routing = false;
 
@@ -122,6 +137,7 @@ export class World {
     // The real router hook. Its start records a router run working for the project, as the composed start does,
     // left running: the scenario says when the router's run ends.
     const startRouter: StartRouter = async (input) => {
+      this.routerTasks.push(input.task);
       const run = await this.db.run.create({
         data: {
           agentId: input.routerAgentId,
@@ -150,6 +166,7 @@ export class World {
       await this.db.project.updateMany({ where: { ownerId: this.owner.id }, data: { parentProjectId: null } });
       await this.db.project.deleteMany({ where: { ownerId: this.owner.id } });
     }
+    await this.db.runAttribution.deleteMany({ where: { workItem: { scopeKey: this.ticketScope } } });
     await this.db.workItem.deleteMany({ where: { scopeKey: this.ticketScope } });
     await this.db.document.deleteMany({ where: { ownerId: { in: people } } });
     await this.db.documentSet.deleteMany({ where: { OR: [{ agentId: { in: agents } }, { ownerId: { in: people } }] } });
@@ -220,10 +237,11 @@ export class World {
    * deciding now, if any). A loose set until a review action on it reaches the router; other suites store its stage
    * themselves.
    */
-  async startStage(label: string): Promise<Stage> {
+  async startStage(label: string, options: { router?: boolean } = {}): Promise<Stage> {
+    const routerAgentId = options.router === false ? null : this.router;
     const setId = (
       await this.db.documentSet.create({
-        data: { agentId: this.writer, ownerId: this.owner.id, routerAgentId: this.router, name: label },
+        data: { agentId: this.writer, ownerId: this.owner.id, routerAgentId, name: label },
         select: { id: true },
       })
     ).id;
@@ -336,6 +354,64 @@ export class World {
     stage.chosenDocumentId = chosen;
   }
 
+  /** The writer adds another document to the stage's set, in a run of its own; returned as a stage to act on it. */
+  async addDocument(stage: Stage, title: string): Promise<Stage> {
+    const writerRunId = await this.run(stage.writerAgentId, "running");
+    const doc = await createDocument(this.db, cipher, {
+      ownerId: this.owner.id,
+      title,
+      markdown: `# ${title}\n`,
+      agentId: stage.writerAgentId,
+      runId: writerRunId,
+      setId: stage.setId,
+    });
+    await this.settle();
+    return { ...stage, label: title, documentId: doc.id, writerRunId, version: 1, reviewers: [], options: {} };
+  }
+
+  /** One option of an options stage, as a stage of its own to read its document page (Not chosen, Archived). */
+  option(stage: Stage, letter: string): Stage {
+    const documentId = stage.options[letter];
+    if (!documentId) throw new Error(`no option ${letter}`);
+    return { ...stage, documentId, label: `${stage.label} ${letter.toUpperCase()}`, options: {} };
+  }
+
+  /** A router stage list entry the project has not run yet: on the Projects strip by its label. */
+  notRun(label: string): Stage {
+    return {
+      label,
+      setId: "",
+      documentId: "",
+      writerRunId: "",
+      writerAgentId: "",
+      version: 1,
+      reviewers: [],
+      options: {},
+      shape: "not_run",
+      stageId: null,
+      chosenDocumentId: null,
+    };
+  }
+
+  /** The owner archives (or unarchives) a document. */
+  async archive(stage: Stage, archived = true): Promise<void> {
+    await setArchived(this.db, {
+      documentId: stage.documentId,
+      viewer: { kind: "principal", principalId: this.owner.id },
+      archived,
+    });
+  }
+
+  /** The stage's writer run ends without sending the draft for review: no run is live on it. */
+  async writerStops(stage: Stage): Promise<void> {
+    await this.finish(stage.writerRunId, "succeeded");
+  }
+
+  /** The stage's writer run fails (the executor ends it as failed). */
+  async writerFails(stage: Stage): Promise<void> {
+    await this.finish(stage.writerRunId, "failed");
+  }
+
   /** The owner stops the stage's project with a reason (spec sections 6 and 13): the project action Stop. */
   async stop(stage: Stage, reason: string): Promise<void> {
     const row = stage.stageId
@@ -355,6 +431,17 @@ export class World {
   async park(until: Date): Promise<void> {
     if (!this.projectId) throw new Error("no project yet");
     await updateProject(this.db, cipher, { projectId: this.projectId, action: "park", until, who: this.owner.id });
+  }
+
+  /**
+   * The park date passes: the stored date moves back by `days` (as the clock moving forward would make it), the
+   * project still parked. Nothing restarts by itself.
+   */
+  async parkDatePasses(days: number): Promise<Date> {
+    if (!this.projectId) throw new Error("no project yet");
+    const until = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    await this.db.project.update({ where: { id: this.projectId }, data: { parkedUntil: until } });
+    return until;
   }
 
   /** The owner reopens a done or ended project (the project action Reopen). */
@@ -383,6 +470,14 @@ export class World {
   /** The tracker project the scenario's tickets are in. */
   get ticketScope(): string {
     return `T${this.suffix.toUpperCase().replace(/[^A-Z]/g, "X")}`;
+  }
+
+  /** The router's stage list gains an entry at its end (a stage after the children stage, say). */
+  async addStageListEntry(label: string, shape: "single" | "options" | "bundle"): Promise<void> {
+    await this.db.agent.update({
+      where: { id: this.router },
+      data: { stages: [...World.STAGES, { label, shape, optional: false }] },
+    });
   }
 
   /** The router uses its stage list from here on (spec section 2's example, World.STAGES). */
@@ -496,8 +591,39 @@ export class World {
     return this.writeUnderRouter(name);
   }
 
-  private async writeUnderRouter(name: string): Promise<Stage> {
+  /** A Jira issue in the world's own scope (removed at tear-down), by key suffix. */
+  private async issue(suffix: string): Promise<{ id: string; key: string }> {
+    const key = `${this.ticketScope}-${suffix}`;
+    const item = await this.db.workItem.create({
+      data: { provider: "jira", key, scopeKey: this.ticketScope },
+      select: { id: true },
+    });
+    return { id: item.id, key };
+  }
+
+  /** The project takes an issue of its own. Returns its key. */
+  async projectIssue(suffix: string): Promise<string> {
+    if (!this.projectId) throw new Error("no project yet");
+    const item = await this.issue(suffix);
+    await this.db.project.update({ where: { id: this.projectId }, data: { workItemId: item.id } });
+    return item.key;
+  }
+
+  /**
+   * As routerStartsNext, with the writer's run working on another issue (its attribution): its new set is linked to
+   * that issue (linkCreatedWork), and joining the project, whose issue differs, marks the link pending (Issue to
+   * confirm). Returns the stage and the set's issue key.
+   */
+  async routerStartsNextOnIssue(name: string, suffix: string): Promise<{ stage: Stage; key: string }> {
+    if (!this.routerRunId) throw new Error("no router run is deciding");
+    const item = await this.issue(suffix);
+    return { stage: await this.writeUnderRouter(name, item.id), key: item.key };
+  }
+
+  private async writeUnderRouter(name: string, workItemId?: string): Promise<Stage> {
     const writerRunId = await this.run(this.writer, "running", this.routerRunId);
+    if (workItemId)
+      await this.db.runAttribution.create({ data: { runId: writerRunId, workItemId, source: "explicit" } });
     const setId = await ensureNamedSet(this.db, {
       agentId: this.writer,
       ownerId: this.owner.id,
@@ -532,12 +658,13 @@ export class World {
   }
 
   /** The writer finishes and asks the reviewers; its run ends. */
-  async submit(stage: Stage, reviewers: Person[]): Promise<void> {
+  async submit(stage: Stage, reviewers: Person[], finalApprover?: Person): Promise<void> {
     await this.routed(stage, async () => {
       await submitForReview(this.db, cipher, {
         documentId: stage.documentId,
         viewer: { kind: "agent", agentId: stage.writerAgentId, runId: stage.writerRunId },
         reviewers: reviewers.map((r) => r.id),
+        ...(finalApprover ? { finalApproverId: finalApprover.id } : {}),
       });
       await this.finish(stage.writerRunId);
     });
@@ -555,6 +682,28 @@ export class World {
     );
   }
 
+  /** The final approver approves without waiting for the other reviewers, with a note (`forceApprove`). */
+  async forceApprove(stage: Stage, who: Person, note: string): Promise<void> {
+    await this.routed(stage, () =>
+      forceApprove(this.db, cipher, {
+        documentId: stage.documentId,
+        viewer: { kind: "principal", principalId: who.id },
+        note,
+      }),
+    );
+  }
+
+  /** A person rejects the stage's document with a note (`rejectDocument`): it goes back for a redo. */
+  async reject(stage: Stage, who: Person, note: string): Promise<void> {
+    await this.routed(stage, () =>
+      rejectDocument(this.db, cipher, {
+        documentId: stage.documentId,
+        viewer: { kind: "principal", principalId: who.id },
+        note,
+      }),
+    );
+  }
+
   async requestChanges(stage: Stage, who: Person): Promise<void> {
     await this.routed(stage, () =>
       reviewDocument(this.db, cipher, {
@@ -565,6 +714,97 @@ export class World {
         note: "One more pass, please.",
       }),
     );
+  }
+
+  /** A person opens `n` comment threads on the stage's current version (the real comments path). */
+  async comment(stage: Stage, who: Person, n: number): Promise<void> {
+    for (let i = 0; i < n; i++) {
+      await createThread(this.db, cipher, {
+        documentId: stage.documentId,
+        viewer: { kind: "principal", principalId: who.id },
+        anchor: { type: "text", quote: stage.label, prefix: "# ", suffix: "" },
+        body: `Note ${i + 1}`,
+      });
+    }
+  }
+
+  /** The router's run starts its writer on the stage's next version; the router's run ends, the writer carries on. */
+  async startRevision(stage: Stage): Promise<void> {
+    if (!this.routerRunId) throw new Error("no router run is deciding");
+    const runId = await this.run(stage.writerAgentId, "running", this.routerRunId);
+    await this.routerEnds({ finishProjects: false });
+    await this.settle();
+    stage.writerRunId = runId;
+  }
+
+  /**
+   * The router's run deciding starts an agent on a later stage to bring it up to date with the earlier stage's new
+   * version: the stage's writer agent, under the router's run. The stage's earlier writer run, if live, ends first.
+   */
+  async routerUpdates(stage: Stage): Promise<void> {
+    if (!this.routerRunId) throw new Error("no router run is deciding");
+    await this.finish(stage.writerRunId);
+    stage.writerRunId = await this.run(stage.writerAgentId, "running", this.routerRunId);
+    await this.settle();
+  }
+
+  /**
+   * The agent updating a later stage writes its next version and finishes; the router's run deciding ends, then the
+   * leader's sweep runs.
+   */
+  async updateDone(stage: Stage): Promise<void> {
+    await this.updateWritten(stage);
+    if (this.projectId) {
+      await finishIdleProjects(this.db, { projectIds: [this.projectId] });
+      await clearAppliedUpdates(this.db, { projectIds: [this.projectId] });
+    }
+  }
+
+  /**
+   * The agent updating a later stage writes its next version and finishes, and the router's run ends, before the
+   * leader's sweep runs.
+   */
+  async updateWritten(stage: Stage): Promise<void> {
+    await publishVersion(this.db, cipher, {
+      documentId: stage.documentId,
+      markdown: `# ${stage.label}\n\nUpdated.\n`,
+      via: "agent",
+      runId: stage.writerRunId,
+    });
+    await this.settle();
+    stage.version += 1;
+    await this.finish(stage.writerRunId);
+    await this.routerEnds({ finishProjects: false });
+  }
+
+  /** The agent updating a later stage finishes without writing anything; the router's run ends, the sweep runs. */
+  async updateEndsWithoutWriting(stage: Stage): Promise<void> {
+    await this.finish(stage.writerRunId);
+    await this.routerEnds();
+  }
+
+  /** The owner writes the stage's next version on the page (a person's revision, answering the changes asked). */
+  async ownerRevises(stage: Stage): Promise<void> {
+    await publishVersion(this.db, cipher, {
+      documentId: stage.documentId,
+      markdown: `# ${stage.label}\n\nRevised by hand.\n`,
+      via: "editor",
+      createdById: this.owner.id,
+    });
+    await this.settle();
+    stage.version += 1;
+  }
+
+  /** The revising writer publishes the next version (its run still live: it sends it for review next). */
+  async publishRevision(stage: Stage): Promise<void> {
+    await publishVersion(this.db, cipher, {
+      documentId: stage.documentId,
+      markdown: `# ${stage.label}\n\nRevised.\n`,
+      via: "agent",
+      runId: stage.writerRunId,
+    });
+    await this.settle();
+    stage.version += 1;
   }
 
   /**
@@ -633,6 +873,7 @@ export class World {
     this.routerRunId = null;
     if (options.finishProjects !== false && this.projectId) {
       await finishIdleProjects(this.db, { projectIds: [this.projectId] });
+      await clearAppliedUpdates(this.db, { projectIds: [this.projectId] });
     }
   }
 }

@@ -47,29 +47,30 @@ Documents a [team](teams.md) you belong to owns, or that were shared with the te
 
 The tabs come in two groups: **Documents** (Waiting for me, Active, Approved) and **Projects**. On a phone the groups stack. Each tab shows its count; the Projects count is filled on every tab, refreshed at most every 30 seconds while you are on another tab.
 
-| Tab                | Shows                                                                                                                        |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| **Waiting for me** | Work that is with you: a review you still owe, or work you own that waits on you (choosing an option, or a run that failed). |
-| **Active**         | The rest of the open work. Work nobody touched for 14 days moves to **Gone quiet**, a collapsed list under the tab.          |
-| **Approved**       | Finished work, 25 rows at a time.                                                                                            |
-| **Projects**       | One entry per [project](projects.md), with its state and a chip per stage. Done and ended ones are under **Done**.           |
+| Tab                | Shows                                                                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Waiting for me** | Work that is with you: a review you still owe, or work you own that waits on you (choosing an option, a run that failed, or a draft nobody is writing). |
+| **Active**         | The rest of the open work. Work nobody touched for 14 days moves to **Gone quiet**, a collapsed list under the tab.                                     |
+| **Approved**       | Finished work, 25 rows at a time.                                                                                                                       |
+| **Projects**       | One entry per [project](projects.md), with its state and a chip per stage. Done and ended ones are under **Done**.                                      |
 
 Each row is on exactly one of the Documents tabs. Work is finished when it has ended: a set in no project once it is approved, or a project stage that moved on, finished the project or was ended by a person. An approved stage stays on **Active**, with the router as the one who has it, until the router stores what comes next: work never reads as done while its router is still choosing.
 
 ## Row state
 
-Each row has one state line, the same words the document page and `list_work` use, for example:
+Each row shows its state's one label, the same label the document page and `list_work` show (every state's label is in [States](states.md)), for example:
 
-| Line                                              | Means                                                                   |
-| ------------------------------------------------- | ----------------------------------------------------------------------- |
-| `Directions · being written · feature-writer`     | An agent is writing it.                                                 |
-| `Directions · in review · waiting for Lee, Priya` | The reviewers who still owe a verdict on the current version have it.   |
-| `Directions · changes asked · waiting for Lee`    | Changes were asked; it goes back once the reviewers left have answered. |
-| `Directions · choosing · waiting for Dana`        | Its owner picks one of the options.                                     |
-| `Directions · approved · feature-router choosing` | Approved; the router is choosing the next step.                         |
-| `Done: Directions · moved on to Critique`         | Finished.                                                               |
+| Label                                                     | Means                                                                 |
+| --------------------------------------------------------- | --------------------------------------------------------------------- |
+| `Being written · feature-writer is writing v1`            | An agent is writing it.                                               |
+| `In review · 1 of 3 approved · waiting for Lee and Priya` | The reviewers who still owe a verdict on the current version have it. |
+| `Changes asked · going back for v2`                       | Changes were asked; it goes back for the next version.                |
+| `Choosing · pick one of 3 directions · waiting for Dana`  | Its owner picks one of the options.                                   |
+| `Approved · feature-router is choosing what comes next`   | Approved; the router is choosing the next step.                       |
+| `Approved · no next step`                                 | Approved, in no project: nothing comes next.                          |
+| `Moved on · to Critique`                                  | Finished.                                                             |
 
-A marker can follow the line: `· run failed`, `· update incoming`, `· parked` (or `· parked until <date>`) and `· issue to confirm`. Parked work is out of **Waiting for me**.
+A marker adds to the label, for example `· run failed` or `· Parked by Dana until Mon`. Parked work is out of **Waiting for me** until its date; then it reads `· Parked by Dana · was due Mon` and is back in its owner's Waiting for me (pick it up or extend). It never restarts by itself.
 
 **Recently opened by you** lists the last 5 documents you opened. It is private to you: nobody else sees it, and Wardby keeps your latest 200.
 
