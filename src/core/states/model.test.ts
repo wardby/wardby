@@ -81,10 +81,12 @@ describe("stageView: the combine rule", () => {
     expect(stageView(stage({ shape: "options", counted: [approved], chosenDocumentId: "b" })).state).toBe("approved");
   });
 
-  it("a children stage waits until every child project is done or ended", () => {
+  it("a children stage waits until the router moves it on or starts nothing more, even once its children finish", () => {
     const children = stage({ shape: "children", counted: [], children: ["done", "open", "ended"] });
     expect(stageView(children).state).toBe("waiting_on_children");
-    expect(stageView({ ...children, children: ["done", "ended"] }).state).toBe("approved");
+    expect(stageView({ ...children, children: ["done", "ended"] }).state).toBe("waiting_on_children");
+    expect(stageView({ ...children, children: ["done", "ended"], outcome: "moved_on" }).state).toBe("moved_on");
+    expect(stageView({ ...children, children: ["done", "ended"], outcome: "last_done" }).state).toBe("last_stage_done");
   });
 });
 

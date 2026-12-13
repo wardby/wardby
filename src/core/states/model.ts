@@ -233,7 +233,11 @@ function combine(
   if (projectClosed && s.outcome === "last_done") return "last_stage_done";
   let worst: StageState;
   if (s.shape === "children") {
-    worst = s.children.every((c) => c === "done" || c === "ended") ? "approved" : "waiting_on_children";
+    // Check 6: never done by its children; the router, asked after each child project finishes, moves it on (the
+    // stored moved-on outcome, check 4) or starts nothing more (last done, check 5).
+    if (s.outcome === "moved_on") return "moved_on";
+    if (s.outcome === "last_done") return "last_stage_done";
+    return "waiting_on_children";
   } else if (counted.length === 0) {
     // Nothing counted (its current document archived, say): a stored moved-on or last-done outcome still stands.
     if (s.outcome === "moved_on") return "moved_on";

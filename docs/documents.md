@@ -1768,8 +1768,9 @@ it). With a list:
   or when a child project gets the project as its parent (from its issue or by
   hand); the stage before it then reads **moved on**. The stage counts the
   project's child projects: its chip reads `Wait for tickets · Waiting on children` (code
-  `waiting_on_children`, while the project stays `open`) until every child
-  project is done or ended, then it reads approved. A child project finishing
+  `waiting_on_children`, while the project stays `open`) until the router
+  starts the next stage (moved on) or starts nothing more (last stage done),
+  even once every child project is done or ended. A child project finishing
   does not start the parent's router by itself: the router picks the next step
   on the parent's next routed review action, or the owner marks the parent
   done. A stuck child is ended, or the parent is marked done.

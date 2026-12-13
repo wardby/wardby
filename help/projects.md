@@ -126,18 +126,18 @@ The stage then reads **Ended · stopped by** you (with your reason under it) or 
 
 Each project row shows one chip per stage, in order, with **You are here** on the current stage. The chip is the stage's name and its state's name (every state is in [States](states.md)), for example:
 
-| Chip                                     | Means                                         |
-| ---------------------------------------- | --------------------------------------------- |
-| `Critique · Not run`                     | Not run yet (a stage on the router's list)    |
-| `Directions · Being written`             | An agent is writing it                        |
-| `Directions · In review`                 | Waiting on reviewers                          |
-| `Directions · Changes asked`             | Changes were asked for                        |
-| `Directions · Choosing`                  | The owner picks one of the options            |
-| `Directions · Approved`                  | Approved; the router is picking the next step |
-| `Directions · Moved on`                  | Approved and moved on to the next stage       |
-| `Wait for tickets · Waiting on children` | A children stage: a child project is open     |
-| `Critique · Last stage done`             | The last stage finished                       |
-| `Critique · Ended`                       | A person ended it                             |
+| Chip                                     | Means                                                                       |
+| ---------------------------------------- | --------------------------------------------------------------------------- |
+| `Critique · Not run`                     | Not run yet (a stage on the router's list)                                  |
+| `Directions · Being written`             | An agent is writing it                                                      |
+| `Directions · In review`                 | Waiting on reviewers                                                        |
+| `Directions · Changes asked`             | Changes were asked for                                                      |
+| `Directions · Choosing`                  | The owner picks one of the options                                          |
+| `Directions · Approved`                  | Approved; the router is picking the next step                               |
+| `Directions · Moved on`                  | Approved and moved on to the next stage                                     |
+| `Wait for tickets · Waiting on children` | A children stage: waiting for its child projects and the router's next step |
+| `Critique · Last stage done`             | The last stage finished                                                     |
+| `Critique · Ended`                       | A person ended it                                                           |
 
 A chip can carry a marker: `· Run failed` (the last run failed), `· Update` (an earlier stage changed after this one started, see [Update marker](#update-marker)), `· Parked` (the project is parked), `· Issue to confirm` (the set joined with a different issue: see [Project issue](#project-issue)). You see a project you own, or one whose stage documents you can read; a stage you cannot read keeps its mark and loses its name.
 
