@@ -112,6 +112,7 @@ type Form =
   | "force"
   | "reject"
   | "choose"
+  | "stage_choose"
   | "reopen"
   | "archive"
   | "project_stop"
@@ -199,6 +200,8 @@ export class ReviewPanel {
   private chooseState: ChooseStepState = { ticks: new Set(), note: "" };
   /** What the last choice made here did, shown in the next-step card until the next action. */
   private lastChoice: string | null = null;
+  /** The option picked in the options stage's choose step, kept across re-renders (a live refresh redraws the panel). */
+  private stagePick: string | null = null;
   private raced: { verdict: "approve" | "request_changes" } | null = null;
   private form: Form = "none";
   private picked = new Set<string>();
@@ -343,6 +346,11 @@ export class ReviewPanel {
    * server allows the choice and there is something to reject. False otherwise (nothing opens).
    */
   startChoose(): boolean {
+    if (this.stageChoice() !== null) {
+      this.host.showReviewTab();
+      this.open("stage_choose");
+      return true;
+    }
     if (this.review.can.choose !== true || this.chooseOptions().length === 0) return false;
     this.host.showReviewTab();
     this.open("choose");
@@ -438,6 +446,7 @@ export class ReviewPanel {
       if (this.form === "force") panel.append(this.forceForm());
       if (this.form === "reject") panel.append(this.rejectForm());
       if (this.form === "choose") panel.append(this.chooseForm());
+      if (this.form === "stage_choose") panel.append(this.stageChooseForm());
       if (this.form === "reopen") panel.append(this.reopenForm());
       if (this.form === "archive") panel.append(this.archiveForm());
       if (this.form === "project_stop") panel.append(this.stopForm());
@@ -684,6 +693,20 @@ export class ReviewPanel {
       h("section", { class: `rv-card tone-${tone}`, aria: { label: title } }, h("h3", {}, title), ...body);
     const text = (t: string) => h("p", {}, t);
     if (this.lastChoice) return card("done", "Choice made", text(this.lastChoice));
+    // A project's options stage: the owner picks one option, from its page or from the overview; nothing is rejected.
+    const stageChoice = this.stageChoice();
+    if (stageChoice !== null)
+      return card(
+        "todo",
+        r.stage?.headline ?? r.stateWords,
+        text(stageChoice === "option" ? "Pick this option to build on." : "Pick one of the options to build on."),
+        this.button(
+          stageChoice === "option" ? "Choose this option" : "Choose an option",
+          () => this.open("stage_choose"),
+          "primary",
+          "choose",
+        ),
+      );
     const choosable = can.choose === true && this.chooseOptions().length > 0;
     switch (r.state) {
       case "draft":
@@ -1138,6 +1161,100 @@ export class ReviewPanel {
   }
 
   /** The documents a choice may reject now (see chooseCandidates). */
+  /**
+   * The choice on a project's options stage this page offers its viewer: "option" on an option's own page (Choose this
+   * option), "overview" on the overview while the stage is Choosing (Choose an option); null otherwise. The server
+   * decides (`can.choose` and the stage's actions); the page only places the step.
+   */
+  private stageChoice(): "option" | "overview" | null {
+    const r = this.review;
+    if (r.can.choose !== true || !r.stage) return null;
+    if (r.stage.actions.includes("choose_this_option")) return "option";
+    if (r.stage.state === "choosing" && r.stage.actions.includes("choose_option") && this.stageOptions().length > 0)
+      return "overview";
+    return null;
+  }
+
+  /** The options stage's live options, as the bar lists them: not removed, not archived, not this page. */
+  private stageOptions(): ReturnType<NonNullable<ReviewHost["planDocuments"]>> {
+    return (this.host.planDocuments?.() ?? []).filter(
+      (d) => d.option !== undefined && !d.removed && d.reviewState !== "archived" && !d.current,
+    );
+  }
+
+  /** The step that makes the options stage's choice: one option, nothing rejected; the server stores it on the stage. */
+  private stageChooseForm(): HTMLElement {
+    const form = h("section", { class: "rv-form", aria: { label: "Choose an option" } });
+    const say = h("p", { class: "muted" }, "The other options will read Not chosen. Nothing is rejected.");
+    const cancel = this.button("Cancel", () => {
+      this.form = "none";
+      this.render();
+    });
+    if (this.stageChoice() === "option") {
+      const title = (this.host.planDocuments?.() ?? []).find((d) => d.current)?.title ?? "this option";
+      const go = this.button(
+        `Choose ${title}`,
+        () => void this.act({ action: "choose", versionNumber: this.read, reject: [] }),
+        "primary",
+      );
+      form.append(h("h3", {}, `Choose ${title}`), say, h("div", { class: "rv-actions" }, go, cancel));
+      return form;
+    }
+    const options = this.stageOptions();
+    const picked = () => options.find((d) => d.id === this.stagePick) ?? null;
+    const go = this.button(
+      "Choose",
+      () => {
+        const p = picked();
+        if (p) void this.chooseOther(p);
+      },
+      "primary",
+    );
+    go.disabled = this.busy || picked() === null;
+    const list = h(
+      "div",
+      { class: "rv-pick", attrs: { role: "radiogroup" }, aria: { label: "Options" } },
+      ...options.map((d) => {
+        const radio = h("input", {
+          attrs: { type: "radio", name: "stage-choice", value: d.id },
+          onChange: () => {
+            this.stagePick = d.id;
+            go.disabled = this.busy;
+          },
+        });
+        radio.checked = this.stagePick === d.id;
+        return h("label", {}, radio, d.title);
+      }),
+    );
+    form.append(h("h3", {}, "Choose an option"), say, list, h("div", { class: "rv-actions" }, go, cancel));
+    return form;
+  }
+
+  /** Chooses another document (an option, from its overview's page): posted to that option, then this page reloads. */
+  private async chooseOther(option: { id: string; title: string; versionNumber?: number }): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    this.error = "";
+    this.render();
+    try {
+      await this.host.api.reviewOf(option.id, {
+        action: "choose",
+        versionNumber: option.versionNumber ?? 1,
+        reject: [],
+      });
+      this.busy = false;
+      this.form = "none";
+      this.stagePick = null;
+      this.lastChoice = `You chose ${option.title}.`;
+      await this.host.loadLatest();
+      this.render();
+    } catch (err) {
+      this.busy = false;
+      this.error = errorMessage(err);
+      this.render();
+    }
+  }
+
   private chooseOptions(): ChooseCandidate[] {
     const documents = this.host.planDocuments?.() ?? [];
     const kind = this.host.planKind?.() ?? "plan";

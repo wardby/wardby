@@ -370,6 +370,14 @@ describe("documentActions via actionsFor on a document's own state", () => {
     expect(actionsFor({ document: "archived" }, owner)).toEqual(["unarchive"]);
     expect(actionsFor({ document: "not_chosen" }, { isOwner: false, reviewer: null })).toEqual([]);
   });
+
+  it("an option: its owner may choose it only while its stage is Choosing", () => {
+    const owner = { isOwner: true } as const;
+    expect(actionsFor({ document: "option", stage: "choosing" }, owner)).toEqual(["choose_this_option"]);
+    expect(actionsFor({ document: "option", stage: "in_review" }, owner)).toEqual([]);
+    expect(actionsFor({ document: "option" }, owner)).toEqual([]);
+    expect(actionsFor({ document: "option", stage: "choosing" }, { isOwner: false, reviewer: null })).toEqual([]);
+  });
 });
 
 describe("projectActions", () => {

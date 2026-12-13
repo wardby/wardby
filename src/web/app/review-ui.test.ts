@@ -726,6 +726,114 @@ describe("ReviewPanel: Choose this option in a native set", () => {
   });
 });
 
+describe("ReviewPanel: choosing on a project's options stage", () => {
+  const can = (over: Partial<ReviewPayload["can"]>): ReviewPayload["can"] => ({
+    submit: false,
+    review: false,
+    force: false,
+    reopen: false,
+    archive: false,
+    unarchive: false,
+    ...over,
+  });
+  const stage = (state: string, of: "stage" | "document", actions: string[]) => ({
+    of,
+    label: "Directions",
+    state,
+    headline: state === "option" ? "Option · not chosen yet" : "Choosing · pick one of 2 directions",
+    line: null,
+    facts: { done: false, holder: [], working: false },
+    actions,
+  });
+  const doc = (id: string, title: string, option: string | undefined, reviewState: string, current = false) => ({
+    id,
+    title,
+    kind: "document" as const,
+    reviewState,
+    stateWords: option ? "Option · not chosen yet" : "Approved",
+    path: option ?? "overview",
+    ...(option ? { option } : {}),
+    removed: false,
+    current,
+    versionNumber: 1,
+    pagePath: `/d/${id}`,
+  });
+  function mount(review: ReviewPayload, documents: ReturnType<typeof doc>[]) {
+    document.body.replaceChildren();
+    const banner = document.createElement("div");
+    const panel = document.createElement("div");
+    document.body.append(banner, panel);
+    const reviewCall = vi.fn((_body: unknown) => Promise.resolve({ review }));
+    const reviewOf = vi.fn((_id: string, _body: unknown) => Promise.resolve({ review }));
+    const host: ReviewHost = {
+      api: { review: reviewCall, reviewOf } as unknown as Api,
+      banner,
+      panel,
+      showReviewTab: vi.fn(),
+      showChanges: vi.fn(),
+      loadLatest: vi.fn(() => Promise.resolve()),
+      onLock: vi.fn(),
+      onState: vi.fn(),
+      planDocuments: () => documents,
+      planKind: () => "options",
+    };
+    const rp = new ReviewPanel(host, review, review.currentVersion);
+    return { panel, reviewCall, reviewOf, rp, host };
+  }
+  const button = (panel: HTMLElement, label: string) =>
+    [...panel.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label);
+  const docs = [
+    doc("ov", "Directions overview", undefined, "approved"),
+    doc("a", "Direction A", "direction-a", "draft"),
+    doc("b", "Direction B", "direction-b", "draft"),
+  ];
+
+  it("an option's page: its owner chooses it, and nothing is rejected", async () => {
+    const pageDocs = docs.map((d) => ({ ...d, current: d.id === "a" }));
+    const review: ReviewPayload = {
+      ...payload(1),
+      state: "draft",
+      reviewers: [],
+      inSet: true,
+      stage: stage("option", "document", ["choose_this_option"]),
+      can: can({ choose: true }),
+    };
+    const { panel, reviewCall } = mount(review, pageDocs);
+    button(panel, "Choose this option")!.click();
+    expect(panel.querySelector("h3")?.textContent).toBe("Choose Direction A");
+    expect(panel.textContent).toContain("The other options will read Not chosen. Nothing is rejected.");
+    button(panel, "Choose Direction A")!.click();
+    await vi.waitFor(() => expect(reviewCall).toHaveBeenCalled());
+    expect(reviewCall.mock.calls[0][0]).toEqual({ action: "choose", versionNumber: 1, reject: [] });
+  });
+
+  it("the overview: Choose an option lists the options and posts the pick to that option", async () => {
+    const pageDocs = docs.map((d) => ({ ...d, current: d.id === "ov" }));
+    const review: ReviewPayload = {
+      ...payload(1),
+      state: "approved",
+      inSet: true,
+      stage: stage("choosing", "stage", ["choose_option", "ask_for_new_options", "stop"]),
+      can: can({ choose: true, reject: true }),
+    };
+    const { panel, reviewOf, rp } = mount(review, pageDocs);
+    expect(panel.textContent).not.toContain("Nothing to do here.");
+    expect(rp.startChoose()).toBe(true);
+    expect(panel.querySelector("h3")?.textContent).toBe("Choose an option");
+    const radios = [...panel.querySelectorAll<HTMLInputElement>(".rv-pick input[type=radio]")];
+    expect(radios.map((r) => r.closest("label")?.textContent)).toEqual(["Direction A", "Direction B"]);
+    expect(button(panel, "Choose")!.disabled).toBe(true);
+    radios[1].checked = true;
+    radios[1].dispatchEvent(new Event("change"));
+    // A live refresh redraws the panel: the pick stays.
+    rp.apply(review);
+    expect(panel.querySelector<HTMLInputElement>(".rv-pick input[value=b]")?.checked).toBe(true);
+    button(panel, "Choose")!.click();
+    await vi.waitFor(() => expect(reviewOf).toHaveBeenCalled());
+    expect(reviewOf.mock.calls[0]).toEqual(["b", { action: "choose", versionNumber: 1, reject: [] }]);
+  });
+});
+
 describe("ReviewPanel: steps have the panel to themselves", () => {
   const can = (over: Partial<ReviewPayload["can"]>): ReviewPayload["can"] => ({
     submit: false,

@@ -351,6 +351,8 @@ export type Action =
   | "ask_for_new_options"
   | "reopen"
   | "choose_this_instead"
+  /** An option's own page, while its options stage is Choosing (docs/states.md "Option, not chosen yet"). */
+  | "choose_this_option"
   | "unarchive"
   | "retry"
   | "not_needed"
@@ -403,10 +405,15 @@ function reviewerActions(state: StageState, r: NonNullable<Viewer["reviewer"]>):
  * or archived option), from the document's state. Comments, history and archiving a non-critical document are always
  * available where allowed, and are not listed.
  */
-export function actionsFor(target: StageView | { document: DocumentState }, viewer: Viewer): Action[] {
+export function actionsFor(
+  target: StageView | { document: DocumentState; stage?: StageState },
+  viewer: Viewer,
+): Action[] {
   if ("document" in target) {
     if (!viewer.isOwner) return [];
     if (target.document === "not_chosen") return ["choose_this_instead"];
+    // An option is chosen while its stage is Choosing (its overview approved), never before.
+    if (target.document === "option") return target.stage === "choosing" ? ["choose_this_option"] : [];
     if (target.document === "archived") return ["unarchive"];
     return [];
   }

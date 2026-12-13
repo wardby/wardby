@@ -120,6 +120,7 @@ const ACTION_LABEL: Record<Action, string> = {
   ask_for_new_options: "Ask for new options",
   reopen: "Reopen",
   choose_this_instead: "Choose this instead",
+  choose_this_option: "Choose this option",
   unarchive: "Unarchive",
   retry: "Retry",
   not_needed: "Not needed",

@@ -1479,7 +1479,10 @@ export async function getReviewView(
         atLeast("document", access, "write") &&
         offers((s) => reopenOffered(s, state)),
       reject: canReject && offers(rejectOffered),
-      choose: canReject && offers(rejectOffered) && (state === "approved" || canReview),
+      // An option of a Choosing options stage is never reviewed: its owner chooses it when its page offers it.
+      choose:
+        (canReject && offers(rejectOffered) && (state === "approved" || canReview)) ||
+        (stage !== null && stage.view.actions.includes("choose_this_option")),
       archive: owner && state !== "archived" && archiveRule === null,
       archiveBlocked: archiveRule ? { rule: archiveRule, reason: ARCHIVE_BLOCK_REASONS[archiveRule] } : null,
       unarchive: owner && state === "archived",

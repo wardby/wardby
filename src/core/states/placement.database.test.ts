@@ -60,9 +60,19 @@ describe.skipIf(!process.env.DATABASE_URL)("document placements (database)", { t
     expect(placed.get(a)).toEqual({ id: a, chosenDocumentId: null });
     expect(await wordsOf([a, b])).toEqual({ [a]: "Option · not chosen yet", [b]: "Option · not chosen yet" });
 
+    // The owner may choose only once the stage is Choosing: from an option's page or from the overview.
+    const canChoose = async (id: string) =>
+      (await getReviewView(db, id, { kind: "principal", principalId: world.owner.id })).can.choose;
     await world.submit(directions, [world.lee]);
+    expect(await canChoose(a)).toBe(false);
     await world.approve(directions, world.lee);
+    expect(await canChoose(a)).toBe(true);
+    expect(await canChoose(directions.documentId)).toBe(true);
+    // The stage bar's Pick an option… opens the overview's choose step, where every option is listed.
+    const choosing = await projectParts(db, world.owner.id, directions.documentId);
+    expect(choosing?.stages.find((st) => st.chooseHref)?.chooseHref).toBe(`/d/${directions.documentId}?step=choose`);
     await world.choose(directions, "b");
+    expect(await canChoose(a)).toBe(false);
     expect(await wordsOf([a, b])).toEqual({ [a]: "Not chosen", [b]: "Chosen" });
 
     // The project's parts list and a pinned card word them the same way.

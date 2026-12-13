@@ -138,7 +138,7 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
     const chosen = state === "not_chosen" ? await chosenName(db, facts.chosenDocumentId) : null;
     // `main` stored an option that lost a choice as rejected; Reopen is how it comes back until Choose this instead
     // has its own endpoint.
-    const actions = actionsFor({ document: state }, { isOwner: owner });
+    const actions = actionsFor({ document: state, stage: full.state }, { isOwner: owner });
     return {
       view: {
         of: "document",

@@ -1901,7 +1901,9 @@ document and its options point at it with `create_document` `partOf` or
 itself an option, not archived; else `document_part_of_invalid` and nothing is
 created). Once the overview is approved the stage is Choosing, and the
 project's owner chooses with `choose_plan_option` (or the web review API's
-`choose` action): `Stage.chosenDocumentId` is stored with one `chosen` review
+`choose` action, posted to the option; on the page, **Choose an option** on the
+overview's Review tab lists the live options, **Pick an option…** in the stage
+list opens that step, and an option's own page offers **Choose this option**): `Stage.chosenDocumentId` is stored with one `chosen` review
 event on the overview (the option's label in its note, redacted as any review
 note), the chosen option reads Chosen and the other options read Not chosen
 (before the choice each option reads Option, not chosen yet, and is never

@@ -630,6 +630,19 @@ export async function projectParts(db: PrismaClient, who: WorkWho, documentId: s
     db,
     detail.strip.stages.flatMap((s) => (s.setId ? (v.rowBySet.get(s.setId)?.docs ?? []).map((d) => d.id) : [])),
   );
+  // On a project's options stage the choice is made from the overview, where every option is listed: Pick an option…
+  // opens its choose step there (an option points at its overview with partOfId), else the option's own.
+  const overviewOf = new Map(
+    (
+      await db.document.findMany({
+        where: {
+          id: { in: [...v.rowBySet.values()].flatMap((r) => r.docs.map((d) => d.id)) },
+          partOfId: { not: null },
+        },
+        select: { id: true, partOfId: true },
+      })
+    ).map((d) => [d.id, d.partOfId as string]),
+  );
   const stages = detail.strip.stages.map((s, i): PartsStage => {
     const extra = extras[i];
     const row = s.label === null ? undefined : s.setId ? v.rowBySet.get(s.setId) : undefined;
@@ -667,7 +680,9 @@ export async function projectParts(db: PrismaClient, who: WorkWho, documentId: s
       headline: extra?.words?.label ?? null,
       line: extra?.words?.detail ?? null,
       documents: docs,
-      chooseHref: chooser ? `${chooser.pagePath}?step=choose` : null,
+      chooseHref: chooser
+        ? `${overviewOf.has(chooser.id) ? `/d/${overviewOf.get(chooser.id)}` : chooser.pagePath}?step=choose`
+        : null,
     };
   });
   const total = stages.length;
