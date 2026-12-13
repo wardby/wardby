@@ -74,6 +74,18 @@ describe("state block", () => {
     expect(toneOf("content")).toBe("end");
     expect(toneOf("in_review", { failed: true })).toBe("bad");
   });
+
+  it("maps a document's review state (work-api DocState) to the tone its chip had", () => {
+    expect(toneOf("changes_requested")).toBe("changes");
+    expect(toneOf("rejected")).toBe("end");
+    expect(toneOf("archived")).toBe("end");
+    expect(toneOf("draft")).toBe("work");
+    // The codes it already knew keep their tones.
+    expect(toneOf("in_review")).toBe("review");
+    expect(toneOf("approved")).toBe("ok");
+    expect(toneOf("changes_asked")).toBe("changes");
+    expect(toneOf("being_written")).toBe("work");
+  });
 });
 
 describe("openDialog", () => {

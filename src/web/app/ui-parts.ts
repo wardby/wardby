@@ -31,7 +31,10 @@ export type StateCode =
 
 export type Tone = "review" | "changes" | "choose" | "ok" | "end" | "work" | "bad";
 
-/** The chip's colour for a state code (a colour only: the words are the server's). */
+/**
+ * The chip's colour for a state code (a colour only: the words are the server's): a stage or document state from the
+ * state model, or a document's review state (work-api DocState: changes_requested, rejected, archived, draft).
+ */
 export function toneOf(code: string, opts: { failed?: boolean } = {}): Tone {
   if (opts.failed) return "bad";
   switch (code) {
@@ -39,6 +42,7 @@ export function toneOf(code: string, opts: { failed?: boolean } = {}): Tone {
       return "review";
     case "changes_asked":
     case "being_revised":
+    case "changes_requested":
       return "changes";
     case "choosing":
     case "option":
@@ -51,7 +55,10 @@ export function toneOf(code: string, opts: { failed?: boolean } = {}): Tone {
     case "ended":
     case "not_run":
     case "content":
+    case "rejected":
+    case "archived":
       return "end";
+    // draft, like being_written: work.
     default:
       return "work";
   }
