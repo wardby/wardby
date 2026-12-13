@@ -4,7 +4,8 @@
  * neither. Against real PostgreSQL; skipped without DATABASE_URL.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { reviewJson } from "../../web/api.js";
+import { documentPayload, reviewJson } from "../../web/api.js";
+import type { WebDeps } from "../../web/context.js";
 import { createPrismaClient } from "../db.js";
 import { getReviewView } from "../documents/review.js";
 import { pinsFor } from "../projects/pins.js";
@@ -94,5 +95,16 @@ describe.skipIf(!process.env.DATABASE_URL)("document placements (database)", { t
     expect((await wordsOf([critique.documentId]))[critique.documentId]).toBe("Content · not in review");
     const page = await getReviewView(db, critique.documentId, { kind: "principal", principalId: other.owner.id });
     expect(reviewJson(page).stateWords).toBe("Content · not in review");
+
+    // The page's set bar lists the set's documents with the same words.
+    const cipher = { keyId: () => "test", encrypt: async (x: string) => x, decrypt: async (x: string) => x };
+    const payload = await documentPayload(
+      { db, cipher } as unknown as WebDeps,
+      second.documentId,
+      { kind: "principal", principalId: other.owner.id },
+      false,
+    );
+    const bar = (payload as { planSet?: { documents: { id: string; stateWords: string }[] } }).planSet;
+    expect(bar?.documents.find((d) => d.id === critique.documentId)?.stateWords).toBe("Content · not in review");
   });
 });

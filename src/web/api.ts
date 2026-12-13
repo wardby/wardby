@@ -74,6 +74,7 @@ export type { PlanLinksPayload, PlanSetPayload } from "../core/plans/page-payloa
 import type { PageViewer } from "./page.js";
 import { GUEST_RATE_LIMITS, WEB_RATE_BUCKETS, webRateLimiter } from "./rate-limits.js";
 import { liveAgentWhere } from "../core/live-agent.js";
+import { documentPlacements } from "../core/states/load.js";
 import { shownFacts, type DocumentState } from "../core/states/model.js";
 import {
   approvedCount,
@@ -239,7 +240,7 @@ async function planPayload(
   const planSet: PlanSetPayload = {
     setId: planSetId,
     number: set.number,
-    ...setBar(set.documents, documentId, viewer),
+    ...(await setBar(deps, set.documents, documentId, viewer)),
     ...(await barInputs(deps, set.documents, viewer)),
   };
   if (markdown === null) return { planSet };
@@ -277,7 +278,7 @@ async function optionSetPayload(
       setId,
       name: set.name,
       number: 0,
-      ...setBar(set.documents, documentId, viewer),
+      ...(await setBar(deps, set.documents, documentId, viewer)),
       ...(await barInputs(deps, set.documents, viewer)),
     },
   };
@@ -332,13 +333,21 @@ async function barInputs(
   return inputs.length ? { inputs: inputs.map((d) => ({ ...d, pagePath: `/d/${d.id}` })) } : {};
 }
 
-/** The bar's documents and count, shared by plans and option sets: removed last; a guest's bar is partial. */
-function setBar(
+/**
+ * The bar's documents and count, shared by plans and option sets: removed last; a guest's bar is partial. Each
+ * document is worded by its place in its stage too (an option, the chosen one, Content), as every list words it.
+ */
+async function setBar(
+  deps: WebDeps,
   members: PlanSetDocumentView[],
   documentId: string,
   viewer: Viewer,
-): Omit<PlanSetPayload, "number" | "kind" | "name"> {
+): Promise<Omit<PlanSetPayload, "number" | "kind" | "name">> {
   const guest = viewer.kind === "guest";
+  const placed = await documentPlacements(
+    deps.db,
+    members.map((d) => d.id),
+  );
   const counted = members.filter((d) => !d.removed);
   const documents = [...members]
     .sort((a, b) => Number(a.removed) - Number(b.removed))
@@ -353,6 +362,7 @@ function setBar(
         removed: d.removed,
         // A plan's documents: stored rejected, one left the plan (model.ts DocumentFacts.option).
         option: true,
+        ...placed.get(d.id),
       }),
       path: d.path,
       removed: d.removed,
