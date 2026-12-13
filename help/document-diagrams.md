@@ -58,7 +58,7 @@ source stays in the Markdown, so `get_document`, `search_document`,
 
 - Each diagram shows as a card: the drawing, **Source** to show or hide the
   code under it, **Comment**, **Full screen**, and **Copy** to copy the source
-  (it says **Copied** for a moment). These buttons, and **Revert** below, are
+  (a tick and **Copied** show for a moment). These buttons, and **Revert** below, are
   icons; hover over one (or focus it) to see its name, which screen readers
   also announce. The code also shows while the cursor is in it.
 - While you edit the source, the drawing updates a moment after you stop

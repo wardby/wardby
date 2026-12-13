@@ -180,7 +180,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
             "Close full screen",
           ].map((words) => [words, words, "", 1]),
         );
-        expect(await focused(page)).toBe("icon-only dv-close");
+        expect((await focused(page)).split(" ")).toContain("dv-close");
         // It fills the window.
         const box = (await dialog.boundingBox())!;
         const vp = page.viewportSize()!;
@@ -215,7 +215,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await expect.poll(() => readout(page)).toBe(fit);
         await page.keyboard.press("Escape");
         await expect.poll(() => page.locator(".diagram-viewer").count()).toBe(0);
-        expect(await focused(page)).toBe("icon-only mermaid-full");
+        expect((await focused(page)).split(" ")).toContain("mermaid-full");
       }
 
       it("in the editor, in Wide view: open, zoom, drag, reset, Escape back to the button, under the page CSP", async () => {
@@ -267,7 +267,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         ).toBe("0s");
         await page.locator(".diagram-viewer").getByRole("button", { name: "Close full screen" }).click();
         await expect.poll(() => page.locator(".diagram-viewer").count()).toBe(0);
-        expect(await focused(page)).toBe("icon-only mermaid-full");
+        expect((await focused(page)).split(" ")).toContain("mermaid-full");
         await context.close();
       }, 60_000);
 
@@ -326,7 +326,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await page.keyboard.press("Enter");
         // A flowchart has shapes to pick: Comment asks which, with Whole diagram focused.
         await expect.poll(() => card.locator(".mermaid-pick").isVisible()).toBe(true);
-        expect(await focused(page)).toBe("mermaid-pick-whole");
+        expect((await focused(page)).split(" ")).toContain("mermaid-pick-whole");
         await page.keyboard.press("Enter");
         await expect.poll(() => page.locator(".cpop .quote").textContent()).toContain("Diagram “flowchart LR”");
         await expect.poll(() => card.getAttribute("class")).toContain("is-active-thread");
@@ -430,14 +430,22 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await expect.poll(() => source.getAttribute("aria-expanded")).toBe("true");
         expect(await source.getAttribute("title")).toBe("Hide source");
         expect(await source.getAttribute("aria-label")).toBe("Source");
-        // Copy copies the source, says so for a moment with its icon kept, then is Copy again.
+        // Copy copies the source and says so for a moment (a tick in place of its icon), then is Copy again.
         const copy = card.locator(".mermaid-copy");
+        const shapes = () =>
+          copy.locator("svg.icon").evaluate((s) => [...s.children].map((c) => c.getAttribute("d") ?? c.tagName));
+        const copyShapes = await shapes();
+        expect(copyShapes).toContain("rect");
         await copy.click();
         await expect.poll(() => copy.getAttribute("aria-label")).toBe("Copied");
         expect(await copy.getAttribute("title")).toBe("Copied");
         expect(await copy.locator("svg.icon").count()).toBe(1);
+        // The tick (icons.ts done), not the copy sheets.
+        expect(await shapes()).toEqual(["M4.5 12.5l4.5 4.5 10.5-10.5"]);
         expect(await page.evaluate<string>("navigator.clipboard.readText()")).toContain("Write plan");
         await expect.poll(() => copy.getAttribute("aria-label"), { timeout: 5_000 }).toBe("Copy");
+        expect(await shapes()).toEqual(copyShapes);
+        expect(await copy.locator("svg.icon").count()).toBe(1);
         expect(seen.violations).toEqual([]);
         expect(seen.errors).toEqual([]);
         await context.close();
@@ -474,7 +482,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         // Esc leaves picking, back on Comment.
         await page.keyboard.press("Escape");
         await expect.poll(() => card.locator(".mermaid-pick").isVisible()).toBe(false);
-        expect(await focused(page)).toBe("icon-only mermaid-comment");
+        expect((await focused(page)).split(" ")).toContain("mermaid-comment");
         // Pick "Reviewed?" from the keyboard.
         await page.keyboard.press("Enter");
         // Whole diagram, then Cancel, then the shapes in order.

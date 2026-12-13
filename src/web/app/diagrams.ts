@@ -18,6 +18,7 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { asParseDetail, explainError, type ParseDetail } from "./diagram-errors.js";
 import { shapeSpan, validShapes, type DiagramShape } from "./diagram-shapes.js";
 import { openDiagramViewer, openViewer, type ViewerShapes } from "./diagram-viewer.js";
+import { icon } from "./icons.js";
 import { iconButton } from "./ui-parts.js";
 
 /** A diagram's name for screen readers and the full-screen title: its first source line ("flowchart LR"). */
@@ -521,15 +522,19 @@ function newCard(
   revert.addEventListener("click", () => {
     if (card.goodSource !== null) onRevert(card.goodSource);
   });
+  // Copied: a tick in place of the copy icon for a moment, and Copied as its name and tooltip; then Copy again. The
+  // icon is swapped, never animated, so reduced motion needs nothing more.
+  let copied: number | undefined;
+  const showCopy = (done: boolean) => {
+    copy.replaceChildren(icon(done ? "done" : "copy"));
+    copy.setAttribute("aria-label", done ? "Copied" : "Copy");
+    copy.title = done ? "Copied" : "Copy";
+  };
   copy.addEventListener("click", () => {
     void navigator.clipboard?.writeText(card.source).then(() => {
-      // Says so for a moment, the icon kept: the words are its name and tooltip.
-      copy.setAttribute("aria-label", "Copied");
-      copy.title = "Copied";
-      window.setTimeout(() => {
-        copy.setAttribute("aria-label", "Copy");
-        copy.title = "Copy";
-      }, 1200);
+      showCopy(true);
+      window.clearTimeout(copied);
+      copied = window.setTimeout(() => showCopy(false), 1500);
     });
   });
   cards.set(id, card);
