@@ -7,7 +7,7 @@
 import type { PrismaClient } from "#prisma";
 import { principalNames } from "../documents/comments.js";
 import { LIVE_AGENT } from "../live-agent.js";
-import type { DocumentFacts, ProjectState, StageFacts, StageShape } from "./model.js";
+import { stageView, type DocumentFacts, type ProjectState, type StageFacts, type StageShape } from "./model.js";
 
 export interface LoadedStage {
   /** The set's id; for a document in no set (loadDocumentStages), the document's id. */
@@ -522,6 +522,33 @@ async function writerRuns(
     }
     const pick = newest(candidates.filter((r) => LIVE.has(r.status))) ?? newest(candidates);
     if (pick) out.set(d.id, { agent: pick.agent.name, status: asStatus(pick.status), startedAt: pick.startedAt });
+  }
+  return out;
+}
+
+/**
+ * The later stages of a project whose Update is ready (docs/states.md "The Update marker, step by step", step 3):
+ * the earlier stage's new version was approved since the marker was set, and no agent has started on it yet. The
+ * router is told to update each (review-routing/task.ts). Labels and version numbers only.
+ */
+export async function readyUpdates(
+  db: StateDb & Pick<PrismaClient, "stage">,
+  projectId: string,
+): Promise<{ stage: string; from: string; version: number | null }[]> {
+  const marked = await db.stage.findMany({
+    where: { projectId, updateFromStageId: { not: null }, setId: { not: null }, outcome: null },
+    orderBy: { position: "asc" },
+    select: { setId: true },
+  });
+  const setIds = marked.flatMap((s) => (s.setId ? [s.setId] : []));
+  const loaded = await loadSetStages(db, setIds);
+  const out: { stage: string; from: string; version: number | null }[] = [];
+  for (const setId of setIds) {
+    const l = loaded.get(setId);
+    if (!l) continue;
+    const update = stageView(l.facts).markers.update;
+    if (update?.approvedAt && !update.applying)
+      out.push({ stage: l.label, from: update.from, version: update.version });
   }
   return out;
 }

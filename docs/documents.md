@@ -1697,7 +1697,9 @@ note.
 
 **The router's task.** Fixed text written by Wardby: the action, the documents
 by id (with option labels, titles and review states), the set a document is
-in, who acted, the note, and "The builder for this plan was already started." when the plan's `onApproved` is `build`. It carries no
+in, who acted, the note, and "The builder for this plan was already started." when the plan's `onApproved` is `build`, and "Update the Critique
+from Directions v2." for each later stage whose update is ready (the earlier stage's new version is approved and no
+agent has started on the later stage yet). It carries no
 document content. The router and the agents it starts read those documents by id
 with `doc_get` for the length of their run. A router with `documentTools` also
 lists in `doc_list` the documents made by the agents it started and the agents
