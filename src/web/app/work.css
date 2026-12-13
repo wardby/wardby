@@ -1949,7 +1949,9 @@ a.key-chip:hover {
     bottom: 0;
     width: min(360px, 100vw);
     max-height: none;
-    z-index: 20;
+    /* Over the page's top bar (z-index 30), as a side sheet. */
+    /* Over the page's top bar (z-index 30), as a side sheet. */
+    z-index: 35;
     box-shadow: -4px 0 16px var(--shadow);
     background: var(--bg);
   }

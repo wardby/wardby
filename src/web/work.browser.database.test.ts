@@ -1220,6 +1220,31 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await o.context().close();
   }, 90_000);
 
+  it("on a narrow screen the peek slides over the page, nothing on top of it (the top bar included)", async () => {
+    const me = await person("Nia Narrow");
+    const a = await agent(me.principalId);
+    const s = await set(me.principalId, a.id, "Narrow work");
+    await doc(me.principalId, "Narrow draft", { agentId: a.id, setId: s });
+    const p = await open(me.cookie, "/d/?tab=active", 700);
+    await card(p, s).waitFor();
+    await card(p, s).locator(".st-block").click();
+    const peek = p.locator(".peek");
+    await peek.waitFor();
+    // Every point down the peek's middle, from its top past the top bar, is the peek's own.
+    const covered = await peek.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2;
+      const out: number[] = [];
+      for (let y = r.top + 2; y < Math.min(r.bottom, 400); y += 8) {
+        const at = document.elementFromPoint(x, y);
+        if (!at || !el.contains(at)) out.push(Math.round(y));
+      }
+      return out;
+    });
+    expect(covered).toEqual([]);
+    await p.context().close();
+  }, 90_000);
+
   it("Archive… in a card's ⋯ asks in a dialog: Escape keeps it and returns focus, Archive removes it", async () => {
     const me = await person("Ada Archiver");
     const a = await agent(me.principalId);
