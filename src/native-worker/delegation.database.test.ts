@@ -385,6 +385,46 @@ describe.skipIf(!process.env.DATABASE_URL)("durableDelegate (database)", () => {
     });
   });
 
+  it("refuses a second router run starting a stage of its project another run started, before any child (#804)", async () => {
+    await db.agent.update({
+      where: { id: leadId },
+      data: { router: true, stages: [{ label: "Brief", shape: "single", optional: false }] },
+    });
+    const projectId = (await db.project.create({ data: { ownerId, routerAgentId: leadId, triggerKind: "request" } }))
+      .id;
+    try {
+      const first = await lead();
+      const second = await lead();
+      for (const l of [first, second]) await db.run.update({ where: { id: l.run.id }, data: { projectId } });
+      const ex = controlledExecutor();
+      const started = await durableDelegate(
+        ctxFor(first, ex.executor),
+        "d-1",
+        "delegate_to_a",
+        JSON.stringify({ task: "write the brief", stage: "Brief" }),
+      );
+      expect(started).toEqual({ pending: true });
+      const refused = await durableDelegate(
+        ctxFor(second, ex.executor),
+        "d-1",
+        "delegate_to_b",
+        JSON.stringify({ task: "write the brief", stage: "brief" }),
+      );
+      expect(JSON.parse((refused as { result: string }).result)).toMatchObject({
+        error: "stage_exists",
+        stage: "Brief",
+        runId: first.run.id,
+      });
+      expect(ex.started).toHaveLength(1);
+      expect(await db.run.count({ where: { parentRunId: second.run.id } })).toBe(0);
+    } finally {
+      await db.run.updateMany({ where: { projectId }, data: { projectId: null } });
+      await db.project.deleteMany({ where: { id: projectId } });
+      await db.agent.update({ where: { id: leadId }, data: { router: false } });
+      await db.$executeRaw`UPDATE "Agent" SET "stages" = NULL WHERE "id" = ${leadId}`;
+    }
+  });
+
   it("words a repeat delegation to a child with no list by sub-agent", async () => {
     const l = await lead({ maxDelegationsPerRun: 2 });
     const ctx = ctxFor(l, controlledExecutor().executor);

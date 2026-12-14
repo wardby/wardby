@@ -3820,6 +3820,7 @@ model Project {
   stages          Stage[]
   runs            Run[]
   pins            ProjectPin[]
+  stageClaims     StageClaim[]
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
 
@@ -3845,6 +3846,24 @@ model ProjectPin {
 
   @@unique([projectId, documentId])
   @@index([documentId])
+}
+
+/// A stage of a project starts once (projects/stage-claim.ts): the run that is starting a stage list entry holds it
+/// until the stage exists, so a second run in the same project is refused with stage_exists. Ids and a label only.
+model StageClaim {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// The stage list entry's label, trimmed and lower-cased (labels are unique ignoring case).
+  labelKey  String
+  /// The run holding it: a router run that delegated the stage, or the run that made its set. Held while that run
+  /// has not ended.
+  runId     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, labelKey])
+  @@index([runId])
 }
 
 /// One step of a project's loop. Stores its shape and pointers; its state is computed on read, never stored.

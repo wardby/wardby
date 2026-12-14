@@ -1930,14 +1930,24 @@ it). With a list:
 
 - the router's task (and a `request_work` task, after the request) lists the
   stages in order with which are started, the current one and which were not
-  run, and tells it to name a stage's set after its label and add no stage that
-  is not on the list;
+  run, and tells it to name a stage's set after its label, add no stage that
+  is not on the list, and pass the label as `stage` when it delegates the work
+  that starts a stage;
 - a set the work makes becomes the entry whose label equals its name (ignoring
   case), else the next entry after the project's last stage that is not
   optional; the stage takes the entry's label and shape (a plan set is always a
   bundle, whatever the entry's shape).
-  A set naming an entry already started, or coming past the end of the list,
-  gets no stage and stays loose;
+  A set coming past the end of the list gets no stage and stays loose;
+- a stage starts once per project, even when several router runs of the
+  project run at the same time: a router's `delegate_to_*` call with `stage`
+  claims that entry before any sub-agent starts, and a run working for the
+  project that makes a set named after an entry claims it before the set is
+  made. Either is refused with `stage_exists` (naming the existing set, and the
+  run that made it or is starting it) when the stage already has a set in the
+  project or another run of the project holds it. A claim is held until its run
+  ends; the sub-agent the holder delegated to is never refused by it. A
+  `stage` that is not on the project's router's list is refused with
+  `project_stage_unknown`;
 - `request_work` `startAt` stores the project's start stage
   (`Project.startStage`): the first set becomes that entry;
 - the Projects strip shows list entries with no stage as Not run (`Label · Not run`,

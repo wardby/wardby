@@ -169,6 +169,7 @@ describe("request_work", () => {
         "",
         "Stages (your stage list, in order): Directions (options, not run), Critique (single).",
         "Name a stage's set after its label (a set named Critique becomes the Critique stage); you cannot add a stage that is not on the list.",
+        "When you delegate the work that starts a stage, pass its label as stage; a stage starts once, so if the delegation is refused with stage_exists, it was already started: do not start it again.",
       ].join("\n"),
     );
   });
