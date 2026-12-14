@@ -5,12 +5,12 @@ the [README](README.md).
 
 ## Set up from source
 
-Requirements: Node.js 24 or newer and Docker.
+Requirements: Node.js 24 or newer, pnpm (`corepack enable`) and Docker.
 
 ```sh
 git clone https://github.com/wardby/wardby.git
 cd wardby
-npm ci
+pnpm install --frozen-lockfile
 npm run build
 npm test
 ```

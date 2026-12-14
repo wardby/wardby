@@ -6,7 +6,7 @@
 //
 // Runs only when src/claude-coding-worker/node_modules is installed (the worker's SDK and its
 // platform binary); otherwise the suite is skipped. To run it, from the repository root:
-//   npm ci --prefix src/claude-coding-worker
+//   (cd src/claude-coding-worker && pnpm install --frozen-lockfile)
 //   npx vitest run src/claude-coding-worker/mcp-proxy-compatibility.test.ts
 import { createRequire } from "node:module";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";

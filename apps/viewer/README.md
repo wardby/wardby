@@ -44,7 +44,7 @@ Everything below runs in `apps/viewer`. The app has its own `package.json` and
 lockfile and is not part of the server's build.
 
 ```sh
-npm ci
+pnpm install --frozen-lockfile
 npm run tauri dev
 ```
 

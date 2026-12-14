@@ -8,9 +8,11 @@ RUN apt-get update \
     && useradd --create-home --uid 10001 --shell /usr/sbin/nologin wardby
 
 WORKDIR /opt/wardby/claude-compatibility
-COPY src/claude-coding-worker/package.json src/claude-coding-worker/package-lock.json ./
-RUN npm ci --ignore-scripts \
-    && npm cache clean --force
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
+COPY src/claude-coding-worker/package.json src/claude-coding-worker/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile --ignore-scripts --store-dir /tmp/pnpm-store \
+    && rm -rf /tmp/pnpm-store
 COPY src/claude-coding-worker/compatibility.test.mjs ./
 # The real sanitiser source (erasable TypeScript, no imports); Node strips the types itself.
 COPY src/coding/transcript/claude-code.ts ./transcript/claude-code.ts

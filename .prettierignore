@@ -4,7 +4,7 @@ src/sandbox/generated
 src/generated
 src/viewer/schemas
 coverage
-package-lock.json
+pnpm-lock.yaml
 apps/
 src/coding/registry/fixtures/lockfiles
 deploy/helm/*/templates

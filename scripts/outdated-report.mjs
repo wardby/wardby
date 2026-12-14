@@ -9,8 +9,8 @@
  * or more minors behind or the locked release is more than ZERO_X_MAX_AGE_DAYS
  * older than the latest, so a weekly-minor SDK does not keep the issue open.
  *
- * Informational only. Reads the lockfiles and registry metadata (`npm outdated
- * --package-lock-only`, `npm view <name> time`); installs nothing
+ * Informational only. Reads the pnpm lockfiles and registry metadata (`npm view
+ * <name> dist-tags.latest`, `npm view <name> time`); installs nothing
  * and runs no package scripts. Writes a Markdown issue body to the path given
  * as the first argument and, under GitHub Actions, `count=<n>` to
  * $GITHUB_OUTPUT. Always exits 0 unless the report itself cannot be produced.
@@ -32,26 +32,51 @@ async function packageRoots() {
   const roots = [repoRoot];
   for (const entry of await readdir(join(repoRoot, "src"), { withFileTypes: true })) {
     const dir = join(repoRoot, "src", entry.name);
-    if (entry.isDirectory() && existsSync(join(dir, "package.json")) && existsSync(join(dir, "package-lock.json"))) {
+    if (entry.isDirectory() && existsSync(join(dir, "package.json")) && existsSync(join(dir, "pnpm-lock.yaml"))) {
       roots.push(dir);
     }
   }
   return roots;
 }
 
-/** `npm outdated` exits 1 whenever anything is outdated; that is a result, not a failure. */
-async function npmOutdated(cwd) {
-  let stdout;
-  try {
-    ({ stdout } = await run("npm", ["outdated", "--json", "--package-lock-only"], {
-      cwd,
-      maxBuffer: 16 * 1024 * 1024,
-    }));
-  } catch (err) {
-    if (typeof err?.stdout !== "string" || err.stdout.trim() === "") throw err;
-    stdout = err.stdout;
+/**
+ * The versions a package locks for its own direct dependencies: the root importer of the last document in
+ * pnpm-lock.yaml (the first one only pins pnpm itself). Read with a pattern, not a YAML parser, because the
+ * weekly workflow installs nothing; pnpm writes this section in a fixed shape:
+ *   importers:\n  .:\n    dependencies:\n      <name>:\n        specifier: ...\n        version: <version>[(peers)]
+ */
+function lockedVersions(lockText) {
+  const document = lockText.split(/^---\n/m).at(-1) ?? "";
+  const importers = document.split(/^importers:\n/m)[1]?.split(/^\S/m)[0] ?? "";
+  const root = /^ {2}\.:\n((?: {4,}.*\n|\n)*)/m.exec(importers)?.[1] ?? "";
+  const versions = new Map();
+  for (const m of root.matchAll(/^ {6}'?([^':\n]+)'?:\n {8}specifier: .*\n {8}version: (\S+)/gm)) {
+    // `version` may carry peer-dependency suffixes (1.2.3(react@19)), and an alias reads `name@1.2.3`.
+    const version = m[2].replace(/\(.*$/, "");
+    if (/^\d/.test(version)) versions.set(m[1], version);
   }
-  return stdout.trim() === "" ? {} : JSON.parse(stdout);
+  return versions;
+}
+
+/** The `latest` dist-tag of `name` (read-only registry metadata); null if the registry has none. */
+async function latestVersion(name, cwd) {
+  const { stdout } = await run("npm", ["view", name, "dist-tags.latest", "--json"], { cwd, maxBuffer: 1024 * 1024 });
+  return stdout.trim() === "" ? null : JSON.parse(stdout);
+}
+
+/** Runs `task` over `items` with at most `limit` in flight. */
+async function mapLimit(items, limit, task) {
+  const results = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        results[i] = await task(items[i]);
+      }
+    }),
+  );
+  return results;
 }
 
 /** 0.x packages ship a breaking minor almost weekly; flag them only past either bar. */
@@ -97,19 +122,17 @@ async function classify(name, current, latest, cwd) {
 }
 
 async function report(root) {
-  const lock = JSON.parse(await readFile(join(root, "package-lock.json"), "utf8"));
-  const outdated = await npmOutdated(root);
+  const locked = lockedVersions(await readFile(join(root, "pnpm-lock.yaml"), "utf8"));
   const majors = [];
   const zeros = [];
-  for (const [name, info] of Object.entries(outdated)) {
-    for (const entry of Array.isArray(info) ? info : [info]) {
-      // npm only fills `current` from an installed tree; the lockfile is the
-      // source of truth for what ships, and needs no install.
-      const current = lock.packages?.[`node_modules/${name}`]?.version ?? entry.current;
-      const result = await classify(name, current, entry.latest, root);
-      if (result?.kind === "major") majors.push({ name, current, latest: entry.latest, ...result });
-      if (result?.kind === "zero") zeros.push({ name, current, latest: entry.latest, ...result });
-    }
+  // Aliases (`npm:` ranges) and unpublished specs have no locked `name@x.y.z` here; they are skipped.
+  const names = [...locked.keys()].sort();
+  const latest = await mapLimit(names, 8, (name) => latestVersion(name, root).catch(() => null));
+  for (const [i, name] of names.entries()) {
+    const current = locked.get(name);
+    const result = await classify(name, current, latest[i], root);
+    if (result?.kind === "major") majors.push({ name, current, latest: latest[i], ...result });
+    if (result?.kind === "zero") zeros.push({ name, current, latest: latest[i], ...result });
   }
   const byBehind = (a, b) => b.behind - a.behind || a.name.localeCompare(b.name);
   return { label: relative(repoRoot, root) || "(root)", majors: majors.sort(byBehind), zeros: zeros.sort(byBehind) };

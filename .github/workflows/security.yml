@@ -20,18 +20,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - run: npm run prisma:generate
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run format:check
       - run: npm run design:check
       - run: npm run test:production-boundary
-      - run: npm ls --all --json > dependency-tree.json
+      - run: pnpm ls --depth Infinity --json > dependency-tree.json
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: dependency-tree
@@ -76,16 +77,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - run: npm run prisma:generate
       - run: npm run prisma:migrate
       # The Substrate bridge integration test runs the tool runner, which has its own dependencies.
       - if: matrix.group == 'tools and integration'
-        run: npm ci --prefix src/claude-tool-runner
+        run: cd src/claude-tool-runner && pnpm install --frozen-lockfile
       - run: ${{ matrix.command }}
 
   # The browser project: the self-hosted sign-in page and the other tests that drive Chromium.
@@ -112,12 +114,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
-      - name: The image's Playwright matches package-lock.json
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: The image's Playwright matches pnpm-lock.yaml
         run: |
           installed="$(node -p "require('playwright/package.json').version")"
           [ "$installed" = "$PLAYWRIGHT_IMAGE_VERSION" ] || {
@@ -146,11 +149,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - run: npm run build
       - run: npm run test:package
       - run: node --expose-gc scripts/security-allocation-check.mjs
@@ -213,11 +217,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - run: node scripts/coding-worker-image-policy.mjs ../${{ matrix.dockerfile }} --kind=${{ matrix.kind }}
       - run: docker build -f ${{ matrix.dockerfile }} -t wardby-coding-worker-${{ matrix.tag-suffix }}:${{ github.sha }} .
       # The runtime images inherit protocol.js from the pinned driver; a protocol change needs a new
@@ -306,11 +311,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - run: npm run test:phase5
       - run: docker build -f src/claude-coding-worker/Dockerfile.compatibility -t wardby-claude-compat:${{ github.sha }} .
       - run: docker run --rm wardby-claude-compat:${{ github.sha }}
