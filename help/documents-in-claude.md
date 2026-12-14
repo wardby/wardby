@@ -27,6 +27,9 @@ tags:
     Open on web,
     Choose this option,
     force_approve_document,
+    host capabilities,
+    openLinks,
+    missing buttons,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -52,6 +55,19 @@ Wardby's MCP tools `get_document` and `list_work` return an interactive card in 
 - **Open on web ↗**, which opens the document page, only when Wardby's page address is `https`. On a plain `http` address (a local server) the host refuses the link, so the address is shown as text to copy.
 
 Project actions (Park, Stop, Mark project done) are not on the card: use the document page, or `update_project`.
+
+## What the card shows depends on the client
+
+The card waits for the Claude client to say what it allows from a card (the MCP Apps host capabilities) before it draws any button that depends on it. Then:
+
+| What happens                                   | The card shows                                                                                                                                                                                                                                                                                                                                             |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude runs the card's calls (the Claude chat) | Every button described here. **Approve**, **Choose this option**, a list row's button, a set member, **← Back to the list**, the list's tabs and search all act in the card.                                                                                                                                                                               |
+| Claude refuses a call from the card            | From then on, **Approve**, **Choose this option**, a list row's button and a set member ask Claude in the chat instead, in fixed words naming only the document id and version, and Claude does it. The card's status line says which call was refused and the client's reason. The list's tabs become text, with no search box or **← Back to the list**. |
+| The client doesn't let the card message Claude | No **Ask Claude** row, and no **Request changes**, **Force approve**, **Start review**, **Edit reviewers** or **Show this issue**.                                                                                                                                                                                                                         |
+| The client doesn't open links, or refuses one  | The page address as text to copy, in place of **Open on web ↗**.                                                                                                                                                                                                                                                                                           |
+
+If a button you expect is missing, the client you are in does not allow that action from a card: ask Claude in the chat, or use the document page.
 
 The card follows the client's light or dark mode when the client says which (the MCP Apps host context's `theme`, including changes while it is open). A client that does not say gets the computer's setting.
 

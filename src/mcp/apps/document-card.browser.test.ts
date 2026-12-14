@@ -16,8 +16,23 @@ addEventListener("message", (e) => {
   const m = e.data; if (!m || m.jsonrpc !== "2.0" || m.id === undefined) return;
   window.calls.push(m);
   let result = {};
-  if (m.method === "ui/initialize") result = Object.assign({ protocolVersion: "2026-01-26", hostInfo: { name: "test" }, hostCapabilities: { openLinks: {}, message: { text: {} } } }, location.hash ? { hostContext: { theme: location.hash.slice(1) } } : {});
-  else if (window.replies[m.method]) result = window.replies[m.method](m.params);
+  if (m.method === "ui/initialize") {
+    // ?caps= picks what this host offers: full (default) | message | none. ?hold=1 answers only on answerInit().
+    const q = new URLSearchParams(location.search), caps = q.get("caps") || "full";
+    const hostCapabilities = caps === "none" ? {} : caps === "message" ? { message: { text: {} } } : caps === "nosrv" ? { openLinks: {}, message: { text: {} } } : { openLinks: {}, message: { text: {} }, serverTools: {} };
+    const answer = () => f.contentWindow.postMessage({ jsonrpc: "2.0", id: m.id, result: Object.assign({ protocolVersion: "2026-01-26", hostInfo: { name: "test" }, hostCapabilities }, location.hash ? { hostContext: { theme: location.hash.slice(1) } } : {}) }, "*");
+    if (q.get("hold")) { window.answerInit = answer; return; }
+    answer(); return;
+  }
+  else {
+    // ?refuse=tools,link: the host refuses tools/call or ui/open-link with a JSON-RPC error.
+    const refuse = (new URLSearchParams(location.search).get("refuse") || "").split(",");
+    if ((m.method === "tools/call" && refuse.includes("tools")) || (m.method === "ui/open-link" && refuse.includes("link"))) {
+      f.contentWindow.postMessage({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "refused" } }, "*");
+      return;
+    }
+    if (window.replies[m.method]) result = window.replies[m.method](m.params);
+  }
   f.contentWindow.postMessage({ jsonrpc: "2.0", id: m.id, result }, "*");
 });
 window.sendContext = (c) => f.contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: c }, "*");
@@ -91,6 +106,7 @@ interface HostWindow {
   calls: Call[];
   replies: Record<string, (p: { name: string }) => unknown>;
   sendResult(r: unknown): void;
+  answerInit(): void;
   sendContext(c: unknown): void;
   postMessage(m: unknown, origin: string): void;
   getComputedStyle(e: unknown): { userSelect: string };
@@ -118,9 +134,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
   });
 
   /** A fresh host page with the card initialised. */
-  async function open(theme = ""): Promise<{ page: Page; frame: Frame }> {
+  async function open(theme = "", host = ""): Promise<{ page: Page; frame: Frame }> {
     const page = await browser.newPage();
-    await page.goto(base + (theme ? `#${theme}` : ""));
+    await page.goto(base + (host ? `?${host}` : "") + (theme ? `#${theme}` : ""));
     await expect
       .poll(() => page.evaluate(() => (globalThis as unknown as HostWindow).calls.length))
       .toBeGreaterThan(0);
@@ -587,6 +603,131 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
     await expect.poll(() => visible(frame, "#issueRow")).toBe(false);
     await page.close();
   }, 60_000);
+
+  describe("a host that offers less", () => {
+    const full = card({
+      actions: [
+        { kind: "approve", label: "Approve v3" },
+        { kind: "request_changes", label: "Request changes on v3…" },
+        { kind: "choose_this_option", label: "Choose this option" },
+      ],
+      pageUrl: "https://w.example/d/1",
+      set: {
+        name: "Directions",
+        members: [
+          { id: "doc-1", label: "A", title: "Rollout plan", state: "in_review", words: "Option · not chosen yet", current: true },
+          { id: "doc-2", label: "B", title: "Other", state: "in_review", words: "Option · not chosen yet", current: false },
+        ],
+      },
+      choose: { candidates: [{ id: "doc-2", title: "Other", label: "B", ticked: true }], notChosen: "Not chosen", stage: true },
+    });
+
+    it("before the host answers ui/initialize, nothing that needs its abilities is drawn", async () => {
+      const { page, frame } = await open("", "hold=1");
+      await sendCard(page, full);
+      await expect.poll(() => text(frame, "#title")).toBe("Rollout plan");
+      expect(await frame.locator("#actions button").count()).toBe(0);
+      expect(await visible(frame, "#open")).toBe(false);
+      expect(await frame.locator("#setbar button").count()).toBe(0);
+      expect(await visible(frame, "#askRow")).toBe(false);
+      await page.evaluate(() => (globalThis as unknown as HostWindow).answerInit());
+      await expect.poll(() => frame.locator("#actions button").count()).toBe(3);
+      expect(await visible(frame, "#open")).toBe(true);
+      expect(await frame.locator("#setbar button").count()).toBe(2);
+      await page.close();
+    }, 60_000);
+
+    it("not listing serverTools but answering tool calls: documents open in the card, Choose asks first, Back, search and tabs work", async () => {
+      const { page, frame } = await open("", "caps=nosrv");
+      await replyTools(page, {
+        get_document: { _meta: { "wardby/card": full } },
+        list_work: { _meta: { "wardby/list": list() } },
+      });
+      await sendList(page, list());
+      await expect.poll(() => frame.locator("#listTabs button").count()).toBe(3);
+      expect(await visible(frame, "#search")).toBe(true);
+      await frame.locator("#rows button.lead").click();
+      await expect.poll(() => text(frame, "#title")).toBe("Rollout plan");
+      expect(await visible(frame, "#back")).toBe(true);
+      await frame.locator(act("choose_this_option")).click();
+      expect(await visible(frame, "#chooseStep")).toBe(true);
+      await frame.locator("#chooseCancel").click();
+      await frame.locator("#back").click();
+      await expect.poll(() => visible(frame, "#listView")).toBe(true);
+      await frame.locator("#listTabs button", { hasText: "Active" }).click();
+      await expect
+        .poll(async () => (await calls(page, "tools/call")).map((c) => c.params?.name))
+        .toEqual(["get_document", "list_work", "list_work"]);
+      expect(await calls(page, "ui/message")).toEqual([]);
+      await page.close();
+    }, 60_000);
+
+    it("a host that refuses a tool call: that control asks Claude instead, and later ones go straight to Claude", async () => {
+      const { page, frame } = await open("", "caps=message&refuse=tools");
+      await sendList(page, list());
+      await expect.poll(() => frame.locator("#rows button.approve").count()).toBe(1);
+      await frame.locator("#rows button.approve").click();
+      await expect
+        .poll(async () => (await calls(page, "ui/message")).map((c) => c.params?.content?.[0]?.text))
+        .toEqual([
+          "Approve version 3 of Wardby document doc-1: call review_document with verdict approve and versionNumber 3.",
+        ]);
+      // The status says which call fell back and why (the host's error, as text).
+      await expect.poll(() => text(frame, "#listStatus")).toBe("review_document was refused (refused). Asked Claude");
+      // Refused once: the tabs and search reload with tool calls, so they are text and no search box.
+      await expect.poll(() => frame.locator("#listTabs button").count()).toBe(0);
+      expect(await visible(frame, "#search")).toBe(false);
+      await frame.locator("#rows button.lead").click();
+      await expect
+        .poll(async () => (await calls(page, "ui/message")).map((c) => c.params?.content?.[0]?.text).slice(1))
+        .toEqual(["Open Wardby document doc-1 with get_document."]);
+      // Later controls go straight to Claude and still say why.
+      await expect.poll(() => text(frame, "#listStatus")).toBe("review_document was refused (refused). Asked Claude");
+      // On a card: Approve and Choose go straight to Claude too.
+      await sendCard(page, full);
+      await expect.poll(() => frame.locator("#actions button").count()).toBe(3);
+      await frame.locator(act("approve")).click();
+      await frame.locator(act("choose_this_option")).click();
+      await expect
+        .poll(async () => (await calls(page, "ui/message")).map((c) => c.params?.content?.[0]?.text).slice(2))
+        .toEqual([
+          "Approve version 3 of Wardby document doc-1: call review_document with verdict approve and versionNumber 3.",
+          "I want to choose Wardby document doc-1 (version 3) as its stage's choice. Show me what that changes, then call choose_plan_option.",
+        ]);
+      expect(await visible(frame, "#chooseStep")).toBe(false);
+      expect(await calls(page, "tools/call")).toHaveLength(1);
+      await page.close();
+    }, 60_000);
+
+    it("a host that refuses a link: Open on web goes, and the link is shown as text", async () => {
+      const { page, frame } = await open("", "refuse=link");
+      await sendCard(page, full);
+      await expect.poll(() => visible(frame, "#open")).toBe(true);
+      await frame.locator("#open").click();
+      await expect.poll(() => visible(frame, "#open")).toBe(false);
+      expect(await visible(frame, "#url")).toBe(true);
+      expect(await text(frame, "#url")).toBe("Link: https://w.example/d/1");
+      // A later card keeps the link as text.
+      await sendCard(page, { ...full, title: "Again" });
+      await expect.poll(() => text(frame, "#title")).toBe("Again");
+      expect(await visible(frame, "#open")).toBe(false);
+      expect(await visible(frame, "#url")).toBe(true);
+      await page.close();
+    }, 60_000);
+
+    it("offering no links or messages: no Open on web, Ask Claude or message buttons; tool buttons are still tried", async () => {
+      const { page, frame } = await open("", "caps=none");
+      await sendCard(page, full);
+      await expect.poll(() => text(frame, "#url")).toBe("Link: https://w.example/d/1");
+      expect(await visible(frame, "#open")).toBe(false);
+      expect(await visible(frame, "#askRow")).toBe(false);
+      expect(await frame.locator("#actions button").evaluateAll((bs) => bs.map((b) => b.getAttribute("data-action")))).toEqual([
+        "approve",
+        "choose_this_option",
+      ]);
+      await page.close();
+    }, 60_000);
+  });
 
   it("answers a host request (ping) with an empty result for its id", async () => {
     const { page } = await open();
