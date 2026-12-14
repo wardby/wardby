@@ -204,7 +204,9 @@ the list's tabs, search and Back) whatever that answer lists. If Claude refuses 
 from the card (an error from the client, or no answer within 15 seconds), those
 controls ask Claude in the chat from then on, in fixed words naming only the document
 id and version, and the list's tabs, search and Back are no longer offered. The
-status line names the refused call and the client's reason. **Ask
+status line names the refused call and the client's reason. An approve or choose
+that gets no answer in time may still have happened, so the card does not repeat it
+through Claude: it says so, and you check the document before trying again. **Ask
 Claude**, **Request changes**, **Force approve**, **Start review**, **Edit reviewers**
 and **Show this issue** appear only when the client lets the card message Claude.
 **Open on web ↗** appears only when the client opens links; if it refuses one, the

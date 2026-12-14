@@ -27,6 +27,8 @@ addEventListener("message", (e) => {
   else {
     // ?refuse=tools,link: the host refuses tools/call or ui/open-link with a JSON-RPC error.
     const refuse = (new URLSearchParams(location.search).get("refuse") || "").split(",");
+    // ?refuse=silent: the host never answers tools/call.
+    if (m.method === "tools/call" && refuse.includes("silent")) return;
     if ((m.method === "tools/call" && refuse.includes("tools")) || (m.method === "ui/open-link" && refuse.includes("link"))) {
       f.contentWindow.postMessage({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "refused" } }, "*");
       return;
@@ -696,6 +698,30 @@ describe.skipIf(!existsSync(chromium.executablePath()))("document card view in a
         ]);
       expect(await visible(frame, "#chooseStep")).toBe(false);
       expect(await calls(page, "tools/call")).toHaveLength(1);
+      await page.close();
+    }, 60_000);
+
+    it.each([
+      ["approve", "review_document"],
+      ["choose_this_option", "choose_plan_option"],
+    ])("a %s call the host never answers is not sent again to Claude: it may have happened", async (action, tool) => {
+      const page = await browser.newPage();
+      await page.clock.install();
+      await page.goto(base + "?refuse=silent");
+      await expect
+        .poll(() => page.evaluate(() => (globalThis as unknown as HostWindow).calls.length))
+        .toBeGreaterThan(0);
+      const frame = (await (await page.$("#v"))!.contentFrame())!;
+      await sendCard(page, full);
+      await expect.poll(() => frame.locator("#actions button").count()).toBe(3);
+      await frame.locator(act(action)).click();
+      if (action === "choose_this_option") await frame.locator("#chooseConfirm").click();
+      await expect.poll(async () => (await calls(page, "tools/call")).map((c) => c.params?.name)).toEqual([tool]);
+      await page.clock.fastForward(16_000);
+      await expect
+        .poll(() => text(frame, "#status"))
+        .toBe(`${tool} got no answer within 15 seconds: it may have been done. Check before trying again.`);
+      expect(await calls(page, "ui/message")).toEqual([]);
       await page.close();
     }, 60_000);
 

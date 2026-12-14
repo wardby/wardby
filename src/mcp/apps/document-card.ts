@@ -185,7 +185,12 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   let whyRefused = "";
   const hostError = (e) => String((e && e.message) || "no reason given").replace(/\\s+/g, " ").slice(0, 120);
   const CALL_TIMEOUT_MS = 15000;
-  async function callTool(name, args) {
+  // A call that changes something (approve, choose) and got no answer may still have run: it is never sent again,
+  // to the host or to Claude; the card says so instead.
+  const MAYBE_DONE = { maybeDone: true };
+  const maybeDone = (name) =>
+    name + " got no answer within " + CALL_TIMEOUT_MS / 1000 + " seconds: it may have been done. Check before trying again.";
+  async function callTool(name, args, changes) {
     if (!tools()) throw REFUSED;
     let timer;
     try {
@@ -197,7 +202,7 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
       refused.tools = true;
       whyRefused = name + (e && e.message === "timeout" ? " got no answer within " + CALL_TIMEOUT_MS / 1000 + " seconds" : " was refused (" + hostError(e) + ")");
       if (last) render(last);
-      throw REFUSED;
+      throw changes && e && e.message === "timeout" ? MAYBE_DONE : REFUSED;
     } finally { clearTimeout(timer); }
   }
   // A tool control the host refused: ask Claude in fixed words when it can, else say to ask in the chat.
@@ -322,8 +327,11 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     if (!tools()) return ask();
     statusEl.textContent = "Sending…";
     let r;
-    try { r = await callTool("review_document", { documentId, verdict: "approve", versionNumber }); }
-    catch (e) { return e === REFUSED ? ask() : (statusEl.textContent = failed(e)); }
+    try { r = await callTool("review_document", { documentId, verdict: "approve", versionNumber }, true); }
+    catch (e) {
+      if (e === MAYBE_DONE) return (statusEl.textContent = maybeDone("review_document"));
+      return e === REFUSED ? ask() : (statusEl.textContent = failed(e));
+    }
     const said = short(r, "Approved");
     // The reload may redraw the status line, so the result is shown again once it is done.
     statusEl.textContent = said; await after(); statusEl.textContent = said;
@@ -498,10 +506,11 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
       // A stage's choice rejects nothing; a set with no stage rejects the ticked candidates.
       const reject = card.choose && !card.choose.stage ? chosenOver().map((c) => c.id) : [];
       const me = card.set && card.set.members.find((m) => m.current);
-      const r = await callTool("choose_plan_option", { documentId: card.documentId, versionNumber: card.versionNumber, reject });
+      const r = await callTool("choose_plan_option", { documentId: card.documentId, versionNumber: card.versionNumber, reject }, true);
       $("status").textContent = short(r, "Chose " + (me ? me.label : card.title));
       await refresh();
     } catch (e) {
+      if (e === MAYBE_DONE) { $("chooseStep").hidden = true; $("status").textContent = maybeDone("choose_plan_option"); return; }
       if (e !== REFUSED) { $("status").textContent = failed(e); return; }
       $("chooseStep").hidden = true; $("status").textContent = ""; chooseAsk();
     }
