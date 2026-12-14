@@ -198,6 +198,20 @@ document page only when Wardby's page address is `https`; on a plain `http` addr
 follows the client's light or dark mode when the client gives one (the MCP Apps host
 context's `theme`), and the computer's setting otherwise.
 
+The card waits for the client's `ui/initialize` answer before it draws any control
+that depends on it. It tries the card's own calls (approve, choose, open a document,
+the list's tabs, search and Back) whatever that answer lists. If Claude refuses a call
+from the card (an error from the client, or no answer within 15 seconds), those
+controls ask Claude in the chat from then on, in fixed words naming only the document
+id and version, and the list's tabs, search and Back are no longer offered. The
+status line names the refused call and the client's reason. An approve or choose
+that gets no answer in time may still have happened, so the card does not repeat it
+through Claude: it says so, and you check the document before trying again. **Ask
+Claude**, **Request changes**, **Force approve**, **Start review**, **Edit reviewers**
+and **Show this issue** appear only when the client lets the card message Claude.
+**Open on web ↗** appears only when the client opens links; if it refuses one, the
+page address is shown as text to copy.
+
 The work list card has the tabs Waiting for me, Active and Done, a search box and
 one row per item, grouped as on the web (Active in the Work board's lanes, Waiting
 for me in Others wait on you and Only you). Each row has the board's main button,

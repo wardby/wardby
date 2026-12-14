@@ -116,7 +116,7 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   <div class="stage" id="stage" hidden></div>
   <div class="meta" id="url" hidden></div>
   <div id="status"></div>
-  <div class="row ask">
+  <div class="row ask" id="askRow" hidden>
     <span class="meta">Ask Claude:</span>
     <button data-ask="comments">Summarise open comments</button>
     <button data-ask="changes">What changed since the last version?</button>
@@ -168,11 +168,58 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   const ISSUE_REF = /^(?:jira:[A-Z][A-Z0-9_]{1,100}-\\d{1,20}|github:[\\w.-]{1,100}\\/[\\w.-]{1,100}#\\d{1,20})$/;
 
   let list = null;
+  // What the host offers: its ui/initialize answer (null until it answers) and what it has refused since. Nothing
+  // that depends on the host is drawn before it answers. Tool calls are tried whatever the answer lists (some hosts
+  // run them without listing serverTools); once the host refuses one (a JSON-RPC error, or no answer in time), tool
+  // controls ask Claude in fixed words instead. Links follow openLinks and stop after a refused link; messages to
+  // Claude follow message.
+  let caps = null;
+  const refused = { tools: false, link: false };
+  const can = (k) => !!(caps && caps[k]);
+  const tools = () => caps !== null && !refused.tools;
+  const links = () => can("openLinks") && !refused.link;
+  const msg = () => can("message");
+  const REFUSED = { refused: true };
+  // Why tool calls fell back (the first refusal: which call, and the host's error as short text), shown with each
+  // fallback so a click says what happened.
+  let whyRefused = "";
+  const hostError = (e) => String((e && e.message) || "no reason given").replace(/\\s+/g, " ").slice(0, 120);
+  const CALL_TIMEOUT_MS = 15000;
+  // A call that changes something (approve, choose) and got no answer may still have run: it is never sent again,
+  // to the host or to Claude; the card says so instead.
+  const MAYBE_DONE = { maybeDone: true };
+  const maybeDone = (name) =>
+    name + " got no answer within " + CALL_TIMEOUT_MS / 1000 + " seconds: it may have been done. Check before trying again.";
+  async function callTool(name, args, changes) {
+    if (!tools()) throw REFUSED;
+    let timer;
+    try {
+      return await Promise.race([
+        request("tools/call", { name, arguments: args }),
+        new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("timeout")), CALL_TIMEOUT_MS); }),
+      ]);
+    } catch (e) {
+      refused.tools = true;
+      whyRefused = name + (e && e.message === "timeout" ? " got no answer within " + CALL_TIMEOUT_MS / 1000 + " seconds" : " was refused (" + hostError(e) + ")");
+      if (last) render(last);
+      throw changes && e && e.message === "timeout" ? MAYBE_DONE : REFUSED;
+    } finally { clearTimeout(timer); }
+  }
+  // A tool control the host refused: ask Claude in fixed words when it can, else say to ask in the chat.
+  async function fallback(text, statusEl) {
+    const why = whyRefused ? whyRefused + ". " : "";
+    if (!msg()) { statusEl.textContent = why + "Claude can't do this from the card here: ask in the chat."; return; }
+    await askClaude(text, statusEl);
+    statusEl.textContent = why + statusEl.textContent;
+  }
+  let last = null;
   function render(result) {
+    last = result;
     // Card data rides in the result's _meta: the view reads it, the model does not see it.
     const meta = (result && result._meta) || {};
     if (meta["wardby/list"]) { renderList(meta["wardby/list"]); return; }
-    $("listView").hidden = true; $("docView").hidden = false; $("backRow").hidden = !list;
+    $("listView").hidden = true; $("docView").hidden = false; $("backRow").hidden = !list || !tools();
+    $("askRow").hidden = !msg();
     const sc = meta["wardby/card"];
     if (!sc) { $("title").textContent = "No card data"; return; }
     card = sc;
@@ -190,19 +237,22 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     $("chooseStep").hidden = true;
     // Open only an https link; any other (a local server, say) is shown as text to copy.
     const https = HTTPS.test(sc.pageUrl || "");
-    $("open").hidden = !https;
+    $("open").hidden = !(https && links());
     renderReviewers(sc.reviewers || [], sc.finalApprover);
     renderSet(sc.set);
     $("url").textContent = sc.pageUrl ? "Link: " + sc.pageUrl : "";
-    $("url").hidden = !sc.pageUrl || https;
+    $("url").hidden = !sc.pageUrl || (https && links());
     renderBoards(sc.boards || []);
     renderDoc(sc.bodyHtml);
   }
 
   // The server's buttons for this viewer (card-data.ts cardActions), each with the web page's label and icon.
   const RUN = {};
+  // What each button needs from the host: a server tool call (or, failing that, a message to Claude) or a message.
+  const NEEDS = { approve: "tool", choose_this_option: "tool", request_changes: "message", force_approve: "message", start_review: "message", edit_reviewers: "message" };
+  const runnable = (kind) => NEEDS[kind] === "tool" ? tools() || msg() : msg();
   function renderActions(actions) {
-    $("actions").replaceChildren(...actions.filter((a) => Object.prototype.hasOwnProperty.call(RUN, a.kind)).map((a, i) => {
+    $("actions").replaceChildren(...actions.filter((a) => Object.prototype.hasOwnProperty.call(RUN, a.kind) && runnable(a.kind)).map((a, i) => {
       const b = document.createElement("button"); b.dataset.action = a.kind; b.textContent = a.label;
       if (i === 0) b.className = "primary";
       b.onclick = () => RUN[a.kind]();
@@ -273,34 +323,46 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   window.addEventListener("resize", show);
 
   async function approveVersion(documentId, versionNumber, statusEl, after) {
+    const ask = () => fallback(approveAsk(documentId, versionNumber), statusEl);
+    if (!tools()) return ask();
     statusEl.textContent = "Sending…";
-    try {
-      const r = await request("tools/call", { name: "review_document", arguments: { documentId, verdict: "approve", versionNumber } });
-      const said = short(r, "Approved");
-      // The reload may redraw the status line, so the result is shown again once it is done.
-      statusEl.textContent = said; await after(); statusEl.textContent = said;
-    } catch (e) { statusEl.textContent = failed(e); }
+    let r;
+    try { r = await callTool("review_document", { documentId, verdict: "approve", versionNumber }, true); }
+    catch (e) {
+      if (e === MAYBE_DONE) return (statusEl.textContent = maybeDone("review_document"));
+      return e === REFUSED ? ask() : (statusEl.textContent = failed(e));
+    }
+    const said = short(r, "Approved");
+    // The reload may redraw the status line, so the result is shown again once it is done.
+    statusEl.textContent = said; await after(); statusEl.textContent = said;
   }
   async function refresh() {
-    const fresh = await request("tools/call", { name: "get_document", arguments: { documentId: card.documentId } });
-    if (!fresh.isError) render(fresh);
+    try {
+      const fresh = await callTool("get_document", { documentId: card.documentId });
+      if (!fresh.isError) render(fresh);
+    } catch (e) { /* the card stays as it is */ }
   }
   $("open").onclick = async () => {
     if (!card || !HTTPS.test(card.pageUrl || "")) return;
     try {
       const r = await request("ui/open-link", { url: card.pageUrl });
-      $("status").textContent = r && r.isError ? "The link did not open" : "";
-    } catch (e) { $("status").textContent = "The link did not open"; }
-    // The link stays on show to copy, in case the host did not open it.
+      if (r && r.isError) refused.link = true;
+    } catch (e) { refused.link = true; }
+    // A refused link: no more Open on web; the link is shown to copy.
+    if (refused.link) { $("open").hidden = true; $("status").textContent = "The link did not open: copy it below."; }
     $("url").hidden = false;
   };
 
   // The work list (list_work): tabs, search, rows in their groups; a row's button opens its document's card here.
   function renderList(l) {
     list = l; $("docView").hidden = true; $("listView").hidden = false; $("q").value = l.q || "";
+    // Tabs and search reload the list with list_work: without tool calls they are shown as text, and no search.
+    $("search").hidden = !tools();
     $("listTabs").replaceChildren(...(l.tabs || []).map((t) => {
-      const b = document.createElement("button"); b.textContent = t.name + " " + (t.count ?? "");
-      b.setAttribute("aria-pressed", String(t.key === l.tab)); b.onclick = () => loadList(t.key, $("q").value.trim()); return b;
+      const b = document.createElement(tools() ? "button" : "span"); b.textContent = t.name + " " + (t.count ?? "");
+      b.setAttribute("aria-pressed", String(t.key === l.tab));
+      if (tools()) b.onclick = () => loadList(t.key, $("q").value.trim());
+      return b;
     }));
     const rowOf = (r) => {
       const d = document.createElement("div"); d.className = "wrow";
@@ -308,11 +370,11 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
       const m = document.createElement("div"); m.className = "m";
       m.textContent = [r.state, r.issue, r.agent].filter(Boolean).join(" · ");
       const buttons = document.createElement("div"); buttons.className = "row";
-      if (r.lead) {
+      if (r.lead && (tools() || msg())) {
         const b = withIcon(document.createElement("button"), r.lead.kind); b.className = "lead primary";
-        b.append(r.lead.label); const id = r.lead.documentId; b.onclick = () => openDoc(id); buttons.append(b);
+        b.append(r.lead.label); const id = r.lead.documentId; b.onclick = () => openDoc(id, $("listStatus")); buttons.append(b);
       }
-      if (r.approve) {
+      if (r.approve && (tools() || msg())) {
         const a = r.approve; const b = withIcon(document.createElement("button"), "approve"); b.className = "approve";
         b.append(a.label);
         b.onclick = () => approveVersion(a.documentId, a.versionNumber, $("listStatus"), () => loadList(l.tab, l.q || ""));
@@ -325,10 +387,11 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
       tog.textContent = label(false); docs.hidden = many;
       tog.onclick = () => { docs.hidden = !docs.hidden; tog.textContent = label(!docs.hidden); };
       for (const doc of r.documents) {
-        const b = document.createElement("button");
+        const opens = tools() || msg();
+        const b = document.createElement(opens ? "button" : "span");
         b.textContent = (doc.option ? doc.option + " — " : "") + doc.title;
         const badge = document.createElement("span"); badge.className = "badge"; badge.textContent = "  " + doc.words;
-        b.append(badge); b.onclick = () => openDoc(doc.id); docs.append(b);
+        b.append(badge); if (opens) b.onclick = () => openDoc(doc.id, $("listStatus")); docs.append(b);
       }
       d.append(t, m);
       if (buttons.children.length) d.append(buttons);
@@ -357,7 +420,7 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     // An issue-key search: the matched ref, and (only for a well-formed ref) a fixed question naming it.
     $("issueRow").hidden = !l.issue;
     $("issueText").textContent = l.issue ? "Matched issue " + l.issue : "";
-    $("showIssue").hidden = !(l.issue && ISSUE_REF.test(l.issue));
+    $("showIssue").hidden = !(l.issue && ISSUE_REF.test(l.issue) && msg());
     $("listStatus").textContent = l.rows.length || l.issue ? "" : "Nothing here.";
   }
   $("showIssue").onclick = async () => {
@@ -371,12 +434,12 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   async function loadList(tab, q) {
     $("listStatus").textContent = "Loading…";
     try {
-      const r = await request("tools/call", { name: "list_work", arguments: Object.assign({ tab }, q ? { q } : {}) });
+      const r = await callTool("list_work", Object.assign({ tab }, q ? { q } : {}));
       if (r.isError) { $("listStatus").textContent = short(r, ""); return; }
       // The list card (an issue-key match included) rides in _meta; renderList shows the match.
       if (!(r._meta && r._meta["wardby/list"])) { $("listStatus").textContent = "No list in the reply."; return; }
       render(r);
-    } catch (e) { $("listStatus").textContent = failed(e); }
+    } catch (e) { $("listStatus").textContent = e === REFUSED ? "Claude can't reload the list from the card here: ask in the chat." : failed(e); }
   }
   $("search").onsubmit = (e) => { e.preventDefault(); loadList(list ? list.tab : "waiting", $("q").value.trim()); };
   // As the work page (work-index.ts): emptying the box while a search is applied (its ✕, Escape, or deleting the
@@ -395,28 +458,36 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     $("setbar").hidden = !set; if (!set) return;
     const name = document.createElement("span"); name.className = "name"; name.textContent = set.name || "Options";
     $("setbar").replaceChildren(name, ...set.members.map((m) => {
-      const b = document.createElement("button"); b.title = m.title;
+      const opens = tools() || msg();
+      const b = document.createElement(opens ? "button" : "span"); b.title = m.title;
       b.setAttribute("aria-current", String(m.current));
       const st = document.createElement("span"); st.className = "st"; st.textContent = " · " + m.words;
       b.append(m.label, st);
-      b.onclick = () => openDoc(m.id);
+      if (opens) b.onclick = () => openDoc(m.id);
       return b;
     }));
   }
-  async function openDoc(id) {
+  // Opening another document loads its card with get_document; a host without tool calls is asked through Claude.
+  const OPEN_ASK = "Open Wardby document {id} with get_document.";
+  async function openDoc(id, statusEl) {
+    const ask = () => fallback(OPEN_ASK.replace("{id}", id), statusEl || $("status"));
+    if (!tools()) return ask();
     $("status").textContent = "Loading…";
     try {
-      const r = await request("tools/call", { name: "get_document", arguments: { documentId: id } });
+      const r = await callTool("get_document", { documentId: id });
       if (r.isError) { (list && !$("listView").hidden ? $("listStatus") : $("status")).textContent = short(r, ""); return; }
       current = 0; render(r); $("status").textContent = "";
-    } catch (e) { $("status").textContent = failed(e); }
+    } catch (e) { if (e === REFUSED) { $("status").textContent = ""; return ask(); } $("status").textContent = failed(e); }
   }
 
   // Choose this option: the web Choose dialog's words. The others stay in the set and read Not chosen (the server's
   // word); the server's ticked candidates go with it (a set with no stage), which a stage ignores.
   const chosenOver = () => card.choose.stage ? card.choose.candidates : card.choose.candidates.filter((c) => c.ticked);
+  const CHOOSE_ASK = "I want to choose Wardby document {id} (version {v}) as its stage's choice. Show me what that changes, then call choose_plan_option.";
+  const chooseAsk = () => fallback(CHOOSE_ASK.replace("{id}", card.documentId).replace("{v}", String(card.versionNumber)), $("status"));
   RUN.choose_this_option = () => {
     if (!card) return;
+    if (!tools()) return chooseAsk();
     // Named: those the choice leaves Not chosen. A stage's choice: every other option; a set with no stage: only the
     // ticked candidates it rejects.
     const others = card.choose ? chosenOver().map((c) => c.title) : [];
@@ -435,10 +506,14 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
       // A stage's choice rejects nothing; a set with no stage rejects the ticked candidates.
       const reject = card.choose && !card.choose.stage ? chosenOver().map((c) => c.id) : [];
       const me = card.set && card.set.members.find((m) => m.current);
-      const r = await request("tools/call", { name: "choose_plan_option", arguments: { documentId: card.documentId, versionNumber: card.versionNumber, reject } });
+      const r = await callTool("choose_plan_option", { documentId: card.documentId, versionNumber: card.versionNumber, reject }, true);
       $("status").textContent = short(r, "Chose " + (me ? me.label : card.title));
       await refresh();
-    } catch (e) { $("status").textContent = failed(e); }
+    } catch (e) {
+      if (e === MAYBE_DONE) { $("chooseStep").hidden = true; $("status").textContent = maybeDone("choose_plan_option"); return; }
+      if (e !== REFUSED) { $("status").textContent = failed(e); return; }
+      $("chooseStep").hidden = true; $("status").textContent = ""; chooseAsk();
+    }
   };
 
   // Ask Claude: a fixed question naming only the document id (never its title or any text a person wrote,
@@ -448,13 +523,16 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     changes: "What changed in Wardby document {id} between its latest version and the one before? Use the version list and read both.",
     decide: "Looking at Wardby document {id} and its review state, what still needs deciding, and by whom?",
   };
-  async function askClaude(text) {
+  async function askClaude(text, statusEl) {
+    const el = statusEl || $("status");
     try {
       const r = await request("ui/message", { role: "user", content: [{ type: "text", text }] });
-      $("status").textContent = r && r.isError ? "Claude did not take the question" : "Asked Claude";
-    } catch (e) { $("status").textContent = failed(e); }
+      el.textContent = r && r.isError ? "Claude did not take the question" : "Asked Claude";
+    } catch (e) { el.textContent = failed(e); }
   }
   for (const b of document.querySelectorAll("[data-ask]")) b.onclick = () => card && askClaude(ASK[b.dataset.ask].replace("{id}", card.documentId));
+  // Approve records the verdict with review_document; a host without tool calls is asked through Claude instead.
+  const approveAsk = (id, v) => "Approve version " + v + " of Wardby document " + id + ": call review_document with verdict approve and versionNumber " + v + ".";
   RUN.approve = () => card && approveVersion(card.documentId, card.versionNumber, $("status"), refresh);
   // Request changes and Force approve go through Claude: each needs a note a person writes, so Claude asks for it and
   // records it. The text names only the id and version (fixed wording).
@@ -486,8 +564,14 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
 
   new ResizeObserver(() => notify("ui/notifications/size-changed", { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight })).observe(document.body);
 
-  request("ui/initialize", { appInfo: { name: "wardby-document-card", version: "0.0.2" }, appCapabilities: {}, protocolVersion: "2026-01-26" })
-    .then((r) => { setTheme(r && r.hostContext && r.hostContext.theme); notify("ui/notifications/initialized"); })
+  request("ui/initialize", { appInfo: { name: "wardby-document-card", version: "0.0.3" }, appCapabilities: {}, protocolVersion: "2026-01-26" })
+    .then((r) => {
+      caps = (r && r.hostCapabilities) || {};
+      setTheme(r && r.hostContext && r.hostContext.theme);
+      // A card that arrived before the answer is drawn again with the controls this host allows.
+      if (last) render(last);
+      notify("ui/notifications/initialized");
+    })
     .catch(() => {});
 })();
 </script></body></html>`;
