@@ -146,7 +146,7 @@ export async function claimStageForDelegation(
   db: ClaimDb,
   input: { runId: string; agentId: string; projectId: string | null; stage: string },
 ): Promise<string | null> {
-  const own = await db.agent.findUnique({ where: { id: input.agentId }, select: { stages: true } });
+  const own = await db.agent.findFirst({ where: liveAgentWhere({ id: input.agentId }), select: { stages: true } });
   if (!storedStageList(own?.stages)) return STAGE_UNKNOWN;
   if (!input.projectId) return null;
   const label = await listedLabel(db, input.projectId, input.stage);
