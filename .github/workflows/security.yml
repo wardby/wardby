@@ -38,8 +38,27 @@ jobs:
           path: dependency-tree.json
       - run: node scripts/security-audit.mjs
 
+  # The tests, split by vitest project so they run side by side: unit is the
+  # largest, so it is sharded over two jobs. Each job gets its own Postgres
+  # (unit tests that need DATABASE_URL skip without it). Together the groups
+  # cover every project except browser, which runs in browser-tests. A flaky
+  # test re-runs only its own group.
   tests:
+    name: tests (${{ matrix.group }})
     runs-on: ubuntu-latest
+    strategy:
+      # One group failing must not cancel the others: their results still count.
+      fail-fast: false
+      matrix:
+        include:
+          - group: unit 1/2
+            command: npm run test:unit -- --shard=1/2
+          - group: unit 2/2
+            command: npm run test:unit -- --shard=2/2
+          - group: database
+            command: npm run test:database
+          - group: tools and integration
+            command: npm run test:tools && npm run test:integration
     services:
       postgres:
         image: postgres:16-alpine
@@ -65,14 +84,13 @@ jobs:
       - run: npm run prisma:generate
       - run: npm run prisma:migrate
       # The Substrate bridge integration test runs the tool runner, which has its own dependencies.
-      - run: npm ci --prefix src/claude-tool-runner
-      # The one browser test runs in browser-tests, in Playwright's image, so this job needs no
-      # browser or its system libraries (installing those from apt took up to 10 minutes a run).
-      - run: npm test -- --exclude src/mcp/auth/self-hosted/browser.test.ts
+      - if: matrix.group == 'tools and integration'
+        run: npm ci --prefix src/claude-tool-runner
+      - run: ${{ matrix.command }}
 
-  # The self-hosted sign-in page's browser test. Playwright's image ships Chromium with its
-  # system libraries, so nothing comes from apt. Bump the image (tag and digest) with the
-  # playwright package: the first step fails while they differ.
+  # The browser project: the self-hosted sign-in page and the other tests that drive Chromium.
+  # Playwright's image ships Chromium with its system libraries, so nothing comes from apt. Bump
+  # the image (tag and digest) with the playwright package: the first step fails while they differ.
   browser-tests:
     runs-on: ubuntu-latest
     container:
@@ -106,7 +124,7 @@ jobs:
             echo "playwright $installed, image $PLAYWRIGHT_IMAGE_VERSION: bump the container image"; exit 1; }
       - run: npm run prisma:generate
       - run: npm run prisma:migrate
-      - run: npm run build:vendor && npx vitest run src/mcp/auth/self-hosted/browser.test.ts
+      - run: npm run test:browser
 
   package:
     runs-on: ubuntu-latest
