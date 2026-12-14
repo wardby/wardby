@@ -79,6 +79,8 @@ export async function loadSetStages(
           chosenDocumentId: true,
           nextStage: { select: { label: true } },
           updateAt: true,
+          waitAt: true,
+          waitReason: true,
           updateFrom: {
             select: {
               label: true,
@@ -234,6 +236,8 @@ export async function loadSetStages(
           : null,
       },
       loose: !stage,
+      // An explicit router waiting after the approval (projects/finish.ts): its reason, stored redacted, or none.
+      waiting: stage?.waitAt ? { reason: stage.waitReason ?? null } : null,
       ...(project ? { projectState: project.state as ProjectState } : {}),
       ended:
         stage?.outcome === "ended" && project

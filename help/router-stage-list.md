@@ -37,7 +37,7 @@ appliesTo: ">=0.12.0"
 
 # A router's stage list
 
-A router can have an ordered **stage list**: the stages its work goes through, for example Directions, Critique, Plan. With a list, a project's stages follow it: the router is told the list, each set its work makes becomes one of the stages, a person can start the work at a later stage, and the Projects strip shows the stages not run yet. Without a list, the router decides freely and only the stages it started are shown.
+A router can have an ordered **stage list**: the stages its work goes through, for example Directions, Critique, Plan. With a list, a project's stages follow it: the router is told the list, each set its work makes becomes one of the stages, a person can start the work at a later stage, and the Projects strip shows the stages not run yet. Without a list, the router decides freely and only the stages it started are shown. How a router closes the project is its finish setting: see [How a router finishes a project](router-finish.md).
 
 ## Set the list
 

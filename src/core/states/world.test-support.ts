@@ -27,6 +27,7 @@ import { finishIdleProjects } from "../projects/finish.js";
 import { clearAppliedUpdates } from "../projects/updates.js";
 import { resolveStartStage } from "../projects/stage-brief.js";
 import { updateProject } from "../projects/actions.js";
+import { routerProjectDone, routerProjectWaiting } from "../projects/router-finish.js";
 import { dismissStageUpdate } from "../projects/updates.js";
 import { createReviewRouterHook, type StartRouter } from "../review-routing/hook.js";
 
@@ -463,10 +464,52 @@ export class World {
     return until;
   }
 
-  /** The owner reopens a done or ended project (the project action Reopen). */
-  async reopenProject(): Promise<void> {
+  /**
+   * The owner reopens a done or ended project (the project action Reopen), with an optional note for the router. A
+   * done project that held nothing asks its router again: the router run that starts is the one deciding now.
+   */
+  async reopenProject(note?: string): Promise<void> {
     if (!this.projectId) throw new Error("no project yet");
-    await updateProject(this.db, cipher, { projectId: this.projectId, action: "reopen", who: this.owner.id });
+    await updateProject(this.db, cipher, {
+      projectId: this.projectId,
+      action: "reopen",
+      ...(note !== undefined ? { reason: note } : {}),
+      who: this.owner.id,
+    });
+    await this.settle();
+    await this.pickUpProjectRouterRun();
+  }
+
+  /** The router run deciding now: the project's newest running router run, if any. */
+  private async pickUpProjectRouterRun(): Promise<void> {
+    if (!this.projectId) return;
+    const run = await this.db.run.findFirst({
+      where: { projectId: this.projectId, agentId: this.router, status: "running" },
+      orderBy: { startedAt: "desc" },
+      select: { id: true },
+    });
+    if (run) this.routerRunId = run.id;
+  }
+
+  /** The router's finish (docs/states.md "How a router finishes"): implicit (the default) or explicit. */
+  async setRouterFinish(finish: "implicit" | "explicit"): Promise<void> {
+    await this.db.agent.update({ where: { id: this.router }, data: { routerFinish: finish } });
+  }
+
+  /** The router's run deciding now says what the project is waiting on (project_waiting). */
+  async routerSaysWaiting(reason: string): Promise<void> {
+    await this.settle();
+    await this.pickUpProjectRouterRun();
+    if (!this.routerRunId) throw new Error("no router run deciding now");
+    await routerProjectWaiting(this.db, cipher, { runId: this.routerRunId, agentId: this.router, reason });
+  }
+
+  /** The router's run deciding now says the work is done (project_done). */
+  async routerSaysDone(reason: string): Promise<void> {
+    await this.settle();
+    await this.pickUpProjectRouterRun();
+    if (!this.routerRunId) throw new Error("no router run deciding now");
+    await routerProjectDone(this.db, cipher, { runId: this.routerRunId, agentId: this.router, reason });
   }
 
   /** The owner reopens the stage's approved document for review (a new version, back in review). */

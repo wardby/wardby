@@ -187,6 +187,8 @@ export function stageWords(label: string, v: StageView, now: Date = new Date()):
   let shown = base.label;
   let detail = base.detail;
   let projects = `${label} · ${STATE_NAME[base.code]}`;
+  // An explicit router waiting on a requirement: the chip says so (docs/states.md "Approved, waiting on a reason").
+  if (v.waiting) projects += " · Waiting on";
   if (v.markers.runFailed) {
     shown += " · run failed";
     projects += " · Run failed";
@@ -318,6 +320,17 @@ function baseWords(label: string, v: StageView): { label: string; detail: string
       if (v.facts.done) {
         return {
           label: `${approved} · no next step`,
+          detail: null,
+          code: "approved",
+        };
+      }
+      // An explicit router waiting on a requirement (docs/states.md "Approved, waiting on a reason"): its reason, stored
+      // redacted, or the router named with no reason given.
+      if (v.waiting) {
+        return {
+          label: v.waiting.reason
+            ? `${approved} · waiting on: ${v.waiting.reason}`
+            : `${approved} · waiting on ${v.router ?? "the router"} · no reason given`,
           detail: null,
           code: "approved",
         };

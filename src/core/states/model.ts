@@ -95,6 +95,12 @@ export interface StageFacts {
   markers: StageMarkerFacts;
   /** A set in no project (made before projects, or never handed to a router): approved is the end of it. */
   loose?: boolean;
+  /**
+   * An explicit router's run after the approval started nothing and did not say the work is done (docs/states.md "How
+   * a router finishes"): the stage waits, on the reason the router gave (stored redacted), or none. Absent or null:
+   * not waiting. Read only while the stage is approved.
+   */
+  waiting?: { reason: string | null } | null;
   /** Who ended the stage and how, when its outcome is `ended` (stored on the project). */
   ended?: { by: string; kind: "stopped" | "marked_done"; reason: string | null } | null;
   /**
@@ -146,6 +152,8 @@ export interface StageView {
   children: { done: number; total: number };
   /** The stage's project is done or ended: no review or stage action is offered until the project is reopened. */
   projectClosed: boolean;
+  /** An approved stage whose explicit router is waiting: on its reason, or none given (docs/states.md). */
+  waiting: { reason: string | null } | null;
 }
 
 const LIVE = new Set(["pending", "running"]);
@@ -229,7 +237,13 @@ export function stageView(s: StageFacts, now: Date = new Date()): StageView {
     ended: s.ended ?? null,
     children: { done: s.children.filter((c) => c === "done" || c === "ended").length, total: s.children.length },
     projectClosed,
+    waiting: routerWaiting(s, state, projectClosed),
   };
+}
+
+/** The router's wait, while it holds: an approved stage of an open project (never a set in no project). */
+function routerWaiting(s: StageFacts, state: StageState, projectClosed: boolean): StageView["waiting"] {
+  return state === "approved" && !projectClosed && !s.loose && s.waiting ? { reason: s.waiting.reason } : null;
 }
 
 function combine(
@@ -332,6 +346,8 @@ function facts(
     case "choosing":
       return { done: false, ...owner, working: false };
     case "approved":
+      // An explicit router is waiting on a requirement after the approval: the owner has it, and nobody is working.
+      if (routerWaiting(s, state, false)) return { done: false, ...owner, working: false };
       return { done: false, ...router, working: router.holder.length > 0 };
     default:
       return { done: false, ...NOBODY, working: false };

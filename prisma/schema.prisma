@@ -130,6 +130,9 @@ model Agent {
   /// On a router: its optional ordered stage list, [{ label, shape, optional? }] (shape: single | options | bundle |
   /// children). With a list the router picks each next stage from it; without one it decides freely.
   stages                Json?
+  /// On a router: how its projects finish (docs/states.md "How a router finishes"). implicit: a run after an approval
+  /// that starts nothing finishes the project. explicit: only the router's project_done does; otherwise it waits.
+  routerFinish          String                @default("implicit")
   routedProjects        Project[]             @relation("ProjectRouter")
   /// On a router: the most agents one review job (one person decision) may start.
   maxStartsPerDecision  Int                   @default(20)
@@ -3895,6 +3898,12 @@ model Stage {
   updateFrom        Stage?       @relation("StageUpdateFrom", fields: [updateFromStageId], references: [id], onDelete: SetNull)
   updatesTo         Stage[]      @relation("StageUpdateFrom")
   updateAt          DateTime?
+  /// An explicit router waiting after an approval (docs/states.md "How a router finishes"): since when (null: not
+  /// waiting), the router run that stayed or said why, and its reason (project_waiting, stored redacted). Cleared when
+  /// the next review action on the stage's set routes.
+  waitAt            DateTime?
+  waitRunId         String?
+  waitReason        String?
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 

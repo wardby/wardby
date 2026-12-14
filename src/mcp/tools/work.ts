@@ -433,7 +433,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
     name: "update_project",
     permission: "documents:write",
     description:
-      "The owner's actions on a project, as on its page: stop (open or parked; optional reason, at most 500 characters), mark_done (open or parked), park (open; optional until), change_date (parked; until), unpark (parked) and reopen (done or ended). " +
+      "The owner's actions on a project, as on its page: stop (open or parked; optional reason, at most 500 characters), mark_done (open or parked), park (open; optional until), change_date (parked; until), unpark (parked) and reopen (done or ended; optional reason, at most 500 characters: a done project that held no review action asks its router again what comes next, with the reason as your note). " +
       "until is an ISO date-time in the future, at most a year away: on or after it the project comes back to your Waiting for me (pick it up or extend); it never restarts by itself. " +
       "Stop and mark_done end the current stage with the project; reopen clears the ending (or the finish of a done project) and keeps the history. No router or agent run starts while a project is parked, done or ended (project_not_open), and its documents take no review actions while it is done or ended (project_closed). " +
       "not_needed with stageId clears that stage's Update marker (an earlier stage changed after it started; get_project shows the marker as update); project_action_invalid (409) when the stage has none. " +
@@ -454,7 +454,10 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
           type: ["string", "null"],
           description: "Give this or action: a project id you own to make the parent, or null to clear it.",
         },
-        reason: { type: "string", description: "stop only: why, at most 500 characters." },
+        reason: {
+          type: "string",
+          description: "stop: why. reopen: a note for the router (why the work is not done). At most 500 characters.",
+        },
         until: { type: "string", description: "park (optional) and change_date (required): an ISO date-time." },
       },
       required: ["projectId"],

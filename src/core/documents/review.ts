@@ -1124,6 +1124,45 @@ export async function setReadOnly(
   return getReviewView(db, input.documentId, input.viewer, input.cipher);
 }
 
+/**
+ * Records a project-level event on a stage's document that changes no state: the owner reopened a done project
+ * (projects/actions.ts), or an explicit router stayed or said the work is done (projects/finish.ts,
+ * projects/router-finish.ts). `note` is already redacted. Returns the event's id; the caller has checked who acts.
+ */
+export async function recordProjectEvent(
+  db: PrismaClient,
+  input: {
+    documentId: string;
+    viewer: Extract<Viewer, { kind: "principal" | "agent" }>;
+    kind: "project_reopened" | "router_stayed" | "router_done";
+    note: string | null;
+  },
+): Promise<string> {
+  const eventIds: string[] = [];
+  await inReviewTx(
+    db,
+    async (tx) => {
+      const { doc, rule, lastEventAt } = await readReview(tx, input.documentId);
+      const state: ReviewState = isReviewState(doc.reviewState) ? doc.reviewState : "draft";
+      eventIds.push(
+        await record(tx, {
+          documentId: doc.id,
+          viewer: input.viewer,
+          kind: input.kind,
+          from: state,
+          to: state,
+          versionNumber: rule.currentVersion,
+          at: await actionTime(tx, lastEventAt),
+          note: input.note,
+        }),
+      );
+    },
+    eventIds,
+  );
+  await notifyDocumentChange(db, input.documentId, "review");
+  return eventIds[0];
+}
+
 /** Refuses a person's page edit (the page's save and restore routes) while the document is read only. */
 export async function assertPageEditable(db: Pick<PrismaClient, "document">, documentId: string): Promise<void> {
   const row = await db.document.findUnique({ where: { id: documentId }, select: { readOnly: true } });
