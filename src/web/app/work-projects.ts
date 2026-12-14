@@ -170,12 +170,18 @@ export function runProjectAction(
       },
     );
   }
+  // A note for the router: a done project asks it again what comes next, with the note (docs/states.md).
+  const note = h("textarea", { attrs: { rows: "3", maxlength: String(MAX_STOP_REASON) } });
   return dialog(
     `Reopen ${p.name}?`,
     [
       "It opens again at the stage it ended on, and its router routes it again. Its history (documents, versions, earlier stages) stays.",
     ],
-    { label: "Reopen project", run: () => act("reopen") },
+    {
+      label: "Reopen project",
+      run: () => act("reopen", note.value.trim() ? { reason: note.value.trim() } : {}),
+    },
+    { fields: [dialogField("Note for the router (optional): why the work is not done", note)] },
   );
 }
 

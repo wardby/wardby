@@ -34,6 +34,9 @@ export const EVENT_LABEL: Record<string, string> = {
   read_only_on: "made it read only",
   read_only_off: "made it editable",
   chosen: "chose an option",
+  project_reopened: "reopened the project",
+  router_stayed: "is waiting before the next stage",
+  router_done: "said the work is done",
 };
 
 /**
