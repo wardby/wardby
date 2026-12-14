@@ -4,18 +4,25 @@ title: Private datastore wrappers must reject shared methods
 description: Prefix restrictions on private keys cannot authorize the provider shared-store methods.
 tags: [datastores, capabilities, isolation]
 status: stable
-generated: { by: wardby-architect/gpt-6.1-sol, at: 2026-10-17T08:24:27.356Z }
+generated: { by: wardby-architect/gpt-6.1-sol, at: 2026-12-14T06:04:32.000Z }
 sources:
   - id: deny
     url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/providers/datastore/scoped.ts#L33-L52
   - id: wiring
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/core/runner.ts#L1368-L1388
+    url: https://github.com/wardby/wardby/blob/10b165955e67c0caba55f2e0ba547ee99a8216cb/src/core/user-tool-host.ts#L117-L132
   - id: shared
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/core/datastores.ts#L119-L151
+    url: https://github.com/wardby/wardby/blob/10b165955e67c0caba55f2e0ba547ee99a8216cb/src/core/datastores.ts#L127-L159
 wardby:
   schema: 1
   roles: [planner, builder, reviewer]
-  affects: ["src/providers/datastore/scoped.ts", "src/core/datastores.ts", "src/core/runner.ts", "src/sandbox/**"]
+  affects:
+    [
+      "src/providers/datastore/scoped.ts",
+      "src/core/datastores.ts",
+      "src/core/runner.ts",
+      "src/core/user-tool-host.ts",
+      "src/sandbox/**",
+    ]
   citations:
     - id: deny
       repo: github:wardby/wardby
@@ -26,22 +33,22 @@ wardby:
       spanHash: sha256:ab019d2d34268011795717728e7d3a3f37b0e9c106c6f515b935abd4e94a8760
     - id: wiring
       repo: github:wardby/wardby
-      path: src/core/runner.ts
-      lines: [1368, 1388]
-      symbol: createNativeRunTools.scopedHost
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
-      spanHash: sha256:61bb446c6ed2a1fde4c53951680588ac75de28d6b3219eebb8ae801cd4438816
+      path: src/core/user-tool-host.ts
+      lines: [117, 132]
+      symbol: userToolHost
+      sha: 10b165955e67c0caba55f2e0ba547ee99a8216cb
+      spanHash: sha256:6a30d9816cd58efef69f88f0037c840710720639bbad8c390518652f4bf853ea
     - id: shared
       repo: github:wardby/wardby
       path: src/core/datastores.ts
-      lines: [119, 151]
+      lines: [127, 159]
       symbol: scopeSharedDatastoreAccessor
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
+      sha: 10b165955e67c0caba55f2e0ba547ee99a8216cb
       spanHash: sha256:508ad8dbaa811b4528d626431b84eda9dd6fe5a2929ffc6005106c9b2eb23703
   confidence: high
 ---
 
-Private and shared datastore operations originate from the same provider interface but pass through different authorization wrappers. The runner gives a tool a private prefix-scoped datastore and a separately scoped shared accessor; forwarding shared methods through the private wrapper would bypass the shared accessor's bound-name and prefix checks.[^wiring][^shared]
+Private and shared datastore operations originate from the same provider interface but pass through different authorization wrappers. The runner builds each tool host through the shared userToolHost factory, which keeps private key-prefix scoping separate from shared accessor scoping; forwarding shared methods through the private wrapper would bypass the shared accessor's bound-name and prefix checks.[^wiring][^shared]
 
 The private wrapper therefore rejects every shared method, including reads, even though those methods are unreachable through its current call sites. This prevents a future wiring change from silently inheriting the unscoped provider's shared-store authority.[^deny]
 
@@ -49,6 +56,6 @@ The private wrapper therefore rejects every shared method, including reads, even
 
 [^deny]: src/providers/datastore/scoped.ts, lines 33-52.
 
-[^wiring]: src/core/runner.ts, lines 1368-1388.
+[^wiring]: src/core/user-tool-host.ts, lines 117-132.
 
-[^shared]: src/core/datastores.ts, lines 119-151.
+[^shared]: src/core/datastores.ts, lines 127-159.

@@ -7,9 +7,9 @@ status: stable
 generated: { by: wardby-architect/gpt-6.1-sol, at: 2026-10-15T10:22:57.651Z }
 sources:
   - id: claim
-    url: https://github.com/wardby/wardby/blob/9c0f910f919dec4f1a2149bae78612cda41f6007/src/core/scheduler.ts#L50-L82
+    url: https://github.com/wardby/wardby/blob/10b165955e67c0caba55f2e0ba547ee99a8216cb/src/core/scheduler.ts#L64-L96
   - id: lock
-    url: https://github.com/wardby/wardby/blob/744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be/src/core/dispatch.ts#L667-L684
+    url: https://github.com/wardby/wardby/blob/10b165955e67c0caba55f2e0ba547ee99a8216cb/src/core/dispatch.ts#L1387-L1416
 wardby:
   schema: 1
   roles: [builder, reviewer, planner]
@@ -18,17 +18,17 @@ wardby:
     - id: claim
       repo: github:wardby/wardby
       path: src/core/scheduler.ts
-      lines: [50, 82]
+      lines: [64, 96]
       symbol: claimDueRun
-      sha: 9c0f910f919dec4f1a2149bae78612cda41f6007
-      spanHash: sha256:1464539e5b1ac8acf09d9869aaab0fd7ce71ff9647384366537280c850de7b89
+      sha: 10b165955e67c0caba55f2e0ba547ee99a8216cb
+      spanHash: sha256:6e3361c5dd51972e7c2c0073c79948db1a6574b017e508256b993d91b55f4c96
     - id: lock
       repo: github:wardby/wardby
       path: src/core/dispatch.ts
-      lines: [667, 684]
+      lines: [1387, 1416]
       symbol: dispatchRun
-      sha: 744d27eb926ccf7eafe52c98ac2af7f9bcd5c1be
-      spanHash: sha256:88f506bcf07c8b1df9dfd039c4a694fbdd658c9d93948eab6db9575626af0515
+      sha: 10b165955e67c0caba55f2e0ba547ee99a8216cb
+      spanHash: sha256:070a87646a05f4cc196156633734d22d673bb9aeda359d9c1fcb3a2c53106beb
   confidence: high
 ---
 
@@ -36,6 +36,6 @@ The scheduler rechecks the due window under an agent row lock, advances `lastSch
 
 **Why:** the lease coordinates ticking processes, but cannot prevent overlapping claims within a process. Moving the schedule advance outside the transaction can consume a window without a run or admit the same window twice. Keep the claim and persistence together.
 
-[^claim]: src/core/scheduler.ts, lines 50-82.
+[^claim]: src/core/scheduler.ts, lines 64-96.
 
-[^lock]: src/core/dispatch.ts, lines 667-684.
+[^lock]: src/core/dispatch.ts, lines 1387-1416.

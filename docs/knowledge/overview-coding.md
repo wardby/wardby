@@ -4,16 +4,18 @@ title: Coding inputs and isolated workers
 description: Shared protocols connect trusted run preparation to Codex or Claude Code workers and host finalization.
 tags: [coding, workers, protocol]
 status: stable
-generated: { by: wardby-architect/gpt-6.1-sol, at: 2026-10-17T08:22:32.722Z }
+generated: { by: wardby-architect/gpt-6.1-sol, at: 2026-12-14T06:04:32.000Z }
 sources:
   - id: protocol
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/coding/protocol.ts#L455-L496
+    url: https://github.com/wardby/wardby/blob/10b165955e67c0caba55f2e0ba547ee99a8216cb/src/coding/protocol.ts#L731-L770
   - id: codex
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/coding-worker/driver.ts#L254-L294
+    url: https://github.com/wardby/wardby/blob/10b165955e67c0caba55f2e0ba547ee99a8216cb/src/coding-worker/driver.ts#L412-L477
   - id: claude
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/claude-coding-worker/driver.ts#L190-L230
+    url: https://github.com/wardby/wardby/blob/10b165955e67c0caba55f2e0ba547ee99a8216cb/src/claude-coding-worker/driver.ts#L691-L746
   - id: finalize
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/providers/executor/container.ts#L1418-L1456
+    url: https://github.com/wardby/wardby/blob/10b165955e67c0caba55f2e0ba547ee99a8216cb/src/providers/executor/container.ts#L3713-L3738
+  - id: repositories
+    url: https://github.com/wardby/wardby/blob/10b165955e67c0caba55f2e0ba547ee99a8216cb/src/providers/executor/container.ts#L4050-L4093
 wardby:
   schema: 1
   roles: [planner, builder, reviewer]
@@ -22,31 +24,38 @@ wardby:
     - id: protocol
       repo: github:wardby/wardby
       path: src/coding/protocol.ts
-      lines: [455, 496]
+      lines: [731, 770]
       symbol: CodingTaskInputSchema
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
-      spanHash: sha256:36844670fcf073f1e0878415464265f3451b71a9cecf461c29c26b8fe7d92070
+      sha: 10b165955e67c0caba55f2e0ba547ee99a8216cb
+      spanHash: sha256:90367000478914ed999b3a7a051390540c70d48ce035b43d3df1727033378e81
     - id: codex
       repo: github:wardby/wardby
       path: src/coding-worker/driver.ts
-      lines: [254, 294]
+      lines: [412, 477]
       symbol: runCodingWorker
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
-      spanHash: sha256:78250a51b5f468adbc3e4ce1ff44ce90b392b2f888076e509c4b702371378549
+      sha: 10b165955e67c0caba55f2e0ba547ee99a8216cb
+      spanHash: sha256:67b68d0560300a4a244f02d5df75c74c89930d90c9fb75c52036fa43c4dfa663
     - id: claude
       repo: github:wardby/wardby
       path: src/claude-coding-worker/driver.ts
-      lines: [190, 230]
+      lines: [691, 746]
       symbol: runClaudeCodingWorker
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
-      spanHash: sha256:9b1a14069b42a6e00381e6f2ace9cdd8db4b750ab5c0487740dd05e2c1b92a45
+      sha: 10b165955e67c0caba55f2e0ba547ee99a8216cb
+      spanHash: sha256:23b377099db416c70a2a499e856f7bdccbe6d94d2046fb800b13da9548ce7094
     - id: finalize
       repo: github:wardby/wardby
       path: src/providers/executor/container.ts
-      lines: [1418, 1456]
-      symbol: ContainerExecutor.finishTerminal
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
-      spanHash: sha256:b3cdeb7fcdff43795af9bd3d0c18c02fa29d59c787adc3504a2c60be126d9fbc
+      lines: [3713, 3738]
+      symbol: ContainerExecutor.finalizeCollected
+      sha: 10b165955e67c0caba55f2e0ba547ee99a8216cb
+      spanHash: sha256:c3573193db1abb3d08461e2b93b054486e03967b078c8e820a51add96baf6517
+    - id: repositories
+      repo: github:wardby/wardby
+      path: src/providers/executor/container.ts
+      lines: [4050, 4093]
+      symbol: ContainerExecutor.collectWritable / publishRepository
+      sha: 10b165955e67c0caba55f2e0ba547ee99a8216cb
+      spanHash: sha256:2f32d22b6d3adc3cc0826c28fd49e6fe0ab43cde436650eb545e64f230cfb704
   confidence: high
 ---
 
@@ -57,16 +66,18 @@ A coding run proceeds through these steps:
 1. [Core dispatch](overview-core.md) snapshots the coding profile; the [executor provider](overview-providers.md) prepares a workspace and launches the selected worker.
 2. The Codex driver prepares package configuration and optional dependencies before starting its agent. Claude Code prepares dependencies and repository context before constructing its query; command execution is relayed to the separate tool runner.
 3. Model traffic passes through the [coding proxy](overview-coding-proxy.md). Workers produce bounded structured output and workspace changes.
-4. The host materializes the result, normalizes lockfiles, checks cost and repository access again, verifies the run remains active, then asks VCS finalization to publish the permitted outcome.[^codex][^claude][^finalize]
+4. The host materializes the result, normalizes lockfiles, checks repository access again, verifies the run remains active, then asks VCS finalization to publish the permitted outcome. Runs with multiple writable repositories collect their folders before publishing each repository with its own access and active-run checks.[^repositories][^codex][^claude][^finalize]
 
 The area owns wire schemas, worker preparation and output artifacts. Durable CodingRun state belongs to [Prisma](overview-prisma.md); job isolation and VCS authority belong to providers, with images and network policy supplied by [deployment modules](overview-deploy.md).
 
 **What to do:** read [descriptor-bound artifact reads](bounded-file-descriptor.md) and [staged workspace replacement](workspace-staging-failure.md) when changing collection. Keep operator details in [coding-agent setup](../coding-agent-setup.md) and [worker isolation](../coding-worker-isolation.md).
 
-[^protocol]: src/coding/protocol.ts, lines 455-496.
+[^protocol]: src/coding/protocol.ts, lines 731-770.
 
-[^codex]: src/coding-worker/driver.ts, lines 254-294.
+[^codex]: src/coding-worker/driver.ts, lines 412-477.
 
-[^claude]: src/claude-coding-worker/driver.ts, lines 190-230.
+[^claude]: src/claude-coding-worker/driver.ts, lines 691-746.
 
-[^finalize]: src/providers/executor/container.ts, lines 1418-1456.
+[^finalize]: src/providers/executor/container.ts, lines 3713-3738.
+
+[^repositories]: src/providers/executor/container.ts, lines 4050-4093.

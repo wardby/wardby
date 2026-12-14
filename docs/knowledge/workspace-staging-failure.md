@@ -7,11 +7,11 @@ status: stable
 generated: { by: wardby-architect/gpt-6.1-sol, at: 2026-10-17T08:24:27.356Z }
 sources:
   - id: swap
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/providers/jobs/workspace-swap.ts#L16-L51
+    url: https://github.com/wardby/wardby/blob/10b165955e67c0caba55f2e0ba547ee99a8216cb/src/providers/jobs/workspace-swap.ts#L20-L55
   - id: docker
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/providers/jobs/docker.ts#L385-L400
+    url: https://github.com/wardby/wardby/blob/10b165955e67c0caba55f2e0ba547ee99a8216cb/src/providers/jobs/docker.ts#L391-L425
   - id: kubernetes
-    url: https://github.com/wardby/wardby/blob/f4ac917fb05fd1118053462c98379c51289fed46/src/providers/jobs/kubernetes.ts#L738-L750
+    url: https://github.com/wardby/wardby/blob/10b165955e67c0caba55f2e0ba547ee99a8216cb/src/providers/jobs/kubernetes.ts#L1004-L1035
 wardby:
   schema: 1
   roles: [planner, builder, reviewer]
@@ -20,24 +20,24 @@ wardby:
     - id: swap
       repo: github:wardby/wardby
       path: src/providers/jobs/workspace-swap.ts
-      lines: [16, 51]
+      lines: [20, 55]
       symbol: replaceDirectoryFromStaging
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
+      sha: 10b165955e67c0caba55f2e0ba547ee99a8216cb
       spanHash: sha256:0d7e951e15553a190b064604ec72c49998f79ebff84b8983aae37b212cc56069
     - id: docker
       repo: github:wardby/wardby
       path: src/providers/jobs/docker.ts
-      lines: [385, 400]
-      symbol: DockerJobLauncher.materializeWorkspace
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
-      spanHash: sha256:3e9525156cbd3c0791e79ff7ce86b16c92b0d62d8acc92a104b604fc6f54c08f
+      lines: [391, 425]
+      symbol: NodeDockerArtifactTransfer.materializeDirectory
+      sha: 10b165955e67c0caba55f2e0ba547ee99a8216cb
+      spanHash: sha256:c2c524748204917caaf74163afdc85a74ec01ff0ae15604749efb73ef1d9363b
     - id: kubernetes
       repo: github:wardby/wardby
       path: src/providers/jobs/kubernetes.ts
-      lines: [738, 750]
+      lines: [1004, 1035]
       symbol: KubernetesJobLauncher.materializeWorkspace
-      sha: f4ac917fb05fd1118053462c98379c51289fed46
-      spanHash: sha256:44a85cadf23fdb1d77c0f4e1738873327756c029ce114c4efb47276d18abac84
+      sha: 10b165955e67c0caba55f2e0ba547ee99a8216cb
+      spanHash: sha256:8e6823d783ed98360bd546fa6bd48e9a8940a9925f0b079c6c8db34e446464e9
   confidence: high
 ---
 
@@ -47,8 +47,8 @@ The swap keeps the original workspace until filling and validation succeed, then
 
 **What to do:** keep fill, validation and replacement in that order. Never catch a collection error and continue validating or publishing the partial tree. Preserve cleanup that unlinks symlinks rather than traversing them. This complements [descriptor-bound reads](bounded-file-descriptor.md) at the directory boundary; see [coding execution](overview-coding.md).
 
-[^swap]: src/providers/jobs/workspace-swap.ts, lines 16-51.
+[^swap]: src/providers/jobs/workspace-swap.ts, lines 20-55.
 
-[^docker]: src/providers/jobs/docker.ts, lines 385-400.
+[^docker]: src/providers/jobs/docker.ts, lines 391-425.
 
-[^kubernetes]: src/providers/jobs/kubernetes.ts, lines 738-750.
+[^kubernetes]: src/providers/jobs/kubernetes.ts, lines 1004-1035.
