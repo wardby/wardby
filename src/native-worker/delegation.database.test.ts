@@ -417,6 +417,19 @@ describe.skipIf(!process.env.DATABASE_URL)("durableDelegate (database)", () => {
       });
       expect(ex.started).toHaveLength(1);
       expect(await db.run.count({ where: { parentRunId: second.run.id } })).toBe(0);
+      // A delegation refused for another reason (here the per-run limit) claims nothing.
+      await db.stageClaim.deleteMany({ where: { projectId } });
+      const third = await lead({ maxDelegationsPerRun: 1 });
+      await db.run.update({ where: { id: third.run.id }, data: { projectId } });
+      await durableDelegate(ctxFor(third, ex.executor), "d-1", "delegate_to_a", JSON.stringify({ task: "x" }));
+      const limited = await durableDelegate(
+        ctxFor(third, ex.executor),
+        "d-2",
+        "delegate_to_b",
+        JSON.stringify({ task: "write the brief", stage: "Brief" }),
+      );
+      expect((limited as { result: string }).result).toContain("already_dispatched");
+      expect(await db.stageClaim.count({ where: { projectId } })).toBe(0);
     } finally {
       await db.run.updateMany({ where: { projectId }, data: { projectId: null } });
       await db.project.deleteMany({ where: { id: projectId } });

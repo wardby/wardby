@@ -120,7 +120,7 @@ describe.skipIf(!process.env.DATABASE_URL)("stage claims (database)", { timeout:
     const projectId = await project();
     const routers = [await routerRun(projectId), await routerRun(projectId)];
     const results = await Promise.all(
-      routers.map((runId) => claimStageForDelegation(db, { runId, projectId, stage: "brief" })),
+      routers.map((runId) => claimStageForDelegation(db, { runId, agentId: router, projectId, stage: "brief" })),
     );
     const refusals = results.filter((r): r is string => r !== null);
     expect(refusals).toHaveLength(1);
@@ -132,7 +132,9 @@ describe.skipIf(!process.env.DATABASE_URL)("stage claims (database)", { timeout:
     await expect(makeSet(await writerRun(other))).rejects.toBeInstanceOf(StageExistsError);
     // Once the stage exists, a delegation is refused with its set.
     const late = await routerRun(projectId);
-    expect(JSON.parse((await claimStageForDelegation(db, { runId: late, projectId, stage: "Brief" }))!)).toMatchObject({
+    expect(
+      JSON.parse((await claimStageForDelegation(db, { runId: late, agentId: router, projectId, stage: "Brief" }))!),
+    ).toMatchObject({
       error: "stage_exists",
       stage: "Brief",
       setId,
@@ -143,13 +145,21 @@ describe.skipIf(!process.env.DATABASE_URL)("stage claims (database)", { timeout:
   it("the holder may delegate the stage again; a claim whose run ended passes to the next run", async () => {
     const projectId = await project();
     const first = await routerRun(projectId);
-    expect(await claimStageForDelegation(db, { runId: first, projectId, stage: "Explore" })).toBeNull();
-    expect(await claimStageForDelegation(db, { runId: first, projectId, stage: "Explore" })).toBeNull();
+    expect(
+      await claimStageForDelegation(db, { runId: first, agentId: router, projectId, stage: "Explore" }),
+    ).toBeNull();
+    expect(
+      await claimStageForDelegation(db, { runId: first, agentId: router, projectId, stage: "Explore" }),
+    ).toBeNull();
     const second = await routerRun(projectId);
-    expect(await claimStageForDelegation(db, { runId: second, projectId, stage: "Explore" })).toContain("stage_exists");
+    expect(
+      await claimStageForDelegation(db, { runId: second, agentId: router, projectId, stage: "Explore" }),
+    ).toContain("stage_exists");
     // The first router run ended without making the stage (its sub-agent failed): the stage is free again.
     await db.run.update({ where: { id: first }, data: { status: "failed" } });
-    expect(await claimStageForDelegation(db, { runId: second, projectId, stage: "Explore" })).toBeNull();
+    expect(
+      await claimStageForDelegation(db, { runId: second, agentId: router, projectId, stage: "Explore" }),
+    ).toBeNull();
     expect(await db.stageClaim.findMany({ where: { projectId }, select: { labelKey: true, runId: true } })).toEqual([
       { labelKey: "explore", runId: second },
     ]);
@@ -158,10 +168,16 @@ describe.skipIf(!process.env.DATABASE_URL)("stage claims (database)", { timeout:
   it("refuses a stage not on the list; a run working for no project claims nothing", async () => {
     const projectId = await project();
     const runId = await routerRun(projectId);
-    expect(JSON.parse((await claimStageForDelegation(db, { runId, projectId, stage: "Deploy" }))!)).toMatchObject({
+    expect(
+      JSON.parse((await claimStageForDelegation(db, { runId, agentId: router, projectId, stage: "Deploy" }))!),
+    ).toMatchObject({
       error: "project_stage_unknown",
     });
-    expect(await claimStageForDelegation(db, { runId, projectId: null, stage: "Brief" })).toBeNull();
+    expect(await claimStageForDelegation(db, { runId, agentId: router, projectId: null, stage: "Brief" })).toBeNull();
+    // An agent with no stage list of its own was never offered stage.
+    expect(
+      JSON.parse((await claimStageForDelegation(db, { runId, agentId: writer, projectId, stage: "Brief" }))!),
+    ).toMatchObject({ error: "project_stage_unknown" });
     // A set whose name is no entry, and a run in no project, make their sets as before.
     expect(await makeSet(await writerRun(runId), `Notes ${s}`)).toEqual(expect.any(String));
     const loose = (await db.run.create({ data: { agentId: writer, status: "running" } })).id;

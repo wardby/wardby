@@ -129,24 +129,28 @@ export function stageExistsResult(holder: StageHolder): Record<string, unknown> 
   };
 }
 
+const STAGE_UNKNOWN = JSON.stringify({
+  error: "project_stage_unknown",
+  message:
+    "stage must be a label on this project's router stage list; nothing was started. Leave stage out for work that starts no stage.",
+});
+
 /**
  * A router's delegation that starts the stage `stage` (the delegate_to_* `stage` argument): claims it for the router's
- * run before any sub-agent starts. Returns the tool result refusing it (stage_exists, or project_stage_unknown when
- * the project's router has no such entry), or null to go on. A run working for no project claims nothing.
+ * run just before its sub-agent starts (the caller checks every other refusal first, so a refused delegation never
+ * holds the stage). Returns the tool result refusing it (stage_exists; project_stage_unknown when the project's router
+ * has no such entry, or the delegating agent has no stage list of its own, so was never offered `stage`), or null to
+ * go on. A run working for no project claims nothing.
  */
 export async function claimStageForDelegation(
   db: ClaimDb,
-  input: { runId: string; projectId: string | null; stage: string },
+  input: { runId: string; agentId: string; projectId: string | null; stage: string },
 ): Promise<string | null> {
+  const own = await db.agent.findUnique({ where: { id: input.agentId }, select: { stages: true } });
+  if (!storedStageList(own?.stages)) return STAGE_UNKNOWN;
   if (!input.projectId) return null;
   const label = await listedLabel(db, input.projectId, input.stage);
-  if (!label) {
-    return JSON.stringify({
-      error: "project_stage_unknown",
-      message:
-        "stage must be a label on this project's router stage list; nothing was started. Leave stage out for work that starts no stage.",
-    });
-  }
+  if (!label) return STAGE_UNKNOWN;
   const projectId = input.projectId;
   const holder = await db.$transaction((tx) => claimIn(tx, projectId, label, input.runId), CLAIM_TX);
   return holder ? JSON.stringify(stageExistsResult(holder)) : null;

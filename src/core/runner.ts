@@ -1838,11 +1838,6 @@ export function createNativeRunTools(options: NativeRunToolsOptions) {
           // No agent run starts for a parked, done or ended project (spec section 5); dispatch checks again.
           const workingFor = await projectForRun(db, runId);
           if (workingFor && !(await projectIsOpen(db, workingFor))) return PROJECT_NOT_OPEN_REFUSAL;
-          // A stage starts once per project (#804): claimed before any sub-agent starts.
-          if (args.stage !== undefined) {
-            const stageRefusal = await claimStageForDelegation(db, { runId, projectId: workingFor, stage: args.stage });
-            if (stageRefusal) return stageRefusal;
-          }
 
           const authorized = await authorizeDelegation(db, loaded.agentId, edge, boundName, args);
           if ("refusal" in authorized) return authorized.refusal;
@@ -1918,6 +1913,18 @@ export function createNativeRunTools(options: NativeRunToolsOptions) {
                 });
               }
             }
+          }
+
+          // A stage starts once per project (#804): claimed after every refusal above, just before the child is
+          // created, so a refused delegation never holds the stage.
+          if (args.stage !== undefined) {
+            const stageRefusal = await claimStageForDelegation(db, {
+              runId,
+              agentId: loaded.agentId,
+              projectId: workingFor,
+              stage: args.stage,
+            });
+            if (stageRefusal) return stageRefusal;
           }
 
           if (childAgent.kind === "coding") {
@@ -2639,11 +2646,6 @@ export async function durableDelegate(
     // No agent run starts for a parked, done or ended project (spec section 5); dispatch checks again.
     const workingFor = await projectForRun(db, runId);
     if (workingFor && !(await projectIsOpen(db, workingFor))) return finish(PROJECT_NOT_OPEN_REFUSAL);
-    // A stage starts once per project (#804): claimed before any sub-agent starts.
-    if (args.stage !== undefined) {
-      const stageRefusal = await claimStageForDelegation(db, { runId, projectId: workingFor, stage: args.stage });
-      if (stageRefusal) return finish(stageRefusal);
-    }
     // About to create a child: its task is model-written and stored, so mask the parent's secret
     // values first. Only here, never on a poll of an existing child (a transient secret-read
     // failure must not orphan a running child). Recorded as the call's result, which also completes a waiting row; the model's retry comes with a new callId.
@@ -2710,6 +2712,17 @@ export async function durableDelegate(
     const routed = await routedDelegation(db, providers.secrets, runId, childAgent, dispatchArgs);
     if ("refusal" in routed) return finish(routed.refusal);
 
+    // A stage starts once per project (#804): claimed after every refusal above (and after a budget wait), just
+    // before the child is dispatched, so a refused delegation never holds the stage.
+    if (dispatchArgs.stage !== undefined) {
+      const stageRefusal = await claimStageForDelegation(db, {
+        runId,
+        agentId: loaded.agentId,
+        projectId: workingFor,
+        stage: dispatchArgs.stage,
+      });
+      if (stageRefusal) return finish(stageRefusal);
+    }
     // Recorded before dispatch, so a replica dying in between leaves a row the next call adopts.
     await ledger.setDelegation(sessionId, callId, {
       status: "pending",

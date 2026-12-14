@@ -6,7 +6,7 @@
  * (durableDelegate). Skipped without DATABASE_URL.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import { NativeEngine } from "../engine-native.js";
 import {
@@ -327,7 +327,12 @@ describe.skipIf(!process.env.DATABASE_URL)("routed delegation limits (database)"
       async stop() {},
     });
 
-    async function run(turns: LlmStreamEvent[][], startsUsed: number, documents?: (runId: string) => Promise<void>) {
+    async function run(
+      turns: LlmStreamEvent[][],
+      startsUsed: number,
+      documents?: (runId: string) => Promise<void>,
+      runData: Record<string, unknown> = {},
+    ) {
       const { llm, requests } = scriptedModel(turns);
       const started: string[] = [];
       const providers: NativeRunProviders = {
@@ -338,7 +343,7 @@ describe.skipIf(!process.env.DATABASE_URL)("routed delegation limits (database)"
         memory: noMemory,
         executor: finishingExecutor(started),
       };
-      const r = await routerRun({ trigger: "manual", nativeExecutionMode: "control_plane" });
+      const r = await routerRun({ trigger: "manual", nativeExecutionMode: "control_plane", ...runData });
       const jobRow = await job(r.id, null, startsUsed);
       await documents?.(r.id);
       const finished = await executeRun(r.id, providers, db, () => {});
@@ -363,6 +368,54 @@ describe.skipIf(!process.env.DATABASE_URL)("routed delegation limits (database)"
       expect(out.finished.status).toBe("succeeded");
       expect(await db.run.count({ where: { parentRunId: out.runId } })).toBe(1);
       expect((await db.reviewJob.findUniqueOrThrow({ where: { id: out.job.id } })).startsUsed).toBe(1);
+    });
+
+    describe("a stage starts once (#804)", () => {
+      let projectId: string;
+      const brief = { task: "write the brief", stage: "Brief" };
+      beforeAll(async () => {
+        await db.agent.update({
+          where: { id: routerId },
+          data: { router: true, stages: [{ label: "Brief", shape: "single", optional: false }] },
+        });
+      });
+      afterAll(async () => {
+        await db.run.updateMany({ where: { agentId: routerId }, data: { projectId: null } });
+        await db.project.deleteMany({ where: { ownerId } });
+        await db.agent.update({ where: { id: routerId }, data: { router: false } });
+        await db.$executeRaw`UPDATE "Agent" SET "stages" = NULL WHERE "id" = ${routerId}`;
+      });
+      beforeEach(async () => {
+        projectId = (await db.project.create({ data: { ownerId, routerAgentId: routerId, triggerKind: "request" } }))
+          .id;
+      });
+
+      it("claims the stage for the router's run as its child starts", async () => {
+        const out = await run([call("c1", "reader", brief), say("child read it"), say("done")], 0, undefined, {
+          projectId,
+        });
+        expect(out.finished.status).toBe("succeeded");
+        expect(await db.run.count({ where: { parentRunId: out.runId } })).toBe(1);
+        expect(await db.stageClaim.findMany({ where: { projectId }, select: { labelKey: true, runId: true } })).toEqual(
+          [{ labelKey: "brief", runId: out.runId }],
+        );
+      });
+
+      it("refuses a stage another live router run of the project holds, starting no child", async () => {
+        const holder = await routerRun({ status: "running", projectId });
+        await db.stageClaim.create({ data: { projectId, labelKey: "brief", runId: holder.id } });
+        const out = await run([call("c1", "reader", brief), say("done")], 0, undefined, { projectId });
+        expect(out.finished.status).toBe("succeeded");
+        expect(out.toolResults[0]).toContain('"error":"stage_exists"');
+        expect(out.toolResults[0]).toContain(`"runId":"${holder.id}"`);
+        expect(await db.run.count({ where: { parentRunId: out.runId } })).toBe(0);
+      });
+
+      it("a delegation refused for another reason claims nothing", async () => {
+        const out = await run([call("c1", "reader", brief), say("done")], 2, undefined, { projectId });
+        expect(out.toolResults[0]).toContain("review_route_limit");
+        expect(await db.stageClaim.count({ where: { projectId } })).toBe(0);
+      });
     });
 
     it("gives a coding child the job's documents as plan files", async () => {
