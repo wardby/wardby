@@ -14,7 +14,7 @@ import { rejectablePlacement } from "../documents/review.js";
 import { isReviewState } from "../documents/review-state.js";
 import { liveAgentWhere } from "../live-agent.js";
 import { loadDocumentStages, loadSetStages, placementIn, readableFacts, type LoadedStage } from "../states/load.js";
-import { actionsFor, stageView } from "../states/model.js";
+import { actionsFor, stageView, waitsOn } from "../states/model.js";
 import { documentListWords, stageWords } from "../states/words.js";
 import type { DocState, RowState } from "./state.js";
 import { COUNTED_LINK } from "./project-issue.js";
@@ -151,7 +151,7 @@ export function rowState(
   const { done, holder, holderIds, working } = view.facts;
   const ownerId = loaded.facts.owner.id;
   const isOwner = ownerId !== "" && actsForOwner(viewer.actsFor, ownerId);
-  const mine = holderIds.includes(viewer.principalId) || (isOwner && holderIds.includes(ownerId));
+  const mine = waitsOn(view.facts, ownerId, { id: viewer.principalId, actsForOwner: isOwner });
   const tab = archived ? null : done ? "approved" : mine ? "waiting" : "active";
   const blocking = mine && holderIds.length === 1 && WAITS_ON_PEOPLE.has(view.state);
   const writing = view.state === "being_written" || view.state === "being_revised";

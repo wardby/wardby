@@ -28,6 +28,35 @@ describe("overflow menu", () => {
     await flush();
   });
 
+  it("inViewport: opens below the button, kept inside the viewport (a sidebar's scrolling never clips it)", () => {
+    const wrap = overflowMenu({ label: "Account", focusKey: "account-menu", items: items(), inViewport: true })!;
+    document.body.append(wrap);
+    // An avatar near the viewport's left edge: a menu anchored to its right edge would run off the left.
+    vi.spyOn(buttonOf(wrap), "getBoundingClientRect").mockReturnValue({
+      left: 180,
+      right: 208,
+      top: 10,
+      bottom: 38,
+      width: 28,
+      height: 28,
+      x: 180,
+      y: 10,
+    } as DOMRect);
+    vi.spyOn(menuOf(wrap), "offsetWidth", "get").mockReturnValue(260);
+    buttonOf(wrap).click();
+    const style = menuOf(wrap).style;
+    expect(style.position).toBe("fixed");
+    expect(style.left).toBe("8px");
+    expect(style.top).toBe("42px");
+  });
+
+  it("without inViewport the menu stays placed by its stylesheet", () => {
+    const wrap = make();
+    document.body.append(wrap);
+    buttonOf(wrap).click();
+    expect(menuOf(wrap).style.position).toBe("");
+  });
+
   it("a redraw of its row keeps an open menu open, with focus on the same item", async () => {
     const row = document.createElement("div");
     document.body.append(row);

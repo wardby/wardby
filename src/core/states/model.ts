@@ -116,6 +116,22 @@ export interface Facts {
   working: boolean;
 }
 
+/**
+ * Whether the work waits on this viewer: the one rule for "waiting for me" (docs/states.md "Has it"), for Waiting for
+ * me, the Review tab's next step and its notification. True when the viewer is one of who has it (a reviewer who
+ * still owes a verdict, the agent or router by name never matches a person), or acts for the owner while the owner
+ * has it. A reviewer whose verdict on the current version is given is not waited on: in review, only the reviewers
+ * without one have it.
+ */
+export function waitsOn(
+  facts: Pick<Facts, "holderIds">,
+  ownerId: string,
+  viewer: { id: string | null; actsForOwner: boolean },
+): boolean {
+  if (viewer.id !== null && facts.holderIds.includes(viewer.id)) return true;
+  return viewer.actsForOwner && ownerId !== "" && facts.holderIds.includes(ownerId);
+}
+
 /** The facts as they leave the server: holder ids are for matching on the server only, never sent. */
 export type ShownFacts = Omit<Facts, "holderIds">;
 

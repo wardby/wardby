@@ -28,6 +28,7 @@ import {
   type ProjectState,
   type StageState,
   type Verdict,
+  waitsOn,
 } from "../states/model.js";
 import type { ProjectActionKind } from "../projects/actions.js";
 import { documentWords, stageWords } from "../states/words.js";
@@ -45,6 +46,11 @@ export interface ReviewStageView {
   headline: string;
   line: string | null;
   facts: Facts;
+  /**
+   * Whether this document waits on this viewer now (states/model.ts waitsOn): the Review tab asks them for their next
+   * step only then. A reviewer whose verdict on the current version is given sees who it waits for instead.
+   */
+  waitingOnMe: boolean;
   /**
    * What section 13 offers this viewer, in order. It lists actions that have no endpoint yet (Run now,
    * Retry and so on); the page shows buttons only for those it can carry out.
@@ -146,6 +152,7 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
         state,
         ...(({ label, detail }) => ({ headline: label, line: detail }))(documentWords(state, chosen)),
         facts: { done: state === "not_chosen" || state === "chosen", holder: [], holderIds: [], working: false },
+        waitingOnMe: false,
         actions,
         ...(project ? { project } : {}),
       },
@@ -176,6 +183,10 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
   const offered: Action[] = actions.filter((a) => a !== "use_project_issue" && a !== "switch_project_issue");
   if (issueChoice) offered.push("use_project_issue", "switch_project_issue");
   const words = stageWords(loaded.label, full);
+  // This document's own part of the stage (a bundle's other documents do not make this page wait on the viewer).
+  const acting = viewerActing(viewer);
+  const ownerActs = acting !== null && actsForOwner(acting, facts.owner.id);
+  const waitingOnMe = waitsOn(mineView.facts, facts.owner.id, { id: reviewerId, actsForOwner: ownerActs });
   return {
     view: {
       of: "stage",
@@ -184,6 +195,7 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
       headline: words.label,
       line: words.detail,
       facts: full.facts,
+      waitingOnMe,
       actions: [...new Set(offered)],
       ...(issueChoice ? { issueChoice } : {}),
       ...(project ? { project } : {}),
@@ -193,6 +205,10 @@ export async function reviewStage(db: Db, documentId: string, viewer: Viewer): P
     mine: listed?.verdict ?? null,
   };
 }
+
+/** Every principal a signed-in viewer acts for (its own, then its Teams'), or null for anyone else. */
+const viewerActing = (viewer: Viewer): readonly string[] | null =>
+  viewer.kind === "principal" ? (viewer.actsFor ?? [viewer.principalId]) : null;
 
 /** Whether a reviewer may give `verdict` now: offered as such, or as Change my verdict (re-giving the other one). */
 export function verdictOffered(stage: ReviewStage, verdict: Verdict): boolean {
