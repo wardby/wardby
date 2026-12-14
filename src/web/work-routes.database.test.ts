@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../core/db.js";
 import { documentSecretValues } from "../core/documents/redact.js";
+import { setArchived } from "../core/documents/review.js";
 import { createDocument } from "../core/documents/service.js";
 import { createShareLink, registerGuest } from "../core/documents/share-links.js";
 import { attachSecret, createSecret } from "../core/secrets.js";
@@ -291,6 +292,29 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
         await db.resourceGrant.deleteMany({ where: { granteePrincipalId: backing } });
         await db.team.delete({ where: { id: team.id } });
         await db.principal.deleteMany({ where: { id: { in: [backing, mate] } } });
+      }
+    });
+
+    it("the Archived tab lists the viewer's archived documents, with Unarchive for the owner", async () => {
+      const gone = (await createDocument(db, cipher, { ownerId: owner, title: "Route archived", markdown: "# A\n" }))
+        .id;
+      try {
+        await setArchived(db, { documentId: gone, viewer: { kind: "principal", principalId: owner }, archived: true });
+        type Archived = {
+          rows: { id: string; canUnarchive: boolean; archivedAt: string }[];
+          counts: { archived: number };
+        };
+        const res = (await (
+          await call("/web/api/work?tab=archived", { jar: (await session(owner)).jar })
+        ).json()) as Archived;
+        expect(res.rows.find((r) => r.id === gone)).toMatchObject({ canUnarchive: true });
+        expect(res.counts.archived).toBeGreaterThan(0);
+        const out = (await (
+          await call("/web/api/work?tab=archived", { jar: (await session(outsider)).jar })
+        ).json()) as Archived;
+        expect(out.rows.some((r) => r.id === gone)).toBe(false);
+      } finally {
+        await db.document.deleteMany({ where: { id: gone } });
       }
     });
 
@@ -599,6 +623,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work index routes (database)", { tim
           "/web/api/work?tab=waiting",
           "/web/api/work?tab=active",
           "/web/api/work?tab=approved",
+          "/web/api/work?tab=archived",
           "/web/api/work?q=Story",
           "/web/api/work/recent",
           "/web/api/work/projects",

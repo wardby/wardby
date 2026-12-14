@@ -12,7 +12,7 @@ import {
   submitForReview,
 } from "../documents/review.js";
 import { createDocument } from "../documents/service.js";
-import { listWork, type WorkList } from "./rows.js";
+import { listArchived, listWork, type ArchivedList, type WorkList } from "./rows.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 120_000 }, () => {
   const db = createPrismaClient();
@@ -340,6 +340,83 @@ describe.skipIf(!process.env.DATABASE_URL)("work rows (database)", { timeout: 12
       const res = await list(ownerId, { tab });
       expect([...res.rows, ...(res.quiet ?? [])].some((r) => r.id === setId)).toBe(false);
     }
+  });
+
+  describe("archived documents (docs/states.md Off the board: Archived)", () => {
+    const as = (principalId: string) => ({ kind: "principal" as const, principalId });
+    const archive = (id: string) => setArchived(db, { documentId: id, viewer: as(ownerId), archived: true });
+    const listArchivedFor = async (principalId: string, opts: Parameters<typeof listArchived>[2] = {}) =>
+      (await listArchived(db, principalId, opts)) as ArchivedList;
+
+    it("a live set's card leaves its archived documents out; they are listed as archived instead", async () => {
+      const setId = await newSet("Half archived");
+      const kept = await doc("Kept part", { setId });
+      const gone = await doc("Archived part", { setId });
+      await archive(gone);
+
+      const row = (await list(ownerId, { tab: "active" })).rows.find((r) => r.id === setId)!;
+      expect(row.documents.map((d) => d.id)).toEqual([kept]);
+      expect(row.rejectedCount).toBe(0);
+
+      const archived = await listArchivedFor(ownerId, {});
+      const entry = archived.rows.find((r) => r.id === gone);
+      expect(entry).toMatchObject({
+        title: "Archived part",
+        kind: "document",
+        version: 1,
+        pagePath: `/d/${gone}`,
+        canUnarchive: true,
+        set: { id: setId, name: "Half archived", wholeSetArchived: false },
+      });
+      expect(entry?.archivedAt).toBeInstanceOf(Date);
+      expect(archived.rows.some((r) => r.id === kept)).toBe(false);
+    });
+
+    it("lists a fully archived set's documents and a lone archived document, newest archived first", async () => {
+      const setId = await newSet("All archived");
+      const one = await doc("Whole set one", { setId });
+      const two = await doc("Whole set two", { setId });
+      const lone = await doc("Lone archived");
+      await archive(one);
+      await archive(two);
+      await archive(lone);
+      // Archive times one second apart, oldest first, so the order is certain.
+      for (const [i, id] of [one, two, lone].entries())
+        await db.$executeRaw`UPDATE "DocumentReviewEvent" SET "createdAt" = ${new Date(Date.now() - (3 - i) * 1000)} WHERE "documentId" = ${id} AND "kind" = 'archived'`;
+
+      const rows = (await listArchivedFor(ownerId, {})).rows.filter((r) => [one, two, lone].includes(r.id));
+      expect(rows.map((r) => r.id)).toEqual([lone, two, one]);
+      expect(rows.find((r) => r.id === lone)?.set).toBeNull();
+      expect(rows.find((r) => r.id === one)?.set).toEqual({ id: setId, name: "All archived", wholeSetArchived: true });
+    });
+
+    it("Unarchive is the owner's: a reader sees the archived document without it", async () => {
+      const lone = await doc("Read-only archived");
+      await grant(lone, viewerId, "read");
+      await archive(lone);
+      const entry = (await listArchivedFor(viewerId, {})).rows.find((r) => r.id === lone);
+      expect(entry).toMatchObject({ canUnarchive: false });
+    });
+
+    it("counts archived documents, narrows by search, and pages 25 at a time", async () => {
+      const ids: string[] = [];
+      for (let i = 0; i < 27; i++) ids.push(await doc(`Pager archived ${i}`, { owner: pagerId }));
+      for (const id of ids) await setArchived(db, { documentId: id, viewer: as(pagerId), archived: true });
+
+      const first = await listArchivedFor(pagerId, {});
+      expect(first.counts.archived).toBe(27);
+      expect(first.rows).toHaveLength(25);
+      expect(first.next).not.toBeNull();
+      const second = await listArchivedFor(pagerId, { cursor: first.next! });
+      expect(second.rows).toHaveLength(2);
+      expect(new Set([...first.rows, ...second.rows].map((r) => r.id))).toEqual(new Set(ids));
+
+      const found = await listArchivedFor(pagerId, { q: "archived 13" });
+      expect(found.rows.map((r) => r.title)).toEqual(["Pager archived 13"]);
+      expect(found.counts.archived).toBe(1);
+      // The other tabs carry the archived count too, for the sidebar.
+      expect((await list(pagerId, { tab: "active" })).counts.archived).toBe(27);
+    });
   });
 
   it("Active excludes rows unchanged for 15 days: they are in quiet", async () => {

@@ -1,7 +1,7 @@
 /**
  * The work page's sidebar: "wardby" and the account menu; the search box ("Search or jump to…"; Ctrl K, or ⌘ K on a Mac,
  * focuses it), which narrows the work as the address's `q` does; the views with their counts (Waiting for me, Active, Done,
- * Projects), the current one marked aria-current="page"; and Recently opened at the bottom.
+ * Projects, Archived), the current one marked aria-current="page"; and Recently opened at the bottom.
  *
  * A Recently opened entry shows the document's title in full and its feature (the set's name) after it, cut with an
  * ellipsis when it does not fit: the feature is cut, never the stage. The full text is its title. On a phone the
@@ -13,16 +13,18 @@
  */
 import { append, clear, h } from "./dom.js";
 import { icon, type IconName } from "./icons.js";
+import { ARCHIVED_WORD } from "./work-archived.js";
 import type { RecentView, Tab, WorkCounts, WorkQuery } from "./work-api.js";
 import { keepFocus, navClick, type WorkNav } from "./work-rows.js";
 import { indexHref, NO_QUERY } from "./work-view-state.js";
 
-/** The views, in order. The Done view is the Approved list (`?tab=approved`). */
+/** The views, in order. The Done view is the Approved list (`?tab=approved`); Archived is last (the way back). */
 export const NAV: readonly { id: Tab; label: string; icon: IconName }[] = [
   { id: "waiting", label: "Waiting for me", icon: "inbox" },
   { id: "active", label: "Active", icon: "board" },
   { id: "approved", label: "Done", icon: "done" },
   { id: "projects", label: "Projects", icon: "folder" },
+  { id: "archived", label: ARCHIVED_WORD, icon: "archive" },
 ];
 
 /** A Recently opened entry's two parts: the document (stage) in full, then its feature, when it adds something. */

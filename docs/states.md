@@ -358,7 +358,7 @@ Off the board:
 | Option     | under its overview, not as its own card       |
 | Chosen     | under its overview, not as its own card       |
 | Not chosen | under its overview, not as its own card       |
-| Archived   | not on the Work board                         |
+| Archived   | on the Work board's Archived tab only         |
 | Content    | with its set's documents, not as its own card |
 
 The Being revised label, by who asked and the open comment threads on the previous version:

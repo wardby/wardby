@@ -370,14 +370,15 @@ agent is not named on rows or offered as a filter; its documents stay.
 A sidebar picks the view (the address keeps it as `?tab=`), with each view's
 count; on a phone it is a bar above the page.
 
-| View (`tab`)               | Shows                                                                                                                                                                                                                                |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Waiting for me (`waiting`) | Work that is with the viewer, as a list in three groups: **Others wait on you** (the stage waits on the viewer alone), **Only you**, and **Coming to you** (not counted: a document they review is still being written or revised).  |
-| Active (`active`)          | A board of five lanes: **Your turn**, **Waiting for others**, **Working**, **Parked**, and **Done** (the last 14 days). Work untouched for 14 days is listed under **Gone quiet**.                                                   |
-| Done (`approved`)          | Finished work, 25 rows a page.                                                                                                                                                                                                       |
-| Projects (`projects`)      | A table of projects (name, issue key, owner and router; the stages as marks; the current stage; the last change; the owner's actions), a child under its parent marked ↳. A switch shows **Open**, **Parked** or **Done and ended**. |
+| View (`tab`)               | Shows                                                                                                                                                                                                                                     |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Waiting for me (`waiting`) | Work that is with the viewer, as a list in three groups: **Others wait on you** (the stage waits on the viewer alone), **Only you**, and **Coming to you** (not counted: a document they review is still being written or revised).       |
+| Active (`active`)          | A board of five lanes: **Your turn**, **Waiting for others**, **Working**, **Parked**, and **Done** (the last 14 days). Work untouched for 14 days is listed under **Gone quiet**.                                                        |
+| Done (`approved`)          | Finished work, 25 rows a page.                                                                                                                                                                                                            |
+| Projects (`projects`)      | A table of projects (name, issue key, owner and router; the stages as marks; the current stage; the last change; the owner's actions), a child under its parent marked ↳. A switch shows **Open**, **Parked** or **Done and ended**.      |
+| Archived (`archived`)      | Archived documents, newest archived first, 25 a page: the document, its set (and whether the whole set is archived), when it was archived, and **Unarchive** for its owner. An archived document is on no other view and in no set's row. |
 
-Each view has a **Cards** / **List** switch beside its heading, remembered per
+Each view but Archived (always a table) has a **Cards** / **List** switch beside its heading, remembered per
 view in the browser: Waiting for me and Projects start as a list (the grouped
 table and the projects table), Active and Done as cards (the board and a card
 list). As cards, Waiting for me is a board: a column for what the viewer is asked to do

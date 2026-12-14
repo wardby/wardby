@@ -11,7 +11,7 @@ import { ApiError, errorMessage, type Viewer } from "./api.js";
 
 export { ApiError };
 
-export type Tab = "waiting" | "active" | "projects" | "approved";
+export type Tab = "waiting" | "active" | "projects" | "approved" | "archived";
 
 export interface WorkingView {
   agentName: string;
@@ -74,6 +74,26 @@ export interface WorkRowView {
 }
 
 export type WorkCounts = Record<Exclude<Tab, "projects">, number> & { projects: number | null };
+
+/** An archived document on the Archived tab (core/work/rows.ts ArchivedRow). */
+export interface ArchivedRowView {
+  id: string;
+  title: string;
+  kind: "document" | "design";
+  version: number;
+  pagePath: string;
+  archivedAt: string;
+  /** The viewer owns it: Unarchive. */
+  canUnarchive: boolean;
+  set: { id: string; name: string; wholeSetArchived: boolean } | null;
+}
+
+export interface ArchivedListView {
+  rows: ArchivedRowView[];
+  next: string | null;
+  counts: WorkCounts;
+  filters: WorkFilters;
+}
 
 export interface WorkListView {
   rows: WorkRowView[];
@@ -312,15 +332,15 @@ export class WorkApi {
   }
 
   list(
-    tab: Exclude<Tab, "projects">,
+    tab: Exclude<Tab, "projects" | "archived">,
     opts: Partial<WorkQuery> & { cursor?: string } = {},
   ): Promise<WorkListView | { redirect: string }> {
-    const p = new URLSearchParams({ tab });
-    if (opts.q) p.set("q", opts.q);
-    if (opts.agent) p.set("agent", opts.agent);
-    if (opts.repo) p.set("repo", opts.repo);
-    if (opts.cursor) p.set("cursor", opts.cursor);
-    return this.request("GET", `${API}?${p.toString()}`);
+    return this.request("GET", `${API}?${listParams(tab, opts)}`);
+  }
+
+  /** The Archived tab: archived documents, newest archived first, paged, with the same narrowing and counts. */
+  archived(opts: Partial<WorkQuery> & { cursor?: string } = {}): Promise<ArchivedListView | { redirect: string }> {
+    return this.request("GET", `${API}?${listParams("archived", opts)}`);
   }
 
   recent(): Promise<{ rows: RecentView[] }> {
@@ -414,9 +434,27 @@ export class WorkApi {
     });
   }
 
+  /** Unarchive one document: it goes back to the state it was in (the document API's review action). */
+  unarchive(documentId: string): Promise<unknown> {
+    return this.request("POST", `/d/api/${encodeURIComponent(documentId)}/review`, {
+      action: "archive",
+      archived: false,
+    });
+  }
+
   logout(): Promise<unknown> {
     return this.request("POST", this.boot.logoutUrl, {});
   }
+}
+
+/** A list request's query: the tab and the narrowing (search, agent, repository) and page cursor. */
+function listParams(tab: string, opts: Partial<WorkQuery> & { cursor?: string }): string {
+  const p = new URLSearchParams({ tab });
+  if (opts.q) p.set("q", opts.q);
+  if (opts.agent) p.set("agent", opts.agent);
+  if (opts.repo) p.set("repo", opts.repo);
+  if (opts.cursor) p.set("cursor", opts.cursor);
+  return p.toString();
 }
 
 /** What the Attach dialog offers after issue_not_tracked (core/work/tracker-links.ts TrackerLinkOptions). */

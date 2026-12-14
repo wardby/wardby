@@ -1,6 +1,7 @@
 /**
- * The work index's tabs (spec §2): Waiting for me, Active (with Gone quiet) and Approved (paged), with filters, search
- * and the issue-key redirect, over the rows loader.ts reads. Nothing here logs.
+ * The work index's tabs (spec §2): Waiting for me, Active (with Gone quiet), Approved (paged) and Archived (paged:
+ * docs/states.md Off the board), with filters, search and the issue-key redirect, over the rows loader.ts reads.
+ * Nothing here logs.
  */
 import type { PrismaClient } from "#prisma";
 import {
@@ -27,7 +28,29 @@ export interface WorkList {
   filters: WorkFilters;
 }
 
-export type WorkCounts = Record<Exclude<WorkTab, "projects">, number> & { projects: number | null };
+/** Rows per tab, and `archived`: the archived documents the Archived tab lists (with the same narrowing). */
+export type WorkCounts = Record<Exclude<WorkTab, "projects">, number> & { projects: number | null; archived: number };
+
+/** An archived document on the Archived tab: its set (when it is in one) and whether that whole set is archived. */
+export interface ArchivedRow {
+  id: string;
+  title: string;
+  kind: "document" | "design";
+  version: number;
+  pagePath: string;
+  /** Its latest archive (else its last change). */
+  archivedAt: Date;
+  /** The viewer owns it, so may Unarchive it (review.ts setArchived). */
+  canUnarchive: boolean;
+  set: { id: string; name: string; wholeSetArchived: boolean } | null;
+}
+
+export interface ArchivedList {
+  rows: ArchivedRow[];
+  next: string | null;
+  counts: WorkCounts;
+  filters: WorkFilters;
+}
 
 export interface WorkFilters {
   agents: { id: string; name: string }[];
@@ -57,6 +80,8 @@ export function filtersOf(rows: readonly Pick<LoadedRow, "agents" | "repositorie
 export const QUIET_MS = 14 * 24 * 60 * 60 * 1000;
 /** Approved rows per page (spec §2). */
 export const APPROVED_PAGE = 25;
+/** Archived documents per page. */
+export const ARCHIVED_PAGE = 25;
 
 const JIRA_KEY_QUERY = /^[A-Z][A-Z0-9_]+-\d+$/;
 const GITHUB_KEY_QUERY = /^[\w.-]+\/[\w.-]+#\d+$/;
@@ -68,6 +93,50 @@ export function issueRedirectFor(q: string): string | null {
   if (JIRA_KEY_QUERY.test(t.toUpperCase())) return issueHref({ provider: "jira", key: t.toUpperCase() });
   if (GITHUB_KEY_QUERY.test(t)) return issueHref({ provider: "github", key: t.toLowerCase() });
   return null;
+}
+
+/** The narrowing every tab shares (spec §2 Filters): issue, agent, repository and search over a row's texts. */
+type Narrowing = { issue?: { provider: string; key: string }; agentId?: string; repository?: string; q?: string };
+
+function narrowing(opts: Narrowing): (l: LoadedRow) => boolean {
+  const q = opts.q?.trim().toLowerCase() ?? "";
+  return (l: LoadedRow) => {
+    if (opts.issue) {
+      const same = (i: LoadedIssue | null) => !!i && i.provider === opts.issue!.provider && i.key === opts.issue!.key;
+      if (!same(l.issue) && ![...l.docIssues.values()].some((list) => list.some(same))) return false;
+    }
+    if (opts.agentId !== undefined && !l.agentIds.includes(opts.agentId)) return false;
+    if (opts.repository !== undefined && !l.repositories.includes(opts.repository)) return false;
+    if (q) {
+      // Titles, set names, and the keys and titles of the row's set-level and document-level issues (spec §2).
+      const issues = [...(l.issue ? [l.issue] : []), ...[...l.docIssues.values()].flat()];
+      const texts = [
+        l.row.title,
+        ...l.docs.map((d) => d.title),
+        ...issues.flatMap((i) => [i.key, ...(i.title ? [i.title] : [])]),
+      ];
+      if (!texts.some((t) => t.toLowerCase().includes(q))) return false;
+    }
+    return true;
+  };
+}
+
+/** The archived documents of these rows, newest archived first (then by id). */
+function archivedRowsOf(rows: readonly LoadedRow[]): ArchivedRow[] {
+  return rows
+    .flatMap((l) =>
+      l.archived.map((a): ArchivedRow => ({
+        id: a.doc.id,
+        title: a.doc.title,
+        kind: a.doc.kind,
+        version: a.doc.version,
+        pagePath: `/d/${a.doc.id}`,
+        archivedAt: a.archivedAt,
+        canUnarchive: a.canUnarchive,
+        set: l.setId ? { id: l.setId, name: l.row.title, wholeSetArchived: l.row.state.archived } : null,
+      })),
+    )
+    .sort((a, b) => b.archivedAt.getTime() - a.archivedAt.getTime() || a.id.localeCompare(b.id));
 }
 
 /**
@@ -93,28 +162,49 @@ export async function listWork(
     const redirect = issueRedirectFor(opts.q);
     if (redirect) return { redirect };
   }
-  const loaded = await loadWork(db, who);
-  const q = opts.q?.trim().toLowerCase() ?? "";
-  const matches = (l: LoadedRow) => {
-    if (opts.issue) {
-      const same = (i: LoadedIssue | null) => !!i && i.provider === opts.issue!.provider && i.key === opts.issue!.key;
-      if (!same(l.issue) && ![...l.docIssues.values()].some((list) => list.some(same))) return false;
-    }
-    if (opts.agentId !== undefined && !l.agentIds.includes(opts.agentId)) return false;
-    if (opts.repository !== undefined && !l.repositories.includes(opts.repository)) return false;
-    if (q) {
-      // Titles, set names, and the keys and titles of the row's set-level and document-level issues (spec §2).
-      const issues = [...(l.issue ? [l.issue] : []), ...[...l.docIssues.values()].flat()];
-      const texts = [
-        l.row.title,
-        ...l.docs.map((d) => d.title),
-        ...issues.flatMap((i) => [i.key, ...(i.title ? [i.title] : [])]),
-      ];
-      if (!texts.some((t) => t.toLowerCase().includes(q))) return false;
-    }
-    return true;
-  };
-  const rows = loaded.rows.filter(matches).map((l) => l.row);
+  const t = tabLists(await loadWork(db, who), opts, now);
+  const { counts, filters } = t;
+  if (opts.tab === "waiting") return { rows: t.waiting, next: null, counts, filters };
+  if (opts.tab === "active") return { rows: t.active, quiet: t.quiet, next: null, counts, filters };
+  const { page, next } = pageByTime(
+    t.approved,
+    (r) => r.approvedAt as Date,
+    (r) => r.id,
+    opts.cursor,
+    opts.limit ?? APPROVED_PAGE,
+  );
+  return { rows: page, next, counts, filters };
+}
+
+/**
+ * The Archived tab: every archived document the viewer can read, newest archived first, paged; the same narrowing
+ * and counts as the other tabs. A bare issue key redirects to its view, as on the other tabs.
+ */
+export async function listArchived(
+  db: PrismaClient,
+  who: WorkWho,
+  opts: Narrowing & { cursor?: string; limit?: number },
+  now: Date = new Date(),
+): Promise<ArchivedList | { redirect: string }> {
+  if (opts.q) {
+    const redirect = issueRedirectFor(opts.q);
+    if (redirect) return { redirect };
+  }
+  const t = tabLists(await loadWork(db, who), opts, now);
+  const { page, next } = pageByTime(
+    t.archived,
+    (r) => r.archivedAt,
+    (r) => r.id,
+    opts.cursor,
+    opts.limit ?? ARCHIVED_PAGE,
+  );
+  return { rows: page, next, counts: t.counts, filters: t.filters };
+}
+
+/** Every tab's rows from one load, narrowed, with the counts (Projects' is null: listProjects computes it). */
+function tabLists(loaded: { rows: LoadedRow[] }, opts: Narrowing, now: Date) {
+  const narrowedRows = loaded.rows.filter(narrowing(opts));
+  const rows = narrowedRows.map((l) => l.row);
 
   // The tab is the state model's (loader.ts rowState): approved once done, waiting while the viewer has it.
   const open = rows.filter((r) => r.state.tab === "active");
@@ -127,6 +217,7 @@ export async function listWork(
     .filter((r) => r.state.tab === "waiting")
     .sort((a, b) => (a.askedAt as Date).getTime() - (b.askedAt as Date).getTime() || a.id.localeCompare(b.id));
   const approved = rows.filter((r) => r.state.tab === "approved");
+  const archived = archivedRowsOf(narrowedRows);
 
   // The Projects count needs every project's chains walked: it comes with the Projects list only (listProjects).
   const counts: WorkCounts = {
@@ -134,16 +225,7 @@ export async function listWork(
     active: active.length,
     projects: null,
     approved: approved.length,
+    archived: archived.length,
   };
-  const filters = filtersOf(loaded.rows);
-  if (opts.tab === "waiting") return { rows: waiting, next: null, counts, filters };
-  if (opts.tab === "active") return { rows: active, quiet, next: null, counts, filters };
-  const { page, next } = pageByTime(
-    approved,
-    (r) => r.approvedAt as Date,
-    (r) => r.id,
-    opts.cursor,
-    opts.limit ?? APPROVED_PAGE,
-  );
-  return { rows: page, next, counts, filters };
+  return { waiting, active, quiet, approved, archived, counts, filters: filtersOf(loaded.rows) };
 }

@@ -8,6 +8,7 @@
  *   days), decided by the state model's facts (work-cards.ts laneOf). Gone quiet folds open work with no change for
  *   14 days.
  * - Done (`approved`): the approved work, paged as you scroll.
+ * - Archived (`archived`): the archived documents (docs/states.md Off the board), paged, as a table with Unarchive.
  * - Projects (`projects`): a table of projects with an Open / Parked / Done and ended switch (work-projects.ts), a
  *   child nested under its parent, and the owner's actions (Park…, Unpark, Stop…, Mark project done…, Reopen…).
  *
@@ -19,6 +20,8 @@ import { WORK_TAB_NAMES } from "../../core/work/lanes.js";
 import { append, clear, h } from "./dom.js";
 import {
   workErrorMessage,
+  type ArchivedListView,
+  type ArchivedRowView,
   type ProjectRowView,
   type RecentView,
   type Tab,
@@ -54,6 +57,7 @@ import {
 } from "./work-projects.js";
 import { readLayout, renderLayoutSwitch, writeLayout, type LayoutView, type WorkLayout } from "./work-layout.js";
 import { NAV } from "./work-sidebar.js";
+import { renderArchivedTable } from "./work-archived.js";
 import { indexHref, NO_QUERY, pageKey, type PageState, type SavedView } from "./work-view-state.js";
 import { peekTarget, renderPeek, type PeekDetails } from "./work-peek.js";
 import { focusByKey, keepFocus, settleStatuses, startRefresh, type RowStatus, type WorkNav } from "./work-rows.js";
@@ -72,6 +76,7 @@ const EMPTY: Record<Tab, string> = {
   active: "No active work in the last 14 days.",
   projects: "No open projects.",
   approved: "Nothing done yet.",
+  archived: "Nothing is archived.",
 };
 
 const PROJECTS_EMPTY: Record<ProjectFilter, string> = {
@@ -85,7 +90,7 @@ const TITLE: Record<Tab, string> = WORK_TAB_NAMES;
 const sameQuery = (a: WorkQuery, b: WorkQuery) => a.q === b.q && a.agent === b.agent && a.repo === b.repo;
 const narrowed = (q: WorkQuery) => !!(q.q || q.agent || q.repo);
 
-type MoreKind = "approved" | "projects" | "done";
+type MoreKind = "approved" | "projects" | "done" | "archived";
 
 /** How often a live refresh may refetch the Projects count on another view. */
 const PROJECT_COUNT_MS = 30_000;
@@ -114,6 +119,7 @@ export function throttle(fn: () => void, ms: number): () => void {
 
 /** A list request's outcome, applied only while its load is current. */
 type ListResult = { list: WorkListView } | { redirect: string } | { error: string };
+type ArchivedResult = { list: ArchivedListView } | { redirect: string } | { error: string };
 
 /** A fold (Gone quiet, Done): its toggle stays in place; only its body is redrawn. */
 interface Fold {
@@ -143,6 +149,7 @@ export class WorkIndex {
   /** The board's Done lane: approved rows of the last 14 days. */
   private doneRecent: WorkRowView[] | null = null;
   private approved: Paged<WorkRowView> | null = null;
+  private archived: Paged<ArchivedRowView> | null = null;
   private projects: Paged<ProjectRowView> | null = null;
   private done: Paged<ProjectRowView> | null = null;
   private order: WaitingOrder;
@@ -327,6 +334,7 @@ export class WorkIndex {
       this.activeList = null;
       this.doneRecent = null;
       this.approved = null;
+      this.archived = null;
     }
     if (tab === null) {
       if (!this.counts) {
@@ -368,6 +376,7 @@ export class WorkIndex {
   private hasData(tab: Tab): boolean {
     if (tab === "projects") return this.projects !== null;
     if (tab === "approved") return this.approved !== null;
+    if (tab === "archived") return this.archived !== null;
     if (tab === "waiting") return this.waitingList !== null && this.activeList !== null;
     return this.waitingList !== null && this.activeList !== null && this.doneRecent !== null;
   }
@@ -379,6 +388,16 @@ export class WorkIndex {
   private async fetchList(tab: "waiting" | "active" | "approved", cursor?: string): Promise<ListResult> {
     try {
       const r = await this.api.list(tab, { ...this.query, ...(cursor ? { cursor } : {}) });
+      return "redirect" in r ? { redirect: r.redirect } : { list: r };
+    } catch (err) {
+      return { error: workErrorMessage(err) };
+    }
+  }
+
+  /** One Archived page, with no side effects (as fetchList). */
+  private async fetchArchived(cursor?: string): Promise<ArchivedResult> {
+    try {
+      const r = await this.api.archived({ ...this.query, ...(cursor ? { cursor } : {}) });
       return "redirect" in r ? { redirect: r.redirect } : { list: r };
     } catch (err) {
       return { error: workErrorMessage(err) };
@@ -402,7 +421,9 @@ export class WorkIndex {
   }
 
   /** A current result's effects: counts, filter choices and the error line; a bare-key search opens its issue. */
-  private applyList(res: ListResult): WorkListView | null {
+  private applyList<L extends WorkListView | ArchivedListView>(
+    res: { list: L } | { redirect: string } | { error: string },
+  ): L | null {
     if ("redirect" in res) {
       this.nav.go(res.redirect);
       return null;
@@ -516,6 +537,24 @@ export class WorkIndex {
         if (rd) this.doneRecent = rd;
         settleStatuses(this.rowStatus, [...rw.rows, ...ra.rows, ...(ra.quiet ?? []), ...(rd ?? [])], started);
       }
+    } else if (tab === "archived") {
+      // As Approved: keep as many rows as were loaded.
+      const want = this.archived?.rows.length ?? 0;
+      const rows: ArchivedRowView[] = [];
+      let next: string | null = null;
+      let failed = false;
+      do {
+        const res = await this.fetchArchived(next ?? undefined);
+        if (!current()) return false;
+        const r = this.applyList(res);
+        if (!r) {
+          failed = true;
+          break;
+        }
+        rows.push(...r.rows);
+        next = r.next;
+      } while (next && rows.length < want);
+      if (!failed) this.archived = { rows, next };
     } else if (tab === "approved") {
       // Keep as many rows as were loaded (a live refresh must not drop the pages scrolled to).
       const want = this.approved?.rows.length ?? 0;
@@ -581,7 +620,15 @@ export class WorkIndex {
 
   private async loadMore(kind: MoreKind): Promise<void> {
     if (this.moreLoading) return;
-    const cursor = (kind === "approved" ? this.approved : kind === "projects" ? this.projects : this.done)?.next;
+    const cursor = (
+      kind === "approved"
+        ? this.approved
+        : kind === "archived"
+          ? this.archived
+          : kind === "projects"
+            ? this.projects
+            : this.done
+    )?.next;
     if (!cursor) return;
     const gen = this.gen;
     this.moreLoading = true;
@@ -590,6 +637,10 @@ export class WorkIndex {
         const res = await this.fetchList("approved", cursor);
         const r = gen === this.gen ? this.applyList(res) : null;
         if (r) this.approved = { rows: [...(this.approved?.rows ?? []), ...r.rows], next: r.next };
+      } else if (kind === "archived") {
+        const res = await this.fetchArchived(cursor);
+        const r = gen === this.gen ? this.applyList(res) : null;
+        if (r) this.archived = { rows: [...(this.archived?.rows ?? []), ...r.rows], next: r.next };
       } else {
         const r = await this.api.projects(kind === "done", cursor);
         if (gen === this.gen) {
@@ -722,6 +773,7 @@ export class WorkIndex {
     if (this.tab === "waiting") return `· ${c.waiting} need${c.waiting === 1 ? "s" : ""} you`;
     if (this.tab === "active") return `· ${c.waiting + c.active} open`;
     if (this.tab === "approved") return `· ${c.approved}`;
+    if (this.tab === "archived") return `· ${c.archived}`;
     return c.projects === null ? "" : `· ${c.projects} open`;
   }
 
@@ -801,8 +853,10 @@ export class WorkIndex {
       append(body, renderCards(quietRows, ctx)),
     );
     this.drawSwitch(tab === "projects");
-    this.drawLayoutSwitch(tab);
-    const layout = this.layoutOf(tab);
+    // Archived is one table: no Cards or List.
+    if (tab === "archived") clear(this.layoutHost);
+    else this.drawLayoutSwitch(tab);
+    const layout = tab === "archived" ? "list" : this.layoutOf(tab);
     if (!loaded) {
       append(this.content, h("p", { class: "muted loading" }, "Loading…"));
       return;
@@ -828,6 +882,17 @@ export class WorkIndex {
           ? renderBoard(lanes, ctx)
           : renderRowTable(laneRowGroups(lanes), ctx, { caption: "Active", columns: ROW_COLUMNS }),
       );
+      return;
+    }
+    if (tab === "archived") {
+      const paged = this.archived as Paged<ArchivedRowView>;
+      append(
+        this.content,
+        !paged.rows.length
+          ? h("p", { class: "empty muted" }, EMPTY.archived)
+          : renderArchivedTable(paged.rows, { api: this.api, nav: this.nav }),
+      );
+      if (paged.next) append(this.content, this.sentinel("archived"));
       return;
     }
     if (tab === "approved") {

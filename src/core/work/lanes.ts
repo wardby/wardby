@@ -2,6 +2,7 @@
  * The Work board's lanes (spec §2), decided only by the state model's facts on a row: the one rule for the web board
  * (web/app/work-cards.ts) and the MCP list card (mcp/apps/card-data.ts), so a row sits in the same lane on both.
  */
+import { documentWords } from "../states/words.js";
 import type { RowState } from "./state.js";
 
 export type Lane = "turn" | "others" | "working" | "parked" | "done";
@@ -58,6 +59,7 @@ export const WORK_TAB_NAMES = {
   active: "Active",
   approved: "Done",
   projects: "Projects",
+  archived: documentWords("archived", null).label,
 } as const;
 
 /** Waiting for me's groups: Others wait on you (`state.blocking`), Only you, and the uncounted Coming to you. */

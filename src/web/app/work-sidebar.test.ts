@@ -25,25 +25,29 @@ describe("the sidebar's views", () => {
       "Active",
       "Done",
       "Projects",
+      "Archived",
     ]);
     expect(links().map((a) => a.getAttribute("href"))).toEqual([
       "/d/?tab=waiting",
       "/d/?tab=active",
       "/d/?tab=approved",
       "/d/?tab=projects",
+      "/d/?tab=archived",
     ]);
     // No counts until they load.
     expect(links().every((a) => a.querySelector<HTMLElement>(".side-count")?.hidden)).toBe(true);
     side.setRoute("active", "active", { q: "x", agent: "", repo: "" });
-    side.setCounts({ waiting: 2, active: 5, approved: 9, projects: 3 });
-    expect(links().map((a) => a.querySelector(".side-count")?.textContent)).toEqual(["2", "5", "9", "3"]);
-    expect(links().map((a) => a.getAttribute("aria-current"))).toEqual([null, "page", null, null]);
+    side.setCounts({ waiting: 2, active: 5, approved: 9, projects: 3, archived: 4 });
+    expect(links().map((a) => a.querySelector(".side-count")?.textContent)).toEqual(["2", "5", "9", "3", "4"]);
+    expect(links().map((a) => a.getAttribute("aria-current"))).toEqual([null, "page", null, null, null]);
+    // The narrowing travels to Archived too.
+    expect(links()[4].getAttribute("href")).toBe("/d/?tab=archived&q=x");
     // The narrowing travels with the document views, never to Projects.
     expect(links()[0].getAttribute("href")).toBe("/d/?tab=waiting&q=x");
     expect(links()[3].getAttribute("href")).toBe("/d/?tab=projects");
     // Waiting for me's count is filled (accent) only while something waits.
     expect(links()[0].querySelector(".side-count")?.classList.contains("strong")).toBe(true);
-    side.setCounts({ waiting: 0, active: 5, approved: 9, projects: 3 });
+    side.setCounts({ waiting: 0, active: 5, approved: 9, projects: 3, archived: 4 });
     expect(links()[0].querySelector(".side-count")?.classList.contains("strong")).toBe(false);
     side.el.remove();
   });

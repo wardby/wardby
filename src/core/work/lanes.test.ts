@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { leadOf } from "./lanes.js";
+import { documentWords } from "../states/words.js";
+import { leadOf, WORK_TAB_NAMES } from "./lanes.js";
 
 type Row = Parameters<typeof leadOf>[0];
 const doc = (id: string, over: Partial<Row["documents"][number]> = {}) => ({
@@ -34,5 +35,11 @@ describe("leadOf (the board's main button)", () => {
   });
   it("nothing on a done row", () => {
     expect(leadOf(row({ documents: [doc("b", { canApprove: true })] }, { done: true }))).toBeNull();
+  });
+});
+
+describe("WORK_TAB_NAMES", () => {
+  it("names the Archived tab with the archived state's own word", () => {
+    expect(WORK_TAB_NAMES.archived).toBe(documentWords("archived", null).label);
   });
 });
