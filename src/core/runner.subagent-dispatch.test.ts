@@ -1238,6 +1238,19 @@ describe("delegate_to_<boundName> dispatch tool", () => {
         expect(without.properties).not.toHaveProperty("workflowArgs");
       });
 
+      it("the tool takes stage only for a router with a stage list (#804)", () => {
+        const router = delegateToolDef("triage", false, [], [], false, true).jsonSchema as {
+          properties: Record<string, unknown>;
+        };
+        expect(router.properties).toHaveProperty("stage");
+        const without = delegateToolDef("triage", false).jsonSchema as { properties: Record<string, unknown> };
+        expect(without.properties).not.toHaveProperty("stage");
+        expect(parseDelegateArgs(JSON.stringify({ task: "x", stage: " Brief " }))).toEqual({
+          args: { task: "x", stage: "Brief" },
+        });
+        expect(parseDelegateArgs(JSON.stringify({ task: "x", stage: "" }))).toHaveProperty("refusal");
+      });
+
       it("a workflow child's run records the lead's workflowArgs", async () => {
         const db = setup("shalp-triage");
         const parentRun = await db.run.create({ data: { agentId: "lead-agent" } });

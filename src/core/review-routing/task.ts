@@ -80,6 +80,7 @@ export function stageListText(stages: readonly StageListLine[] | null | undefine
   return [
     `Stages (your stage list, in order): ${entries.join(", ")}.`,
     `Name a stage's set after its label${named}; you cannot add a stage that is not on the list.`,
+    "When you delegate the work that starts a stage, pass its label as stage; a stage starts once, so if the delegation is refused with stage_exists, it was already started: do not start it again.",
   ];
 }
 

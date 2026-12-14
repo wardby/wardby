@@ -62,6 +62,7 @@ import { warningText } from "./documents/warnings.js";
 import { issueRefsOfDocuments } from "./work/issue-refs.js";
 import { MAX_PIN_NOTE_CHARS, MAX_PINS_PER_PROJECT, pinDocument } from "./projects/pins.js";
 import { projectForRun } from "./projects/create.js";
+import { StageExistsError, stageExistsResult } from "./projects/stage-claim.js";
 
 const log = logger.child({ module: "document-tools" });
 
@@ -712,10 +713,17 @@ async function handleWrite(
       const contextSet = contextSetId
         ? await db.documentSet.findUnique({ where: { id: contextSetId }, select: { id: true, name: true } })
         : null;
-      const setId =
-        named === undefined || named === contextSet?.name
-          ? (contextSet?.id ?? null)
-          : await ensureNamedSet(db, { agentId: ctx.agentId, ownerId, runId: ctx.runId, name: named });
+      let setId: string | null;
+      try {
+        setId =
+          named === undefined || named === contextSet?.name
+            ? (contextSet?.id ?? null)
+            : await ensureNamedSet(db, { agentId: ctx.agentId, ownerId, runId: ctx.runId, name: named });
+      } catch (err) {
+        // A set named after a stage another run already started in this project (#804): refused, nothing made.
+        if (err instanceof StageExistsError) return JSON.stringify(stageExistsResult(err.holder));
+        throw err;
+      }
       const set = setId
         ? setId === contextSet?.id
           ? contextSet

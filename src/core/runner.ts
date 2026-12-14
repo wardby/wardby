@@ -168,6 +168,8 @@ import { createRepoAccessGate, requiredLevel, type RepoAccessGate } from "./repo
 import { loadBudgetEvent, ownerBudgetSentence, type BudgetEventView } from "./budget-events.js";
 import { liveAgentWhere } from "./live-agent.js";
 import { projectIsOpen } from "./projects/actions.js";
+import { claimStageForDelegation } from "./projects/stage-claim.js";
+import { MAX_STAGE_LABEL_CHARS, storedStageList } from "./projects/stage-list.js";
 import { projectForRun } from "./projects/create.js";
 
 /** The most output tokens a native reply may have: the agent's own value, else its model's; none = the provider's default. */
@@ -228,6 +230,8 @@ export function delegateToolDef(
   repositoryNames: readonly string[] = [],
   /** The child runs a workflow script (#582); false keeps the cached definition. */
   workflow = false,
+  /** The delegating agent is a router with a stage list (#804); false keeps the cached definition. */
+  stageList = false,
 ): LoadedTool {
   // With the flag off the description stays byte-identical to before, so
   // existing leads keep their cached tool definitions.
@@ -257,6 +261,16 @@ export function delegateToolDef(
           },
         }
       : {};
+  // Only for a router with a stage list: any other keeps its cached definition too.
+  const stageProperty = stageList
+    ? {
+        stage: {
+          type: "string",
+          description:
+            "The label of the stage on your stage list that this task starts. Set it whenever the task starts a stage, and leave it out for a revision or any other work. Refused with stage_exists when the stage was already started or another run is starting it: then do not start it again.",
+        },
+      }
+    : {};
   return {
     name: `${DELEGATE_TOOL_PREFIX}${boundName}`,
     description: `Delegates a task to your "${boundName}" sub-agent. ${timing} counts against your own run's shared budget scope. If the sub-agent belongs to another owner it runs only its own instructions: pass an empty task.`,
@@ -293,6 +307,7 @@ export function delegateToolDef(
         },
         ...repositoryProperty,
         ...repositoriesProperty,
+        ...stageProperty,
         ...(workflow
           ? {
               workflowArgs: {
@@ -328,6 +343,7 @@ const DelegateArgs = z
     repositories: z.array(z.string().min(1).max(63)).max(32).optional(),
     planNumber: z.number().int().min(1).max(MAX_PLAN_NUMBER).optional(),
     workflowArgs: WorkflowArgsSchema.optional(),
+    stage: z.string().trim().min(1).max(MAX_STAGE_LABEL_CHARS).optional(),
   })
   .strict();
 
@@ -1215,6 +1231,8 @@ export async function loadNativeRun(options: LoadNativeRunOptions) {
           names,
           // A coding child that runs a workflow script (#582): its tool also takes workflowArgs.
           edge.child?.kind === "coding" && Boolean(edge.child.codingProfile?.workflowName),
+          // A router with a stage list names the stage a delegation starts (#804).
+          storedStageList(agent.stages) !== null,
         );
       }),
     );
@@ -1895,6 +1913,18 @@ export function createNativeRunTools(options: NativeRunToolsOptions) {
                 });
               }
             }
+          }
+
+          // A stage starts once per project (#804): claimed after every refusal above, just before the child is
+          // created, so a refused delegation never holds the stage.
+          if (args.stage !== undefined) {
+            const stageRefusal = await claimStageForDelegation(db, {
+              runId,
+              agentId: loaded.agentId,
+              projectId: workingFor,
+              stage: args.stage,
+            });
+            if (stageRefusal) return stageRefusal;
           }
 
           if (childAgent.kind === "coding") {
@@ -2682,6 +2712,17 @@ export async function durableDelegate(
     const routed = await routedDelegation(db, providers.secrets, runId, childAgent, dispatchArgs);
     if ("refusal" in routed) return finish(routed.refusal);
 
+    // A stage starts once per project (#804): claimed after every refusal above (and after a budget wait), just
+    // before the child is dispatched, so a refused delegation never holds the stage.
+    if (dispatchArgs.stage !== undefined) {
+      const stageRefusal = await claimStageForDelegation(db, {
+        runId,
+        agentId: loaded.agentId,
+        projectId: workingFor,
+        stage: dispatchArgs.stage,
+      });
+      if (stageRefusal) return finish(stageRefusal);
+    }
     // Recorded before dispatch, so a replica dying in between leaves a row the next call adopts.
     await ledger.setDelegation(sessionId, callId, {
       status: "pending",
