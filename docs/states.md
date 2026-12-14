@@ -326,12 +326,13 @@ Parked work:
 
 Project rules:
 
-| When                                         | Then                                                                |
-| -------------------------------------------- | ------------------------------------------------------------------- |
-| the owner reopens a done or ended project    | it is open again, with its history kept                             |
-| the issue's status changes in Jira or Linear | the project's state does not change                                 |
-| a child project changes state                | the parent's state does not change, except through a children stage |
-| someone opens a parent project's page        | it shows how many child projects are done                           |
+| When                                                           | Then                                                                              |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| the owner reopens a done or ended project                      | it is open again, with its history kept                                           |
+| the owner reopens a done project and no review action was held | the router is asked again what comes next, with the owner's note if one was given |
+| the issue's status changes in Jira or Linear                   | the project's state does not change                                               |
+| a child project changes state                                  | the parent's state does not change, except through a children stage               |
+| someone opens a parent project's page                          | it shows how many child projects are done                                         |
 
 ## Words per state
 
