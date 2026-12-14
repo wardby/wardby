@@ -441,16 +441,21 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     const rows = p.locator(".project-view .p-history-list > li");
     await rows.first().waitFor();
     expect(await rows.count()).toBe(5);
-    // Collapsed, the Work heading is on the first screen (1280 × 800).
+    // Collapsed, the Work heading is on the first screen (1280 × 800). A live change right after arrival redraws the
+    // whole view (the events above notify it), which can detach a node between finding it and measuring it: measure
+    // in one step inside the page, and retry until a settled view answers.
     const work = p.locator(".project-view h2", { hasText: /^Work$/ });
-    const box = await work.boundingBox();
-    expect(box && box.y + box.height).toBeLessThanOrEqual(800);
+    await work.waitFor();
+    const bottomOf = (l: typeof work) => l.evaluate((el) => el.getBoundingClientRect().bottom);
+    await expect
+      .poll(() => bottomOf(work), { message: "the Work heading's bottom edge, in px" })
+      .toBeLessThanOrEqual(800);
     // Each row is one line: the long title is cut, its full text the link's tooltip.
     const link = rows.first().locator("a.p-history-doc");
     expect(await link.getAttribute("title")).toBe(`${long} v1`);
     // One 13px line of text is under 24px tall; a wrapped one would be twice that.
-    const line = await rows.first().locator(".p-history-line").boundingBox();
-    expect(line!.height).toBeLessThan(24);
+    const line = rows.first().locator(".p-history-line");
+    expect(await line.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThan(24);
     await p.getByRole("button", { name: "Show all (25)" }).click();
     expect(await rows.count()).toBe(20);
     await p.getByRole("button", { name: "Show more" }).click();
