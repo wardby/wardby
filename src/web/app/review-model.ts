@@ -381,7 +381,10 @@ export const raceNote = (verdict: "approve" | "request_changes", current: number
 
 export { verdictLabels };
 
-/** Change my verdict, as the verdict button it maps to: the verdict the reviewer has not given. */
+/** Change my verdict's label (docs/states.md "Actions per state"): short, so it fits the panel. */
+export const CHANGE_MY_VERDICT = "Change my verdict";
+
+/** What Change my verdict does, as its tooltip: the verdict the reviewer has not given. */
 export const changeMyVerdict = {
   approve: (read: number) => `Change my verdict: approve v${read}`,
   changes: (read: number) => `Change my verdict: request changes on v${read}…`,
@@ -398,6 +401,13 @@ type MyVerdict = ReviewerPayload["verdict"];
 /** The viewer's own verdict while it counts (on the current version), else "none". */
 export const myCurrentVerdict = (r: ReviewPayload): MyVerdict =>
   r.reviewers.find((x) => x.me && x.current)?.verdict ?? "none";
+
+/**
+ * Whether the review waits on the viewer now: the server's rule (core/states/model.ts waitsOn), so the Review tab,
+ * Waiting for me and its notification agree. An older server leaves it out: then while they owe a verdict on the
+ * current version.
+ */
+export const waitingOnMe = (r: ReviewPayload): boolean => r.stage?.waitingOnMe ?? myCurrentVerdict(r) === "none";
 
 /** The version the viewer last gave a verdict on, or null when they have given none. */
 export const myVerdictVersion = (r: ReviewPayload): number | null =>
@@ -418,6 +428,8 @@ export interface VerdictControls {
   approve: string | null;
   changes: string | null;
   since: string | null;
+  /** Change my verdict's tooltip: what it does (changeMyVerdict); null when it is not offered. */
+  hint: string | null;
 }
 
 export function verdictControls(i: {
@@ -436,7 +448,7 @@ export function verdictControls(i: {
    */
   changeOnly?: boolean;
 }): VerdictControls {
-  const out: VerdictControls = { review: null, status: null, approve: null, changes: null, since: null };
+  const out: VerdictControls = { review: null, status: null, approve: null, changes: null, since: null, hint: null };
   if (i.state !== "in_review" && i.state !== "changes_requested" && i.state !== "approved") return out;
   if (i.current !== i.read && !i.raced) return { ...out, review: `Review v${i.current}` };
   if (i.mine === "approved") out.status = `You approved v${i.current}`;
@@ -444,8 +456,14 @@ export function verdictControls(i: {
   if (i.forced && i.state === "approved") return out;
   const labels = verdictLabels(i.read);
   if (i.changeOnly) {
-    if (i.mine === "changes_requested") out.approve = changeMyVerdict.approve(i.read);
-    if (i.mine === "approved") out.changes = changeMyVerdict.changes(i.read);
+    if (i.mine === "changes_requested") {
+      out.approve = CHANGE_MY_VERDICT;
+      out.hint = changeMyVerdict.approve(i.read);
+    }
+    if (i.mine === "approved") {
+      out.changes = CHANGE_MY_VERDICT;
+      out.hint = changeMyVerdict.changes(i.read);
+    }
     return out;
   }
   if (i.state !== "approved" && i.mine !== "approved") out.approve = labels.approve;

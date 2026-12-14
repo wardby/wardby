@@ -73,6 +73,21 @@ describe.skipIf(!process.env.DATABASE_URL)("review stage part (database)", { tim
     expect(lee.can).toMatchObject({ review: true, force: false, reopen: false });
   });
 
+  it("waits on a reviewer until they give their verdict, then on the others only (the Review tab's next step)", async () => {
+    const s = await world.startStage("Waiting");
+    await inProject(s);
+    await world.submit(s, [world.lee, world.priya]);
+    expect((await view(s, world.lee)).stage?.waitingOnMe).toBe(true);
+    expect((await view(s, world.priya)).stage?.waitingOnMe).toBe(true);
+    expect((await view(s, world.owner)).stage?.waitingOnMe).toBe(false);
+
+    await world.approve(s, world.lee);
+    const lee = await view(s, world.lee);
+    expect(lee.stage?.waitingOnMe).toBe(false);
+    expect(lee.stage?.facts.holder).toEqual([world.priya.name]);
+    expect((await view(s, world.priya)).stage?.waitingOnMe).toBe(true);
+  });
+
   it("the final approver is offered Approve without waiting while others owe; the owner is not", async () => {
     const s = await world.startStage("Critique");
     await inProject(s);

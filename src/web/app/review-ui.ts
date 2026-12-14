@@ -50,6 +50,7 @@ import {
   matchesQuery,
   myCurrentVerdict,
   myVerdictVersion,
+  waitingOnMe,
   newerNote,
   PICKER,
   pendingLines,
@@ -637,9 +638,16 @@ export class ReviewPanel {
     }
     const row = h("div", { class: "rv-actions" });
     if (choose) row.append(this.button("Choose this option", () => this.open("choose"), "primary", "choose"));
+    const hinted = (b: HTMLButtonElement) => {
+      // Change my verdict: its tooltip says which verdict it gives.
+      if (c.hint) b.title = c.hint;
+      return b;
+    };
     if (c.approve)
-      row.append(this.button(c.approve, () => void this.verdict("approve"), choose ? "neutral" : "primary", "approve"));
-    if (c.changes) row.append(this.button(c.changes, () => this.openChanges(), "neutral", "changes"));
+      row.append(
+        hinted(this.button(c.approve, () => void this.verdict("approve"), choose ? "neutral" : "primary", "approve")),
+      );
+    if (c.changes) row.append(hinted(this.button(c.changes, () => this.openChanges(), "neutral", "changes")));
     // In a native set, say what else in it is still open: approving this approves only this document.
     const alone = c.approve
       ? approveAloneNote(this.host.planDocuments?.() ?? [], this.host.planKind?.() ?? "plan")
@@ -778,7 +786,9 @@ export class ReviewPanel {
             : null,
         );
       default: {
-        if (can.review) {
+        // A next step only while it waits on the viewer (review-model.ts waitingOnMe): a reviewer whose verdict on
+        // this version is given sees who it waits for, with their verdict and Change my verdict below.
+        if (can.review && waitingOnMe(r)) {
           const prompt = !choosable
             ? "Give your review."
             : this.options()
@@ -786,10 +796,11 @@ export class ReviewPanel {
               : "Pick this option for the plan, or give your review.";
           return card("todo", "Your next step", text(prompt), this.verdictBox(choosable, true));
         }
+        const mine = can.review ? this.verdictBox(false) : null;
         // In a set the stage says who has it (its line is the server's): no second wording here.
-        if (r.stage) return card("wait", "Waiting", ...[bannerText(r), ...stageLines(r)].map(text));
+        if (r.stage) return card("wait", "Waiting", ...[bannerText(r), ...stageLines(r)].map(text), mine);
         // The headline and who it waits for, as the server wrote them (states/words.ts waitingForLine).
-        return card("wait", "Waiting", text(r.waitingLine ?? r.headline));
+        return card("wait", "Waiting", text(r.waitingLine ?? r.headline), mine);
       }
     }
   }

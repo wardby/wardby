@@ -464,6 +464,7 @@ export function reviewJson(view: ReviewView) {
           line: view.stage.line,
           // Holder ids stay on the server (shownFacts).
           facts: shownFacts(view.stage.facts),
+          waitingOnMe: view.stage.waitingOnMe,
           actions: view.stage.actions,
           // Issue refs only (provider:key), and only for the project's owner.
           ...(view.stage.issueChoice ? { issueChoice: view.stage.issueChoice } : {}),
