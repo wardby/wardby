@@ -18,6 +18,8 @@ tags:
     others wait on you,
     order,
     sidebar,
+    navigation,
+    navigation drawer,
     search,
     ctrl k,
     done,
@@ -64,6 +66,8 @@ Documents a [team](teams.md) you belong to owns, or that were shared with the te
 ## The sidebar and views
 
 The sidebar on the left picks what the page shows; the address keeps it (`?tab=`), so a link opens the same view. Each view shows its count; **Waiting for me**'s count is filled while something waits for you. The Projects count is refreshed at most every 30 seconds while you are on another view. On a phone the sidebar is a bar above the page: the views in a row, and Recently opened in one row that scrolls sideways inside its own box.
+
+On a document or design page, the sidebar is one click away: the button at the left end of the top bar, before **Work**, slides it in from the left. Pick a view, search, or open a recent document from it, and you are taken to the work page (or that document). **Ctrl K** (**⌘ K** on a Mac) opens it with the search box focused; **Escape**, the **✕** or a click beside it closes it. It is there for members only, not for guests on a share link.
 
 | View                           | Shows                                                                                                                                                                                                                                                                                                                                     |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
