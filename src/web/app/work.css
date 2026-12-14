@@ -1824,28 +1824,131 @@ a.key-chip:hover {
   justify-content: space-between;
   gap: 12px;
 }
+/* History (work-history.ts): one panel like Current stage and Pinned; one line per event, a fixed date column. */
+.p-history-box {
+  padding: 4px 0;
+}
 .p-history-list {
   list-style: none;
-  margin: 0 0 12px;
+  margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
   font-size: 13px;
 }
 .p-history-list li {
-  display: flex;
-  gap: 10px;
-  min-width: 0;
-}
-.p-history-list li > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  column-gap: 10px;
+  padding: 5px 12px;
 }
 .p-history-when {
-  flex: none;
-  width: 90px;
   color: var(--mu);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.p-history-body {
+  min-width: 0;
+}
+.p-history-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  white-space: nowrap;
+  color: var(--tx2);
+}
+/* Who and what stay whole (the verb is what tells one loop's rows apart); the repeated title gives way to them. */
+.p-history-what {
+  flex: 0 0 auto;
+  max-width: calc(100% - 4em);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.p-history-doc {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 3em;
+  color: var(--tx);
+  text-decoration: none;
+}
+.p-history-doc:hover .p-history-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.p-history-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.p-history-v {
+  flex: none;
+  color: var(--mu);
+  font-variant-numeric: tabular-nums;
+}
+.p-history-note {
+  display: block;
+  max-width: 100%;
+  margin: 1px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mu);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.p-history-note[aria-expanded="true"] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--tx2);
+}
+.p-history-note:hover {
+  color: var(--tx2);
+}
+.p-history-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-top: 4px;
+  padding: 6px 12px 3px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.p-history-foot button {
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ac);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.p-history-foot button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.p-history-foot button.p-history-fewer {
+  color: var(--tx2);
+  font-weight: 400;
+}
+.p-history-foot button:disabled {
+  color: var(--mu);
+  cursor: progress;
+  text-decoration: none;
+}
+.p-history-foot .w-error {
+  margin: 0;
+  padding: 0;
 }
 
 /* ---- the peek (work-peek.ts): one card's row, a column at the page's right edge ---- */

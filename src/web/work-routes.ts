@@ -24,7 +24,7 @@ import { isProjectActionKind, projectActionArgsProblem, updateProject } from "..
 import { parseIssueRef } from "../core/work/issue-refs.js";
 import { linkTrackerProject, trackerLinkOptions } from "../core/work/tracker-links.js";
 import { resolveStanding } from "../core/teams/standing.js";
-import { withProjectPage } from "../core/projects/page.js";
+import { projectHistoryPage, withProjectPage } from "../core/projects/page.js";
 import { countOpenProjects, getProject, listProjects, type ProjectRef } from "../core/work/projects.js";
 import { PEEK_MAX_DOCUMENTS, peekDocuments } from "../core/work/peek.js";
 import { listArchived, listWork } from "../core/work/rows.js";
@@ -96,6 +96,7 @@ export function matchWorkRoute(
     if (sub === "/projects") return read((m) => projectList(deps, m, q));
     if (sub === "/counts") return read((m) => counts(deps, m, q));
     if (sub === "/project") return read((m) => project(deps, m, q));
+    if (sub === "/project-history") return read((m) => projectHistory(deps, m, q));
     if (sub === "/link-options") return read((m) => linkOptions(deps, m, q));
     if (sub === "/peek") return read((m) => peek(deps, m, q));
     if (sub === "/events") return { page: false, run: () => openWorkStream(req, res, deps) };
@@ -208,6 +209,19 @@ async function project(deps: WebDeps, m: Member, q: URLSearchParams) {
   if (!found) throw new Error("work_not_found");
   // The page's Current stage box and History (projects/page.ts): the web page only.
   return withProjectPage(deps.db, found, m.principalId);
+}
+
+/**
+ * The project page's older History (`?project=<id>&before=<event id>`): the page after that event, back to the
+ * project's start. Same read check as `project`: only events on documents the member reads.
+ */
+async function projectHistory(deps: WebDeps, m: Member, q: URLSearchParams) {
+  const projectId = optional(q, "project", 64);
+  const before = optional(q, "before", 64);
+  if (!projectId || !before || !ID.test(projectId) || !ID.test(before)) throw new Error("invalid_request");
+  const found = await getProject(deps.db, viewerOf(m), { project: projectId });
+  if (!found?.project) throw new Error("work_not_found");
+  return projectHistoryPage(deps.db, found, before);
 }
 
 /** The first frame's project view, with the page's boxes, as `project` answers it; null when there is none. */
