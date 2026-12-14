@@ -67,6 +67,7 @@ import {
   readableOptionSet,
   readablePlanSet,
   readableSetInputs,
+  setMemberWords,
   type PlanSetDocumentView,
 } from "../core/plans/set-view.js";
 import { sendWebJson, WebError, type WebDeps } from "./context.js";
@@ -76,15 +77,9 @@ import type { PageViewer } from "./page.js";
 import { GUEST_RATE_LIMITS, WEB_RATE_BUCKETS, webRateLimiter } from "./rate-limits.js";
 import { liveAgentWhere } from "../core/live-agent.js";
 import { documentPlacements } from "../core/states/load.js";
-import { shownFacts, type DocumentState } from "../core/states/model.js";
-import {
-  approvedCount,
-  documentListWords,
-  documentWords,
-  ownReviewHeadline,
-  waitingForLine,
-  RUN_FAILED_DETAIL,
-} from "../core/states/words.js";
+import { reviewWords } from "../core/documents/review-words.js";
+import { shownFacts } from "../core/states/model.js";
+import { approvedCount, RUN_FAILED_DETAIL } from "../core/states/words.js";
 
 const invalid = (): never => {
   throw new WebError("invalid_request");
@@ -364,14 +359,7 @@ async function setBar(
       title: d.title,
       kind: d.kind,
       reviewState: d.reviewState,
-      stateWords: documentListWords({
-        reviewState: d.reviewState,
-        version: d.versionNumber,
-        removed: d.removed,
-        // A plan's documents: stored rejected, one left the plan (model.ts DocumentFacts.option).
-        option: true,
-        ...placed.get(d.id),
-      }),
+      stateWords: setMemberWords(d, placed.get(d.id)),
       path: d.path,
       removed: d.removed,
       current: d.id === documentId,
@@ -416,47 +404,11 @@ async function workingBar(
 export type WebReview = ReturnType<typeof reviewJson>;
 
 /** The review as the page shows it: names and notes as text; refs (principal ids, guest:<id>) for the owner only. */
-/** Document states that come from the document's place in its stage, not its own stored state. */
-const PLACED = new Set<string>(["option", "chosen", "not_chosen", "content"]);
-
 export function reviewJson(view: ReviewView) {
   const owner = ownerCan(view.can);
   return {
     state: view.state,
-    // The words for the review's headline and the document's own state, from the state model (states/words.ts): the
-    // stage's headline in a set, the document's own in none.
-    headline: view.stage
-      ? view.stage.headline
-      : ownReviewHeadline({
-          reviewState: view.state,
-          version: view.currentVersion,
-          approved: view.progress.approved,
-          total: view.progress.total,
-          forced: view.forced,
-        }),
-    // A stored rejection of an option or a plan document reads Not chosen; of any other, Changes asked (model.ts).
-    // An option, the chosen one, or a document its stage does not count reads its place in the stage (model.ts).
-    stateWords:
-      view.stage?.of === "document" && PLACED.has(view.stage.state)
-        ? documentWords(view.stage.state as DocumentState, null).label
-        : documentListWords({
-            reviewState: view.state,
-            version: view.currentVersion,
-            option: view.option,
-          }),
-    // In no set: the headline and who it still waits for (reviewers without a current approval), states/words.ts.
-    waitingLine: view.stage
-      ? null
-      : waitingForLine(
-          ownReviewHeadline({
-            reviewState: view.state,
-            version: view.currentVersion,
-            approved: view.progress.approved,
-            total: view.progress.total,
-            forced: view.forced,
-          }),
-          view.reviewers.filter((x) => !(x.verdict === "approved" && x.current)).map((x) => x.name),
-        ),
+    ...reviewWords(view),
     readOnly: view.readOnly,
     currentVersion: view.currentVersion,
     progress: view.progress,

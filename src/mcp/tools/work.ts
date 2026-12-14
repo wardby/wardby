@@ -187,12 +187,23 @@ const UNTRUSTED_NOTE =
 
 /**
  * A row as list_work and get_project give it: the web index's row-action fields (canApprove, canOpenReview,
- * canChoose, canArchive, archiveIds, chooseHref) are the page's buttons, not part of the tools' rows, so they are left out. Its
+ * canChoose, canArchive, archiveIds, chooseHref, chooseDocumentId) are the page's buttons, not part of the tools' rows, so they are left out. Its
  * `state` is the state model's: `code` and `markers` (codes), `done`, `holder` and `working` (the three facts) and
  * `tab`; `line`, the Work card words, is display text and goes to titlesText with the names in `holder`.
  */
-export function mcpRow(row: WorkRow): Omit<WorkRow, "canArchive" | "archiveIds" | "project" | "chooseHref"> {
-  const { canArchive: _a, archiveIds: _ids, project: _p, chooseHref: _ch, documents, state, ...rest } = row;
+export function mcpRow(
+  row: WorkRow,
+): Omit<WorkRow, "canArchive" | "archiveIds" | "project" | "chooseHref" | "chooseDocumentId"> {
+  const {
+    canArchive: _a,
+    archiveIds: _ids,
+    project: _p,
+    chooseHref: _ch,
+    chooseDocumentId: _cd,
+    documents,
+    state,
+    ...rest
+  } = row;
   // The web page's words and grouping facts (state.ts RowState words, blocking, comingToYou) are not the tools'.
   const { words: _w, blocking: _b, comingToYou: _c, ...mcpState } = state;
   return {

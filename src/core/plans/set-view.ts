@@ -7,7 +7,7 @@
 import type { PrismaClient } from "#prisma";
 import { documentAccess, type Viewer } from "../documents/access.js";
 import { setInputIds } from "../documents/set-inputs.js";
-import { documentPlacements } from "../states/load.js";
+import { documentPlacements, type Placement } from "../states/load.js";
 import { documentListWords } from "../states/words.js";
 
 export interface PlanSetDocumentView {
@@ -20,6 +20,32 @@ export interface PlanSetDocumentView {
   removed: boolean;
   /** A native set member's option label (its group of alternatives); absent when it has none, and in plans. */
   option?: string;
+}
+
+/**
+ * A set member's words on the set bar (the web page's and the MCP card's): a plan's documents and an option set's
+ * members read a stored rejection as Not chosen (model.ts DocumentFacts.option), and an option its place in its stage.
+ */
+export function setMemberWords(d: PlanSetDocumentView, placed: Placement | undefined): string {
+  return documentListWords({
+    reviewState: d.reviewState,
+    version: d.versionNumber,
+    removed: d.removed,
+    option: true,
+    ...placed,
+  });
+}
+
+/** Every member's set bar words, by id. */
+export async function setMembersWords(
+  db: PrismaClient,
+  members: readonly PlanSetDocumentView[],
+): Promise<Map<string, string>> {
+  const placed = await documentPlacements(
+    db,
+    members.map((d) => d.id),
+  );
+  return new Map(members.map((d) => [d.id, setMemberWords(d, placed.get(d.id))]));
 }
 
 export async function readablePlanSet(

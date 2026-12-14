@@ -172,27 +172,38 @@ work list card from `list_work`. Other clients get the same results as before. T
 card is the view `ui://wardby/document-card.html`; its data travels in the result's
 `_meta`, and the card shows only what the tools return to that person.
 
-The document card shows the title, kind, review state and version with approval
-progress, then the body (a document) or the boards (a design, each in a sandboxed
-frame). Under the state it lists each reviewer with their verdict, worded as on the
-document page ("Waiting", "Approved v3", "Changes requested v2 · older version"),
-and the final approver if there is one. Its buttons follow the document page: Approve and Request changes
-(Request changes asks Claude in the chat, which asks what should change and
-records the verdict with that note; after your verdict the card says "You
-approved vN" or the like), **Choose this option…** for a
-plan or option set (it approves that option and rejects the others), **Submit for
-review** for the owner of a draft and **Edit reviewers** while it is in review (both ask
-Claude in the chat, which lists the people you can name and lets you choose before it
-calls `submit_for_review`), the set's list
-for switching between the members of a set, and **Ask Claude** with three fixed
-questions (open comments, what changed, what is left to decide); a question names
-only the document id, never its title or any text a person wrote. **Open to review**
-opens the document page only when Wardby's page address is `https`; on a plain `http`
-address (a local server) the host refuses the link, so the address is shown as text.
+The document card shows where the document is (in a set, the stage's name), its title,
+and its state in the document page's words: the stage's label and, when it has one, its
+detail line (the state code is left to the text result). Then come the buttons the page
+offers that person and the card can carry out, with the page's labels and icons:
+**Approve vN** and **Request changes on vN…** (Request changes asks Claude in the chat,
+which asks what should change and records the verdict with that note; after your
+verdict the card says "You approved vN" or the like), **Approve without waiting** or
+**Force approve** (Claude asks for the note, then calls `force_approve_document`),
+**Choose this option** (a short step naming who reads Not chosen after it: every other
+option on an options stage, which rejects nothing; in a set with no stage, only the
+documents the choice rejects),
+and **Start review** for the owner of a draft or **Edit reviewers** while it is in
+review (both ask Claude in the chat, which lists the people you can name and lets you
+choose before it calls `submit_for_review`). Project actions (Park, Stop, Mark project
+done) stay on the document page and `update_project`. Under the buttons it lists each
+reviewer with their verdict, worded as on the document page ("Waiting", "Approved v3",
+"Changes requested v2 · older version"), the final approver if there is one, the
+set's list with each member's state words, then the body (a document) or the boards
+(a design, each in a sandboxed frame), and **Ask Claude** with three fixed questions
+(open comments, what changed, what is left to decide); a question names only the
+document id, never its title or any text a person wrote. **Open on web ↗** opens the
+document page only when Wardby's page address is `https`; on a plain `http` address
+(a local server) the host refuses the link, so the address is shown as text. The card
+follows the client's light or dark mode when the client gives one (the MCP Apps host
+context's `theme`), and the computer's setting otherwise.
 
-The work list card has the tabs Waiting for me, Active and Approved, a search box and
-one row per item; selecting a document opens its card. Searching an issue key shows
-the matched issue with a **Show this issue** button that asks Claude for the project.
+The work list card has the tabs Waiting for me, Active and Done, a search box and
+one row per item, grouped as on the web (Active in the Work board's lanes, Waiting
+for me in Others wait on you and Only you). Each row has the board's main button,
+**Open to review** or **Choose…**, which opens that document's card, and on Waiting
+for me **Approve vN**. Searching an issue key shows the matched issue with a **Show
+this issue** button that asks Claude for the project.
 See the help article `documents-in-claude`.
 
 `get_document` with `omitContent: true` leaves the text out of the result: no

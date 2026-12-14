@@ -5,95 +5,123 @@
  * ("wardby/card", "wardby/list"); person-written text goes in via textContent, document content only ever
  * into the srcdoc of an `<iframe sandbox="">`, and it accepts messages only from its host (window.parent).
  */
+import { iconSvg, type IconName } from "../../core/icons/shapes.js";
+
 export const DOCUMENT_CARD_URI = "ui://wardby/document-card.html";
+
+/** The buttons' icons (the web page's, core/icons/shapes.ts), by the card's button kind: fixed markup, no data. */
+const ICON_OF: Record<string, IconName> = {
+  approve: "approve",
+  request_changes: "changes",
+  force_approve: "force",
+  choose_this_option: "choose",
+  start_review: "send",
+  edit_reviewers: "reviewers",
+  review: "reviewers",
+  choose: "choose",
+};
+const ICONS = JSON.stringify(Object.fromEntries(Object.entries(ICON_OF).map(([k, name]) => [k, iconSvg(name)])));
 
 export const DOCUMENT_CARD_HTML = `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <style>
-  :root { --bg:#fff; --fg:#1d1b16; --muted:#6b665a; --line:#e4dfd3; --ok:#2f6b3a; --warn:#8a4b12; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#1c1b18; --fg:#ece8df; --muted:#a39d8f; --line:#3a372f; --ok:#7fc28b; --warn:#e3a55f; } }
+  :root { color-scheme:light; --bg:#fff; --fg:#1f1d1a; --muted:#6b675f; --line:#e3e0d9; --hover:#f3f1ec;
+    --ac:#2f5fb3; --ok:#2f6b3a; --warn:#a5561a; --vio:#6a48b0; --off:#8a857b; --bad:#b3261e; }
+  :root[data-theme="dark"] { color-scheme:dark; --bg:#1f1e1c; --fg:#ece9e2; --muted:#a29d93; --line:#3a3833; --hover:#2a2926;
+    --ac:#8fb0f0; --ok:#86c493; --warn:#e6a465; --vio:#b9a2f0; --off:#8f8a80; --bad:#f2938a; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme]) { color-scheme:dark; --bg:#1f1e1c; --fg:#ece9e2; --muted:#a29d93; --line:#3a3833; --hover:#2a2926;
+    --ac:#8fb0f0; --ok:#86c493; --warn:#e6a465; --vio:#b9a2f0; --off:#8f8a80; --bad:#f2938a; } }
   [hidden] { display:none !important; }
-  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
-  .card { padding:14px 16px; border:1px solid var(--line); border-radius:10px; display:grid; gap:8px; }
-  .kind { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
-  h1 { font-size:16px; margin:0; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg); }
+  .card { padding:14px 16px; border:1px solid var(--line); border-radius:10px; display:grid; gap:10px; }
+  .top { display:flex; gap:8px; align-items:center; font-size:12.5px; color:var(--muted); min-width:0; }
+  .top #crumb { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .top #open { margin-left:auto; flex:none; border:0; padding:0; background:none; color:var(--ac); font-size:12.5px; }
+  h1 { font-size:17px; line-height:1.3; margin:0; }
+  .label { font-weight:600; }
+  .label::before { content:""; display:inline-block; width:8px; height:8px; border-radius:50%; background:currentColor; margin-right:7px; vertical-align:1px; }
+  .tone-review { color:var(--ac); } .tone-warn { color:var(--warn); } .tone-ok { color:var(--ok); }
+  .tone-choose { color:var(--vio); } .tone-work { color:var(--fg); } .tone-off, .tone-plain { color:var(--muted); }
+  #detail { color:var(--muted); font-size:13px; margin-top:-6px; }
   .meta { color:var(--muted); font-size:13px; }
-  .row { display:flex; gap:8px; flex-wrap:wrap; }
-  button { font:inherit; padding:6px 12px; border-radius:6px; border:1px solid var(--line); background:transparent; color:var(--fg); cursor:pointer; }
-  button.primary { background:var(--ok); border-color:var(--ok); color:var(--bg); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  button { font:inherit; font-size:13px; display:inline-flex; align-items:center; gap:6px; padding:5px 11px; border-radius:7px;
+    border:1px solid var(--line); background:transparent; color:var(--fg); cursor:pointer; }
+  button:hover { background:var(--hover); }
+  button.primary { background:var(--fg); border-color:var(--fg); color:var(--bg); }
+  button:focus-visible { outline:2px solid var(--ac); outline-offset:2px; }
+  .icon { width:15px; height:15px; flex:none; }
   #status { font-size:13px; color:var(--muted); min-height:1em; }
-  .doc iframe { width:100%; height:520px; border:1px solid var(--line); border-radius:6px; display:block; background:var(--bg); }
-  .tabs { display:flex; gap:6px; flex-wrap:wrap; }
-  .tabs button[aria-pressed="true"] { border-color:var(--fg); }
-  .stage { overflow:hidden; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  .doc iframe { width:100%; height:420px; border:1px solid var(--line); border-radius:8px; display:block; background:var(--bg); }
+  .tabs { display:flex; gap:4px; flex-wrap:wrap; border-bottom:1px solid var(--line); }
+  .tabs button { border:0; border-bottom:2px solid transparent; border-radius:0; padding:6px 8px; color:var(--muted); }
+  .tabs button[aria-pressed="true"] { border-bottom-color:var(--fg); color:var(--fg); font-weight:600; }
+  .stage { overflow:hidden; border:1px solid var(--line); border-radius:8px; background:#fff; }
   .stage iframe { border:0; transform-origin:0 0; pointer-events:none; display:block; }
   #url { user-select:all; }
-  .step { border:1px dashed var(--line); border-radius:8px; padding:10px; display:grid; gap:8px; }
-  .step label { display:flex; gap:6px; align-items:center; }
-  .ask { align-items:center; }
-  .rows { display:grid; gap:10px; max-height:460px; overflow:auto; padding-right:4px; }
+  .step { border:1px solid var(--line); border-radius:8px; padding:12px; display:grid; gap:8px; background:var(--hover); }
+  .step h2 { font-size:14px; margin:0; }
+  .step p { margin:0; }
+  .ask { align-items:center; border-top:1px solid var(--line); padding-top:10px; }
+  .ask button { font-size:12.5px; padding:3px 9px; }
+  .rows { display:grid; gap:12px; max-height:520px; overflow:auto; padding-right:4px; }
+  .group { display:grid; gap:8px; }
+  .group h2 { font-size:12px; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); margin:4px 0 0; }
   .toggle { border:0; padding:2px 0; color:var(--muted); font-size:12px; text-align:left; }
-  .wrow { border-top:1px solid var(--line); padding-top:8px; display:grid; gap:4px; }
+  .wrow { border:1px solid var(--line); border-radius:8px; padding:10px 12px; display:grid; gap:6px; }
   .wrow .t { font-weight:600; }
-  .wrow .m { color:var(--muted); font-size:12px; }
+  .wrow .m { color:var(--muted); font-size:12.5px; }
   .wrow .docs { display:flex; flex-direction:column; gap:2px; }
   .wrow .docs button { text-align:left; border:0; padding:2px 0; color:var(--fg); text-decoration:underline; text-underline-offset:2px; }
-  .badge { font-size:11px; color:var(--muted); }
+  .badge { font-size:11.5px; color:var(--muted); display:inline-block; text-decoration:none; white-space:pre; }
   .setbar { display:flex; gap:6px; flex-wrap:wrap; align-items:center; font-size:12px; }
   .setbar .name { color:var(--muted); margin-right:4px; }
   .setbar button { padding:3px 8px; font-size:12px; }
   .setbar button[aria-current="true"] { border-color:var(--fg); font-weight:600; }
   .setbar .st { color:var(--muted); font-weight:400; }
-  .reviewers { margin:0; padding:0; list-style:none; display:grid; gap:2px; font-size:13px; }
+  .reviewers { margin:0; padding:0; list-style:none; display:grid; gap:4px; font-size:13px; }
   .reviewers li { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .reviewers .me .rv-name { font-weight:600; }
-  .chip { font-size:11px; border:1px solid var(--line); border-radius:999px; padding:1px 8px; color:var(--muted); }
+  .chip { font-size:11.5px; border:1px solid var(--line); border-radius:999px; padding:1px 8px; color:var(--muted); }
   .chip.verdict-approved { color:var(--ok); border-color:var(--ok); }
   .chip.verdict-changes_requested { color:var(--warn); border-color:var(--warn); }
   .chip.older { color:var(--muted); border-color:var(--line); }
 </style></head>
 <body><div class="card" id="listView" hidden>
-  <div class="kind">Wardby work</div>
+  <div class="top"><span>Wardby work</span></div>
   <div class="tabs" id="listTabs"></div>
-  <form class="row" id="search"><input id="q" type="search" aria-label="Search work" maxlength="200" placeholder="Search titles, sets and issue keys" style="flex:1;min-width:0;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--fg)"><button>Search</button></form>
+  <form class="row" id="search"><input id="q" type="search" aria-label="Search work" maxlength="200" placeholder="Search titles, sets and issue keys" style="flex:1;min-width:0;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:transparent;color:var(--fg)"><button>Search</button></form>
   <div class="row ask" id="issueRow" hidden><span class="meta" id="issueText"></span><button id="showIssue" hidden>Show this issue</button></div>
   <div id="rows" class="rows"></div>
   <div id="listStatus" class="meta"></div>
 </div>
 <div class="card" id="docView">
   <div class="row" id="backRow" hidden><button id="back">← Back to the list</button></div>
-  <div class="setbar" id="setbar" hidden></div>
-  <div class="kind" id="kind">Wardby document</div>
+  <div class="top"><span id="crumb">Wardby document</span><button id="open" hidden>Open on web ↗</button></div>
   <h1 id="title">Loading…</h1>
-  <div class="meta" id="meta"></div>
+  <div class="label tone-plain" id="label"></div>
+  <div id="detail" hidden></div>
+  <span class="meta" id="mine" hidden></span>
+  <div class="row" id="actions"></div>
+  <div id="chooseStep" class="step" role="group" aria-labelledby="chooseTitle" hidden>
+    <h2 id="chooseTitle"></h2>
+    <p id="chooseText"></p>
+    <div class="row"><button class="primary" id="chooseConfirm"></button><button id="chooseCancel">Cancel</button></div>
+  </div>
   <ul class="reviewers" id="reviewers" aria-label="Reviewers" hidden></ul>
   <div class="meta" id="final" hidden></div>
+  <div class="setbar" id="setbar" hidden></div>
   <div class="doc" id="doc" hidden></div>
   <div class="tabs" id="tabs" hidden></div>
   <div class="stage" id="stage" hidden></div>
-  <div class="row">
-    <span class="row" id="actions" hidden>
-      <button class="primary" id="approve">Approve</button>
-      <button id="changes">Request changes</button>
-    </span>
-    <span class="meta" id="mine" hidden></span>
-    <button id="choose" hidden>Choose this option…</button>
-    <button id="submit" hidden>Submit for review</button>
-    <button id="open" hidden>Open to review ↗</button>
-  </div>
-  <div id="chooseStep" class="step" hidden>
-    <div class="meta">Approve this option, and reject:</div>
-    <div id="chooseList"></div>
-    <div class="row"><button class="primary" id="chooseConfirm">Approve and reject</button><button id="chooseCancel">Cancel</button></div>
-  </div>
+  <div class="meta" id="url" hidden></div>
+  <div id="status"></div>
   <div class="row ask">
     <span class="meta">Ask Claude:</span>
     <button data-ask="comments">Summarise open comments</button>
     <button data-ask="changes">What changed since the last version?</button>
     <button data-ask="decide">What still needs deciding?</button>
   </div>
-  <div class="meta" id="url" hidden></div>
-  <div id="status"></div>
 </div>
 <script>
 (() => {
@@ -103,8 +131,29 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   const request = (method, params) => new Promise((res, rej) => { const id = nextId++; pending.set(id, { res, rej }); send({ id, method, params }); });
   const notify = (method, params) => send(params === undefined ? { method } : { method, params });
 
-  // The document page's own state labels (review-model.ts STATE_LABEL).
-  const STATE = { draft: "Draft", in_review: "In review", changes_requested: "Changes requested", approved: "Approved", rejected: "Rejected", archived: "Archived" };
+  // The app's own icons (core/icons/shapes.ts), fixed markup by button kind; a kind not listed gets none.
+  const ICONS = ${ICONS};
+  const withIcon = (b, kind) => {
+    if (Object.prototype.hasOwnProperty.call(ICONS, kind)) {
+      const t = document.createElement("template"); t.innerHTML = ICONS[kind]; b.prepend(t.content.firstChild);
+    }
+    return b;
+  };
+  // The label's colour by its state code, from this fixed list only (never from a data string).
+  const TONES = { in_review: "review", changes_asked: "warn", changes_requested: "warn", approved: "ok", chosen: "ok",
+    moved_on: "ok", last_stage_done: "ok", choosing: "choose", option: "choose", being_written: "work", being_revised: "work",
+    not_run: "work", waiting_on_children: "work", draft: "work", not_chosen: "off", archived: "off", content: "off",
+    ended: "off", rejected: "off" };
+  const tone = (code) => "tone-" + (Object.prototype.hasOwnProperty.call(TONES, code) ? TONES[code] : "plain");
+
+  // Claude's light or dark (the host context's theme), else the computer's setting.
+  let theme = "";
+  function setTheme(t) {
+    if (t !== "light" && t !== "dark") return;
+    theme = t; document.documentElement.dataset.theme = t;
+    if (card) renderDoc(card.bodyHtml);
+  }
+
   // A short status for a tool result: the refusal code only (never the server's text or raw JSON), or okText. A
   // refusal's first text is its code alone or "<code>: <detail>" (mcp/tools mapped()); anything else is "error".
   const short = (r, okText) => {
@@ -117,8 +166,6 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   const HTTPS = /^https:\\/\\//;
   // The stored issue-ref shapes (core/work/issue-refs.ts JIRA_KEY / GITHUB_KEY); nothing else (no spaces, no newlines).
   const ISSUE_REF = /^(?:jira:[A-Z][A-Z0-9_]{1,100}-\\d{1,20}|github:[\\w.-]{1,100}\\/[\\w.-]{1,100}#\\d{1,20})$/;
-  // The Choose step's ticks by candidate id, kept across Cancel and refreshes of the same version.
-  let ticks = new Map(); let ticksKey = "";
 
   let list = null;
   function render(result) {
@@ -129,33 +176,39 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     const sc = meta["wardby/card"];
     if (!sc) { $("title").textContent = "No card data"; return; }
     card = sc;
-    const key = sc.documentId + "@" + sc.versionNumber;
-    if (key !== ticksKey) { ticks = new Map(); ticksKey = key; }
-    $("kind").textContent = sc.kind === "design" ? "Wardby design" : "Wardby document";
+    const head = sc.head || { label: "", detail: null, code: "", place: null };
+    $("crumb").textContent = (sc.kind === "design" ? "Wardby design" : "Wardby document") + (head.place ? " · " + head.place : "");
     $("title").textContent = sc.title;
-    const p = sc.progress || { approved: 0, total: 0 };
-    // Progress shown and worded as the page's banner (review-model.ts bannerText): none for a draft, rejected or
-    // archived document, or one without reviewers.
-    const noProgress = sc.state === "draft" || sc.state === "rejected" || sc.state === "archived" || !p.total;
-    $("meta").textContent = "Version " + sc.versionNumber + " · " + (STATE[sc.state] || sc.state) +
-      (noProgress ? "" : " · " + p.approved + " of " + p.total + " approved");
-    $("actions").hidden = !(sc.canReview && !sc.myVerdict);
+    // The state's words are the server's (the web page's head); the code only picks the colour.
+    $("label").textContent = head.label;
+    $("label").className = "label " + tone(head.code);
+    $("detail").textContent = head.detail || ""; $("detail").hidden = !head.detail;
     $("mine").hidden = !sc.myVerdict;
     $("mine").textContent = sc.myVerdict === "approved" ? "You approved v" + sc.currentVersion
       : sc.myVerdict === "changes_requested" ? "You requested changes on v" + sc.currentVersion : "";
+    renderActions(sc.actions || []);
+    $("chooseStep").hidden = true;
     // Open only an https link; any other (a local server, say) is shown as text to copy.
     const https = HTTPS.test(sc.pageUrl || "");
     $("open").hidden = !https;
     renderReviewers(sc.reviewers || [], sc.finalApprover);
-    // The page's rule (review-ui.ts): a draft offers submitting; in review the owner may Edit reviewers.
-    $("submit").hidden = !sc.canSubmit;
-    $("submit").textContent = sc.state === "draft" ? "Submit for review" : "Edit reviewers";
     renderSet(sc.set);
-    $("choose").hidden = !sc.choose; $("chooseStep").hidden = true;
     $("url").textContent = sc.pageUrl ? "Link: " + sc.pageUrl : "";
     $("url").hidden = !sc.pageUrl || https;
     renderBoards(sc.boards || []);
     renderDoc(sc.bodyHtml);
+  }
+
+  // The server's buttons for this viewer (card-data.ts cardActions), each with the web page's label and icon.
+  const RUN = {};
+  function renderActions(actions) {
+    $("actions").replaceChildren(...actions.filter((a) => Object.prototype.hasOwnProperty.call(RUN, a.kind)).map((a, i) => {
+      const b = document.createElement("button"); b.dataset.action = a.kind; b.textContent = a.label;
+      if (i === 0) b.className = "primary";
+      b.onclick = () => RUN[a.kind]();
+      return withIcon(b, a.kind);
+    }));
+    $("actions").hidden = $("actions").children.length === 0;
   }
 
   // The page's Reviewers list: "<name> — <chip>", and its "Final approver: <name>" line. Names are person-written:
@@ -176,18 +229,20 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     $("final").textContent = finalApprover ? "Final approver: " + finalApprover : "";
   }
 
-  // Markdown body: server-sanitised HTML, still only ever in a sandboxed frame's srcdoc (scrolls inside).
-  const DOC_CSS = "<style>:root{color-scheme:light dark}body{margin:0;padding:12px 16px;font:14px/1.55 system-ui,sans-serif}" +
+  // Markdown body: server-sanitised HTML, still only ever in a sandboxed frame's srcdoc (scrolls inside), drawn in
+  // Claude's light or dark when the host says which.
+  const DOC_CSS = "body{margin:0;padding:12px 16px;font:14px/1.55 system-ui,sans-serif}" +
     "h1,h2,h3{line-height:1.25}pre{white-space:pre-wrap;padding:8px;border-radius:4px;background:rgba(127,127,127,.12)}" +
     "table{border-collapse:collapse}th,td{border:1px solid rgba(127,127,127,.4);padding:4px 8px}" +
     "blockquote{margin:0;padding-left:12px;border-left:3px solid rgba(127,127,127,.4)}" +
     "li.task-item{list-style:none}li.task-item>.task-box:first-child,li.task-item>p:first-child>.task-box:first-child{margin-left:-1.25em;display:inline-block;width:1.25em}" +
-    ".fm{font-size:12px;opacity:.7;margin:0 0 8px}.fm-k{opacity:.8}</style>";
+    ".fm{font-size:12px;opacity:.7;margin:0 0 8px}.fm-k{opacity:.8}";
   function renderDoc(html) {
     $("doc").hidden = !html; if (!html) return;
     const f = document.createElement("iframe");
     f.setAttribute("sandbox", ""); f.title = "Document text";
-    f.srcdoc = "<!doctype html><meta charset=utf-8>" + DOC_CSS + html;
+    const scheme = theme === "dark" ? "dark" : theme === "light" ? "light" : "light dark";
+    f.srcdoc = "<!doctype html><meta charset=utf-8><style>:root{color-scheme:" + scheme + "}" + DOC_CSS + "</style>" + html;
     $("doc").replaceChildren(f);
   }
 
@@ -217,15 +272,18 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   }
   window.addEventListener("resize", show);
 
-  async function approve() {
-    if (!card) return;
-    $("status").textContent = "Sending…";
+  async function approveVersion(documentId, versionNumber, statusEl, after) {
+    statusEl.textContent = "Sending…";
     try {
-      const r = await request("tools/call", { name: "review_document", arguments: { documentId: card.documentId, verdict: "approve", versionNumber: card.versionNumber } });
-      $("status").textContent = short(r, "Approved");
-      const fresh = await request("tools/call", { name: "get_document", arguments: { documentId: card.documentId } });
-      if (!fresh.isError) render(fresh);
-    } catch (e) { $("status").textContent = failed(e); }
+      const r = await request("tools/call", { name: "review_document", arguments: { documentId, verdict: "approve", versionNumber } });
+      const said = short(r, "Approved");
+      // The reload may redraw the status line, so the result is shown again once it is done.
+      statusEl.textContent = said; await after(); statusEl.textContent = said;
+    } catch (e) { statusEl.textContent = failed(e); }
+  }
+  async function refresh() {
+    const fresh = await request("tools/call", { name: "get_document", arguments: { documentId: card.documentId } });
+    if (!fresh.isError) render(fresh);
   }
   $("open").onclick = async () => {
     if (!card || !HTTPS.test(card.pageUrl || "")) return;
@@ -236,45 +294,66 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     // The link stays on show to copy, in case the host did not open it.
     $("url").hidden = false;
   };
-  // The work list (list_work): tabs, search, rows; a document link opens its card here, Back returns.
-  const TABS = [["waiting", "Waiting for me"], ["active", "Active"], ["approved", "Approved"]];
+
+  // The work list (list_work): tabs, search, rows in their groups; a row's button opens its document's card here.
   function renderList(l) {
     list = l; $("docView").hidden = true; $("listView").hidden = false; $("q").value = l.q || "";
-    $("listTabs").replaceChildren(...TABS.map(([k, name]) => {
-      const b = document.createElement("button"); b.textContent = name + " " + (l.counts[k] ?? "");
-      b.setAttribute("aria-pressed", String(k === l.tab)); b.onclick = () => loadList(k, $("q").value.trim()); return b;
+    $("listTabs").replaceChildren(...(l.tabs || []).map((t) => {
+      const b = document.createElement("button"); b.textContent = t.name + " " + (t.count ?? "");
+      b.setAttribute("aria-pressed", String(t.key === l.tab)); b.onclick = () => loadList(t.key, $("q").value.trim()); return b;
     }));
-    const rowsOf = (rows) => rows.map((r) => {
+    const rowOf = (r) => {
       const d = document.createElement("div"); d.className = "wrow";
       const t = document.createElement("div"); t.className = "t"; t.textContent = r.title;
       const m = document.createElement("div"); m.className = "m";
       m.textContent = [r.state, r.issue, r.agent].filter(Boolean).join(" · ");
+      const buttons = document.createElement("div"); buttons.className = "row";
+      if (r.lead) {
+        const b = withIcon(document.createElement("button"), r.lead.kind); b.className = "lead primary";
+        b.append(r.lead.label); const id = r.lead.documentId; b.onclick = () => openDoc(id); buttons.append(b);
+      }
+      if (r.approve) {
+        const a = r.approve; const b = withIcon(document.createElement("button"), "approve"); b.className = "approve";
+        b.append(a.label);
+        b.onclick = () => approveVersion(a.documentId, a.versionNumber, $("listStatus"), () => loadList(l.tab, l.q || ""));
+        buttons.append(b);
+      }
       const docs = document.createElement("div"); docs.className = "docs";
       const many = r.documents.length > 1;
       const tog = document.createElement("button"); tog.className = "toggle"; tog.type = "button";
-      const needs = r.documents.filter((x) => x.canApprove || x.canChoose).length;
-      const label = (open) => r.documents.length + " documents" + (needs ? " (" + needs + " for you)" : "") + (open ? " ▾" : " ▸");
+      const label = (open) => r.documents.length + " documents" + (open ? " ▾" : " ▸");
       tog.textContent = label(false); docs.hidden = many;
       tog.onclick = () => { docs.hidden = !docs.hidden; tog.textContent = label(!docs.hidden); };
       for (const doc of r.documents) {
         const b = document.createElement("button");
         b.textContent = (doc.option ? doc.option + " — " : "") + doc.title;
-        const badge = document.createElement("span"); badge.className = "badge";
-        badge.textContent = "  " + (STATE[doc.state] || doc.state) + (doc.canApprove ? " · needs your approval" : doc.canChoose ? " · choose" : "");
+        const badge = document.createElement("span"); badge.className = "badge"; badge.textContent = "  " + doc.words;
         b.append(badge); b.onclick = () => openDoc(doc.id); docs.append(b);
       }
-      if (many) d.append(t, m, tog, docs); else d.append(t, m, docs);
+      d.append(t, m);
+      if (buttons.children.length) d.append(buttons);
+      if (many) d.append(tog);
+      d.append(docs);
       return d;
+    };
+    const groups = (l.groups || []).map((g) => {
+      const box = document.createElement("section"); box.className = "group";
+      const h = document.createElement("h2"); h.textContent = g.name;
+      box.append(h, ...l.rows.filter((r) => r.group === g.id).map(rowOf));
+      return box;
     });
     let quiet = [];
     if (l.quiet && l.quiet.length) {
-      const box = document.createElement("div"); box.className = "rows-quiet"; box.hidden = true; box.append(...rowsOf(l.quiet));
+      const box = document.createElement("div"); box.className = "rows-quiet"; box.hidden = true; box.append(...l.quiet.map(rowOf));
       const q = document.createElement("button"); q.className = "toggle"; q.type = "button";
       q.textContent = "Gone quiet (" + l.quiet.length + ") ▸";
       q.onclick = () => { box.hidden = !box.hidden; q.textContent = "Gone quiet (" + l.quiet.length + ")" + (box.hidden ? " ▸" : " ▾"); };
       quiet = [q, box];
     }
-    $("rows").replaceChildren(...rowsOf(l.rows), ...quiet);
+    // A row in a group the list does not name is still drawn, after the named groups.
+    const named = new Set((l.groups || []).map((g) => g.id));
+    const loose = l.rows.filter((r) => !named.has(r.group)).map(rowOf);
+    $("rows").replaceChildren(...groups, ...loose, ...quiet);
     // An issue-key search: the matched ref, and (only for a well-formed ref) a fixed question naming it.
     $("issueRow").hidden = !l.issue;
     $("issueText").textContent = l.issue ? "Matched issue " + l.issue : "";
@@ -311,14 +390,14 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
   });
   $("back").onclick = () => list && loadList(list.tab, list.q);
 
-  // The set bar: every readable option of the set; clicking one loads it into this card.
+  // The set bar: every readable member of the set with its words (the web set bar's); clicking one loads it here.
   function renderSet(set) {
     $("setbar").hidden = !set; if (!set) return;
     const name = document.createElement("span"); name.className = "name"; name.textContent = set.name || "Options";
     $("setbar").replaceChildren(name, ...set.members.map((m) => {
       const b = document.createElement("button"); b.title = m.title;
       b.setAttribute("aria-current", String(m.current));
-      const st = document.createElement("span"); st.className = "st"; st.textContent = " · " + (STATE[m.state] || m.state);
+      const st = document.createElement("span"); st.className = "st"; st.textContent = " · " + m.words;
       b.append(m.label, st);
       b.onclick = () => openDoc(m.id);
       return b;
@@ -328,35 +407,37 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     $("status").textContent = "Loading…";
     try {
       const r = await request("tools/call", { name: "get_document", arguments: { documentId: id } });
-      if (r.isError) { $("status").textContent = short(r, ""); return; }
+      if (r.isError) { (list && !$("listView").hidden ? $("listStatus") : $("status")).textContent = short(r, ""); return; }
       current = 0; render(r); $("status").textContent = "";
     } catch (e) { $("status").textContent = failed(e); }
   }
 
-  // Choose: the candidates and their first ticks come from the server (the document page's chooseCandidates rule).
-  $("choose").onclick = () => {
-    if (!card || !card.choose) return;
-    $("chooseList").replaceChildren(...card.choose.candidates.map((c) => {
-      const l = document.createElement("label"); const b = document.createElement("input");
-      b.type = "checkbox"; b.checked = ticks.has(c.id) ? ticks.get(c.id) : c.ticked; b.value = c.id;
-      b.onchange = () => { ticks.set(c.id, b.checked); countTicks(); };
-      const t = document.createElement("span"); t.textContent = c.label + " — " + c.title;
-      l.append(b, t); return l;
-    }));
-    countTicks(); $("chooseStep").hidden = false;
+  // Choose this option: the web Choose dialog's words. The others stay in the set and read Not chosen (the server's
+  // word); the server's ticked candidates go with it (a set with no stage), which a stage ignores.
+  const chosenOver = () => card.choose.stage ? card.choose.candidates : card.choose.candidates.filter((c) => c.ticked);
+  RUN.choose_this_option = () => {
+    if (!card) return;
+    // Named: those the choice leaves Not chosen. A stage's choice: every other option; a set with no stage: only the
+    // ticked candidates it rejects.
+    const others = card.choose ? chosenOver().map((c) => c.title) : [];
+    const joined = others.length < 2 ? others.join("") : others.slice(0, -1).join(", ") + " and " + others[others.length - 1];
+    const verbs = others.length === 1 ? " stays in the set and reads " : " stay in the set and read ";
+    $("chooseTitle").textContent = "Choose " + card.title + "?";
+    $("chooseText").textContent = card.title + " becomes this stage's choice." +
+      (others.length && card.choose ? " " + joined + verbs + card.choose.notChosen + "." : "");
+    $("chooseConfirm").replaceChildren(); withIcon($("chooseConfirm"), "choose").append("Choose " + card.title);
+    $("chooseStep").hidden = false;
   };
-  function ticked() { return [...$("chooseList").querySelectorAll("input:checked")].map((b) => b.value); }
-  function countTicks() { const n = ticked().length; $("chooseConfirm").textContent = "Approve and reject " + n; $("chooseConfirm").disabled = n === 0; }
   $("chooseCancel").onclick = () => { $("chooseStep").hidden = true; };
   $("chooseConfirm").onclick = async () => {
     $("status").textContent = "Choosing…";
     try {
-      const reject = ticked();
+      // A stage's choice rejects nothing; a set with no stage rejects the ticked candidates.
+      const reject = card.choose && !card.choose.stage ? chosenOver().map((c) => c.id) : [];
       const me = card.set && card.set.members.find((m) => m.current);
       const r = await request("tools/call", { name: "choose_plan_option", arguments: { documentId: card.documentId, versionNumber: card.versionNumber, reject } });
-      $("status").textContent = short(r, "Chose " + (me ? me.label : card.title) + "; rejected " + reject.length);
-      const fresh = await request("tools/call", { name: "get_document", arguments: { documentId: card.documentId } });
-      if (!fresh.isError) render(fresh);
+      $("status").textContent = short(r, "Chose " + (me ? me.label : card.title));
+      await refresh();
     } catch (e) { $("status").textContent = failed(e); }
   };
 
@@ -367,40 +448,28 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
     changes: "What changed in Wardby document {id} between its latest version and the one before? Use the version list and read both.",
     decide: "Looking at Wardby document {id} and its review state, what still needs deciding, and by whom?",
   };
-  for (const b of document.querySelectorAll("[data-ask]")) b.onclick = async () => {
-    if (!card) return;
+  async function askClaude(text) {
     try {
-      const r = await request("ui/message", { role: "user", content: [{ type: "text", text: ASK[b.dataset.ask].replace("{id}", card.documentId) }] });
-      $("status").textContent = r && r.isError ? "Claude did not take the question" : "Asked Claude";
-    } catch (e) {}
-  };
-  $("approve").onclick = () => approve();
-  // Request changes goes through Claude: a verdict without a note tells the owner nothing, so Claude asks what
-  // should change and records the verdict with that note. The text names only the id and version (fixed wording).
-  const CHANGES = "I want to request changes on Wardby document {id}, version {v}. Ask me what should change, then record my verdict with review_document (request_changes on versionNumber {v}) with my answer as the note.";
-  $("changes").onclick = async () => {
-    if (!card) return;
-    try {
-      const text = CHANGES.replace("{id}", card.documentId).split("{v}").join(String(card.versionNumber));
       const r = await request("ui/message", { role: "user", content: [{ type: "text", text }] });
       $("status").textContent = r && r.isError ? "Claude did not take the question" : "Asked Claude";
     } catch (e) { $("status").textContent = failed(e); }
-  };
-
-  // Submit for review / Edit reviewers go through Claude, as Request changes does: Claude lists the candidates
+  }
+  for (const b of document.querySelectorAll("[data-ask]")) b.onclick = () => card && askClaude(ASK[b.dataset.ask].replace("{id}", card.documentId));
+  RUN.approve = () => card && approveVersion(card.documentId, card.versionNumber, $("status"), refresh);
+  // Request changes and Force approve go through Claude: each needs a note a person writes, so Claude asks for it and
+  // records it. The text names only the id and version (fixed wording).
+  const CHANGES = "I want to request changes on Wardby document {id}, version {v}. Ask me what should change, then record my verdict with review_document (request_changes on versionNumber {v}) with my answer as the note.";
+  RUN.request_changes = () => card && askClaude(CHANGES.replace("{id}", card.documentId).split("{v}").join(String(card.versionNumber)));
+  const FORCE = "I want to approve Wardby document {id} without waiting for the other verdicts. Ask me for the note to keep with it, then call force_approve_document with my answer as the note.";
+  RUN.force_approve = () => card && askClaude(FORCE.replace("{id}", card.documentId));
+  // Start review / Edit reviewers go through Claude, as Request changes does: Claude lists the candidates
   // get_document gives the owner and lets the person pick. The text names only the document id (fixed wording).
   const SUBMIT = {
-    submit: "Submit Wardby document {id} for review. Ask me who should review it: list the review candidates from get_document and let me pick, then call submit_for_review.",
-    edit: "Change the reviewers of Wardby document {id}. Show me its current reviewers and the review candidates from get_document and let me pick, then call submit_for_review with the new list.",
+    start_review: "Submit Wardby document {id} for review. Ask me who should review it: list the review candidates from get_document and let me pick, then call submit_for_review.",
+    edit_reviewers: "Change the reviewers of Wardby document {id}. Show me its current reviewers and the review candidates from get_document and let me pick, then call submit_for_review with the new list.",
   };
-  $("submit").onclick = async () => {
-    if (!card || !card.canSubmit) return;
-    try {
-      const text = SUBMIT[card.state === "draft" ? "submit" : "edit"].replace("{id}", card.documentId);
-      const r = await request("ui/message", { role: "user", content: [{ type: "text", text }] });
-      $("status").textContent = r && r.isError ? "Claude did not take the question" : "Asked Claude";
-    } catch (e) { $("status").textContent = failed(e); }
-  };
+  RUN.start_review = () => card && askClaude(SUBMIT.start_review.replace("{id}", card.documentId));
+  RUN.edit_reviewers = () => card && askClaude(SUBMIT.edit_reviewers.replace("{id}", card.documentId));
 
   window.addEventListener("message", (e) => {
     if (e.source !== window.parent) return;
@@ -412,12 +481,13 @@ export const DOCUMENT_CARD_HTML = `<!doctype html>
       m.error ? p.rej(m.error) : p.res(m.result); return;
     }
     if (m.method === "ui/notifications/tool-result") render(m.params);
+    if (m.method === "ui/notifications/host-context-changed") setTheme(m.params && m.params.theme);
   });
 
   new ResizeObserver(() => notify("ui/notifications/size-changed", { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight })).observe(document.body);
 
-  request("ui/initialize", { appInfo: { name: "wardby-document-card", version: "0.0.1" }, appCapabilities: {}, protocolVersion: "2026-01-26" })
-    .then(() => notify("ui/notifications/initialized"))
+  request("ui/initialize", { appInfo: { name: "wardby-document-card", version: "0.0.2" }, appCapabilities: {}, protocolVersion: "2026-01-26" })
+    .then((r) => { setTheme(r && r.hostContext && r.hostContext.theme); notify("ui/notifications/initialized"); })
     .catch(() => {});
 })();
 </script></body></html>`;

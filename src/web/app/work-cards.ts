@@ -14,6 +14,8 @@
  *
  * Every server string is set as text (dom.ts h()).
  */
+import { CHOOSE_FROM_ROW, OPEN_TO_REVIEW } from "../../core/documents/action-labels.js";
+import { LANES, WAITING_GROUPS, laneOf, leadOf, type Lane } from "../../core/work/lanes.js";
 import { append, h } from "./dom.js";
 import { icon } from "./icons.js";
 import { overflowMenu, type OverflowItem } from "./overflow-menu.js";
@@ -45,37 +47,10 @@ type Doc = WorkRowView["documents"][number];
 
 // ---- the board's lanes ------------------------------------------------------------
 
-export type Lane = "turn" | "others" | "working" | "parked" | "done";
-
-export const LANES: readonly { id: Lane; name: string }[] = [
-  { id: "turn", name: "Your turn" },
-  { id: "others", name: "Waiting for others" },
-  { id: "working", name: "Working" },
-  { id: "parked", name: "Parked" },
-  { id: "done", name: "Done" },
-];
+export { LANES, laneOf, type Lane } from "../../core/work/lanes.js";
 
 /** How far back the board's Done lane looks. */
 export const DONE_LANE_MS = 14 * 24 * 60 * 60 * 1000;
-
-/**
- * The lane a row goes in, decided only by the state model's facts on the row (never by its words), in this order:
- *
- * 1. Done: the stage is done (`state.done`, the Approved tab's rows).
- * 2. Your turn: the row is on the viewer's Waiting for me (`state.tab === "waiting"`), parked or not, so the lane
- *    always matches that count.
- * 3. Parked: the project is parked (the `parked` marker code; a code, never shown).
- * 4. Working: someone is working on it (`state.working`), or nobody holds it (an agent or a router has it next).
- * 5. Waiting for others: a person other than the viewer holds it.
- */
-export function laneOf(row: WorkRowView): Lane {
-  const s = row.state;
-  if (s.done || s.tab === "approved") return "done";
-  if (s.tab === "waiting") return "turn";
-  if (s.markers.includes("parked")) return "parked";
-  if (s.working || s.holder.length === 0) return "working";
-  return "others";
-}
 
 /**
  * The board's lanes from the Waiting for me rows, the Active rows and the Done rows (the Approved list, kept to the
@@ -161,22 +136,19 @@ export function waitingGroups(
   return [
     {
       id: "blocking",
-      name: "Others wait on you",
-      note: "the next step starts when you act",
+      ...WAITING_GROUPS.blocking,
       counted: true,
       rows: sort(waiting.filter((r) => r.state.blocking)),
     },
     {
       id: "only",
-      name: "Only you",
-      note: "nothing else waits on these yet",
+      ...WAITING_GROUPS.only,
       counted: true,
       rows: sort(waiting.filter((r) => !r.state.blocking)),
     },
     {
       id: "coming",
-      name: "Coming to you",
-      note: "not counted: nothing to do yet",
+      ...WAITING_GROUPS.coming,
       counted: false,
       rows: sort(active.filter((r) => r.state.comingToYou && !mine.has(r.id))),
     },
@@ -246,14 +218,11 @@ export function rowTime(row: WorkRowView, lane?: Lane): HTMLTimeElement {
  * work and work waiting on others have none, though an owner may still reject there (from the page itself).
  */
 export function leadAction(row: WorkRowView): HTMLElement | null {
-  // Where the server says the choice is made (an options stage's overview, which compares every option).
-  const choice = row.chooseHref;
-  const reviewWork = (d: WorkRowView["documents"][number]) =>
-    !row.state.done && (d.canApprove || (d.canOpenReview && row.state.tab === "waiting"));
-  // The viewer's own verdict first (the document Approve would approve), then any other document to review.
-  const review = choice
-    ? undefined
-    : (row.documents.find((d) => reviewWork(d) && d.canApprove) ?? row.documents.find(reviewWork));
+  // Where the server says the choice is made (an options stage's overview, which compares every option), else the
+  // viewer's own verdict first, then any other document to review (core/work/lanes.ts leadOf, shared with MCP).
+  const lead = leadOf(row);
+  const choice = lead?.kind === "choose" ? row.chooseHref : null;
+  const review = lead?.kind === "review" ? row.documents.find((d) => d.id === lead.documentId) : undefined;
   if (review)
     return h(
       "a",
@@ -263,7 +232,7 @@ export function leadAction(row: WorkRowView): HTMLElement | null {
         data: key(row)(`review-${review.id}`),
       },
       icon("reviewers"),
-      "Open to review",
+      OPEN_TO_REVIEW,
     );
   if (choice)
     return h(
@@ -274,7 +243,7 @@ export function leadAction(row: WorkRowView): HTMLElement | null {
         data: key(row)("choose"),
       },
       icon("choose"),
-      "Choose…",
+      CHOOSE_FROM_ROW,
     );
   return null;
 }

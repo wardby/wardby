@@ -63,6 +63,7 @@ const row = (id: string, state: Partial<State> = {}, over: Partial<WorkRowView> 
   ],
   rejectedCount: 0,
   chooseHref: null,
+  chooseDocumentId: null,
   canArchive: false,
   archiveIds: [],
   working: null,
@@ -200,7 +201,11 @@ describe("cards", () => {
     const review = doc(row("a"), { canOpenReview: true, canApprove: true });
     expect(leadAction(review)?.textContent).toBe("Open to review");
     expect(leadAction(review)?.getAttribute("href")).toBe("/d/a-d?tab=review");
-    const choose = { ...doc(row("b"), { canChoose: true }), chooseHref: "/d/overview?step=choose" };
+    const choose = {
+      ...doc(row("b"), { canChoose: true }),
+      chooseHref: "/d/overview?step=choose",
+      chooseDocumentId: "overview",
+    };
     expect(leadAction(choose)?.textContent).toBe("Choose…");
     expect(leadAction(choose)?.getAttribute("href")).toBe("/d/overview?step=choose");
     expect(leadAction(row("c"))).toBeNull();
@@ -210,8 +215,11 @@ describe("cards", () => {
     expect(leadAction(doc(row("g", { tab: "waiting" }), { canOpenReview: true }))?.textContent).toBe("Open to review");
     // An open choice leads, even where its options are open to review.
     expect(
-      leadAction({ ...doc(row("d"), { canOpenReview: true, canChoose: true }), chooseHref: "/d/d-d?step=choose" })
-        ?.textContent,
+      leadAction({
+        ...doc(row("d"), { canOpenReview: true, canChoose: true }),
+        chooseHref: "/d/d-d?step=choose",
+        chooseDocumentId: "d-d",
+      })?.textContent,
     ).toBe("Choose…");
     const card = renderCard(review, ctx());
     const last = card.querySelector(".card-actions")!.lastElementChild!;

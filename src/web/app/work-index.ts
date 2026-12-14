@@ -16,6 +16,7 @@
  * (work-rows.ts keepFocus), so a live refresh never takes focus away. Each load carries a generation: a response that
  * arrives after a newer load started (another view, another query, a later refresh) is dropped.
  */
+import { WORK_TAB_NAMES } from "../../core/work/lanes.js";
 import { append, clear, h } from "./dom.js";
 import {
   workErrorMessage,
@@ -56,7 +57,7 @@ import {
 } from "./work-projects.js";
 import { readLayout, renderLayoutSwitch, writeLayout, type LayoutView, type WorkLayout } from "./work-layout.js";
 import { NAV } from "./work-sidebar.js";
-import { ARCHIVED_WORD, renderArchivedTable } from "./work-archived.js";
+import { renderArchivedTable } from "./work-archived.js";
 import { indexHref, NO_QUERY, pageKey, type PageState, type SavedView } from "./work-view-state.js";
 import { peekTarget, renderPeek, type PeekDetails } from "./work-peek.js";
 import { focusByKey, keepFocus, settleStatuses, startRefresh, type RowStatus, type WorkNav } from "./work-rows.js";
@@ -84,13 +85,7 @@ const PROJECTS_EMPTY: Record<ProjectFilter, string> = {
   done: "No finished projects yet.",
 };
 
-const TITLE: Record<Tab, string> = {
-  waiting: "Waiting for me",
-  active: "Active",
-  approved: "Done",
-  projects: "Projects",
-  archived: ARCHIVED_WORD,
-};
+const TITLE: Record<Tab, string> = WORK_TAB_NAMES;
 
 const sameQuery = (a: WorkQuery, b: WorkQuery) => a.q === b.q && a.agent === b.agent && a.repo === b.repo;
 const narrowed = (q: WorkQuery) => !!(q.q || q.agent || q.repo);
