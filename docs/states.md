@@ -180,7 +180,6 @@ stateDiagram-v2
     Approved --> ChangesAsked: reviewer changes mind
     Approved --> MovedOn
     Approved --> LastStageDone
-    Approved --> Approved: explicit finish, waiting on a reason
     [*] --> WaitingOnChildren: children stage
     WaitingOnChildren --> MovedOn: the router starts the next stage
     WaitingOnChildren --> LastStageDone: the router starts nothing more
