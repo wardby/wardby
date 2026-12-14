@@ -26,6 +26,9 @@ describe("routerTask", () => {
     expect(lines[at + 1]).toBe(
       "Name a stage's set after its label (a set named Plan becomes the Plan stage); you cannot add a stage that is not on the list.",
     );
+    expect(lines[at + 2]).toBe(
+      "When you delegate the work that starts a stage, pass its label as stage; a stage starts once, so if the delegation is refused with stage_exists, it was already started: do not start it again.",
+    );
     // The instruction stays last.
     expect(lines.at(-1)).toContain("decide who gets the work next");
   });

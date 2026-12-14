@@ -11,6 +11,7 @@ import type { PrismaClient } from "#prisma";
 import { routerForRun } from "../review-routing/lineage.js";
 import { linkCreatedWork } from "../work/issue-links.js";
 import { ensureStageForRunSet } from "../projects/create.js";
+import { claimStageForSet } from "../projects/stage-claim.js";
 import { logger } from "../logger.js";
 
 const log = logger.child({ module: "document-sets" });
@@ -59,7 +60,9 @@ export async function contextSetForRun(db: ContextDb, runId: string, ownerId: st
  * The set id for a native writer's run and set name: created on first use, with the router of the run
  * tree (routerForRun). Concurrent first uses agree on one set. Not for use inside an interactive
  * transaction: a losing insert is retried as a read, which a failed statement would abort. A new set is linked to
- * the run's issue (work/issue-links.ts rule 1), which never fails the create.
+ * the run's issue (work/issue-links.ts rule 1), which never fails the create. A name that is a stage list entry of the
+ * run's project claims that stage first (projects/stage-claim.ts): StageExistsError when another run already started
+ * it, and no set is made.
  */
 export async function ensureNamedSet(
   db: PrismaClient,
@@ -72,6 +75,7 @@ export async function ensureNamedSet(
     await ensureStageForRunSet(db, { runId: input.runId, setId: existing.id }, (f, m) => log.warn(f, m));
     return existing.id;
   }
+  await claimStageForSet(db, { runId: input.runId, name: input.name });
   const routerAgentId = await routerForRun(db, input.runId);
   try {
     const created = await db.documentSet.create({

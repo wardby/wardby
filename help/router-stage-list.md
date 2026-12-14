@@ -75,15 +75,32 @@ Each set the router's work makes (or the set handed to it) becomes a stage of th
 
 1. The list entry whose label equals the set's name (ignoring case). Name a stage's set after its label.
 2. Otherwise the next entry after the last stage the project has, skipping optional entries.
-3. A set whose name is an entry already started, or that comes past the end of the list, gets no stage: it stays a loose set (still reviewed, not on the project).
+3. A set that comes past the end of the list gets no stage: it stays a loose set (still reviewed, not on the project).
+4. A set named after an entry already started is not made: see [A stage starts once](#a-stage-starts-once).
 
 The stage takes the entry's label and shape. A plan set takes the entry's label but is always a bundle, since plan documents are never an overview and options.
 
-A set or document that a project's run makes and that becomes no stage (for example a second set named after an entry already started) is still part of that project: its review actions route to the project's router, never to a new project.
+A set or document that a project's run makes and that becomes no stage (for example a set past the end of the list) is still part of that project: its review actions route to the project's router, never to a new project.
+
+## A stage starts once
+
+Router runs of one project can run at the same time (review actions on different stages' sets each start one), so two of them can both decide the same stage is next. Wardby makes sure a stage starts only once per project:
+
+| When                                                                                    | What happens                                                                                                                                                                                                                            |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A router's `delegate_to_<agent>` call passes `stage` (a label on its list)              | The stage is claimed for the router's run just before the sub-agent starts, after every other check, so a delegation refused for another reason claims nothing. Refused with [`stage_exists`](errors/stage-exists.md) when it is taken. |
+| A run working for the project makes a set named after a list entry (`doc_create` `set`) | The stage is claimed for that run before the set is made. Refused with `stage_exists` when it is taken, and no set or document is made.                                                                                                 |
+| The stage already has a set in the project                                              | It is taken, for every run (the run tree that started it included). The refusal names the set and the run that made it.                                                                                                                 |
+| Another run of the project holds the claim and has not ended                            | It is taken. The refusal names that run. The sub-agent that run delegated to is never refused by its own router's claim.                                                                                                                |
+| The run holding the claim ended without making the stage                                | The next run may claim it.                                                                                                                                                                                                              |
+| `stage` is not on the project's router's list                                           | Refused with [`project_stage_unknown`](errors/project-stage-unknown.md); nothing starts.                                                                                                                                                |
+| The delegating agent has no stage list of its own                                       | `stage` is refused with `project_stage_unknown`; only a router with a list is offered it.                                                                                                                                               |
+
+Revisions publish new versions into the stage's existing set, so they never claim anything. The `stage` argument is offered only to a router with a stage list; leave it out for a revision or any work that starts no stage.
 
 ## What the router is told
 
-The router's task lists the stages in order with their shapes, which are started, the current one and which were not run, then: name a stage's set after its label; you cannot add a stage that is not on the list. A request from `request_work` carries the same lines after the request.
+The router's task lists the stages in order with their shapes, which are started, the current one and which were not run, then: name a stage's set after its label; you cannot add a stage that is not on the list; pass the label as `stage` when delegating the work that starts a stage, and do not start a stage again when that is refused with `stage_exists`. A request from `request_work` carries the same lines after the request.
 
 ## Start at a later stage
 
