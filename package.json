@@ -25,6 +25,7 @@
       "default": "./dist/generated/prisma/client.js"
     }
   },
+  "packageManager": "pnpm@12.29.0",
   "engines": {
     "node": ">=24.0.0"
   },
@@ -214,14 +215,5 @@
     "typescript-eslint": "^8.69.0",
     "vitest": "^4.1.12",
     "zod-to-json-schema": "^3.25.2"
-  },
-  "overrides": {
-    "@hocuspocus/common": "4.8.0",
-    "css-what": "8.1.0",
-    "deepmerge-ts": "8.0.2",
-    "effect": "3.22.5",
-    "minimatch": "11.0.10",
-    "mysql2": "3.24.4",
-    "uuid": "11.1.1"
   }
 }

@@ -5,8 +5,10 @@
 FROM --platform=$BUILDPLATFORM node:24.22.0-bookworm-slim@sha256:91acba91b842bec0bf7ea6f5e09c644c7ccad72c4996ed9616d861d1c7cd60d4 AS build
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
-COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY prisma ./prisma
 COPY scripts ./scripts
 COPY help ./help
@@ -22,19 +24,22 @@ RUN npm run build
 FROM node:24.22.0-bookworm-slim@sha256:91acba91b842bec0bf7ea6f5e09c644c7ccad72c4996ed9616d861d1c7cd60d4 AS migration
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
-COPY package.json package-lock.json ./
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # Same openai src/ + *.map prune as the runtime stage below (see the reasoning
-# there); this image never loads openai at all, so it is size only.
-RUN npm ci --ignore-scripts \
-    && rm -rf node_modules/openai/src \
-    && find node_modules/openai -type f -name '*.map' -delete \
+# there); this image never loads openai at all, so it is size only. node_modules/openai is a
+# symlink into pnpm's store layout, so find follows it (-H).
+RUN pnpm install --frozen-lockfile --ignore-scripts --store-dir /tmp/pnpm-store \
+    && rm -rf /tmp/pnpm-store node_modules/openai/src \
+    && find -H node_modules/openai -type f -name '*.map' -delete \
     && test -f node_modules/openai/index.mjs && test ! -d node_modules/openai/src \
-    && test -z "$(find node_modules/openai -name '*.map' -print -quit)"
+    && test -z "$(find -H node_modules/openai -name '*.map' -print -quit)"
 COPY prisma ./prisma
 COPY prisma.config.ts ./
 # DATABASE_AUTH=rds-iam: the migration Job mints its DATABASE_URL with this (see scripts/rds-iam-url.mjs).
 COPY scripts/rds-iam-url.mjs ./scripts/rds-iam-url.mjs
-# npm ci ran with --ignore-scripts, so Prisma's schema engine (which `migrate deploy` needs) isn't
+# pnpm install ran with --ignore-scripts, so Prisma's schema engine (which `migrate deploy` needs) isn't
 # installed yet. The migration Job runs as a non-root user on a read-only root filesystem, where
 # the CLI can't fetch it on first use, so fetch it here, for this image's platform.
 RUN npx prisma generate
@@ -56,19 +61,21 @@ ENV WARDBY_TEST_SIMULATORS_ALLOWED=${WARDBY_TEST_SIMULATORS_ALLOWED}
 # for an unrelated reason, and every other run so far used a developer's own
 # machine, where git is simply present.
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates git && rm -rf /var/lib/apt/lists/*
-COPY package.json package-lock.json ./
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # openai@7 ships its TypeScript sources (src/, ~5.7 MB) and source maps (*.map,
 # ~10 MB) inside the package. Neither is loaded at runtime: the package's
 # exports map resolves only the compiled .js/.mjs files, nothing outside src/
 # imports from src/, and the control plane runs without --enable-source-maps.
 # Pruning them in the same layer as the install keeps them out of the image
 # entirely (a later RUN would only hide them under a whiteout).
+# The pruned package.json is resolved against the committed lockfile (it keeps every version it
+# already pins), without installing the peer dependencies the removed packages asked for.
 RUN npm pkg delete dependencies.prisma devDependencies scripts \
-    && npm install --package-lock-only --omit=peer --ignore-scripts \
-    && npm ci --omit=peer --ignore-scripts \
-    && npm cache clean --force \
-    && rm -rf node_modules/openai/src \
-    && find node_modules/openai -type f -name '*.map' -delete
+    && pnpm install --prod --no-frozen-lockfile --ignore-scripts --config.auto-install-peers=false --store-dir /tmp/pnpm-store \
+    && rm -rf /tmp/pnpm-store /root/.cache/node/corepack node_modules/openai/src \
+    && find -H node_modules/openai -type f -name '*.map' -delete
 # The generated Prisma client is part of dist/ (dist/generated/prisma, reached
 # through package.json's "#prisma" import); only @prisma/client's runtime and
 # the pg adapter come from node_modules.
@@ -87,9 +94,10 @@ COPY LICENSE NOTICE ./
 # a runtime image.
 COPY --from=build /app/scripts/git-askpass.sh ./scripts/git-askpass.sh
 RUN test -x scripts/git-askpass.sh && test -f NOTICE && test ! -d node_modules/prisma && test ! -d node_modules/@prisma/config && test ! -d node_modules/deepmerge-ts && test ! -d node_modules/mysql2 \
+    && test -z "$(find node_modules/.pnpm -maxdepth 1 \( -name 'prisma@*' -o -name '@prisma+config@*' -o -name 'deepmerge-ts@*' -o -name 'mysql2@*' \) -print -quit)" \
     && test -f dist/generated/prisma/client.js && test -d node_modules/@prisma/adapter-pg \
     && test -f node_modules/openai/index.mjs && test ! -d node_modules/openai/src \
-    && test -z "$(find node_modules/openai -name '*.map' -print -quit)" \
+    && test -z "$(find -H node_modules/openai -name '*.map' -print -quit)" \
     && node --input-type=module -e 'import OpenAI from "openai"; new OpenAI({ apiKey: "build-check" });'
 # The run dependency cache's local blob directory (BLOB_STORE=local). A named volume
 # mounted here takes this directory's ownership, so the non-root user can write it.

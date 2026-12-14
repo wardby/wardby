@@ -6,11 +6,11 @@ portable deployment enhancements.
 ## Development setup
 
 1. Install the Node.js version in `.nvmrc` and Docker.
-2. Run `npm ci`.
+2. Install pnpm (`corepack enable` activates the version `package.json` pins) and run `pnpm install --frozen-lockfile`.
 3. Copy `.env.example` to `.env` and use test-only credentials.
 4. Start PostgreSQL with `npm run db:up` and apply migrations with
    `npm run prisma:migrate`.
-5. `npm ci` already generated the Prisma client (the `prepare` script) into
+5. `pnpm install` already generated the Prisma client (the `prepare` script) into
    `src/generated/prisma`, which is git-ignored. Regenerate it with
    `npm run prisma:generate` after any `prisma/schema.prisma` change, before
    `npm run typecheck` or `npm test`: both fail if the client is missing or

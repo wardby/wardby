@@ -2,6 +2,7 @@
   "name": "@wardby/claude-coding-worker-runtime",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "test:compatibility": "node --test compatibility.test.mjs"
   },

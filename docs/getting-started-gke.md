@@ -71,7 +71,8 @@ Clone the repository because the cloud deployment assets are not exposed as an
 ```sh
 git clone https://github.com/wardby/wardby.git
 cd wardby
-npm ci
+corepack enable
+pnpm install --frozen-lockfile
 ```
 
 Authenticate both Terraform and Docker:

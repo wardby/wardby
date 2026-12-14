@@ -2,8 +2,10 @@
 # user tools, reaching only the native gateway. No credentials, no database client, no shell use.
 FROM node:24.22.0-bookworm-slim@sha256:91acba91b842bec0bf7ea6f5e09c644c7ccad72c4996ed9616d861d1c7cd60d4 AS build
 WORKDIR /build
-COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY tsconfig.json tsconfig.build.json prisma.config.ts NOTICE ./
 COPY prisma ./prisma
 COPY scripts ./scripts
@@ -13,8 +15,11 @@ RUN npm run build
 
 FROM node:24.22.0-bookworm-slim@sha256:91acba91b842bec0bf7ea6f5e09c644c7ccad72c4996ed9616d861d1c7cd60d4 AS worker-dependencies
 WORKDIR /worker
-COPY src/native-worker/package.json src/native-worker/package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
+COPY src/native-worker/package.json src/native-worker/pnpm-lock.yaml src/native-worker/pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile --prod --ignore-scripts --store-dir /tmp/pnpm-store \
+    && rm -rf /tmp/pnpm-store
 
 FROM node:24.22.0-bookworm-slim@sha256:91acba91b842bec0bf7ea6f5e09c644c7ccad72c4996ed9616d861d1c7cd60d4
 LABEL org.opencontainers.image.source="https://github.com/wardby/wardby"

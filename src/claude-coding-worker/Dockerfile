@@ -3,8 +3,10 @@
 # platform-specific pieces).
 FROM --platform=$BUILDPLATFORM node:24.22.0-bookworm-slim@sha256:91acba91b842bec0bf7ea6f5e09c644c7ccad72c4996ed9616d861d1c7cd60d4 AS build
 WORKDIR /build
-COPY package.json package-lock.json .
-RUN npm ci --ignore-scripts
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .
+RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY tsconfig.json tsconfig.build.json prisma.config.ts NOTICE ./
 COPY prisma ./prisma
 COPY scripts ./scripts
@@ -14,8 +16,11 @@ RUN npm run build
 
 FROM node:24.22.0-bookworm-slim@sha256:91acba91b842bec0bf7ea6f5e09c644c7ccad72c4996ed9616d861d1c7cd60d4 AS worker-dependencies
 WORKDIR /worker
-COPY src/claude-coding-worker/package.json src/claude-coding-worker/package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
+COPY src/claude-coding-worker/package.json src/claude-coding-worker/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile --prod --ignore-scripts --store-dir /tmp/pnpm-store \
+    && rm -rf /tmp/pnpm-store
 
 # wardby-cmd (src/command-agent): the toolchain command agent, one static musl binary. Built for
 # the target platform: it is native code. Toolchain runs copy it into the team's image.

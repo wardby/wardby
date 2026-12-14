@@ -2,6 +2,7 @@
   "name": "@wardby/native-worker-runtime",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.29.0",
   "dependencies": {
     "fast-xml-parser": "5.12.1",
     "node-html-parser": "9.0.3",
@@ -9,8 +10,5 @@
     "pino": "9.14.0",
     "quickjs-emscripten": "0.32.0",
     "zod": "4.6.7"
-  },
-  "overrides": {
-    "css-what": "8.1.0"
   }
 }

@@ -1070,10 +1070,14 @@ CLI and `prisma.config.ts`.
 
 **Development tree (repository, CI, build and migration images).** The Prisma
 CLI (a devDependency since the Prisma 7 upgrade) still carries three flagged
-packages, all forced to patched versions by `overrides` in `package.json`:
+packages, all forced to patched versions by `overrides` in `pnpm-workspace.yaml`
+(pnpm ignores the `overrides` field of `package.json`):
 
-```json
-"overrides": { "deepmerge-ts": "8.0.2", "effect": "3.22.5", "mysql2": "3.24.4" }
+```yaml
+overrides:
+  "deepmerge-ts": "8.0.2"
+  "effect": "3.22.5"
+  "mysql2": "3.24.4"
 ```
 
 - `deepmerge-ts`: `@prisma/config` 7.10.0 still pins 7.1.5 exactly. The 8.x

@@ -119,6 +119,8 @@ describe("npm sim", () => {
         writeFileSync(join(work, ".yarnrc"), `registry "${registry}"\n`);
         const result = await run(client, [...args, `--registry=${registry}`], work, {
           npm_config_registry: registry,
+          // Corepack fetches the pnpm binary itself; keep that off the fake registry.
+          COREPACK_NPM_REGISTRY: "https://registry.npmjs.org",
           npm_config_cache: join(work, ".cache"),
           npm_config_store_dir: join(work, ".store"),
           YARN_CACHE_FOLDER: join(work, ".yarn-cache"),

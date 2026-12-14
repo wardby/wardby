@@ -5,7 +5,8 @@ be published. Database-backed checks require a disposable, migrated PostgreSQL
 database through `DATABASE_URL`.
 
 ```sh
-npm ci
+corepack enable
+pnpm install --frozen-lockfile
 npm run prisma:generate
 npm run prisma:migrate
 npm run typecheck

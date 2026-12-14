@@ -6,8 +6,8 @@
 #
 # Informational only: it runs on a schedule (and on demand), never on pushes or
 # pull requests, so it can never block or fail another check. It installs
-# nothing and runs no package scripts: `npm outdated --package-lock-only` reads
-# the lockfiles and the registry.
+# nothing and runs no package scripts: it reads the pnpm lockfiles and asks the
+# registry (`npm view`) for each direct dependency's latest release.
 name: Outdated dependencies report
 on:
   schedule:

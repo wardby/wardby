@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 // No accepted exceptions. Any advisory fails CI.
 //
 // The Prisma CLI (a devDependency since Prisma 7) pins two flagged packages
-// exactly; `overrides` in package.json forces patched versions, reviewed and
+// exactly; `overrides` in pnpm-workspace.yaml forces patched versions, reviewed and
 // tested against generate, validate, the migration drift check and the
 // migration image (docs/security-deployment.md):
 // - deepmerge-ts 8.0.2 (GHSA-ggr8-5vv4-36mx, via @prisma/config), 2026-09-24;
@@ -28,14 +28,15 @@ function auditPassesPolicy(output, status) {
     return false;
   }
 
+  // pnpm audit --json: { advisories: { <id>: { module_name, url, ... } }, metadata: { vulnerabilities: {...} } }
   if (
-    report.auditReportVersion !== 2 ||
-    typeof report.vulnerabilities !== "object" ||
+    typeof report.advisories !== "object" ||
+    report.advisories === null ||
     typeof report.metadata?.vulnerabilities !== "object"
   )
     return false;
-  const vulnerabilities = report.vulnerabilities ?? {};
-  const packages = Object.keys(vulnerabilities);
+  const advisories = Object.values(report.advisories);
+  const packages = advisories.map((advisory) => advisory.module_name);
   if (packages.length === 0) return status === 0;
   if (
     acceptedException === null ||
@@ -44,18 +45,16 @@ function auditPassesPolicy(output, status) {
   )
     return false;
 
-  const advisoryUrls = Object.values(vulnerabilities).flatMap((entry) =>
-    (entry.via ?? []).flatMap((via) => (typeof via === "object" && typeof via.url === "string" ? [via.url] : [])),
-  );
+  const advisoryUrls = advisories.flatMap((advisory) => (typeof advisory.url === "string" ? [advisory.url] : []));
   return advisoryUrls.length > 0 && advisoryUrls.every((url) => url.endsWith("/" + acceptedException.advisory));
 }
 
 const results = [];
 for (const args of [
-  ["audit", "--omit=dev", "--json"],
+  ["audit", "--prod", "--json"],
   ["audit", "--json"],
 ]) {
-  const result = spawnSync("npm", args, { encoding: "utf8" });
+  const result = spawnSync("pnpm", args, { encoding: "utf8" });
   console.log(result.stdout);
   if (result.stderr) console.error(result.stderr);
   const passed = auditPassesPolicy(result.stdout, result.status ?? 1);

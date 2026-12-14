@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 describe("Claude tool runner image policy", () => {
   it("pins every stage and contains neither agent runtime nor network client tooling", async () => {
     const dockerfile = await readFile(new URL("./Dockerfile", import.meta.url), "utf8");
-    const lockfile = await readFile(new URL("./package-lock.json", import.meta.url), "utf8");
+    const lockfile = await readFile(new URL("./pnpm-lock.yaml", import.meta.url), "utf8");
     const from = dockerfile.split("\n").filter((line) => line.startsWith("FROM "));
     const stages = new Set(from.map((line) => line.split(/\s+/)[3]).filter(Boolean));
     expect(from.length).toBeGreaterThan(1);
