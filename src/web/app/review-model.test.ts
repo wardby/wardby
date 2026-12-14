@@ -147,7 +147,7 @@ describe("review model", () => {
   });
 
   describe("verdict controls for every state and verdict", () => {
-    const none = { review: null, status: null, approve: null, changes: null, since: null };
+    const none = { review: null, status: null, approve: null, changes: null, since: null, hint: null };
     const at = (state: ReviewPayload["state"], mine: "none" | "approved" | "changes_requested", raced = false) =>
       verdictControls({ state, mine, read: 4, current: 4, raced });
 
@@ -500,11 +500,13 @@ describe("a document in a set: the server's stage words", () => {
     const base = { read: 2, current: 2, raced: false, changeOnly: true };
     expect(verdictControls({ ...base, state: "approved", mine: "approved" })).toMatchObject({
       approve: null,
-      changes: "Change my verdict: request changes on v2…",
+      changes: "Change my verdict",
+      hint: "Change my verdict: request changes on v2…",
     });
     expect(verdictControls({ ...base, state: "changes_requested", mine: "changes_requested" })).toMatchObject({
-      approve: "Change my verdict: approve v2",
+      approve: "Change my verdict",
       changes: null,
+      hint: "Change my verdict: approve v2",
     });
     expect(changeOnly(review({ stage: stage({ actions: ["approve", "request_changes"] }) }))).toBe(false);
   });

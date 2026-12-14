@@ -58,6 +58,11 @@ export function overflowMenu(opts: {
    * "Slack: @name" once a Slack account is connected).
    */
   header?: string | readonly string[];
+  /**
+   * Place the open menu against the viewport (position: fixed), kept inside it, rather than inside its parent: for a
+   * button in a scrolling column (the work page's sidebar), whose overflow would otherwise clip the menu.
+   */
+  inViewport?: boolean;
 }): HTMLElement | null {
   if (opts.items.length === 0) {
     settleSoon();
@@ -124,11 +129,36 @@ export function overflowMenu(opts: {
     }
     if (!wrap.contains(e.target as Node)) close(false);
   };
+  // Kept against the button as the page scrolls or resizes while the menu is open.
+  const onMove = () => (wrap.isConnected ? place() : unwatch());
+  function watch(): void {
+    if (!opts.inViewport) return;
+    window.addEventListener("resize", onMove);
+    window.addEventListener("scroll", onMove, true);
+  }
+  function unwatch(): void {
+    window.removeEventListener("resize", onMove);
+    window.removeEventListener("scroll", onMove, true);
+  }
+  /** With `inViewport`: below the button, its right edge at the button's, moved left or right to stay on screen. */
+  function place(): void {
+    if (!opts.inViewport || menu.hidden || !wrap.isConnected) return;
+    const at = button.getBoundingClientRect();
+    const width = menu.offsetWidth;
+    const margin = 8;
+    const right = Math.max(margin, window.innerWidth - margin);
+    const left = Math.min(Math.max(margin, at.right - width), Math.max(margin, right - width));
+    Object.assign(menu.style, { position: "fixed", top: `${at.bottom + 4}px`, left: `${left}px`, right: "auto" });
+  }
   function show(): void {
     menu.hidden = false;
     button.setAttribute("aria-expanded", "true");
     document.addEventListener("mousedown", onOutside, true);
     openKey = opts.focusKey;
+    watch();
+    // A menu redrawn open is placed once it is on the page.
+    if (wrap.isConnected) place();
+    else queueMicrotask(place);
   }
   function open(focusIndex: number): void {
     show();
@@ -140,6 +170,7 @@ export function overflowMenu(opts: {
     menu.hidden = true;
     button.setAttribute("aria-expanded", "false");
     document.removeEventListener("mousedown", onOutside, true);
+    unwatch();
     if (openKey === opts.focusKey) {
       openKey = null;
       openItemKey = null;
