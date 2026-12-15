@@ -316,32 +316,33 @@ Parked work:
 
 ## Telling who has it
 
-A person is told when work starts waiting on them (the `waiting_for_me` event), by the same rule as Waiting for me.
-
 Who is told:
 
 | When                                                  | Who is told                                          |
 | ----------------------------------------------------- | ---------------------------------------------------- |
-| a person joins Has it                                 | that person                                          |
-| the owner joins Has it, and a team owns the project   | each member of the team                              |
+| a person joins Has it (their Waiting for me)          | that person, by the `waiting_for_me` event           |
+| the owner joins Has it, and a team owns the project   | each member of the owning team                       |
 | Has it is an agent, the router or nobody              | nobody                                               |
 | a reviewer gives their verdict on the current version | nobody: they leave Has it                            |
 | a new version is sent for review                      | each reviewer who owes a verdict on it, told again   |
 | a parked project's date passes                        | the owner (Parked, date passed)                      |
+| a set's issue and the project's issue differ          | the owner (Issue to confirm)                         |
 | the same person, document version and state again     | nobody: one message each                             |
 | the person turned the event off                       | nobody; a subscription for one document still counts |
 
 What the message shows, by state:
 
-| State                      | Message                                                                                                                     | Link           |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| In review                  | Directions · Feature brief · In review · 1 of 3 approved · waiting for Lee and Priya                                        | Open to review |
-| Choosing                   | Directions · Feature brief · Choosing · pick one of 3 directions · waiting for Dana                                         | Choose…        |
-| Being written, no live run | Directions · Feature brief · Being written · nobody is writing                                                              | Open           |
-| + Run failed               | Directions · Feature brief · Being written · nobody is writing · run failed                                                 | Open           |
-| Approved, waiting on       | Directions · Feature brief · Approved · waiting on: target user is empty                                                    | Open           |
-| + Parked, date passed      | Directions · Feature brief · In review · 1 of 3 approved · waiting for Lee and Priya · Parked by Dana · was due Mon         | Open           |
-| + Issue to confirm         | Directions · Feature brief · In review · 1 of 3 approved · waiting for Lee and Priya · Issue to confirm: JIRA-9 or JIRA-123 | Open           |
+| State                          | Message                                                                                                                     | Link           |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| In review                      | Directions · Feature brief · In review · 1 of 3 approved · waiting for Lee and Priya                                        | Open to review |
+| Choosing                       | Directions · Feature brief · Choosing · pick one of 3 directions · waiting for Dana                                         | Choose…        |
+| Being written, no live run     | Directions · Feature brief · Being written · nobody is writing                                                              | Open           |
+| + Run failed                   | Directions · Feature brief · Being written · nobody is writing · run failed                                                 | Open           |
+| Being revised, no live run     | Directions · Feature brief · Being revised · v2 · nobody is writing                                                         | Open           |
+| Approved, waiting on a reason  | Directions · Feature brief · Approved · waiting on: target user is empty                                                    | Open           |
+| Approved, waiting on no reason | Directions · Feature brief · Approved · waiting on feature-router · no reason given                                         | Open           |
+| + Parked, date passed          | Directions · Feature brief · In review · 1 of 3 approved · waiting for Lee and Priya · Parked by Dana · was due Mon         | Open           |
+| + Issue to confirm             | Directions · Feature brief · In review · 1 of 3 approved · waiting for Lee and Priya · Issue to confirm: JIRA-9 or JIRA-123 | Open           |
 
 ## Project states
 
