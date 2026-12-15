@@ -89,8 +89,11 @@ const BY_ROW: Record<string, () => LoadedStage> = {
     }),
   "Being written, no live run": () => stage({ counted: [doc({ run: null })] }),
   "+ Run failed": () => stage({ counted: [doc({ run: { agent: "feature-writer", status: "failed" } })] }),
-  "Approved, waiting on": () =>
+  "Being revised, no live run": () => stage({ counted: [doc({ version: 2, run: null })] }),
+  "Approved, waiting on a reason": () =>
     stage({ counted: [doc({ reviewState: "approved" })], waiting: { reason: "target user is empty" } }),
+  "Approved, waiting on no reason": () =>
+    stage({ counted: [doc({ reviewState: "approved" })], waiting: { reason: null } }),
   "+ Parked, date passed": () =>
     stage({
       counted: [inReview],
