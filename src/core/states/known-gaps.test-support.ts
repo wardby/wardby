@@ -35,6 +35,24 @@ export const KNOWN_GAPS: Record<string, string[]> = {
   "15": [],
   // Task 16: Parked, date passed
   "16": [],
+  // #802: Telling who has it (the waiting_for_me event): the notification's own tests reach these with it
+  "802": [
+    "coverage › Who is told › a person joins Has it",
+    "coverage › Who is told › the owner joins Has it, and a team owns the project",
+    "coverage › Who is told › Has it is an agent, the router or nobody",
+    "coverage › Who is told › a reviewer gives their verdict on the current version",
+    "coverage › Who is told › a new version is sent for review",
+    "coverage › Who is told › a parked project's date passes",
+    "coverage › Who is told › the same person, document version and state again",
+    "coverage › Who is told › the person turned the event off",
+    "coverage › What the message shows, by state › In review",
+    "coverage › What the message shows, by state › Choosing",
+    "coverage › What the message shows, by state › Being written, no live run",
+    "coverage › What the message shows, by state › + Run failed",
+    "coverage › What the message shows, by state › Approved, waiting on",
+    "coverage › What the message shows, by state › + Parked, date passed",
+    "coverage › What the message shows, by state › + Issue to confirm",
+  ],
   // Task none: Not in the plan: no task reaches these rows yet (reported to the owner)
   none: [
     // Two reviewers cannot both ask before v2: changes go back at once, and the others are offered nothing on v1

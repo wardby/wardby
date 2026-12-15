@@ -314,8 +314,11 @@ Parked work:
 | On its date           | it returns to the owner's Waiting for me ("pick it up or extend") |
 | By itself             | it never restarts                                                 |
 
-Telling who has it (the `waiting_for_me` event): a person is told when work starts waiting on them, by the same rule
-as Waiting for me.
+## Telling who has it
+
+A person is told when work starts waiting on them (the `waiting_for_me` event), by the same rule as Waiting for me.
+
+Who is told:
 
 | When                                                  | Who is told                                          |
 | ----------------------------------------------------- | ---------------------------------------------------- |
@@ -328,7 +331,7 @@ as Waiting for me.
 | the same person, document version and state again     | nobody: one message each                             |
 | the person turned the event off                       | nobody; a subscription for one document still counts |
 
-What the message shows, by state (the Notification surface):
+What the message shows, by state:
 
 | State                      | Message                                                                              | Link           |
 | -------------------------- | ------------------------------------------------------------------------------------ | -------------- |
