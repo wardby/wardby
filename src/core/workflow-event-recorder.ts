@@ -21,7 +21,7 @@ import { Prisma, type PrismaClient } from "#prisma";
 import { projectOf } from "../providers/issue-tracker/types.js";
 import { matchSubscriptions, repositoryAgentIds, type MatchDb } from "./event-subscriptions/match.js";
 import { hookWants } from "./run-hooks/match.js";
-import { threadKeys, type WorkflowEventInput, type WorkflowEventSink } from "./workflow-events.js";
+import { threadKeys, WAITING_FOR_ME, type WorkflowEventInput, type WorkflowEventSink } from "./workflow-events.js";
 
 export type RecorderDb = MatchDb &
   Pick<
@@ -49,7 +49,9 @@ async function matchChannels(
   enabledProviders: readonly string[],
   agentIds: readonly string[],
 ): Promise<ChannelRow[]> {
-  if (enabledProviders.length === 0 || input.payload.kind === "run_completed") return [];
+  // run_completed reaches hooks only; waiting_for_me is about one person and reaches only their own subscriptions.
+  if (enabledProviders.length === 0 || input.payload.kind === "run_completed" || input.payload.kind === WAITING_FOR_ME)
+    return [];
   const or: Prisma.NotificationChannelWhereInput[] = [];
   if (item) or.push({ issueProvider: item.provider, projectKey: projectOf(item.key) });
   if (agentIds.length > 0) or.push({ agentId: { in: [...agentIds] } });
@@ -176,7 +178,9 @@ export function createWorkflowEventRecorder(db: RecorderDb, opts: RecorderOption
           ? threadKeys.run(input.runId)
           : input.repository
             ? threadKeys.repository(input.repository.codeProvider, input.repository.repository)
-            : null;
+            : input.payload.kind === WAITING_FOR_ME
+              ? threadKeys.project(input.payload.projectId)
+              : null;
     const notifiers = personalProviders.length > 0 ? [...(subscribed?.agents ?? [])] : [];
     // Channel deliveries need a thread; hook deliveries, DMs and notifier agents don't.
     const channelRows = threadKey ? [...allChannels.values()] : [];

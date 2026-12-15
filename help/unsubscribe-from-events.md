@@ -3,7 +3,18 @@ id: unsubscribe-from-events
 title: Unsubscribe from events or mute a team's subscription
 summary: unsubscribe removes one of your (or your team's) event subscriptions; mute_subscription stops a team's subscription for you only; the default mention subscription turns off and on.
 audience: all
-tags: [unsubscribe, mute_subscription, mute, subscriptions, notify me, stop notifications, comment_mention, event]
+tags:
+  [
+    unsubscribe,
+    mute_subscription,
+    mute,
+    subscriptions,
+    notify me,
+    stop notifications,
+    comment_mention,
+    waiting_for_me,
+    event,
+  ]
 appliesTo: ">=0.12.0"
 ---
 
@@ -17,6 +28,10 @@ appliesTo: ">=0.12.0"
   you're mentioned in a comment. `subscribe` with
   `"event": "comment_mention"` and no filter turns them back on. This is the
   same switch as **Slack message when mentioned** in the account menu.
+- `unsubscribe { id: "default:waiting_for_me" }` turns off messages when work
+  starts waiting on you, and `subscribe` with `"event": "waiting_for_me"` and
+  no filter turns them back on: the **Slack message when work waits on you**
+  switch. See [Messages when work waits on you](waiting-for-me-messages.md).
 
 Messages already waiting to be sent are dropped too: wardby checks your
 subscriptions again just before each message.

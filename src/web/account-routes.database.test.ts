@@ -123,7 +123,7 @@ describe.skipIf(!process.env.DATABASE_URL)("account notification routes (databas
       (await call(bareOrigin, "/web/api/account/notify/slack/connect", { method: "POST", who: a, body: {} })).status,
     ).toBe(404);
     expect(await (await call(origin, "/web/api/account/notify", { who: a })).json()).toEqual({
-      providers: [{ provider: "slack", label: "Slack", account: null, mentions: true }],
+      providers: [{ provider: "slack", label: "Slack", account: null, mentions: true, waiting: true }],
     });
     expect((await call(origin, "/web/api/account/notify")).status).toBe(401);
     const link = await createShareLink(db, {
@@ -167,7 +167,7 @@ describe.skipIf(!process.env.DATABASE_URL)("account notification routes (databas
     // Used once.
     expect((await call(origin, `/web/account/slack/callback?code=c1&state=${state}`, { who: a })).status).toBe(400);
     expect(await (await call(origin, "/web/api/account/notify", { who: a })).json()).toEqual({
-      providers: [{ provider: "slack", label: "Slack", account: { name: "Alice A" }, mentions: true }],
+      providers: [{ provider: "slack", label: "Slack", account: { name: "Alice A" }, mentions: true, waiting: true }],
     });
     // Nothing of Slack's tokens or the client secret was stored.
     const leftovers = JSON.stringify(await db.oAuthLinkRequest.findMany({ where: { principalId: alice } }));
@@ -183,7 +183,7 @@ describe.skipIf(!process.env.DATABASE_URL)("account notification routes (databas
     expect(await res.text()).toContain("account_link_taken");
   });
 
-  it("turns mention messages off and on, then disconnects", async () => {
+  it("turns mention and waiting messages off and on, then disconnects", async () => {
     const a = await session(alice);
     const off = await call(origin, "/web/api/account/notify/slack/settings", {
       method: "POST",
@@ -203,6 +203,20 @@ describe.skipIf(!process.env.DATABASE_URL)("account notification routes (databas
         })
       ).status,
     ).toBe(400);
+    // The waiting switch (the default waiting_for_me subscription) is its own; a body with neither is refused.
+    const waiting = await call(origin, "/web/api/account/notify/slack/settings", {
+      method: "POST",
+      who: a,
+      body: { waiting: false },
+    });
+    expect(await waiting.json()).toEqual({ waiting: false });
+    expect(await (await call(origin, "/web/api/account/notify", { who: a })).json()).toMatchObject({
+      providers: [{ mentions: false, waiting: false }],
+    });
+    for (const body of [{}, { waiting: "no" }]) {
+      const res = await call(origin, "/web/api/account/notify/slack/settings", { method: "POST", who: a, body });
+      expect(res.status).toBe(400);
+    }
     const gone = await call(origin, "/web/api/account/notify/slack/disconnect", { method: "POST", who: a, body: {} });
     expect(await gone.json()).toEqual({ disconnected: true });
     expect(

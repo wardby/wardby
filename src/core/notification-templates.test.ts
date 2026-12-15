@@ -5,10 +5,11 @@ import {
   escapeMrkdwn,
   nextStatus,
   renderEvent,
+  renderEventMessage,
   renderParent,
   senderName,
 } from "./notification-templates.js";
-import { shortReason, type WorkflowPayload } from "./workflow-events.js";
+import { shortReason, type WaitingForMePayload, type WorkflowPayload } from "./workflow-events.js";
 
 const pr = { prLabel: "acme/api#12", prUrl: "https://github.com/acme/api/pull/12" };
 
@@ -375,5 +376,47 @@ describe("vulnerability events", () => {
       "vulnerability fixed",
     );
     expect(senderName(found)).toBe("wardby");
+  });
+});
+
+describe("waiting_for_me", () => {
+  const waiting = (over: Partial<WaitingForMePayload> = {}): WaitingForMePayload => ({
+    kind: "waiting_for_me",
+    principalId: "p1",
+    documentId: "doc1",
+    projectId: "proj1",
+    projectName: "Lead to cash",
+    routerAgentId: null,
+    stageLabel: "Directions",
+    documentTitle: "Feature <brief> & co",
+    label: "In review · 0 of 2 approved · waiting for Lee and Priya",
+    action: "Open to review",
+    path: "/d/doc1?tab=review",
+    ...over,
+  });
+
+  it("names the stage, the document and the label, with the lead button linked to the page", () => {
+    expect(renderEvent(waiting(), null, "https://wardby.example").text).toBe(
+      "👋 Directions · Feature &lt;brief&gt; &amp; co · In review · 0 of 2 approved · waiting for Lee and Priya — " +
+        "<https://wardby.example/d/doc1?tab=review|Open to review>",
+    );
+  });
+
+  it("without the server's address (a notifier agent's batch), shows the page's path", () => {
+    expect(renderEvent(waiting(), null).text).toMatch(/— Open to review \(\/d\/doc1\?tab=review\)$/);
+  });
+
+  it("a path that is not this server's is never linked", () => {
+    const text = renderEvent(waiting({ path: "https://evil.example/x" }), null, "https://wardby.example").text;
+    expect(text).toMatch(/— Open to review$/);
+    expect(text).not.toContain("evil");
+  });
+
+  it("keeps a thread's status; a project's own thread reads open", () => {
+    expect(nextStatus("PR open", waiting())).toBe("PR open");
+    expect(nextStatus(null, waiting())).toBe("open");
+    expect(renderEventMessage({ label: "Lead to cash", title: null, url: null }, waiting(), null).text).toMatch(
+      /^Lead to cash\n👋 Directions/,
+    );
   });
 });

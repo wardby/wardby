@@ -47,21 +47,22 @@ team's) notification settings. Notifier agents add two tools, which need
 
 ## Events
 
-| Kind                  | When                                                                                                             | Extra filter      |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `issue_picked_up`     | An agent started work on an issue or card                                                                        |                   |
-| `run_failed`          | A top-level run failed, ran out of budget, was cancelled, lost or refused                                        | `statuses`        |
-| `run_blocked`         | A run finished without changes because packages it needed were refused                                           |                   |
-| `pr_opened`           | An agent opened a pull request                                                                                   |                   |
-| `review_posted`       | A review agent posted its verdict                                                                                | `verdicts`        |
-| `review_fix`          | A fix round started, or the fix rounds ran out and a person is needed                                            |                   |
-| `fix_ready`           | A fix was pushed to a pull request, which is ready for review again                                              |                   |
-| `vulnerability_found` | The code host found a known vulnerability in a linked repository's dependencies ([below](#vulnerability-events)) | `repository` only |
-| `vulnerability_fixed` | Known vulnerabilities in a linked repository were fixed, with the pull request that most likely fixed them       | `repository` only |
-| `pr_closed`           | A pull request an agent opened was merged or closed                                                              |                   |
-| `packages_audited`    | A run installed packages under package audit mode                                                                |                   |
-| `run_completed`       | Any run ended, including runs other runs started                                                                 | `statuses`        |
-| `comment_mention`     | Someone @-mentioned you in a document comment (direct message only; on for everyone by default)                  |                   |
+| Kind                  | When                                                                                                             | Extra filter                           |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `issue_picked_up`     | An agent started work on an issue or card                                                                        |                                        |
+| `run_failed`          | A top-level run failed, ran out of budget, was cancelled, lost or refused                                        | `statuses`                             |
+| `run_blocked`         | A run finished without changes because packages it needed were refused                                           |                                        |
+| `pr_opened`           | An agent opened a pull request                                                                                   |                                        |
+| `review_posted`       | A review agent posted its verdict                                                                                | `verdicts`                             |
+| `review_fix`          | A fix round started, or the fix rounds ran out and a person is needed                                            |                                        |
+| `fix_ready`           | A fix was pushed to a pull request, which is ready for review again                                              |                                        |
+| `vulnerability_found` | The code host found a known vulnerability in a linked repository's dependencies ([below](#vulnerability-events)) | `repository` only                      |
+| `vulnerability_fixed` | Known vulnerabilities in a linked repository were fixed, with the pull request that most likely fixed them       | `repository` only                      |
+| `pr_closed`           | A pull request an agent opened was merged or closed                                                              |                                        |
+| `packages_audited`    | A run installed packages under package audit mode                                                                |                                        |
+| `run_completed`       | Any run ended, including runs other runs started                                                                 | `statuses`                             |
+| `comment_mention`     | Someone @-mentioned you in a document comment (direct message only; on for everyone by default)                  |                                        |
+| `waiting_for_me`      | Work started waiting on you ([below](#work-waiting-on-you); on for everyone by default, by direct message)       | `agent`, `projectKey`, `document` only |
 
 New event kinds appear in `list_event_kinds` as wardby adds them, and need no
 change to how you subscribe.
@@ -69,18 +70,19 @@ change to how you subscribe.
 ## Filters
 
 Every filter you set must match. Set at least one of the first six, so a
-subscription never covers everything.
+subscription never covers everything (`waiting_for_me` needs none: it is only
+ever about you).
 
-| Filter       | Matches                                                                              |
-| ------------ | ------------------------------------------------------------------------------------ |
-| `agent`      | Watching: that agent's or router's runs, and every run they start, at any depth      |
-| `repository` | Pull request events and vulnerability events in that repository (`org/repo`)         |
-| `projectKey` | Events for issues in that Jira project                                               |
-| `document`   | Mentions in that document, and work that a review of it started                      |
-| `mine`       | Events of agents you own, or a team you belong to owns                               |
-| `watching`   | Events of any agent or router you (or your teams) watch with an `agent` subscription |
-| `verdicts`   | `review_posted` only: `APPROVE`, `CHANGES_REQUESTED`, `COMMENT`                      |
-| `statuses`   | `run_failed` and `run_completed` only: how the run ended                             |
+| Filter       | Matches                                                                                                                     |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `agent`      | Watching: that agent's or router's runs, and every run they start, at any depth; for `waiting_for_me`, the project's router |
+| `repository` | Pull request events and vulnerability events in that repository (`org/repo`)                                                |
+| `projectKey` | Events for issues in that Jira project; for `waiting_for_me`, a project on such an issue                                    |
+| `document`   | Mentions in that document, work that a review of it started, and that document waiting on you                               |
+| `mine`       | Events of agents you own, or a team you belong to owns                                                                      |
+| `watching`   | Events of any agent or router you (or your teams) watch with an `agent` subscription                                        |
+| `verdicts`   | `review_posted` only: `APPROVE`, `CHANGES_REQUESTED`, `COMMENT`                                                             |
+| `statuses`   | `run_failed` and `run_completed` only: how the run ended                                                                    |
 
 ## Where messages go
 
@@ -161,6 +163,38 @@ off. Mentions are direct messages only.
 
 Upgrading keeps everyone's choice: a person who had turned mention messages
 off has the default subscription stored as off.
+
+## Work waiting on you
+
+Everyone has a default `waiting_for_me` subscription: a direct message when
+work in a project starts waiting on you, by the same rule as the Work page's
+**Waiting for me** ([States: Telling who has it](states.md#telling-who-has-it)):
+
+- a document is sent for your review, or a new version needs your verdict
+  again;
+- an options stage of yours reaches **Choosing**;
+- a draft of yours that nobody is writing, a failed run, a router waiting on a
+  reason, or an issue to confirm;
+- a parked project of yours whose date has passed.
+
+Each person is told once per document version and state. A reviewer who gave
+their verdict is not told again, and nobody is told when an agent or the router
+has the work. A project a team owns tells each member. The message names the
+stage, the document and its state, with the Work card's button as the link
+(**Open to review**, **Choose…** or **Open**).
+
+It is the same switch as **Slack message when work waits on you** in the
+account menu. Over MCP, `unsubscribe` with the id `default:waiting_for_me`
+turns it off, and `subscribe` with `"event": "waiting_for_me"` and no filter
+turns it back on. With a `document` filter you can keep one document while the
+default is off. You can also send it to a linked channel or a notifier agent
+of yours (`deliverTo`), with or without a filter. It is personal: a team cannot
+subscribe to it, and a channel an admin linked to an agent or a Jira project
+never gets it. A channel post goes in the thread for the project's issue, or
+the project's own thread when it has none.
+
+The check runs after each change to a project, after one of its runs ends,
+and every few minutes for parked projects whose date has passed.
 
 ## Vulnerability events
 

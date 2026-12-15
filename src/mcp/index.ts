@@ -38,6 +38,8 @@ import { createOidcLogin } from "../web/oidc-login.js";
 import { sendThreadsToAgent } from "../core/documents/agent-loop.js";
 import { createDocumentEventBus } from "../core/documents/events.js";
 import { createProjectEventBus } from "../core/projects/events.js";
+import { startWaitingNotifier } from "../core/projects/waiting.js";
+import { projectsOfRun } from "../web/project-follow.js";
 import type { WebDeps } from "../web/routes.js";
 import { prisma } from "../core/db.js";
 import { guardDatastore, guardAgentMemory } from "../core/secret-guarded-stores.js";
@@ -665,6 +667,15 @@ export async function startMcp(options: StartMcpOptions = {}): Promise<McpServer
   const projectsBus = process.env.DATABASE_URL
     ? createProjectEventBus({ connectionString: process.env.DATABASE_URL })
     : undefined;
+  // Telling who has it (waiting_for_me): checked after a project changes or one of its runs ends, and for parked
+  // projects whose date passed. Records nothing until notifications are set up (core/projects/waiting.ts).
+  const stopWaiting = projectsBus
+    ? startWaitingNotifier({
+        db: prisma,
+        projects: projectsBus,
+        ...(viewerBus ? { runs: viewerBus, projectsOfRun: (runId: string) => projectsOfRun(prisma, runId) } : {}),
+      })
+    : undefined;
   const viewer = viewerBus
     ? createViewerApi({
         db: prisma,
@@ -774,6 +785,7 @@ export async function startMcp(options: StartMcpOptions = {}): Promise<McpServer
   return {
     close: async () => {
       if (cleanupTimer) clearInterval(cleanupTimer);
+      stopWaiting?.();
       await closeQuietly(http.close(), "HTTP transport close");
       await closeQuietly(viewerBus?.close(), "viewer event bus close");
       await closeQuietly(documentsBus?.close(), "documents event bus close");

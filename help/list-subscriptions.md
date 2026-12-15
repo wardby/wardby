@@ -11,8 +11,8 @@ appliesTo: ">=0.12.0"
 
 `list_subscriptions` takes no arguments. It returns:
 
-- your default `comment_mention` subscription first, with the id
-  `default:comment_mention` and whether it is `enabled`;
+- your default subscriptions first, with the ids `default:comment_mention`
+  and `default:waiting_for_me` and whether each is `enabled`;
 - every subscription you made, and every one a team you belong to owns, each
   with its `id`, `owner` (you, or the team's name), `events`, `filter`,
   `deliverTo`, and for a team one whether you `muted` it.

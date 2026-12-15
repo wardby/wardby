@@ -85,7 +85,14 @@ import {
   type PersonalNotifyProvider,
 } from "./personal-notify/types.js";
 import { LOOP_TICK_TIMEOUT_MS } from "./timing.js";
-import { shortReason, type RecordedPayload, type ThreadSubject, type WorkflowPayload } from "./workflow-events.js";
+import {
+  shortReason,
+  WAITING_FOR_ME,
+  type RecordedPayload,
+  type ThreadSubject,
+  type WaitingForMePayload,
+  type WorkflowPayload,
+} from "./workflow-events.js";
 
 const log = logger.child({ module: "notification-dispatcher" });
 
@@ -172,7 +179,11 @@ const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(r
 
 type EventRow = Delivery["event"];
 
-async function subjectOf(db: PrismaClient, d: { event: EventRow; threadKey: string }): Promise<ThreadSubject> {
+async function subjectOf(
+  db: PrismaClient,
+  d: { event: EventRow; threadKey: string },
+  origin: string | null = null,
+): Promise<ThreadSubject> {
   const ev = d.event;
   if (ev.workItemProvider && ev.workItemKey) {
     const item = await db.workItem.findUnique({
@@ -188,23 +199,36 @@ async function subjectOf(db: PrismaClient, d: { event: EventRow; threadKey: stri
   if (ev.runId) return { label: `run ${ev.runId.slice(0, 8)}`, title: null, url: null };
   if (ev.repository)
     return { label: ev.repository, title: null, url: repositoryWebUrl(ev.codeProvider ?? "", ev.repository) };
+  const waiting = waitingPayload(ev.payload);
+  if (waiting) {
+    // A project with no issue: its thread is the project's, named as the project page names it.
+    const url = origin ? `${origin}/d/?project=${encodeURIComponent(waiting.projectId)}` : null;
+    return { label: waiting.projectName, title: null, url };
+  }
   return { label: d.threadKey, title: null, url: null };
+}
+
+/** The event's payload when it is a waiting_for_me one. */
+function waitingPayload(payload: unknown): WaitingForMePayload | null {
+  const p = payload as { kind?: unknown } | null;
+  return p && p.kind === WAITING_FOR_ME ? (payload as WaitingForMePayload) : null;
 }
 
 /** A subscribed event as a direct message (and a notifier batch) words it: the same template inputs as a channel post. */
 export async function renderSubscribedEvent(
   db: PrismaClient,
   event: EventRow,
+  origin: string | null = null,
 ): Promise<{ text: string; blocks: unknown[] }> {
-  const subject = await subjectOf(db, { event, threadKey: event.dedupeKey });
-  return renderEventMessage(subject, event.payload as unknown as RecordedPayload);
+  const subject = await subjectOf(db, { event, threadKey: event.dedupeKey }, origin);
+  return renderEventMessage(subject, event.payload as unknown as RecordedPayload, origin);
 }
 
 /** Posts the thread's parent and records it; a lost create race adopts the winner's parent. */
 async function openThread(pass: Pass, provider: ChatProvider, d: Delivery, payload: WorkflowPayload): Promise<Thread> {
   const { db } = pass.deps;
   const status = nextStatus(null, payload);
-  const subject = await subjectOf(db, d);
+  const subject = await subjectOf(db, d, pass.deps.origin ?? null);
   await pace(pass, channelKey(d));
   const { ts } = await provider.postMessage(d.channelId, {
     ...renderParent(subject, status),
@@ -248,7 +272,7 @@ async function refreshParent(pass: Pass, provider: ChatProvider, d: Delivery): P
       const derived = await derivedStatus(db, d);
       if (!thread || !derived || derived === thread.status) return;
       threadId = thread.id;
-      subject ??= await subjectOf(db, d);
+      subject ??= await subjectOf(db, d, pass.deps.origin ?? null);
       await pace(pass, channelKey(d));
       await provider.updateMessage(d.channelId, thread.parentTs, renderParent(subject, derived));
       await db.notificationThread.updateMany({ where: { id: thread.id }, data: { status: derived } });
@@ -286,7 +310,7 @@ async function deliver(pass: Pass, provider: ChatProvider, d: Delivery): Promise
       (await openThread(pass, provider, d, payload));
     const spend = d.includeCost && d.event.runId ? (await spendLine(db, d.event.runId)) || null : null;
     await pace(pass, channelKey(d));
-    const msg = { ...renderEvent(payload, spend), username: senderName(payload) };
+    const msg = { ...renderEvent(payload, spend, pass.deps.origin ?? null), username: senderName(payload) };
     const { ts } = await provider.postMessage(d.channelId, msg, {
       threadTs: thread.parentTs,
       broadcast: broadcasts(payload),
@@ -408,7 +432,7 @@ async function personalMessage(pass: Pass, d: PersonalRow): Promise<{ text: stri
     const event = await db.workflowEvent.findUnique({ where: { id: d.eventId } });
     if (!event) return "event_gone";
     if (!(await personStillSubscribed(db, factsOfEvent(event), d.principalId))) return "not_subscribed";
-    return renderSubscribedEvent(db, event);
+    return renderSubscribedEvent(db, event, pass.deps.origin ?? null);
   }
   if (d.kind === "agent_message" || d.kind === "notifier_stopped") {
     const payload = d.payload as unknown as { agentId?: unknown; text?: unknown };

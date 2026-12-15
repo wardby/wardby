@@ -6,60 +6,30 @@
  * which the migration copied here and nothing reads any more.
  */
 import type { PrismaClient } from "#prisma";
+import { defaultKey, defaultOn, peopleWanting, setDefault } from "./defaults.js";
 import { COMMENT_MENTION } from "./kinds.js";
 
 type Db = Pick<PrismaClient, "eventSubscription">;
 
 export function defaultMentionKey(principalId: string): string {
-  return `${COMMENT_MENTION}:${principalId}`;
+  return defaultKey(COMMENT_MENTION, principalId);
 }
 
 /** Whether the person's default mention subscription is on. */
-export async function mentionsOn(db: Db, principalId: string): Promise<boolean> {
-  const row = await db.eventSubscription.findUnique({
-    where: { defaultKey: defaultMentionKey(principalId) },
-    select: { enabled: true },
-  });
-  return row?.enabled ?? true;
+export function mentionsOn(db: Db, principalId: string): Promise<boolean> {
+  return defaultOn(db, COMMENT_MENTION, principalId);
 }
 
 /** Turns the person's default mention subscription on (no row) or off (an off row). */
-export async function setMentions(db: Db, principalId: string, on: boolean): Promise<void> {
-  const defaultKey = defaultMentionKey(principalId);
-  if (on) {
-    await db.eventSubscription.deleteMany({ where: { defaultKey } });
-    return;
-  }
-  await db.eventSubscription.upsert({
-    where: { defaultKey },
-    create: {
-      ownerId: principalId,
-      events: [COMMENT_MENTION],
-      targetType: "dm",
-      enabled: false,
-      defaultKey,
-      createdById: principalId,
-    },
-    update: { enabled: false },
-  });
+export function setMentions(db: Db, principalId: string, on: boolean): Promise<void> {
+  return setDefault(db, COMMENT_MENTION, principalId, on);
 }
 
 /** Of these people, the ones who want a message for a mention in this document. */
-export async function peopleWantingMention(
+export function peopleWantingMention(
   db: Db,
   principalIds: readonly string[],
   documentId: string,
 ): Promise<Set<string>> {
-  if (principalIds.length === 0) return new Set();
-  const rows = await db.eventSubscription.findMany({
-    where: {
-      ownerId: { in: [...principalIds] },
-      events: { has: COMMENT_MENTION },
-      OR: [{ defaultKey: { not: null } }, { documentId, enabled: true }],
-    },
-    select: { ownerId: true, defaultKey: true, enabled: true },
-  });
-  const off = new Set(rows.filter((r) => r.defaultKey !== null && !r.enabled).map((r) => r.ownerId));
-  const byDocument = new Set(rows.filter((r) => r.defaultKey === null).map((r) => r.ownerId));
-  return new Set(principalIds.filter((id) => !off.has(id) || byDocument.has(id)));
+  return peopleWanting(db, COMMENT_MENTION, principalIds, documentId);
 }

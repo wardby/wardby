@@ -15,6 +15,7 @@ import { atLeast } from "../../core/grants.js";
 import { liveAgentWhere } from "../../core/live-agent.js";
 import {
   COMMENT_MENTION,
+  DEFAULT_KINDS,
   EVENT_KINDS,
   FAILED_STATUSES,
   REVIEW_VERDICTS,
@@ -22,19 +23,27 @@ import {
   TARGET_TYPES,
   allEventKinds,
   eventKindInfo,
+  isDefaultKind,
   isEventKind,
+  WAITING_FOR_ME,
+  type DefaultKind,
   type EventKind,
   type KindFilter,
 } from "../../core/event-subscriptions/kinds.js";
-import { defaultMentionKey, mentionsOn, setMentions } from "../../core/event-subscriptions/mentions.js";
+import { defaultKey, defaultOn, setDefault } from "../../core/event-subscriptions/defaults.js";
 import { deliverToView, filterView, ownerNames } from "../../core/event-subscriptions/views.js";
 import { RUN_END_STATUSES } from "../../core/workflow-events.js";
 import { textResult } from "./text-result.js";
 
 /** The most subscriptions one person or team may own. */
 export const MAX_SUBSCRIPTIONS = 100;
-/** The id list_subscriptions shows for a person's default mention subscription. */
-export const DEFAULT_MENTION_ID = "default:comment_mention";
+/** The ids list_subscriptions shows for a person's default subscriptions ("default:comment_mention"). */
+export const defaultId = (kind: DefaultKind) => `default:${kind}`;
+export const DEFAULT_MENTION_ID = defaultId(COMMENT_MENTION);
+const defaultOfId = (id: string): DefaultKind | null => {
+  const kind = id.startsWith("default:") ? id.slice("default:".length) : "";
+  return isDefaultKind(kind) ? kind : null;
+};
 const CHANNEL_ID = /^[CG][A-Z0-9]{2,20}$/i;
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
@@ -125,18 +134,20 @@ async function subscribe(ctx: McpRequestContext, args: SubscribeArgs) {
   if (args.alwaysTellMe && deliverTo.type !== "agent") {
     throw invalid("alwaysTellMe goes with deliverTo { type: 'agent' }: a dm subscription already tells you directly.");
   }
-  if (events.includes(COMMENT_MENTION) && events.length > 1) {
-    throw invalid("subscribe to comment_mention on its own.");
+  const personal = events.find(isDefaultKind);
+  if (personal && events.length > 1) {
+    throw invalid(`subscribe to ${personal} on its own.`);
   }
-  if (events.includes(COMMENT_MENTION) && args.team !== undefined) {
-    throw invalid("comment_mention is personal: a team cannot subscribe to it.");
+  if (personal && args.team !== undefined) {
+    throw invalid(`${personal} is personal: a team cannot subscribe to it.`);
   }
-  // comment_mention with no filter is everyone's default subscription: subscribing turns it back on.
-  if (events[0] === COMMENT_MENTION && used.length === 0) {
-    await setMentions(ctx.db, ctx.principal.id, true);
-    return { subscription: await defaultMentionView(ctx), warnings: await dmWarnings(ctx) };
+  // A personal kind with no filter, by direct message, is everyone's default subscription: subscribing turns it back on.
+  if (personal && used.length === 0 && deliverTo.type === "dm") {
+    await setDefault(ctx.db, personal, ctx.principal.id, true);
+    return { subscription: await defaultView(ctx, personal), warnings: await dmWarnings(ctx) };
   }
-  if (!used.some((f) => (SCOPE_FILTERS as readonly string[]).includes(f))) {
+  // waiting_for_me is only ever about the subscriber, so it never covers everything: it needs no scope filter.
+  if (personal !== WAITING_FOR_ME && !used.some((f) => (SCOPE_FILTERS as readonly string[]).includes(f))) {
     throw invalid(
       `set at least one of ${SCOPE_FILTERS.join(", ")} in filter, so a subscription never covers everything.`,
     );
@@ -262,17 +273,19 @@ async function dmWarnings(ctx: McpRequestContext): Promise<string[]> {
     : [];
 }
 
-async function defaultMentionView(ctx: McpRequestContext) {
+async function defaultView(ctx: McpRequestContext, kind: DefaultKind) {
   return {
-    id: DEFAULT_MENTION_ID,
+    id: defaultId(kind),
     default: true,
     owner: { kind: "person", name: "you" },
-    events: [COMMENT_MENTION],
+    events: [kind],
     filter: {},
     deliverTo: { type: "dm" },
-    enabled: await mentionsOn(ctx.db, ctx.principal.id),
+    enabled: await defaultOn(ctx.db, kind, ctx.principal.id),
   };
 }
+
+const defaultViews = (ctx: McpRequestContext) => Promise.all(DEFAULT_KINDS.map((k) => defaultView(ctx, k)));
 
 type SubRow = Prisma.EventSubscriptionGetPayload<object>;
 
@@ -315,10 +328,12 @@ export function registerEventSubscriptionTools(mcp: WardbyMcpServer): void {
       textResult({
         kinds: allEventKinds(),
         filters: {
-          agent: "An agent or router id: its runs and every run it starts (watching it).",
+          agent:
+            "An agent or router id: its runs and every run it starts (watching it); for waiting_for_me, the project's router.",
           repository: 'Pull request events in this repository ("org/repo").',
-          project: "Events for issues in this Jira project (projectKey, issueProvider jira).",
-          document: "Mentions in this document, and work a review of it started.",
+          project:
+            "Events for issues in this Jira project (projectKey, issueProvider jira); for waiting_for_me, a project on such an issue.",
+          document: "Mentions in this document, work a review of it started, and this document waiting on you.",
           mine: "Events of agents you own, or a team you belong to owns.",
           watching: "Events of agents and routers you (or your teams) watch with an agent subscription.",
           verdicts: "review_posted only: APPROVE, CHANGES_REQUESTED, COMMENT.",
@@ -340,7 +355,7 @@ export function registerEventSubscriptionTools(mcp: WardbyMcpServer): void {
     description:
       "Subscribe to wardby events: be told when one of `event` happens and every filter you set matches. " +
       "`event` is a kind from list_event_kinds, or a list of them. `filter` needs at least one of agent, repository, " +
-      "projectKey, document, mine or watching; an agent filter watches that agent or router, its runs and every run " +
+      "projectKey, document, mine or watching (waiting_for_me needs none: it is only ever about you); an agent filter watches that agent or router, its runs and every run " +
       "it starts. verdicts narrows review_posted (for example CHANGES_REQUESTED) and statuses narrows run_failed and " +
       "run_completed. `deliverTo` is { type: 'dm' } (default: a direct message through your linked Slack account) or " +
       "{ type: 'channel', channel: 'C…' } (only a channel an admin linked) or { type: 'agent', agent: '<id>' } (a " +
@@ -348,7 +363,8 @@ export function registerEventSubscriptionTools(mcp: WardbyMcpServer): void {
       "you; alwaysTellMe: true also sends every event straight to you, so an alert never depends on the agent). " +
       "`team` makes it the team's: every member " +
       "is told, and each can mute it for themselves. You only hear about what you could open yourself, checked " +
-      "before every message. comment_mention with no filter turns your default mention messages back on.",
+      "before every message. comment_mention or waiting_for_me with no filter, by direct message, turns that default " +
+      "back on.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -402,14 +418,14 @@ export function registerEventSubscriptionTools(mcp: WardbyMcpServer): void {
     permission: "agents:read",
     description:
       "Lists your event subscriptions and your teams' (with whether you muted each team one), plus your default " +
-      "comment mention subscription. A notifier agent target shows as deliverTo { type: 'agent', agent, alwaysTellMe }.",
+      "comment_mention and waiting_for_me subscriptions. A notifier agent target shows as deliverTo { type: 'agent', agent, alwaysTellMe }.",
     inputSchema: { type: "object", additionalProperties: false, properties: {} },
     handler: async (_args: Record<string, never>, ctx) => {
       const subs = await ctx.db.eventSubscription.findMany({
         where: { ownerId: { in: [...actsForOf(ctx)] }, defaultKey: null },
         orderBy: { createdAt: "asc" },
       });
-      return textResult({ subscriptions: [await defaultMentionView(ctx), ...(await views(ctx, subs))] });
+      return textResult({ subscriptions: [...(await defaultViews(ctx)), ...(await views(ctx, subs))] });
     },
   });
 
@@ -418,7 +434,8 @@ export function registerEventSubscriptionTools(mcp: WardbyMcpServer): void {
     permission: "agents:read",
     description:
       "Removes one of your event subscriptions, or one of your team's (every member stops getting it; to stop it for " +
-      "yourself only, use mute_subscription). The id 'default:comment_mention' turns your mention messages off.",
+      "yourself only, use mute_subscription). The ids 'default:comment_mention' and 'default:waiting_for_me' turn " +
+      "those direct messages off.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -426,14 +443,16 @@ export function registerEventSubscriptionTools(mcp: WardbyMcpServer): void {
       required: ["id"],
     },
     handler: async (args: { id: string }, ctx) => {
-      if (args.id === DEFAULT_MENTION_ID) {
-        await setMentions(ctx.db, ctx.principal.id, false);
-        return textResult({ removed: false, subscription: await defaultMentionView(ctx) });
+      const byId = defaultOfId(args.id);
+      if (byId) {
+        await setDefault(ctx.db, byId, ctx.principal.id, false);
+        return textResult({ removed: false, subscription: await defaultView(ctx, byId) });
       }
       const sub = await findOwn(ctx, args.id);
-      if (sub.defaultKey === defaultMentionKey(ctx.principal.id)) {
-        await setMentions(ctx.db, ctx.principal.id, false);
-        return textResult({ removed: false, subscription: await defaultMentionView(ctx) });
+      const byKey = DEFAULT_KINDS.find((k) => sub.defaultKey === defaultKey(k, ctx.principal.id));
+      if (byKey) {
+        await setDefault(ctx.db, byKey, ctx.principal.id, false);
+        return textResult({ removed: false, subscription: await defaultView(ctx, byKey) });
       }
       await ctx.db.eventSubscription.deleteMany({ where: { id: sub.id } });
       return textResult({ removed: true, id: sub.id });

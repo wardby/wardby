@@ -18,6 +18,7 @@ const fakeApi = (states: NotifyProviderState[][], over: Partial<NotifyApi> = {})
     connect: vi.fn(async () => "https://slack.example/authorize"),
     disconnect: vi.fn(async () => undefined),
     setMentions: vi.fn(async () => undefined),
+    setWaiting: vi.fn(async () => undefined),
     ...over,
   };
 };
@@ -63,6 +64,31 @@ describe("the Account page's Notifications section", () => {
     await flush();
     expect(api.disconnect).toHaveBeenCalledWith("slack");
     expect([...el.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Connect Slack"]);
+  });
+
+  it("connected: the waiting switch shows when the server knows it, and calls the server", async () => {
+    const api = fakeApi([
+      [slack({ account: { name: "dana" }, waiting: true })],
+      [slack({ account: { name: "dana" }, waiting: false })],
+    ]);
+    const el = notificationsSetting(api);
+    await flush();
+    const labels = [...el.querySelectorAll("label.notify-switch")].map((l) => l.textContent);
+    expect(labels).toEqual([" Slack message when mentioned", " Slack message when work waits on you"]);
+    const box = el.querySelectorAll<HTMLInputElement>("input[type=checkbox]")[1];
+    expect(box.checked).toBe(true);
+    box.checked = false;
+    box.dispatchEvent(new Event("change"));
+    await flush();
+    expect(api.setWaiting).toHaveBeenCalledWith("slack", false);
+    expect(api.setMentions).not.toHaveBeenCalled();
+    expect(el.querySelectorAll<HTMLInputElement>("input[type=checkbox]")[1].checked).toBe(false);
+  });
+
+  it("an older server that leaves the waiting setting out shows only the mention switch", async () => {
+    const el = notificationsSetting(fakeApi([[slack({ account: { name: "dana" } })]]));
+    await flush();
+    expect(el.querySelectorAll("label.notify-switch")).toHaveLength(1);
   });
 
   it("a failed change says so and keeps the row", async () => {

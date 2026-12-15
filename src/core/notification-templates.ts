@@ -6,7 +6,7 @@
  */
 import { packageAuditStatusText } from "../coding/registry/audit-mode.js";
 import { packageRefusalWording } from "../coding/registry/refusal-wording.js";
-import type { AdvisoryRef, RecordedPayload, ThreadSubject } from "./workflow-events.js";
+import type { AdvisoryRef, RecordedPayload, ThreadSubject, WaitingForMePayload } from "./workflow-events.js";
 
 export type ThreadStatus =
   | "picked up"
@@ -21,7 +21,9 @@ export type ThreadStatus =
   | "merged ✅"
   | "closed"
   | "failed ❌"
-  | "blocked ⛔";
+  | "blocked ⛔"
+  /** A project's own thread (waiting_for_me on a project with no issue): the project state's word. */
+  | "open";
 
 const TERMINAL: ReadonlySet<ThreadStatus> = new Set(["merged ✅", "closed"]);
 /** Events that start a new attempt (a new pickup, a new PR) and so reopen a merged/closed thread. */
@@ -67,6 +69,9 @@ export function nextStatus(prev: ThreadStatus | null, p: RecordedPayload): Threa
     case "run_completed":
       // A report about the run, not a step in its workflow.
       return prev ?? "picked up";
+    case "waiting_for_me":
+      // About a person, not a step in the thread's workflow: the thread keeps its status.
+      return prev ?? "open";
   }
 }
 
@@ -108,9 +113,29 @@ function advisoryLines(advisories: readonly AdvisoryRef[]): string {
   return lines.join("\n") + (more > 0 ? `\n…and ${more} more` : "");
 }
 
-export function renderEvent(p: RecordedPayload, spend: string | null): { text: string; blocks: unknown[] } {
+/**
+ * A waiting_for_me line (docs/states.md "Telling who has it"): the stage's name, the document's full name, its label,
+ * and the Work card's lead button as the link. Every word is escaped; the link is the page on this server.
+ */
+function waitingLine(p: WaitingForMePayload, origin: string | null): string {
+  const path = p.path.startsWith("/") ? p.path : null;
+  const url = origin && path ? `${origin}${path}` : null;
+  const words = [p.stageLabel, p.documentTitle, p.label].map(escapeMrkdwn).join(" · ");
+  // Without the server's address (a notifier agent's batch), the page's path stands in for the link.
+  const button = url ? link(url, p.action) : `${escapeMrkdwn(p.action)}${path ? ` (${escapeMrkdwn(path)})` : ""}`;
+  return `👋 ${words} — ${button}`;
+}
+
+export function renderEvent(
+  p: RecordedPayload,
+  spend: string | null,
+  origin: string | null = null,
+): { text: string; blocks: unknown[] } {
   let line: string;
   switch (p.kind) {
+    case "waiting_for_me":
+      line = waitingLine(p, origin);
+      break;
     case "issue_picked_up":
       line = `🟢 Picked up by *${escapeMrkdwn(p.agentName)}* (${escapeMrkdwn(p.trigger)})`;
       break;
@@ -270,8 +295,12 @@ export function renderNotifierStopped(agentName: string): { text: string; blocks
  * A direct message about a subscribed event: the subject line a channel thread's parent shows, then the same line the
  * channel post shows, so a DM and a channel post word an event the same way. Template inputs only.
  */
-export function renderEventMessage(subject: ThreadSubject, p: RecordedPayload): { text: string; blocks: unknown[] } {
+export function renderEventMessage(
+  subject: ThreadSubject,
+  p: RecordedPayload,
+  origin: string | null = null,
+): { text: string; blocks: unknown[] } {
   const head = link(subject.url, subject.label) + (subject.title ? ` · ${escapeMrkdwn(subject.title)}` : "");
-  const text = `${head}\n${renderEvent(p, null).text}`;
+  const text = `${head}\n${renderEvent(p, null, origin).text}`;
   return { text, blocks: p.kind === "run_blocked" ? refusalSections(text) : [section(text)] };
 }

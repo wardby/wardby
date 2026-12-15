@@ -295,12 +295,15 @@ Guests never see it.
 2. Sign in to Slack and allow wardby to see who they are. They return to the
    page they started from.
 3. The menu now reads **Slack: @name**, with **Slack message when mentioned**
-   (on by default; choose it to turn messages off or on) and **Disconnect
-   Slack**. The Account page's **Notifications** section offers the same.
+   and **Slack message when work waits on you** (both on by default; choose
+   one to turn those messages off or on) and **Disconnect Slack**. The Account
+   page's **Notifications** section offers the same.
 
 **Slack message when mentioned** is the person's default `comment_mention`
-[subscription](event-subscriptions.md#comment-mentions): `unsubscribe` and
-`subscribe` over MCP change the same switch. A linked account also carries the
+[subscription](event-subscriptions.md#comment-mentions), and **Slack message
+when work waits on you** their default `waiting_for_me`
+[subscription](event-subscriptions.md#work-waiting-on-you): `unsubscribe` and
+`subscribe` over MCP change the same switches. A linked account also carries the
 person's other [subscription](event-subscriptions.md) direct messages.
 
 They must sign in to the same Slack workspace the bot is installed in. A Slack

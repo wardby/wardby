@@ -3,11 +3,17 @@
  * and comment_mention. A kind added to HOOK_EVENT_KINDS is subscribable with no change here beyond its description
  * (the type below fails to compile until it has one), so a new event needs no delivery work of its own.
  */
-import { HOOK_EVENT_KINDS, RUN_END_STATUSES, type HookEventKind } from "../workflow-events.js";
+import { HOOK_EVENT_KINDS, RUN_END_STATUSES, WAITING_FOR_ME, type HookEventKind } from "../workflow-events.js";
 
 export const COMMENT_MENTION = "comment_mention" as const;
+export { WAITING_FOR_ME };
 
-export const EVENT_KINDS = [...HOOK_EVENT_KINDS, COMMENT_MENTION] as const;
+/** The kinds everyone has by default, by direct message, until they turn them off (mentions.ts, waiting.ts). */
+export const DEFAULT_KINDS = [COMMENT_MENTION, WAITING_FOR_ME] as const;
+export type DefaultKind = (typeof DEFAULT_KINDS)[number];
+export const isDefaultKind = (kind: string): kind is DefaultKind => (DEFAULT_KINDS as readonly string[]).includes(kind);
+
+export const EVENT_KINDS = [...HOOK_EVENT_KINDS, COMMENT_MENTION, WAITING_FOR_ME] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
 export function isEventKind(value: string): value is EventKind {
@@ -58,6 +64,8 @@ const FILTERS_BY_KIND: Partial<Record<EventKind, readonly KindFilter[]>> = {
   run_failed: [...RUN_FILTERS, "statuses"],
   run_completed: [...RUN_FILTERS, "statuses"],
   [COMMENT_MENTION]: ["document"],
+  // About a person, not a run: the project's router (agent), its issue's project (project) and the document.
+  [WAITING_FOR_ME]: ["agent", "project", "document"],
   // Repository events: no run or agent behind them, so only the repository filter can match.
   vulnerability_found: ["repository"],
   vulnerability_fixed: ["repository"],
@@ -72,6 +80,17 @@ export function eventKindInfo(kind: EventKind): EventKindInfo {
         "person mentioned, by direct message.",
       filters: FILTERS_BY_KIND[kind] ?? [],
       targets: ["dm"],
+    };
+  }
+  if (kind === WAITING_FOR_ME) {
+    return {
+      kind,
+      description:
+        "Work started waiting on you: a document sent for your review (or a new version of it), an options stage of " +
+        "yours reaching Choosing, a draft of yours that nobody is writing, or a parked project's date passing. " +
+        "Everyone has this one by default, by direct message; it only ever tells the person the work waits on.",
+      filters: FILTERS_BY_KIND[kind] ?? [],
+      targets: TARGET_TYPES,
     };
   }
   return {

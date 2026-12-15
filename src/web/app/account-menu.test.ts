@@ -44,7 +44,7 @@ describe("account menu (the top bar's Signed in as and Sign out)", () => {
     expect(wrap.querySelector("button.account-button")?.getAttribute("aria-label")).toBe("Account: Ann (guest)");
   });
 
-  const actions = () => ({ connect: vi.fn(), disconnect: vi.fn(), setMentions: vi.fn() });
+  const actions = () => ({ connect: vi.fn(), disconnect: vi.fn(), setMentions: vi.fn(), setWaiting: vi.fn() });
   const labels = (wrap: HTMLElement) =>
     [...wrap.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')].map((b) => b.textContent);
 
@@ -88,6 +88,33 @@ describe("account menu (the top bar's Signed in as and Sign out)", () => {
     wrap.querySelector<HTMLButtonElement>("button.account-button")!.click();
     toggle.click();
     expect(a.setMentions).toHaveBeenCalledWith("slack", false);
+  });
+
+  it("Slack connected on a server that knows the waiting switch: offers it under the mention one", () => {
+    const a = actions();
+    const wrap = accountMenu({
+      name: "Dana Owner",
+      guest: false,
+      onSignOut: vi.fn(),
+      notify: {
+        providers: [{ provider: "slack", label: "Slack", account: { name: "dana" }, mentions: true, waiting: true }],
+        actions: a,
+      },
+    });
+    document.body.append(wrap);
+    expect(labels(wrap)).toEqual([
+      "Slack message when mentioned",
+      "Slack message when work waits on you",
+      "Disconnect Slack",
+      "Account and appearance",
+      "Sign out",
+    ]);
+    const toggle = [...wrap.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]')][1];
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    wrap.querySelector<HTMLButtonElement>("button.account-button")!.click();
+    toggle.click();
+    expect(a.setWaiting).toHaveBeenCalledWith("slack", false);
+    expect(a.setMentions).not.toHaveBeenCalled();
   });
 
   it("nothing about Slack when it is not set up, and never for a guest", () => {
