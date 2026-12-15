@@ -167,7 +167,7 @@ describe("the pinned line", () => {
     expect([pressed.textContent, pressed.getAttribute("aria-pressed")]).toEqual(["Pinned", "true"]);
     expect(document.activeElement).toBe(pressed);
     answer({ pinned: true });
-    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 0));
 
     // Unpin, refused: the pin comes back and the refusal shows under the head.
     pressed.click();
@@ -179,6 +179,41 @@ describe("the pinned line", () => {
     expect(host.querySelector(".parts-pin-err")?.textContent).toBe(
       "This project already has 10 pinned documents. Unpin one first.",
     );
+  });
+
+  it("ignores a second click while the first is still out, so a refusal undoes only its own change", async () => {
+    const host = mount();
+    let refuse: (e: unknown) => void = () => undefined;
+    const pinner = vi.fn(
+      () =>
+        new Promise((_ok, no) => {
+          refuse = no;
+        }),
+    );
+    setPlanBarPinner(host, pinner);
+    const pinned = [
+      {
+        documentId: "lay",
+        title: "Payment step layout",
+        kind: "document" as const,
+        words: "Chosen",
+        pagePath: "/d/lay",
+      },
+    ];
+    renderPlanBar(host, undefined, parts({ canPin: ["err", "lay"], pinned }));
+    rowOf(host, "err").querySelector<HTMLButtonElement>(".w-pin")!.click();
+    rowOf(host, "err").querySelector<HTMLButtonElement>(".w-pin")!.click();
+    expect(pinner).toHaveBeenCalledTimes(1);
+    expect([...host.querySelectorAll(".p-pinned-line a")].map((a) => a.textContent)).toEqual([
+      "Payment step layout",
+      "Error copy review",
+    ]);
+    refuse(new ApiError("project_pin_limit", 409));
+    await new Promise((r) => setTimeout(r, 0));
+    expect([...host.querySelectorAll(".p-pinned-line a")].map((a) => a.textContent)).toEqual(["Payment step layout"]);
+    // Done: the row takes clicks again.
+    rowOf(host, "err").querySelector<HTMLButtonElement>(".w-pin")!.click();
+    expect(pinner).toHaveBeenCalledTimes(2);
   });
 
   it("offers no Pin without a pinner (a guest's page)", () => {
@@ -327,6 +362,26 @@ describe("the name filter", () => {
     expect(host.querySelector(".parts-inputs-count")?.textContent).toBe("1 of 1");
     // The field keeps focus and its caret through the re-render.
     expect(document.activeElement).toBe(field(host));
+  });
+
+  it("matches every pin while filtering, not only the three the line shows", () => {
+    const host = mount();
+    const pins = ["Brand voice notes", "Copy deck", "Error states", "Payment step layout"].map((title, i) => ({
+      documentId: `p${i}`,
+      title,
+      kind: "document" as const,
+      words: "Approved",
+      pagePath: `/d/p${i}`,
+    }));
+    renderPlanBar(host, undefined, parts({ pinned: pins }));
+    expect(host.querySelectorAll(".p-pinned-line a")).toHaveLength(3);
+    host.querySelector<HTMLButtonElement>(".parts-filter-open")!.click();
+    type(host, "payment");
+    expect(
+      [...host.querySelectorAll<HTMLAnchorElement>(".p-pinned-line a")]
+        .filter((a) => !a.hidden)
+        .map((a) => a.textContent),
+    ).toEqual(["Payment step layout"]);
   });
 
   it("opens a folded stage while filtering, and puts it back once the filter closes", () => {

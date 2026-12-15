@@ -107,7 +107,8 @@ the page while you are not typing in a field, opens a name field under the
 name. The magnifier stays pressed while it is open.
 
 - Typing narrows every group to the documents whose full name holds the text, in
-  any case and anywhere in the name: the pinned line, each stage's documents and
+  any case and anywhere in the name: the pinned line (every pin, not only the
+  first three), each stage's documents and
   the inputs. The matching text is bold, and "3 of 9 match" says how many.
 - A stage with a match opens while you filter; stages with no match fold into
   one line, such as "No match in Directions, Plan". The inputs show how many of
@@ -155,7 +156,6 @@ returns you to the button.
 ## Related
 
 - [Pinned documents](pinned-documents.md): pin a project's key documents.
-
 - [Review and approve documents](document-review.md): the Review tab, verdicts and choices.
 - [Plan documents](plan-documents.md): plans written by a planner agent.
 - [Document sets](document-sets.md): sets made by a native agent.

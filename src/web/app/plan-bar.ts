@@ -358,6 +358,9 @@ const partsCard = (d: PartsDocument, stage: string | null): CardInfo => ({
   label: d.label,
 });
 
+/** Each host's documents with a pin request still out (pinToggle). */
+const pinsInFlight = new WeakMap<HTMLElement, Set<string>>();
+
 /**
  * The existing Pin / Pinned toggle (work-rows.ts) on a stage document's row, for a member who may pin it: shown on
  * hover or focus, and always while pinned. A pin changes no state; the list updates at once and goes back if the
@@ -375,21 +378,33 @@ function pinToggle(host: HTMLElement, id: string, r: Row): HTMLElement | null {
       class: `w-pin with-icon${on ? " on" : ""}`,
       aria: { pressed: on ? "true" : "false", label: `${on ? "Unpin" : "Pin"} ${r.name}` },
       onClick: () => {
-        const before = parts.pinned;
+        // One request at a time per document: a second click while one is out is ignored, so a refusal can only
+        // undo its own change.
+        const busy = pinsInFlight.get(host) ?? new Set<string>();
+        pinsInFlight.set(host, busy);
+        if (busy.has(id)) return;
+        busy.add(id);
+        const at = parts.pinned.findIndex((p) => p.documentId === id);
+        const removed = at >= 0 ? parts.pinned[at] : null;
         parts.pinned = on
-          ? before.filter((p) => p.documentId !== id)
-          : [...before, { documentId: id, title: r.name, kind: r.kind, words: r.state, pagePath: r.pagePath }];
+          ? parts.pinned.filter((p) => p.documentId !== id)
+          : [...parts.pinned, { documentId: id, title: r.name, kind: r.kind, words: r.state, pagePath: r.pagePath }];
         pinErrors.delete(host);
         rerender(host);
         [...host.querySelectorAll<HTMLElement>("li.parts-doc")]
           .find((li) => li.dataset.docId === id)
           ?.querySelector<HTMLElement>(".w-pin")
           ?.focus();
-        pinner(parts.id, id, !on).catch((err: unknown) => {
-          parts.pinned = before;
-          pinErrors.set(host, workErrorMessage(err));
-          rerender(host);
-        });
+        pinner(parts.id, id, !on)
+          .catch((err: unknown) => {
+            // Undo this click only, against the list as it is now (a live update may have changed it meanwhile).
+            const now = parts.pinned.filter((p) => p.documentId !== id);
+            if (on && removed) now.splice(Math.min(at, now.length), 0, removed);
+            parts.pinned = now;
+            pinErrors.set(host, workErrorMessage(err));
+            rerender(host);
+          })
+          .finally(() => busy.delete(id));
       },
     },
     icon("pin"),
@@ -774,7 +789,13 @@ export function renderPlanBar(
         { class: "parts-head-text" },
         h("strong", { class: "parts-name", title: name }, name),
         summary ? h("span", { class: "parts-summary" }, summary) : null,
-        project ? pinnedLine({ id: project.id, pinned: project.pinned }) : null,
+        // While filtering, every pin is on the line so the filter can match any of them, not only the first few.
+        project
+          ? pinnedLine(
+              { id: project.id, pinned: project.pinned },
+              filter.open && filter.query.trim() !== "" ? project.pinned.length : undefined,
+            )
+          : null,
       ),
       filterButton(host, filter.open),
     ),

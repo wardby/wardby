@@ -17,11 +17,17 @@ export interface PinLink {
   pagePath: string;
 }
 
-/** A project's pinned documents on its card or row: the first few as links, then how many more; none: nothing. */
-export function pinnedLine(p: { id: string; pinned?: readonly PinLink[] }): HTMLElement | null {
+/**
+ * A project's pinned documents on its card or row: the first few as links, then how many more; none: nothing.
+ * `limit` names how many to show (the side bar's filter shows them all, so every pin can match).
+ */
+export function pinnedLine(
+  p: { id: string; pinned?: readonly PinLink[] },
+  limit: number = PINS_SHOWN,
+): HTMLElement | null {
   const pins = p.pinned ?? [];
   if (pins.length === 0) return null;
-  const shown = pins.slice(0, PINS_SHOWN);
+  const shown = pins.slice(0, limit);
   const more = pins.length - shown.length;
   return h(
     "div",
