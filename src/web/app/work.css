@@ -1463,6 +1463,18 @@ a.key-chip:hover {
   overflow-wrap: anywhere;
   min-width: 0;
 }
+/* A live run on the stage: the Work row's working marker, wrapping inside the card for a long agent name. */
+.p-stage-card .working {
+  align-items: flex-start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.p-stage-card .working-dot {
+  flex: none;
+  /* Centred on the first line when the name wraps. */
+  margin-top: calc((1lh - 0.5rem) / 2);
+}
 .dlg-warn {
   color: var(--warn);
   font-size: 13px;
