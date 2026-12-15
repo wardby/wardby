@@ -10,6 +10,7 @@ import {
   type Anchor,
   type Api,
   liveComments,
+  loadNumber,
   type DocumentPayload,
   type ThreadView,
   type Viewer,
@@ -97,6 +98,8 @@ export class CommentsUI {
   viewer: Viewer;
   canSend = false;
   threads: ThreadView[] = [];
+  /** The start order of the load whose payload is shown (see loadNumber). */
+  private shownLoad = 0;
   /** Shown names by mention ref: members from /mentions, this document's guests from the payload. */
   private names = new Map<string, string>();
   private candidates: MentionCandidate[] = [];
@@ -164,8 +167,14 @@ export class CommentsUI {
 
   // ---- data -----------------------------------------------------------------
 
-  /** Applies a fresh document payload (threads and permissions). */
+  /** Applies a fresh document payload (threads and permissions); one older than the payload shown is dropped. */
   apply(payload: DocumentPayload): void {
+    // A load started before a change can answer after the load that shows it: it would bring back a deleted thread.
+    const order = loadNumber(payload);
+    if (order !== undefined) {
+      if (order < this.shownLoad) return;
+      this.shownLoad = order;
+    }
     this.viewer = payload.me;
     this.canSend = payload.document.canSend;
     this.agentName = payload.document.agentName ?? null;
