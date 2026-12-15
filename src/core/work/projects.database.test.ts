@@ -44,6 +44,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     await db.documentSet.deleteMany({ where: { agentId: writer } });
     await db.resourceGrant.deleteMany({ where: { granteePrincipalId: { in: principals } } });
     await db.workItem.deleteMany({ where: { scopeKey: project } });
+    await db.run.deleteMany({ where: { agentId: { in: [writer, router] } } });
     await db.agent.deleteMany({ where: { id: { in: [writer, router] } } });
     await db.principalProfile.deleteMany({ where: { principalId: { in: principals } } });
     await db.principal.deleteMany({ where: { id: { in: principals } } });
