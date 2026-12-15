@@ -601,7 +601,9 @@ the project a set belongs to (or the set alone when it is loose), and
 project's state, owner and router, then the owner's actions; a **Needs you** box
 names a stage waiting on the viewer, with its lead button (**Open to review** or
 **Choose…**); each stage is a card with its state and **Current** on the current
-one. Under the stage cards, **Current stage** lists each document of the
+one, and while a run is live on a stage (the state model says someone is
+working and the run is live, the Work row's rule), its card carries the Work
+row's pulsing working marker in place of the line under the cards. Under the stage cards, **Current stage** lists each document of the
 current stage you can read (its title and version, who wrote that version and
 when) with each reviewer's verdict, worded as on the Review tab, and
 **History** lists the review events on the project's documents you can read,

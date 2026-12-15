@@ -21,7 +21,9 @@ import {
   type ProjectDetailView,
   type ProjectPageView,
   type ProjectRef,
+  type StageView,
   type WorkApi,
+  type WorkingView,
   type WorkRowView,
 } from "./work-api.js";
 import {
@@ -38,10 +40,20 @@ import {
 import { leadAction, titleLink } from "./work-cards.js";
 import { projectHeadActions } from "./work-projects.js";
 import { historyState, renderHistory, type HistoryState } from "./work-history.js";
-import { holderText, markSymbol } from "./work-strip.js";
+import { holderText, markSymbol, workingMarker } from "./work-strip.js";
 import { keepExisting, pageKey, type PageState } from "./work-view-state.js";
 
 export type { ProjectRef };
+
+/**
+ * A stage's live run, for its card: the Work row's marker for the stage's set, when the state model says someone is
+ * working (facts.working) and a run is live (the row's mark, which is set only then). A failed run is not live.
+ */
+export function stageWorking(s: StageView, sets: readonly WorkRowView[]): WorkingView | null {
+  if (!s.facts.working || s.chip === null || !s.setId) return null;
+  const mark = sets.find((r) => r.id === s.setId)?.working ?? null;
+  return mark && mark.status !== "failed" ? mark : null;
+}
 
 /** Every row the view shows: the project's sets, then the issue's loose ones. */
 const rowsOf = (p: ProjectPageView): WorkRowView[] => [...(p.project?.sets ?? []), ...p.loose];
@@ -209,7 +221,9 @@ export class WorkProject {
       issue && v.block ? this.blockLine(v.block) : null,
     );
     if (p) {
-      const holder = holderText(p.holder, p.working);
+      // The "With … · working" line moves into the working stage's card; it stays here when no card can show it.
+      const live = p.strip.stages.some((s) => stageWorking(s, p.sets) !== null);
+      const holder = live ? "" : holderText(p.holder, p.working);
       append(
         this.el,
         h(
@@ -438,7 +452,10 @@ export class WorkProject {
     );
   }
 
-  /** A card per stage, in order: its mark, its name (a link to its set), its state chip, and Current on the current one. */
+  /**
+   * A card per stage, in order: its mark, its name (a link to its set), its state chip, Current on the current one, and
+   * the Work row's working marker while a run is live on it.
+   */
   private stageCards(p: ProjectDetailView): HTMLElement {
     return h(
       "ol",
@@ -458,16 +475,18 @@ export class WorkProject {
                   s.label ?? s.chip,
                 )
               : h("span", { class: "p-stage-name" }, s.label ?? s.chip);
+        const working = stageWorking(s, p.sets);
         return h(
           "li",
           {
-            class: `p-stage-card stage-${s.mark}${s.here ? " here" : ""}`,
+            class: `p-stage-card stage-${s.mark}${s.here ? " here" : ""}${working ? " live" : ""}`,
             data: { code: s.code },
             ...(s.here ? { attrs: { "aria-current": "step" } } : {}),
           },
           h("div", { class: "p-stage-top" }, markSymbol(s.mark), name),
           s.chip !== null ? stateChip(s.chip, s.code) : null,
           s.here ? h("span", { class: "here-pill" }, "Current") : null,
+          working ? workingMarker(working, this.nav.now()) : null,
         );
       }),
     );
