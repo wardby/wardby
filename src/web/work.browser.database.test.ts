@@ -385,7 +385,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     // Current stage and History, as the design lays them out under the stage cards.
     expect(await p.locator(".project-view .p-current h2").textContent()).toBe("Current stage · Owned stage");
     expect(await p.locator(".project-view .p-current-title").allTextContents()).toEqual(["Owned doc v1"]);
-    expect(await p.locator(".project-view .p-history-list li").last().textContent()).toContain("Project started.");
+    expect(await p.locator(".project-view .p-history-list li").last().textContent()).toContain("Project started");
     // Stop: the reason is focused first; an empty one is refused inside the dialog; Escape cancels.
     const stop = p.getByRole("button", { name: "Stop…" });
     await stop.click();
@@ -409,6 +409,59 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await expect.poll(() => p.locator(".project-view .p-actions button").first().textContent()).toBe("Unpark");
     expect((await server.db.project.findUniqueOrThrow({ where: { id: pid } })).state).toBe("parked");
     expect(await p.locator(".project-view .p-state").textContent()).toMatch(/^Parked/);
+    await p.context().close();
+  }, 90_000);
+
+  it("History shows the newest 5 so Work is on the first screen; Show all then Show more reach Project started", async () => {
+    const me = await person("Hana Historian");
+    const a = await agent(me.principalId);
+    const s = await set(me.principalId, a.id, "Busy stage");
+    const long = "Checkout: card-on-file storage, tokenisation and the repeat-purchase flow for returning customers";
+    const d = await doc(me.principalId, long, { agentId: a.id, setId: s });
+    const base = Date.now() - 3_600_000;
+    const pid = await storedProject(me.principalId, [["Busy stage", s]]);
+    await server.db.project.update({ where: { id: pid }, data: { createdAt: new Date(base - 60_000) } });
+    // 24 events, a review loop's worth: more than one page (20) of History.
+    for (let i = 0; i < 24; i++) {
+      await server.db.documentReviewEvent.create({
+        data: {
+          documentId: d,
+          actorPrincipalId: me.principalId,
+          kind: i % 2 ? "approved" : "changes_requested",
+          fromState: "in_review",
+          toState: "in_review",
+          versionNumber: 1,
+          note:
+            i % 2 ? null : `Round ${i}: say where card details are kept, and who can read them after checkout ends.`,
+          createdAt: new Date(base + i * 1000),
+        },
+      });
+    }
+    const p = await open(me.cookie, `/d/?project=${pid}`, 1280);
+    const rows = p.locator(".project-view .p-history-list > li");
+    await rows.first().waitFor();
+    expect(await rows.count()).toBe(5);
+    // Collapsed, the Work heading is on the first screen (1280 × 800). A live change right after arrival redraws the
+    // whole view (the events above notify it), which can detach a node between finding it and measuring it: measure
+    // in one step inside the page, and retry until a settled view answers.
+    const work = p.locator(".project-view h2", { hasText: /^Work$/ });
+    await work.waitFor();
+    const bottomOf = (l: typeof work) => l.evaluate((el) => el.getBoundingClientRect().bottom);
+    await expect
+      .poll(() => bottomOf(work), { message: "the Work heading's bottom edge, in px" })
+      .toBeLessThanOrEqual(800);
+    // Each row is one line: the long title is cut, its full text the link's tooltip.
+    const link = rows.first().locator("a.p-history-doc");
+    expect(await link.getAttribute("title")).toBe(`${long} v1`);
+    // One 13px line of text is under 24px tall; a wrapped one would be twice that.
+    const line = rows.first().locator(".p-history-line");
+    expect(await line.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThan(24);
+    await p.getByRole("button", { name: "Show all (25)" }).click();
+    expect(await rows.count()).toBe(20);
+    await p.getByRole("button", { name: "Show more" }).click();
+    await expect.poll(() => rows.count()).toBe(25);
+    expect(await rows.last().textContent()).toContain("Project started");
+    expect(await p.getByRole("button", { name: "Show more" }).count()).toBe(0);
     await p.context().close();
   }, 90_000);
 
@@ -1532,6 +1585,55 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await p.locator(".project-view").waitFor();
     await expect.poll(() => p.locator(".project-view .w-row").count()).toBe(12);
     await expect.poll(() => toggle().getAttribute("aria-expanded")).toBe("true");
+    await context.close();
+  }, 120_000);
+
+  it("a live redraw keeps the scroll: focus put back on a row's toggle does not scroll the page to it", async () => {
+    const me = await person("Remy Redrawn");
+    const a = await agent(me.principalId);
+    const epic = await issue(89, "Redrawn project");
+    let target = "";
+    let other = "";
+    const stages: [string, string][] = [];
+    for (let i = 0; i < 12; i++) {
+      const s = await set(me.principalId, a.id, `Redraw ${String(i).padStart(2, "0")}`);
+      const d = await doc(me.principalId, `Redraw doc ${i}`, { agentId: a.id, setId: s });
+      stages.push([`Step ${i}`, s]);
+      if (i === 6) target = s;
+      if (i === 11) other = d;
+    }
+    await storedProject(me.principalId, stages, { workItemId: epic.id });
+    const context = await browser.newContext({ viewport: { width: 1000, height: 420 } });
+    await context.addCookies([me.cookie]);
+    const p = await context.newPage();
+    await p.goto(`${server.origin}/d/?issue=jira:${projectKey}-89`);
+    await expect.poll(() => p.locator(".project-view .w-row").count()).toBe(12);
+    // Let the arrival's own live refresh land first (the stream sends one when it connects).
+    await p.locator(".live-state.live").waitFor();
+    await new Promise((r) => setTimeout(r, 2500));
+    const toggle = p.locator(`[data-focus-key="row:${target}:toggle"]`);
+    await toggle.click();
+    await p.evaluate("window.scrollTo(0, 0)");
+    const y = await p.evaluate<number>("window.scrollY");
+    // The toggle is below the screen now, and still focused.
+    expect(await toggle.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThan(420);
+    expect(await p.evaluate<string | null>("document.activeElement?.getAttribute('data-focus-key') ?? null")).toBe(
+      `row:${target}:toggle`,
+    );
+    // A review elsewhere on the project: the view refetches and redraws.
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: other,
+      viewer: { kind: "principal", principalId: me.principalId },
+      reviewers: [me.principalId],
+    });
+    await expect
+      .poll(() => p.locator(".project-view .w-row").last().textContent(), { timeout: 15_000 })
+      .toMatch(/review/i);
+    // Focus is back on the toggle, and the page did not move to show it.
+    expect(await p.evaluate<string | null>("document.activeElement?.getAttribute('data-focus-key') ?? null")).toBe(
+      `row:${target}:toggle`,
+    );
+    expect(await p.evaluate<number>("window.scrollY")).toBe(y);
     await context.close();
   }, 120_000);
 

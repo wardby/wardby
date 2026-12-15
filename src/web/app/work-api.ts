@@ -200,8 +200,12 @@ export interface ProjectDetailView extends ProjectRowView {
   canPin?: string[];
   /** The page's Current stage box (projects/page.ts); null when the current stage has nothing you can read. */
   current?: CurrentStageView | null;
-  /** The newest review events on its documents you can read, then the project's start. */
+  /** The newest review events on its documents you can read, then (once none are older) the project's start. */
   history?: ProjectHistoryView[];
+  /** Every History entry you can read, the project's start included. */
+  historyCount?: number;
+  /** Older entries remain: `projectHistory` reads them. */
+  historyMore?: boolean;
 }
 
 export interface CurrentStageView {
@@ -228,6 +232,8 @@ export interface CurrentStageView {
 export type PeekDocumentView = CurrentStageView["documents"][number];
 
 export interface ProjectHistoryView {
+  /** The review event's id (the cursor for older entries); null for the project's start. */
+  id: string | null;
   at: string;
   /** A review event's kind (review-model.ts EVENT_LABEL words it), or `project_started`. */
   kind: string;
@@ -367,6 +373,14 @@ export class WorkApi {
       "issue" in ref ? { issue: ref.issue } : "work" in ref ? { work: ref.work } : { project: ref.project },
     );
     return this.request("GET", `${API}/project?${p.toString()}`);
+  }
+
+  /** The project's History older than the event `before`, newest first, and whether older entries still remain. */
+  projectHistory(projectId: string, before: string): Promise<{ entries: ProjectHistoryView[]; more: boolean }> {
+    return this.request(
+      "GET",
+      `${API}/project-history?${new URLSearchParams({ project: projectId, before }).toString()}`,
+    );
   }
 
   attach(target: { setId: string } | { documentId: string }, issue: string): Promise<{ workItemId: string }> {

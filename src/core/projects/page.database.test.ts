@@ -10,7 +10,7 @@ import { reviewDocument, submitForReview } from "../documents/review.js";
 import { createDocument } from "../documents/service.js";
 import { attachSecret, createSecret } from "../secrets.js";
 import { getProject } from "../work/projects.js";
-import { withProjectPage } from "./page.js";
+import { PROJECT_HISTORY_LIMIT, projectHistoryPage, withProjectPage } from "./page.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("project page boxes (database)", { timeout: 60_000 }, () => {
   const db = createPrismaClient();
@@ -121,5 +121,79 @@ describe.skipIf(!process.env.DATABASE_URL)("project page boxes (database)", { ti
     const page = await withProjectPage(db, (await getProject(db, ownerId, { project: projectId }))!, ownerId);
     expect(page.project?.current?.documents.map((d) => [d.title, d.reviewers])).toEqual([["Hidden doc", []]]);
     expect(page.project?.history.map((e) => e.kind)).toEqual(["project_started"]);
+    expect(page.project?.historyCount).toBe(1);
+    expect(page.project?.historyMore).toBe(false);
+  });
+
+  it("pages history with `before` back to the project's start, never showing an event on a document you can't read", async () => {
+    const base = Date.now() - 3_600_000;
+    const projectId = (
+      await db.project.create({ data: { ownerId, triggerKind: "request", createdAt: new Date(base - 60_000) } })
+    ).id;
+    const setId = (await db.documentSet.create({ data: { ownerId, agentId: writer, name: "Paged" } })).id;
+    const shared = (
+      await createDocument(db, cipher, { ownerId, title: "Shared doc", markdown: "# S\n", agentId: writer, setId })
+    ).id;
+    const own = (
+      await createDocument(db, cipher, { ownerId, title: "Owner only", markdown: "# O\n", agentId: writer, setId })
+    ).id;
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "document",
+        resourceId: shared,
+        granteeKind: "principal",
+        granteePrincipalId: leeId,
+        granteeKey: `principal:${leeId}`,
+        level: "comment",
+      },
+    });
+    await db.stage.create({ data: { projectId, position: 0, label: "Paged", setId } });
+    // 25 events on the shared document and 3 on the owner's own, a second apart, oldest first, after the start.
+    const events = [
+      ...Array.from({ length: 25 }, (_, i) => ({ documentId: shared, at: i * 2 })),
+      ...Array.from({ length: 3 }, (_, i) => ({ documentId: own, at: i * 2 + 1 })),
+    ];
+    for (const e of events) {
+      await db.documentReviewEvent.create({
+        data: {
+          documentId: e.documentId,
+          actorPrincipalId: ownerId,
+          kind: "approved",
+          fromState: "in_review",
+          toState: "approved",
+          versionNumber: 1,
+          createdAt: new Date(base + e.at * 1000),
+        },
+      });
+    }
+
+    // Lee reads only the shared document: 25 events and the start.
+    const view = (await getProject(db, leeId, { project: projectId }))!;
+    const first = (await withProjectPage(db, view, leeId)).project!;
+    expect(first.history).toHaveLength(PROJECT_HISTORY_LIMIT);
+    expect(first.historyCount).toBe(26);
+    expect(first.historyMore).toBe(true);
+    expect(first.history.every((e) => e.document?.id === shared)).toBe(true);
+    expect(first.history.every((e) => typeof e.id === "string")).toBe(true);
+
+    const next = await projectHistoryPage(db, view, first.history.at(-1)!.id!);
+    expect(next.more).toBe(false);
+    expect(next.entries.map((e) => e.kind)).toEqual([...Array(5).fill("approved"), "project_started"]);
+    expect(next.entries.slice(0, -1).every((e) => e.document?.id === shared)).toBe(true);
+    // No event repeats across the pages, and they stay newest first.
+    const ats = [...first.history, ...next.entries].map((e) => Date.parse(e.at));
+    expect([...ats].sort((a, b) => b - a)).toEqual(ats);
+    const ids = [...first.history, ...next.entries.slice(0, -1)].map((e) => e.id);
+    expect(new Set(ids).size).toBe(25);
+
+    // A cursor on a document Lee can't read is refused, so it can't be used to probe one.
+    const hidden = await db.documentReviewEvent.findFirstOrThrow({ where: { documentId: own } });
+    await expect(projectHistoryPage(db, view, hidden.id)).rejects.toThrow("invalid_request");
+    await expect(projectHistoryPage(db, view, "no-such-event")).rejects.toThrow("invalid_request");
+
+    // The owner reads both: 28 events and the start.
+    const asOwner = (await withProjectPage(db, (await getProject(db, ownerId, { project: projectId }))!, ownerId))
+      .project!;
+    expect(asOwner.historyCount).toBe(29);
   });
 });

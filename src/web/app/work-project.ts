@@ -11,7 +11,6 @@
  */
 import { append, clear, h } from "./dom.js";
 import { icon } from "./icons.js";
-import { EVENT_LABEL } from "./review-model.js";
 import { stateChip, timeEl } from "./ui-parts.js";
 import {
   ApiError,
@@ -20,7 +19,6 @@ import {
   type CurrentStageView,
   type PinnedView,
   type ProjectDetailView,
-  type ProjectHistoryView,
   type ProjectPageView,
   type ProjectRef,
   type WorkApi,
@@ -39,6 +37,7 @@ import {
 } from "./work-rows.js";
 import { leadAction, titleLink } from "./work-cards.js";
 import { projectHeadActions } from "./work-projects.js";
+import { historyState, renderHistory, type HistoryState } from "./work-history.js";
 import { holderText, markSymbol } from "./work-strip.js";
 import { keepExisting, pageKey, type PageState } from "./work-view-state.js";
 
@@ -58,6 +57,8 @@ export class WorkProject {
   private actionError: string | null = null;
   private gen = 0;
   private readonly expanded = new Set<string>();
+  /** Each project's History: Show all, older pages and open notes, for this page's session (never saved). */
+  private readonly historyStates = new Map<string, HistoryState>();
   /** Rows' status lines (an Approve's error or lost race) and Archive confirms, kept across refetches. */
   private readonly confirming = new Set<string>();
   private readonly rowStatus = new Map<string, RowStatus>();
@@ -258,7 +259,7 @@ export class WorkProject {
     canPin: ReadonlySet<string>,
     toggle: (documentId: string, pin: boolean) => void,
   ): HTMLElement | null {
-    const left = [p.current ? this.currentStage(p.current) : null, p.history?.length ? this.history(p.history) : null];
+    const left = [p.current ? this.currentStage(p.current) : null, p.history?.length ? this.history(p) : null];
     const right = [
       p.pinned && p.pinned.length ? this.pinnedSection(p.pinned, canPin, toggle) : null,
       p.children.length > 0 ? this.childProjects(p) : null,
@@ -306,42 +307,19 @@ export class WorkProject {
     );
   }
 
-  /** History: the newest review events on the project's documents you can read, then the project's start. */
-  private history(entries: readonly ProjectHistoryView[]): HTMLElement {
-    return h(
-      "section",
-      { class: "p-history", aria: { labelledby: "p-history-h" } },
-      h("h2", { attrs: { id: "p-history-h" } }, "History"),
-      h(
-        "ol",
-        { class: "p-history-list" },
-        ...entries.map((e) =>
-          h(
-            "li",
-            {},
-            timeEl(e.at, { class: "p-history-when" }),
-            h(
-              "span",
-              {},
-              ...(e.kind === "project_started"
-                ? ["Project started."]
-                : [
-                    `${e.actor ?? "Someone"} ${EVENT_LABEL[e.kind] ?? e.kind} `,
-                    e.document
-                      ? h(
-                          "a",
-                          { attrs: { href: e.document.pagePath } },
-                          `${e.document.title}${e.version ? ` v${e.version}` : ""}`,
-                        )
-                      : null,
-                    ".",
-                  ]),
-              e.note ? h("span", { class: "p-history-note muted" }, ` “${e.note}”`) : null,
-            ),
-          ),
-        ),
-      ),
-    );
+  /** History (work-history.ts): collapsed to the newest few, its open state and older pages kept for this session. */
+  private history(p: ProjectDetailView): HTMLElement {
+    let state = this.historyStates.get(p.id);
+    if (!state) this.historyStates.set(p.id, (state = historyState()));
+    return renderHistory({
+      projectId: p.id,
+      entries: p.history ?? [],
+      count: p.historyCount ?? p.history?.length ?? 0,
+      more: p.historyMore ?? false,
+      state,
+      load: (id, before) => this.api.projectHistory(id, before),
+      redraw: () => this.draw(),
+    });
   }
 
   /** Child projects: the count, a hint while waiting, and one row each. */

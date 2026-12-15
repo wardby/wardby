@@ -78,18 +78,23 @@ function byKey(key: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(key)}"]`);
 }
 
-/** Focuses the element with this key, else (for a row control that is gone) the row's toggle or title link. */
-export function focusByKey(key: string): boolean {
+/**
+ * Focuses the element with this key, else (for a row control that is gone) the row's toggle or title link. With
+ * `preventScroll`, the page stays where it is even when that element is off the screen.
+ */
+export function focusByKey(key: string, opts: FocusOptions = {}): boolean {
   const row = /^(row:[^:]+):/.exec(key);
   const el = byKey(key) ?? (row ? (byKey(`${row[1]}:toggle`) ?? byKey(`${row[1]}:open`)) : null);
   if (!el) return false;
-  el.focus();
+  el.focus(opts);
   return true;
 }
 
 /**
  * Runs a redraw of `root` and puts focus back where it was: on the same element when it survived, else on the
- * redrawn element with the same focus key, else on `root` itself when focus was inside it.
+ * redrawn element with the same focus key, else on `root` itself when focus was inside it. Putting focus back never
+ * scrolls: a live refresh can redraw while the focused control is off the screen (the person scrolled away from it),
+ * and the page must stay where they put it.
  */
 export function keepFocus(root: HTMLElement, redraw: () => void): void {
   const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -97,13 +102,14 @@ export function keepFocus(root: HTMLElement, redraw: () => void): void {
   const key = inside ? active.dataset.focusKey : undefined;
   redraw();
   if (!inside || !active) return;
+  const still = { preventScroll: true };
   if (root.contains(active)) {
     // Survived the redraw (a kept control); moving a node can still drop its focus.
-    if (document.activeElement !== active) active.focus();
+    if (document.activeElement !== active) active.focus(still);
     return;
   }
-  if (key && focusByKey(key)) return;
-  if (root.tabIndex >= 0) root.focus();
+  if (key && focusByKey(key, still)) return;
+  if (root.tabIndex >= 0) root.focus(still);
 }
 
 // ---- dialogs ------------------------------------------------------------------

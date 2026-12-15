@@ -7,7 +7,9 @@
  *   same words as the Review tab's Reviewers list).
  * - **History**: the newest review events on the project's documents the viewer can read, newest first, then the
  *   project's start. Each event is who, its kind (the page words it with the Review tab's history verbs), the
- *   document, the version and the note.
+ *   document, the version and the note. The page gets the newest PROJECT_HISTORY_LIMIT, the count of all of them
+ *   (the project's start included) and whether there are more; projectHistoryPage reads the next page before an
+ *   event's id, back to the project's start.
  *
  * Visibility: only documents in the viewer's own Work rows for this project (`detail.sets`), which getProject already
  * filtered by read access. Secrets: an event's note is stored redacted (documents/review.ts), titles and names are text
@@ -19,7 +21,7 @@ import { reviewerChip } from "../documents/reviewer-chip.js";
 import { liveAgentNames } from "../work/loader.js";
 import type { ProjectDetail, ProjectView } from "../work/projects.js";
 
-/** The most history entries the page shows. */
+/** The most history entries one page of History carries. */
 export const PROJECT_HISTORY_LIMIT = 20;
 
 export interface CurrentStageBox {
@@ -46,6 +48,8 @@ export interface CurrentStageBox {
 }
 
 export interface ProjectHistoryEntry {
+  /** The review event's id (the cursor for the next page); null for the project's start. */
+  id: string | null;
   at: string;
   /** A review event, or the project starting. */
   kind: string;
@@ -55,7 +59,25 @@ export interface ProjectHistoryEntry {
   note: string | null;
 }
 
-export type ProjectPageDetail = ProjectDetail & { current: CurrentStageBox | null; history: ProjectHistoryEntry[] };
+export type ProjectPageDetail = ProjectDetail & {
+  current: CurrentStageBox | null;
+  history: ProjectHistoryEntry[];
+  /** Every History entry you can read, the project's start included. */
+  historyCount: number;
+  /** There are entries older than `history`'s last (projectHistoryPage reads them). */
+  historyMore: boolean;
+};
+
+/** One page of History: its entries, newest first, and whether older ones remain. */
+export interface ProjectHistoryPage {
+  entries: ProjectHistoryEntry[];
+  more: boolean;
+}
+
+/** The documents of the project's Work rows: getProject already filtered them by the viewer's read access. */
+const readableDocuments = (detail: ProjectDetail): string[] => [
+  ...new Set(detail.sets.flatMap((r) => r.documents.map((d) => d.id))),
+];
 
 /** The project view with the page's Current stage box and History added to its project. */
 export async function withProjectPage(
@@ -65,12 +87,38 @@ export async function withProjectPage(
 ): Promise<Omit<ProjectView, "project"> & { project: ProjectPageDetail | null }> {
   if (!view.project) return { ...view, project: null };
   const detail = view.project;
-  const readable = [...new Set(detail.sets.flatMap((r) => r.documents.map((d) => d.id)))];
-  const [current, history] = await Promise.all([
+  const readable = readableDocuments(detail);
+  const [current, history, events] = await Promise.all([
     currentStage(db, detail, viewerPrincipalId),
-    projectHistory(db, detail.id, readable),
+    projectHistory(db, detail.id, readable, null),
+    readable.length ? db.documentReviewEvent.count({ where: { documentId: { in: readable } } }) : Promise.resolve(0),
   ]);
-  return { ...view, project: { ...detail, current, history } };
+  return {
+    ...view,
+    project: { ...detail, current, history: history.entries, historyCount: events + 1, historyMore: history.more },
+  };
+}
+
+/**
+ * The History page older than the event `before`, for a project view the caller got from getProject (so the viewer's
+ * read check has run). `before` must be an event on a document the viewer reads, else invalid_request: a cursor never
+ * tells whether an event the viewer can't read exists.
+ */
+export async function projectHistoryPage(
+  db: PrismaClient,
+  view: ProjectView,
+  before: string,
+): Promise<ProjectHistoryPage> {
+  if (!view.project) throw new Error("work_not_found");
+  const readable = readableDocuments(view.project);
+  const cursor = readable.length
+    ? await db.documentReviewEvent.findFirst({
+        where: { id: before, documentId: { in: readable } },
+        select: { id: true, createdAt: true },
+      })
+    : null;
+  if (!cursor) throw new Error("invalid_request");
+  return projectHistory(db, view.project.id, readable, cursor);
 }
 
 async function currentStage(
@@ -157,18 +205,26 @@ export async function documentBoxes(
     });
 }
 
+/** Newest first, the events older than `before` (all, without one); the project's start once none remain. */
 async function projectHistory(
   db: PrismaClient,
   projectId: string,
   readable: readonly string[],
-): Promise<ProjectHistoryEntry[]> {
-  const [events, project] = await Promise.all([
+  before: { id: string; createdAt: Date } | null,
+): Promise<ProjectHistoryPage> {
+  const older = before
+    ? {
+        OR: [{ createdAt: { lt: before.createdAt } }, { createdAt: before.createdAt, id: { lt: before.id } }],
+      }
+    : {};
+  const [found, project] = await Promise.all([
     readable.length
       ? db.documentReviewEvent.findMany({
-          where: { documentId: { in: [...readable] } },
+          where: { documentId: { in: [...readable] }, ...older },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          take: PROJECT_HISTORY_LIMIT,
+          take: PROJECT_HISTORY_LIMIT + 1,
           select: {
+            id: true,
             kind: true,
             createdAt: true,
             versionNumber: true,
@@ -182,6 +238,9 @@ async function projectHistory(
       : Promise.resolve([]),
     db.project.findUnique({ where: { id: projectId }, select: { createdAt: true } }),
   ]);
+  // One more than a page was read: whether older events remain.
+  const events = found.slice(0, PROJECT_HISTORY_LIMIT);
+  const moreEvents = found.length > PROJECT_HISTORY_LIMIT;
   const runIds = [...new Set(events.flatMap((e) => (e.actorRunId ? [e.actorRunId] : [])))];
   const runs = runIds.length
     ? await db.run.findMany({ where: { id: { in: runIds } }, select: { id: true, agentId: true } })
@@ -202,6 +261,7 @@ async function projectHistory(
   ]);
   const agentOfRun = new Map(runs.map((r) => [r.id, agents.get(r.agentId) ?? null]));
   const out: ProjectHistoryEntry[] = events.map((e) => ({
+    id: e.id,
     at: e.createdAt.toISOString(),
     kind: e.kind,
     actor:
@@ -213,9 +273,11 @@ async function projectHistory(
     version: e.versionNumber,
     note: e.note,
   }));
-  // The project's start, last, once the newest events no longer fill the list.
-  if (project && out.length < PROJECT_HISTORY_LIMIT) {
+  // The project's start, last, once no older event remains. A page full of events with none older still has room
+  // for it: it then makes the page one longer rather than a page of its own.
+  if (project && !moreEvents) {
     out.push({
+      id: null,
       at: project.createdAt.toISOString(),
       kind: "project_started",
       actor: null,
@@ -224,7 +286,7 @@ async function projectHistory(
       note: null,
     });
   }
-  return out;
+  return { entries: out, more: moreEvents };
 }
 
 async function guestNames(db: PrismaClient, ids: readonly string[]): Promise<Map<string, string>> {
