@@ -333,15 +333,15 @@ Who is told:
 
 What the message shows, by state:
 
-| State                      | Message                                                                              | Link           |
-| -------------------------- | ------------------------------------------------------------------------------------ | -------------- |
-| In review                  | Directions · Feature brief · In review · 1 of 3 approved · waiting for Lee and Priya | Open to review |
-| Choosing                   | Directions · Feature brief · Choosing · pick one of 3 directions · waiting for Dana  | Choose…        |
-| Being written, no live run | Directions · Feature brief · Being written · nobody is writing                       | Open           |
-| + Run failed               | Directions · Feature brief · Being written · run failed                              | Open           |
-| Approved, waiting on       | Directions · Feature brief · Approved · waiting on: target user is empty             | Open           |
-| + Parked, date passed      | Directions · Feature brief · In review · Parked by Dana · was due Mon                | Open           |
-| + Issue to confirm         | Directions · Feature brief · In review · Issue to confirm: JIRA-9 or JIRA-123        | Open           |
+| State                      | Message                                                                                                                     | Link           |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| In review                  | Directions · Feature brief · In review · 1 of 3 approved · waiting for Lee and Priya                                        | Open to review |
+| Choosing                   | Directions · Feature brief · Choosing · pick one of 3 directions · waiting for Dana                                         | Choose…        |
+| Being written, no live run | Directions · Feature brief · Being written · nobody is writing                                                              | Open           |
+| + Run failed               | Directions · Feature brief · Being written · nobody is writing · run failed                                                 | Open           |
+| Approved, waiting on       | Directions · Feature brief · Approved · waiting on: target user is empty                                                    | Open           |
+| + Parked, date passed      | Directions · Feature brief · In review · 1 of 3 approved · waiting for Lee and Priya · Parked by Dana · was due Mon         | Open           |
+| + Issue to confirm         | Directions · Feature brief · In review · 1 of 3 approved · waiting for Lee and Priya · Issue to confirm: JIRA-9 or JIRA-123 | Open           |
 
 ## Project states
 
