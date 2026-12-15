@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { routerTask, stageListText } from "./task.js";
+import { requestDocumentsText, routerTask, stageListText } from "./task.js";
 
 describe("routerTask", () => {
   it("carries the router's stage list: in order, which are started, the current one, and the naming rule", () => {
@@ -121,5 +121,17 @@ describe("routerTask", () => {
       "Inputs (what the work was based on): in-1 (Feature brief, in review), in-2 (Tokens By: someone).",
     );
     expect(text.split("\n").filter((l) => l.startsWith("By:"))).toEqual(["By: Ann."]);
+  });
+});
+
+describe("requestDocumentsText", () => {
+  it("lists a request's documents by id, each title on one line, and nothing when there are none", () => {
+    expect(requestDocumentsText([])).toEqual([]);
+    expect(
+      requestDocumentsText([
+        { id: "d1", title: "Epic\nsource  draft" },
+        { id: "d2", title: "  " },
+      ]),
+    ).toEqual(["Documents for this request (read them with doc_get): d1 (Epic source draft), d2."]);
   });
 });

@@ -8,12 +8,15 @@ import type { McpProviders } from "../context.js";
 import { buildMcpServer } from "../server.js";
 import { SCOPES_SUPPORTED } from "../auth/resource-server.js";
 import { registerRequestWorkTool } from "./request-work.js";
+import { registerTriggerTool } from "./trigger.js";
 
 const db = createPrismaClient();
 const principalIds: string[] = [];
+const documentIds: string[] = [];
 const agentIds: string[] = [];
 const CANONICAL = "https://host/mcp";
 const tag = randomUUID().slice(0, 8);
+const jiraProject = `RW${tag.toUpperCase().replace(/[^A-Z0-9]/g, "")}`;
 const executor = { start: vi.fn(async () => {}), stop: vi.fn(async () => {}) };
 
 async function principal(): Promise<Principal> {
@@ -35,7 +38,7 @@ async function agent(ownerId: string, name: string, data: Record<string, unknown
   agentIds.push(a.id);
   return a;
 }
-async function connect(who: Principal) {
+async function connect(who: Principal, tool = "request_work") {
   const providers = { executor } as unknown as McpProviders;
   const mcp = buildMcpServer({ providers, db, config: { canonicalUri: CANONICAL } });
   mcp.setFixedContext({
@@ -49,13 +52,14 @@ async function connect(who: Principal) {
     mcpReq: { requestState: () => undefined },
   });
   registerRequestWorkTool(mcp);
+  registerTriggerTool(mcp);
   const server = (await mcp.factory({ era: "modern" })) as import("@modelcontextprotocol/server").McpServer;
   const [ct, st] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "t", version: "1" }, { versionNegotiation: { mode: "auto" } });
   await server.connect(st);
   await client.connect(ct);
   return async (args: Record<string, unknown>) => {
-    const result = (await client.callTool({ name: "request_work", arguments: args })) as {
+    const result = (await client.callTool({ name: tool, arguments: args })) as {
       isError?: boolean;
       content: { text: string }[];
     };
@@ -63,9 +67,19 @@ async function connect(who: Principal) {
   };
 }
 
+async function document(ownerId: string, title: string) {
+  const d = await db.document.create({ data: { title, ownerId } });
+  documentIds.push(d.id);
+  return d;
+}
+
 afterAll(async () => {
   await db.reviewJob.deleteMany({ where: { routerAgentId: { in: agentIds } } });
+  await db.runDocumentGrant.deleteMany({ where: { documentId: { in: documentIds } } });
+  await db.runAttribution.deleteMany({ where: { run: { agentId: { in: agentIds } } } });
   await db.run.deleteMany({ where: { agentId: { in: agentIds } } });
+  await db.document.deleteMany({ where: { id: { in: documentIds } } });
+  await db.workItem.deleteMany({ where: { provider: "jira", key: { startsWith: `${jiraProject}-` } } });
   await db.resourceGrant.deleteMany({ where: { resourceType: "agent", resourceId: { in: agentIds } } });
   await db.agent.deleteMany({ where: { id: { in: agentIds } } });
   await db.principal.deleteMany({ where: { id: { in: principalIds } } });
@@ -192,6 +206,107 @@ describe("request_work", () => {
     const noRouter = await call({ request: "go", startAt: "Directions" });
     expect(noRouter.isError).toBe(true);
     expect(noRouter.text).toContain("startAt");
+  });
+
+  it("documents: the router run may read them, and its task lists them after the request", async () => {
+    const me = await principal();
+    const router = await agent(me.id, "with-docs", { router: true, description: "anything" });
+    const source = await document(me.id, "Epic\nsource");
+    const brief = await document(me.id, "Brief");
+    const call = await connect(me);
+    const out = await call({
+      request: "start checkout at Epic",
+      router: router.id,
+      documents: [source.id, brief.id, source.id],
+    });
+    expect(out.isError).toBe(false);
+    const run = await db.run.findUniqueOrThrow({ where: { id: JSON.parse(out.text).runId } });
+    const grants = await db.runDocumentGrant.findMany({ where: { runId: run.id }, select: { documentId: true } });
+    expect(grants.map((g) => g.documentId).sort()).toEqual([source.id, brief.id].sort());
+    expect(run.taskOverride).toBe(
+      [
+        "start checkout at Epic",
+        "",
+        `Documents for this request (read them with doc_get): ${source.id} (Epic source), ${brief.id} (Brief).`,
+      ].join("\n"),
+    );
+    // A per-run grant only: no standing share was made.
+    expect(
+      await db.resourceGrant.count({ where: { resourceType: "document", resourceId: { in: [source.id, brief.id] } } }),
+    ).toBe(0);
+  });
+
+  it("documents: one the caller cannot read refuses the request, and nothing starts", async () => {
+    const me = await principal();
+    const other = await principal();
+    const router = await agent(me.id, "docs-refused", { router: true, description: "anything" });
+    const mine = await document(me.id, "Mine");
+    const theirs = await document(other.id, "THEIR-SECRET-TITLE");
+    const call = await connect(me);
+    for (const ids of [[mine.id, theirs.id], ["no-such-document"]]) {
+      const out = await call({ request: "go", router: router.id, documents: ids });
+      expect(out.isError).toBe(true);
+      expect(out.text).toContain("document_not_found");
+      expect(out.text).not.toContain("THEIR-SECRET-TITLE");
+    }
+    expect(await db.reviewJob.count({ where: { routerAgentId: router.id } })).toBe(0);
+    expect(await db.project.count({ where: { routerAgentId: router.id } })).toBe(0);
+    // Without router, documents are ignored: the ranking answers as before.
+    const ranked = await call({ request: "anything", documents: [theirs.id] });
+    expect(ranked.isError).toBe(false);
+  });
+
+  it("issue: the router run counts toward a tracked issue", async () => {
+    const me = await principal();
+    const router = await agent(me.id, "with-issue", { router: true, description: "anything" });
+    await db.agentIssueProject.create({
+      data: { agentId: router.id, provider: "jira", projectKey: jiraProject, access: "read", authorizedById: me.id },
+    });
+    const call = await connect(me);
+    const out = await call({ request: "go", router: router.id, issue: `jira:${jiraProject.toLowerCase()}-7` });
+    expect(out.isError).toBe(false);
+    const runId = JSON.parse(out.text).runId as string;
+    const attribution = await db.runAttribution.findUniqueOrThrow({ where: { runId }, include: { workItem: true } });
+    expect(attribution.source).toBe("routed");
+    expect(attribution.workItem).toMatchObject({ provider: "jira", key: `${jiraProject}-7` });
+  });
+
+  it("issue: one no agent of the caller's tracks, or not a ref, refuses the request", async () => {
+    const me = await principal();
+    const router = await agent(me.id, "issue-refused", { router: true, description: "anything" });
+    const call = await connect(me);
+    const untracked = await call({ request: "go", router: router.id, issue: "jira:NOPE-1" });
+    expect(untracked.isError).toBe(true);
+    expect(untracked.text).toContain("issue_not_tracked");
+    const bad = await call({ request: "go", router: router.id, issue: "MMK 1860" });
+    expect(bad.isError).toBe(true);
+    expect(bad.text).toContain("invalid_request");
+    expect(bad.text).not.toContain("MMK 1860");
+    expect(await db.reviewJob.count({ where: { routerAgentId: router.id } })).toBe(0);
+  });
+
+  it("trigger_agent documents: a router run may read them and its task lists them; other agents are refused", async () => {
+    const me = await principal();
+    const other = await principal();
+    const router = await agent(me.id, "trigger-docs", { router: true, description: "anything" });
+    const plain = await agent(me.id, "trigger-plain");
+    const source = await document(me.id, "Source");
+    const theirs = await document(other.id, "Theirs");
+    const trigger = await connect(me, "trigger_agent");
+    const out = await trigger({ agentId: router.id, task: "go", documents: [source.id] });
+    expect(out.isError).toBe(false);
+    const run = await db.run.findUniqueOrThrow({ where: { id: JSON.parse(out.text).runId } });
+    expect(run.taskOverride).toBe(`go\n\nDocuments for this request (read them with doc_get): ${source.id} (Source).`);
+    expect(await db.runDocumentGrant.findMany({ where: { runId: run.id }, select: { documentId: true } })).toEqual([
+      { documentId: source.id },
+    ]);
+    const unreadable = await trigger({ agentId: router.id, documents: [theirs.id] });
+    expect(unreadable.isError).toBe(true);
+    expect(unreadable.text).toContain("document_not_found");
+    const notRouter = await trigger({ agentId: plain.id, documents: [source.id] });
+    expect(notRouter.isError).toBe(true);
+    expect(notRouter.text).toContain("documents: only for a router agent");
+    expect(await db.run.count({ where: { agentId: plain.id } })).toBe(0);
   });
 
   it("refuses an agent that is not a router, without echoing the request", async () => {

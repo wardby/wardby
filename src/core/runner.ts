@@ -402,7 +402,7 @@ export type DelegationChildAgent = Prisma.AgentGetPayload<{ select: typeof DELEG
 /**
  * Routed work (#646, spec §4): a delegation from a run that belongs to a review job (its router run or a run below
  * it). Not routed: nothing changes. Routed: a native child without documentTools is refused when the job's router
- * run was given documents (a request_work job has none, so any child may take it); a coding child of a
+ * run was given documents (a request_work job without `documents` has none, so any child may take it); a coding child of a
  * call with no planNumber gets the job's documents as plan files (null when the child's secret values cannot be
  * read: the caller refuses); then the start is counted against the decision's maxStartsPerDecision, last, so a
  * delegation refused before it uses none of the count. A start counted here and refused later (budget) still counts.
@@ -416,7 +416,8 @@ async function routedDelegation(
 ): Promise<{ refusal: string } | { routedInputFiles?: PlanFile[] }> {
   const job = await jobForRun(db, runId);
   if (!job) return {};
-  // Only work that carries documents needs a reader: a job whose router run was given none (request_work) does not.
+  // Only work that carries documents needs a reader: a job whose router run was given none (request_work without
+  // `documents`) does not.
   if (
     childAgent.kind === "native" &&
     childAgent.documentTools === null &&
