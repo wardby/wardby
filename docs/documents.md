@@ -865,8 +865,18 @@ project's issue. A link opens its document on the side-panel tab open now
 (Review stays Review), so a reviewer can step through the work. A stage the
 viewer cannot read keeps its mark and shows no name, words or documents. A
 share-link guest sees only "Plan N" (or the set's name) and their own document.
-The list updates live: a set document's event stream also carries the review
-and version events of the other documents of its set that the viewer can read.
+While an agent is working on a stage (the Work board's agent-working rule: the
+stage's state says someone is working and a run is live), its row shows a
+pulsing dot and `<agent> working` (or `<agent> starting`); the document the run
+is writing, or whose review its router routes, pulses beside its title. The
+list updates live: a set document's event stream also carries the review and
+version events of the other documents of its set that the viewer can read, and,
+for a member on a document in a project's stage, a `parts` event (data `{}`)
+whenever that project changes (its state, a stage's state, a new stage or set,
+a document joining or leaving a stage's set, a version or review of any of its
+documents, a pin or a marker) or a run working for it starts, moves or ends. At
+most one `parts` event is sent per 2 seconds; the page then refetches the list
+through the page API.
 On a screen narrower than 768px the list is hidden and a **Parts of this
 feature ▸** button above the page opens it as a sheet; Escape or **Close**
 closes it.
@@ -982,8 +992,11 @@ the kind of change, never its content, so access checks stay on the page API.
   falls back to refreshing threads only while an agent is working.
 
 Every Wardby replica forwards events from every other through PostgreSQL
-`LISTEN`/`NOTIFY` on the channel `wardby_documents`, using one extra
-connection per replica (the same kind the admin viewer uses). Proxies and load
+`LISTEN`/`NOTIFY` on the channels `wardby_documents` (document changes) and
+`wardby_projects` (project changes, ids only), using one extra connection per
+channel per replica (the same kind the admin viewer uses). The Work page's
+project view refetches on the same project changes, and when a run working for
+a project you can see starts, moves or ends. Proxies and load
 balancers in front of Wardby must not buffer `text/event-stream` responses
 (Wardby sends `X-Accel-Buffering: no` for nginx-compatible proxies) and need
 an idle or read timeout longer than the 15-second heartbeat (60 seconds or

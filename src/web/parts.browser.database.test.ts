@@ -170,11 +170,15 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         // Options by label; the rejected one struck through and last; this page current.
         expect(await dirs.locator(".plan-title").allTextContents()).toEqual(["a", "b", "c"]);
         expect(await dirs.locator(".parts-doc").last().getAttribute("class")).toContain("removed");
-        expect(
-          await dirs
-            .locator(".parts-doc.removed .plan-title")
-            .evaluate((el) => el.ownerDocument.defaultView!.getComputedStyle(el).textDecorationLine),
-        ).toBe("line-through");
+        // Polled: a live refresh can replace the list between finding the row and reading its style, and a detached
+        // element has no computed style.
+        await expect
+          .poll(() =>
+            dirs
+              .locator(".parts-doc.removed .plan-title")
+              .evaluate((el) => el.ownerDocument.defaultView!.getComputedStyle(el).textDecorationLine),
+          )
+          .toBe("line-through");
         expect(await dirs.locator('[aria-current="page"] .plan-title').textContent()).toBe("a");
         expect(await dirs.locator(".plan-kind").first().getAttribute("aria-label")).toBe("Document");
         // Choosing: Pick an option… opens the choose step.

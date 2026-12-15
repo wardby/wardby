@@ -22,10 +22,14 @@ export function markSymbol(mark: StageMark): HTMLElement {
   return h("span", { class: `stage-mark mark-${mark}`, role: "img", aria: { label: SPOKEN[mark] } }, SYMBOL[mark]);
 }
 
-/** "pm-stories working · 4 min", "pm-stories starting", or "the last run failed". */
-export function workingText(mark: WorkingView, now: number = Date.now()): string {
+/**
+ * "pm-stories working · 4 min", "pm-stories starting", or "the last run failed". Without minutes (the document page's
+ * side bar, whose working bar already counts them): "pm-stories working".
+ */
+export function workingText(mark: WorkingView, now: number = Date.now(), opts: { minutes?: boolean } = {}): string {
   if (mark.status === "failed") return "the last run failed";
   if (mark.status === "starting") return `${mark.agentName} starting`;
+  if (opts.minutes === false) return `${mark.agentName} working`;
   const minutes = Math.max(0, Math.floor((now - Date.parse(mark.startedAt)) / 60_000));
   return `${mark.agentName} working · ${minutes} min`;
 }

@@ -10,6 +10,9 @@
 <helmet>
 <style>
 body{margin:0}
+@keyframes dc-working-pulse{0%,100%{opacity:1}50%{opacity:.3}}
+.dc-working-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--ac);animation:dc-working-pulse 1.6s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){.dc-working-dot{animation:none}}
 </style>
 </helmet>
 <nav aria-label="{{label}}" style="{{rootStyle}}">
@@ -22,14 +25,16 @@ body{margin:0}
       <span style="display: flex; gap: 6px; align-items: center; min-width: 0">
         <sc-if value="{{r.icon}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="{{r.kindLabel}}" role="img" style="flex: none; color: {{r.iconTone}}"><path d="{{r.icon}}"></path></svg></sc-if><sc-if value="{{r.mark}}" hint-placeholder-val="{{ true }}"><span style="flex: none; width: 14px; text-align: center; color: {{r.tone}}; font-size: 12px">{{r.mark}}</span></sc-if>
         <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: {{r.weight}}; font-size: {{r.size}}; text-decoration: {{r.strike}}">{{r.title}}</span>
+        <sc-if value="{{r.writing}}" hint-placeholder-val="{{ false }}"><span class="dc-working-dot" aria-hidden="true"></span></sc-if>
         <span style="flex: none; font-size: 11px; color: var(--mu)">{{r.aside}}</span>
       </span>
+      <sc-if value="{{r.working}}" hint-placeholder-val="{{ false }}"><span style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ac); padding-left: 20px"><span class="dc-working-dot" aria-hidden="true"></span>{{r.working}}</span></sc-if>
       <sc-if value="{{r.state}}" hint-placeholder-val="{{ false }}"><span style="font-size: 11.5px; color: {{r.stateTone}}; padding-left: 20px; white-space: normal"><sc-if value="{{r.smark}}" hint-placeholder-val="{{ false }}"><span style="color: {{r.tone}}">{{r.smark}} </span></sc-if>{{r.state}}</span></sc-if>
     </a>
   </sc-for>
 </nav>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["dark","light"],"default":"dark"},"variant":{"editor":"enum","options":["project","options","design","set"],"default":"project"},"$preview":{"width":240,"height":700}}'>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["dark","light"],"default":"dark"},"variant":{"editor":"enum","options":["project","options","design","set","working"],"default":"project"},"$preview":{"width":240,"height":700}}'>
 class Component extends DCLogic {
   renderVals() {
     var T = {
@@ -40,7 +45,7 @@ class Component extends DCLogic {
     var v = this.props.variant ?? 'project';
     var tones = { ok: 'var(--ok)', now: 'var(--ac)', todo: 'var(--mu)', no: 'var(--mu)', vio: 'var(--vio)' };
     // stage row: k='stage'; doc row: k='doc'; heading: k='head'
-    var S = function (title, mark, tone, aside, state) { return { k: 'stage', title: title, mark: mark, tone: tone, aside: aside || '', state: state || '' }; };
+    var S = function (title, mark, tone, aside, state, working) { return { k: 'stage', title: title, mark: mark, tone: tone, aside: aside || '', state: state || '', working: working || '' }; };
     var D = function (title, mark, tone, state, o) { return Object.assign({ k: 'doc', kind: 'page', title: title, mark: mark, tone: tone, state: state || '' }, o || {}); };
     var ICON = { page: 'M4 2h5l3 3v9H4z M9 2v3h3', board: 'M2 3h12v10H2z M2 6h12 M6 6v7', issue: 'M6 3H3v10h10v-3 M9 2h5v5 M14 2L7 9' };
     var H = function (title) { return { k: 'head', title: title, mark: '', tone: 'todo' }; };
@@ -72,6 +77,23 @@ class Component extends DCLogic {
         H('Inputs · not counted'),
         D('SSO-4 · Jira', '', 'todo', '', { top: true, kind: 'issue' })
       ];
+    } else if (v === 'working') {
+      // A stage with a live run: the Work card's marker (agent name, pulsing dot) under its head, and the document
+      // the run is writing pulses beside its title.
+      name = 'Loyalty card sign-up';
+      summary = 'Open · stage 6 of 10';
+      rows = [
+        S('Brief', '✓', 'ok', '▸'),
+        S('Stories', '✓', 'ok', '▸', 'Moved on · to Design'),
+        S('Design', '✓', 'ok', '▸', 'Moved on · to Prototype'),
+        S('Prototype', '●', 'now', '▾', 'Being written · chris-prototype-builder is writing v1', 'chris-prototype-builder working'),
+        D('Sign-up flow', '●', 'now', 'Being written', { kind: 'board', writing: true }),
+        D('Design notes', '✓', 'ok', 'Approved', { cur: true }),
+        S('QA', '○', 'todo', ''),
+        S('Decision', '○', 'todo', ''),
+        H('Inputs · not counted'),
+        D('LOY-12 · Jira', '', 'todo', '', { top: true, kind: 'issue' })
+      ];
     } else {
       name = 'card-on-file checkout';
       summary = 'Open · stage 3 of 5';
@@ -94,6 +116,7 @@ class Component extends DCLogic {
       var cur = !!r.cur;
       var o = {
         title: r.title, aside: r.aside || '',
+        working: r.working || '', writing: !!r.writing,
         mark: r.k === 'doc' ? '' : r.mark,
         smark: r.k === 'doc' ? r.mark : '',
         state: r.k === 'doc' && r.mark && !r.state ? (r.mark === '✓' ? 'Approved' : '') : r.state,

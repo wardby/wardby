@@ -10,6 +10,7 @@ import type { AddressInfo } from "node:net";
 import type { PrismaClient } from "#prisma";
 import { createPrismaClient } from "../core/db.js";
 import { createDocumentEventBus, type DocumentEventBus } from "../core/documents/events.js";
+import { createProjectEventBus, type ProjectEventBus } from "../core/projects/events.js";
 import type { ExportDeps } from "../core/documents/exports.js";
 import { createDocument } from "../core/documents/service.js";
 import { createShareLink } from "../core/documents/share-links.js";
@@ -150,7 +151,10 @@ export async function startTestWebServer(opts: {
   exports?: "fake" | null;
   /** Live co-editing on (documents are edited together); off, pages save versions the usual way. */
   live?: boolean;
-  /** The work index's live stream (/web/api/work/events), following document and run events. */
+  /**
+   * The run and project buses: the work index's live stream (/web/api/work/events), and a stage document's `parts`
+   * events, follow them.
+   */
   work?: boolean;
   extra?: Partial<WebDeps>;
 }): Promise<TestWebServer> {
@@ -158,10 +162,17 @@ export async function startTestWebServer(opts: {
   const run = randomUUID();
   const principals: string[] = [];
   const bus: DocumentEventBus = createDocumentEventBus({ connectionString: process.env.DATABASE_URL! });
-  const events: DocumentStreams = createDocumentStreams({ bus });
   const runs: ViewerEventBus | undefined = opts.work
     ? createViewerEventBus({ connectionString: process.env.DATABASE_URL! })
     : undefined;
+  const projects: ProjectEventBus | undefined = opts.work
+    ? createProjectEventBus({ connectionString: process.env.DATABASE_URL! })
+    : undefined;
+  const events: DocumentStreams = createDocumentStreams({
+    bus,
+    ...(runs ? { runs } : {}),
+    ...(projects ? { projects } : {}),
+  });
   const exportDeps: ExportDeps | undefined =
     opts.exports === undefined
       ? undefined
@@ -175,7 +186,7 @@ export async function startTestWebServer(opts: {
       cipher: TEST_CIPHER,
       assetsRoot: opts.assetsRoot,
       events,
-      ...(runs ? { workEvents: createWorkStreams({ documents: events, runs }) } : {}),
+      ...(runs ? { workEvents: createWorkStreams({ documents: events }) } : {}),
       ...(exportDeps ? { exports: exportDeps } : {}),
       ...opts.extra,
     },
@@ -256,6 +267,7 @@ export async function startTestWebServer(opts: {
       await handle.close();
       await bus.close();
       await runs?.close();
+      await projects?.close();
       await db.webSession.deleteMany({ where: { principalId: { in: principals } } });
       await db.document.deleteMany({ where: { ownerId: { in: principals } } });
       await db.principal.deleteMany({ where: { id: { in: principals } } });

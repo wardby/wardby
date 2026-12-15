@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
 import { createDocument } from "../documents/service.js";
-import { setsWorkedOnByRun, workingOnSets } from "./working.js";
+import { setsWorkedOnByRun, workingOnSets, writingDocuments } from "./working.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("working runs (database)", { timeout: 60_000 }, () => {
   const db = createPrismaClient();
@@ -110,6 +110,22 @@ describe.skipIf(!process.env.DATABASE_URL)("working runs (database)", { timeout:
       data: { reviewEventId: `ev-${randomUUID()}`, documentId: d, routerAgentId: router, routerRunId: routerRun },
     });
     expect((await workingOnSets(db, [setId])).get(setId)?.agentName).toBe(router);
+  });
+
+  it("writingDocuments: a live run's own documents, and those a live run or one above it routes; not a finished run's", async () => {
+    const setId = await newSet();
+    const done = await doc(await run(writer, "succeeded", { finishedAt: new Date() }), setId);
+    const writing = await doc(await run(writer, "running"), setId);
+    expect([...((await writingDocuments(db, [setId])).get(setId) ?? [])]).toEqual([writing]);
+    // A router run routing the finished document's review, with a live writer below it: that document is written.
+    const routerRun = await run(router, "succeeded", { finishedAt: new Date() });
+    await db.reviewJob.create({
+      data: { reviewEventId: `ev-${randomUUID()}`, documentId: done, routerAgentId: router, routerRunId: routerRun },
+    });
+    expect((await writingDocuments(db, [setId])).get(setId)?.has(done)).toBe(false);
+    await run(writer, "running", { parentRunId: routerRun });
+    expect([...((await writingDocuments(db, [setId])).get(setId) ?? [])].sort()).toEqual([done, writing].sort());
+    expect((await writingDocuments(db, [])).size).toBe(0);
   });
 
   it("a soft-deleted agent's runs give no mark: neither its live run nor its failure", async () => {

@@ -17,6 +17,13 @@
  *   member, those of the other options of its set), each only after
  *   checking that the document is still in the set and that this viewer can
  *   read it — a share-link guest hears only about documents they can open.
+ * - A member's stream on a document in a project's stage also carries `parts` (data `{}`, nothing else) when that
+ *   project changes (core/projects/events.ts: its state, a stage's state, a new stage or set, a document joining a
+ *   stage's set, a version or review of any of its documents, a pin or a marker) or a run starts, moves or ends that
+ *   works for it (project-follow.ts projectsOfRun), so the page refetches its side bar, "Parts of this feature".
+ *   Checked against the database per event and coalesced as the work stream's are (work-events.ts coalescedChecks),
+ *   at most one per `partsThrottleMs` (the work stream's 2 s). The project followed is read again each heartbeat. A
+ *   guest hears none (the parts list is members only, api.ts).
  * - Every heartbeat re-validates the session without refreshing it (expired,
  *   idle, revoked share link, disabled user) and the viewer's read access;
  *   any failure ends the stream. The heartbeat is not activity, but the
@@ -28,16 +35,26 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { documentAccess, requireDocumentAccess, type Viewer } from "../core/documents/access.js";
 import type { DocumentEvent, DocumentEventBus } from "../core/documents/events.js";
+import type { ProjectEventBus } from "../core/projects/events.js";
 import { openSseStream } from "../mcp/transport/sse-stream.js";
 import { SSE_MAX_BUFFERED_BYTES } from "../viewer/http.js";
 import { SSE_HEARTBEAT_MS } from "../viewer/limits.js";
+import type { ViewerEventBus } from "../viewer/event-bus.js";
 import { requestViewer, resolveContext, type WebDeps } from "./context.js";
+import { projectOfDocument, projectsOfRun } from "./project-follow.js";
+import { coalescedChecks, WORK_CHANGED_MIN_MS } from "./work-events.js";
 
 /** Open document streams one web session may hold (tabs on documents); documented in docs/documents.md. */
 export const MAX_STREAMS_PER_SESSION = 5;
 
 export interface DocumentStreams {
   readonly bus: DocumentEventBus;
+  /** Project events (the side bar's `parts`, and the work stream); absent = none are followed. */
+  readonly projects?: ProjectEventBus;
+  /** Run events (the Viewer bus): the side bar's `parts`, and the work stream; absent = none are followed. */
+  readonly runs?: ViewerEventBus;
+  /** The fewest milliseconds between two `parts` frames on one stream. */
+  readonly partsThrottleMs: number;
   readonly heartbeatMs: number;
   readonly maxBufferedBytes: number;
   readonly maxPerSession: number;
@@ -50,6 +67,9 @@ export interface DocumentStreams {
 
 export function createDocumentStreams(options: {
   bus: DocumentEventBus;
+  projects?: ProjectEventBus;
+  runs?: ViewerEventBus;
+  partsThrottleMs?: number; // tests
   heartbeatMs?: number; // tests
   maxBufferedBytes?: number; // tests
   maxPerSession?: number; // tests
@@ -57,6 +77,9 @@ export function createDocumentStreams(options: {
   const closers = new Set<() => void>();
   return {
     bus: options.bus,
+    ...(options.projects ? { projects: options.projects } : {}),
+    ...(options.runs ? { runs: options.runs } : {}),
+    partsThrottleMs: options.partsThrottleMs ?? WORK_CHANGED_MIN_MS,
     heartbeatMs: options.heartbeatMs ?? SSE_HEARTBEAT_MS,
     maxBufferedBytes: options.maxBufferedBytes ?? SSE_MAX_BUFFERED_BYTES,
     maxPerSession: options.maxPerSession ?? MAX_STREAMS_PER_SESSION,
@@ -125,6 +148,17 @@ export async function openDocumentStream(
     }
   };
   await refreshSetIds();
+  // The project the side bar shows (members only), read again each heartbeat: a set that becomes a stage is followed.
+  let projectId: string | null = null;
+  const refreshProject = async () => {
+    if (viewer.kind !== "principal") return;
+    try {
+      projectId = await projectOfDocument(deps.db, documentId);
+    } catch {
+      // Keep the previous one.
+    }
+  };
+  await refreshProject();
   const sessionId = ctx.session.id;
   const open = streams.perSession.get(sessionId) ?? 0;
   if (open >= streams.maxPerSession) throw new Error("web_rate_limited");
@@ -134,6 +168,7 @@ export async function openDocumentStream(
     maxBufferedBytes: streams.maxBufferedBytes,
     beforeHeartbeat: async () => {
       void refreshSetIds();
+      void refreshProject();
       const now = await resolveContext(req, deps, { touch: false });
       if (now.kind === "none" || now.session.id !== sessionId) return false;
       return (await documentAccess(deps.db, documentId, await requestViewer(req, deps, now))) !== "none";
@@ -172,12 +207,58 @@ export async function openDocumentStream(
       });
     }),
   );
+  /** `parts` when the side bar's project changes: throttled, the last change never lost (as the work stream). */
+  function followProject() {
+    if (!streams || (!streams.projects && !streams.runs)) return;
+    let lastSent = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const sendParts = () => {
+      timer = null;
+      lastSent = Date.now();
+      stream!.send("event: parts\ndata: {}\n\n");
+    };
+    const parts = () => {
+      if (timer) return;
+      const wait = lastSent + streams.partsThrottleMs - Date.now();
+      if (wait <= 0) sendParts();
+      else timer = setTimeout(sendParts, wait);
+    };
+    stream!.onEnd(() => {
+      if (timer) clearTimeout(timer);
+    });
+    const consider = coalescedChecks<string>({
+      check: async (runIds) => {
+        const followed = projectId;
+        if (!followed) return false;
+        for (const runId of runIds) if ((await projectsOfRun(deps.db, runId)).includes(followed)) return true;
+        return false;
+      },
+      key: (runId) => runId,
+      skip: () => timer !== null,
+      onYes: parts,
+    });
+    if (streams.projects) {
+      stream!.onEnd(
+        streams.projects.subscribe((event) => {
+          if (projectId !== null && event.projectId === projectId) parts();
+        }),
+      );
+    }
+    if (streams.runs) {
+      stream!.onEnd(
+        streams.runs.subscribe((event) => {
+          if (event.kind === "run" && projectId !== null) consider(event.runId);
+        }),
+      );
+    }
+  }
   stream.onEnd(
     streams.bus.onState((live) => {
       stream.send(`event: status\ndata: ${JSON.stringify({ connected: live })}\n\n`);
       if (live) stream.send("event: resync\ndata: {}\n\n");
     }),
   );
+  if (viewer.kind === "principal") followProject();
   const close = () => stream.close();
   streams.closers.add(close);
   stream.onEnd(() => streams.closers.delete(close));

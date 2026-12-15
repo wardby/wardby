@@ -89,7 +89,19 @@ export interface PartsDocument {
   chosen: boolean;
   /** The page this list is drawn on. */
   current: boolean;
+  /** A live run is writing it, or routing its review (work/working.ts writingDocuments): its row pulses. */
+  writing: boolean;
   pagePath: string;
+}
+
+/**
+ * The agent working on a stage: the Work card's marker (work/loader.ts `working`, only while the state model says
+ * the stage is working and a run is live). The agent's name, when its run started, and whether it has started yet.
+ */
+export interface PartsWorking {
+  agentName: string;
+  startedAt: string;
+  status: "starting" | "working";
 }
 
 /** One stage of the project, in order. An unreadable stage keeps its mark and loses its label, words and documents. */
@@ -107,6 +119,8 @@ export interface PartsStage {
   documents: PartsDocument[];
   /** While the stage is choosing and the viewer may choose: the choose step of its first option (`?step=choose`). */
   chooseHref: string | null;
+  /** The agent working on it right now, or null. */
+  working: PartsWorking | null;
 }
 
 /**

@@ -22,6 +22,7 @@ import { storedReason, MAX_END_REASON_CHARS } from "./actions.js";
 import { projectForRun } from "./create.js";
 import { afterProjectFinished } from "./finish.js";
 import { stageDocumentId } from "./stage-document.js";
+import { notifyProjectChange } from "./events.js";
 
 type Cipher = Parameters<typeof storedReason>[1];
 
@@ -83,6 +84,7 @@ export async function routerProjectDone(
     });
     await tx.project.update({ where: { id: project.id }, data: { state: "done", endedAt: now } });
   });
+  await notifyProjectChange(db, project.id);
   const documentId = await stageDocumentId(db, { stageId: stage.id });
   if (documentId) {
     await recordProjectEvent(db, {

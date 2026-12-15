@@ -17,6 +17,7 @@ import { requestBlockWrite } from "../work/block-writer.js";
 import type { WorkTarget } from "../work/issue-links.js";
 import { assignParentFromIssue } from "./parent.js";
 import { entryForSet, storedStageList } from "./stage-list.js";
+import { notifyProjectChange } from "./events.js";
 
 const log = logger.child({ module: "projects" });
 
@@ -68,6 +69,7 @@ export async function createProject(
       });
       // The issue's documents block now lists the project.
       if (made.workItemId) await requestBlockWrite(db, made.workItemId);
+      await notifyProjectChange(db, made.projectId);
       return { projectId: made.projectId, created: true };
     } catch (err) {
       if (attempt < 3 && err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") continue;
@@ -339,6 +341,8 @@ export async function addStageForRunSet(
     log.info({ projectId, setId: input.setId, runId: input.runId }, "set matches no entry of the router's stage list");
     return null;
   }
+  // Pages showing the project hear the new stage (events.ts).
+  await notifyProjectChange(client, projectId);
   // The set left the issue's loose sets, or the project took the issue: its documents block changes.
   if (added.issue.workItemId && added.issue.outcome !== "pending" && added.issue.outcome !== "held_elsewhere") {
     await requestBlockWrite(client, added.issue.workItemId);

@@ -27,6 +27,7 @@ import { notifyParentRouter } from "./parent.js";
 import { recordProjectEvent } from "../documents/review.js";
 import { stageDocumentId } from "./stage-document.js";
 import { LIVE_AGENT_SQL } from "../live-agent.js";
+import { notifyProjectChange } from "./events.js";
 
 const log = logger.child({ module: "projects" });
 
@@ -170,6 +171,8 @@ async function finishOne(db: PrismaClient, c: Candidate, now: Date): Promise<"fi
     return "finished";
   });
   if (outcome === "stayed") await recordStay(db, c);
+  // Pages showing the project hear it finish, or its stage wait (events.ts).
+  if (outcome !== "none") await notifyProjectChange(db, c.projectId);
   return outcome;
 }
 
