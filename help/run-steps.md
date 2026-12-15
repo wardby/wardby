@@ -81,7 +81,7 @@ runs record no steps; native runs are not affected. A slow or unreachable listen
   the last `seq` you have.
 - `get_run` and `list_runs` (without `agentId`) include `lastStep`, the run's
   newest step as one line, for example `Bash: npm test (exit 1)`.
-- The `wardby-runs` Claude Code pane shows a running run's last steps and a
+- The `wardby` Claude Code plugin's pane shows a running run's last steps and a
   finished run's steps; see `claude-code-run-pane`.
 - The admin viewer API sends a `step` event on `/admin/api/events` for each
   step and status, and `GET /admin/api/runs/<id>` lists the run's newest 200
@@ -115,7 +115,7 @@ steps by the script's phases and sub-agents:
   sub-agents (`id`, `label`, `phaseIndex`, `state`, `attempt`).
 - A step a sub-agent made has `agent`, that sub-agent's `id`. A step without it
   is the main session's (starting the workflow and reporting its result).
-- The `wardby-runs` pane shows a finished run as its main session, then each
+- The `wardby` plugin's pane shows a finished run as its main session, then each
   phase with each sub-agent's own steps under it, so sub-agents that ran in
   parallel read apart; a running run stays in time order with a heading where
   the sub-agent changes.

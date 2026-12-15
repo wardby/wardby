@@ -2,7 +2,7 @@ import { expect, mock, test } from "claude-code/testing";
 
 const NOW = Date.parse("2026-12-02T12:00:00Z");
 const PANE = {
-  plugin: "wardby-runs",
+  plugin: "wardby",
   component: "Pane",
   requestId: "wardby-runs",
   props: {
@@ -879,11 +879,11 @@ async function reloaded($: Engine, on: On, held: { server: string; setting: stri
     seeded.delete(key);
     return value;
   };
-  on("state.get", { plugin: "wardby-runs", key: "server" }, (_, e, next) => {
+  on("state.get", { plugin: "wardby", key: "server" }, (_, e, next) => {
     const value = once("server");
     return value === undefined ? next(e) : ({ value: { value, version: 1 } } as never);
   });
-  on("state.get", { plugin: "wardby-runs", key: "serverSetting" }, (_, e, next) => {
+  on("state.get", { plugin: "wardby", key: "serverSetting" }, (_, e, next) => {
     const value = once("serverSetting");
     return value === undefined ? next(e) : ({ value: { value, version: 1 } } as never);
   });

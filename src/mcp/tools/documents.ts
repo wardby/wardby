@@ -1607,6 +1607,7 @@ function registerContentTools(mcp: WardbyMcpServer): void {
           updatedAt: d.updatedAt.toISOString(),
           reviewState: d.reviewState,
           readOnly: d.readOnly,
+          agentId: d.agentId ?? null,
           set: setOf.get(d.id) ? { id: setOf.get(d.id)!.id } : null,
           issues: issues.get(d.id) ?? [],
         })),

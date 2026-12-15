@@ -63,4 +63,6 @@ Agents cannot switch it, and neither can people with comment or read access, or 
 
 `get_document`, `list_documents`, a native agent's `doc_get` and `doc_list`, and the page's review data include `readOnly`.
 
+The `wardby` Claude Code plugin creates every document it syncs from your workspace's Markdown read only: see [Sync workspace Markdown to Wardby documents](claude-code-doc-sync.md).
+
 See also [Live editing](live-editing.md), [Review and approve documents](document-review.md), [Documents from native agents](native-agent-documents.md) and [Plan documents](plan-documents.md).

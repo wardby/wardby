@@ -1,15 +1,15 @@
 ---
 id: claude-code-run-pane
-title: See your runs in Claude Code (the wardby-runs plugin)
-summary: Install the wardby-runs Claude Code plugin to see your runs beside the chat, grouped by pull request, with run details and Continue locally.
+title: See your runs in Claude Code (the wardby plugin)
+summary: Install the wardby Claude Code plugin to see your runs beside the chat, grouped by pull request, with run details and Continue locally.
 audience: operator
-tags: [claude code, plugin, wardby-runs, pane, run steps, get_run_steps, get_run_text, claude update, auto mode, wardby-stage, switch server]
+tags: [claude code, plugin, wardby plugin, wardby-runs, /wardby-runs, pane, run steps, get_run_steps, get_run_text, claude update, auto mode, wardby-stage, switch server]
 appliesTo: >=0.8.0
 ---
 
 # See your runs in Claude Code
 
-The `wardby-runs` plugin opens a pane in Claude Code that lists your wardby
+The `wardby` plugin opens a pane in Claude Code that lists your wardby
 runs, grouped by pull request, and shows each run's details. It uses the
 `wardby` MCP server your session already has and only reads.
 
@@ -31,8 +31,16 @@ the desktop app. Without the flags, install asks about each.
 
 Add `--server-url https://<your wardby host>/mcp` if Claude Code has no MCP
 server named `wardby` yet. Or install it yourself with
-`/plugin install wardby-runs --marketplace wardby/wardby`. Then run
+`/plugin install wardby --marketplace wardby/wardby`. Then run
 `/wardby-runs`.
+
+Before version 0.13.0 the plugin was named `wardby-runs`. Claude Code moves
+its settings and options to the new name, but not the install: run
+`claude plugin install wardby@<marketplace>` again at the scope you used, or
+`wardby claude-plugin install`, which also removes a copy left under the old
+name. Managed settings keyed to `wardby-runs@<marketplace>` need changing by
+hand, and a server picked with `/wardby-runs server` needs picking again. See
+[Upgrading from `wardby-runs`](../docs/claude-code-plugin.md#upgrading-from-wardby-runs).
 
 If the pane says auto mode refused a call, allow `mcp__wardby__list_runs`,
 `mcp__wardby__list_agents`, `mcp__wardby__get_run`,
@@ -115,6 +123,15 @@ at the pane's next check.
 The **Agents** tab draws how your agents work together: a list grouped by flow,
 and a Detail and Flow tab for each agent. It needs wardby 0.9.14 or later. See
 [See how your agents work together](agent-flows.md).
+
+The plugin also syncs the Markdown planning skills write in your workspace
+(task folders, superpowers specs and plans) to read-only Wardby documents in
+document sets. Nothing syncs until you run `/wardby-sync on` in a workspace,
+which asks nothing: the **Default owner** and **Default writer agent** options
+say who owns new sets and which writer agent their documents get.
+`/wardby-sync status` lists each file's state, `/wardby-sync settings` changes
+a set's name, issue, owner and writer agent, and `/wardby-sync off` turns sync off. See
+`claude-code-doc-sync` (it needs a server with document sets).
 
 See also [Several repositories in one coding run](multi-repository-runs.md).
 

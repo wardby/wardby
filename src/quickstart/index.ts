@@ -504,7 +504,7 @@ export async function quickstartCommand(args: string[]): Promise<void> {
   const client = parseClient(values.client) ?? (await chooseClient(nonInteractive));
   const mcpConfigured = client !== "none" && configureMcpClients(client, paths);
 
-  // With Claude Code connected, offer the runs pane (the wardby-runs plugin): off unless asked for.
+  // With Claude Code connected, offer the runs pane (the wardby plugin): off unless asked for.
   {
     const { claudePluginDeps, installPlugin, quickstartPaneStep } = await import("../claude-plugin/command.js");
     await quickstartPaneStep(

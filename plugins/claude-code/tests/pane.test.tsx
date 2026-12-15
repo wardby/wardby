@@ -2,7 +2,7 @@ import { expect, mock, test } from "claude-code/testing";
 
 const NOW = Date.parse("2026-11-06T12:00:00Z");
 const PANE = {
-  plugin: "wardby-runs",
+  plugin: "wardby",
   component: "Pane",
   requestId: "wardby-runs",
   props: {

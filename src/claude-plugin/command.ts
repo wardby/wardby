@@ -1,5 +1,5 @@
 /**
- * `wardby claude-plugin install | uninstall | status`: sets up the wardby-runs
+ * `wardby claude-plugin install | uninstall | status`: sets up the wardby
  * Claude Code plugin (plugins/claude-code) on this machine. Install adds the
  * plugin from a marketplace (wardby/wardby by default, or an operator's own),
  * can register the wardby MCP server, and offers the allow rules auto mode
@@ -18,7 +18,9 @@ import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import { atLeast, parseClaudeVersion } from "../coding/transcript/resume/launch.js";
 
-export const PLUGIN = "wardby-runs";
+export const PLUGIN = "wardby";
+/** The plugin's earlier name. A copy installed under it is reported, and install replaces it. */
+export const OLD_PLUGIN = "wardby-runs";
 export const DEFAULT_MARKETPLACE = "wardby/wardby";
 export const MCP_SERVER = "wardby";
 
@@ -60,7 +62,7 @@ export const CLAUDE_PLUGIN_USAGE = `usage: wardby claude-plugin install [--marke
        wardby claude-plugin uninstall
        wardby claude-plugin status
 
-Set up the wardby-runs Claude Code plugin: a pane listing your wardby runs.
+Set up the wardby Claude Code plugin: a pane listing your wardby runs.
 
   --server-name <name> The MCP server the pane uses, as /mcp lists it (default ${MCP_SERVER}); its
                        allow rules follow the name
@@ -188,10 +190,11 @@ function pluginInstalled(deps: ClaudePluginDeps): boolean {
 }
 
 /**
- * The installed copies of the plugin, as `claude plugin list` prints them: each id (`wardby-runs@<marketplace>`)
+ * The installed copies of the plugin, as `claude plugin list` prints them: each id (`wardby@<marketplace>`)
  * and whether it is turned on. A copy whose list entry has no Status line counts as on (older Claude Code).
+ * `name` picks which plugin: the current one by default, or OLD_PLUGIN for copies under the earlier name.
  */
-export function pluginEntries(deps: ClaudePluginDeps): { id: string; enabled: boolean }[] {
+export function pluginEntries(deps: ClaudePluginDeps, name = PLUGIN): { id: string; enabled: boolean }[] {
   const list = deps.run("claude", ["plugin", "list"]);
   if (list.status !== 0) return [];
   const entries: { id: string; enabled: boolean }[] = [];
@@ -200,7 +203,7 @@ export function pluginEntries(deps: ClaudePluginDeps): { id: string; enabled: bo
   for (const line of list.stdout.split("\n")) {
     const header = /(?:^|\s)([\w.-]+@[\w.-]+)\s*$/.exec(line)?.[1];
     if (header) {
-      current = header.startsWith(`${PLUGIN}@`) ? { id: header, enabled: true } : null;
+      current = header.startsWith(`${name}@`) ? { id: header, enabled: true } : null;
       if (current) entries.push(current);
       continue;
     }
@@ -209,6 +212,10 @@ export function pluginEntries(deps: ClaudePluginDeps): { id: string; enabled: bo
   }
   return entries;
 }
+
+/** The line status and doctor print for a copy still installed under the plugin's earlier name. */
+const oldCopyLine = (id: string) =>
+  `! ${id} is this plugin under its earlier name (now ${PLUGIN}): run \`wardby claude-plugin install\` to replace it, or \`claude plugin uninstall ${id}\``;
 
 /** The first line of a failed command's output, for the message. */
 const firstLine = (result: { stdout: string; stderr: string }) =>
@@ -293,6 +300,15 @@ export async function installPlugin(
       enabled.status === 0
         ? `✓ Turned on ${entry.id}.`
         : `! ${entry.id} is installed but turned off, and turning it on failed: ${firstLine(enabled)}. Run /plugin in Claude Code and enable it.`,
+    );
+  }
+  // A copy under the earlier name would load beside this one, with the same commands: remove it.
+  for (const entry of pluginEntries(deps, OLD_PLUGIN)) {
+    const removed = deps.run("claude", ["plugin", "uninstall", entry.id]);
+    deps.out(
+      removed.status === 0
+        ? `✓ Removed ${entry.id}, the plugin under its earlier name.`
+        : `! ${entry.id} (the plugin under its earlier name) is still installed; removing it failed: ${firstLine(removed)}. Run \`claude plugin uninstall ${entry.id}\`.`,
     );
   }
 
@@ -401,6 +417,7 @@ export function pluginStatus(deps: ClaudePluginDeps, serverName = MCP_SERVER): n
   else if (off.length === 0) deps.out(`✓ ${PLUGIN} plugin installed and on`);
   // An installed copy that is turned off never loads: the pane is missing as surely as if not installed.
   for (const e of off) deps.out(`✗ ${e.id} is installed but turned off: run \`claude plugin enable ${e.id}\``);
+  for (const e of pluginEntries(deps, OLD_PLUGIN)) deps.out(oldCopyLine(e.id));
   deps.out(`${server ? "✓" : "✗"} ${serverName} MCP server ${server ? "configured" : "not configured"}`);
   deps.out(
     missing.length === 0
@@ -425,7 +442,7 @@ export async function quickstartPaneStep(
   if (!options.mcpConfigured || (options.client !== "claude" && options.client !== "both")) return "skipped";
   const wanted =
     options.flag ??
-    (!options.nonInteractive && (await steps.ask("Add the wardby runs pane to Claude Code (the wardby-runs plugin)?")));
+    (!options.nonInteractive && (await steps.ask("Add the wardby runs pane to Claude Code (the wardby plugin)?")));
   if (!wanted) return "skipped";
   const status = await steps.install({ marketplace: DEFAULT_MARKETPLACE, fullscreen: false, yes: options.yes });
   if (status === 0) return "installed";
@@ -439,8 +456,12 @@ export async function quickstartPaneStep(
  */
 export function claudePluginDoctorLines(deps: ClaudePluginDeps, serverName = MCP_SERVER): string[] {
   if (!claudeAvailable(deps)) return [];
+  const oldCopies = pluginEntries(deps, OLD_PLUGIN).map((e) => oldCopyLine(e.id));
   if (!pluginInstalled(deps)) {
-    return [`○ Claude Code runs pane not installed (optional: npx @wardby/cli@latest claude-plugin install)`];
+    return [
+      `○ Claude Code runs pane not installed (optional: npx @wardby/cli@latest claude-plugin install)`,
+      ...oldCopies,
+    ];
   }
   const off = pluginEntries(deps).filter((e) => !e.enabled);
   const lines =
@@ -450,6 +471,7 @@ export function claudePluginDoctorLines(deps: ClaudePluginDeps, serverName = MCP
           (e) =>
             `! ${e.id} is installed but turned off, so the pane never loads (claude plugin enable ${e.id}, or re-run claude-plugin install)`,
         );
+  lines.push(...oldCopies);
   const tooOld = claudeTooOldLine(deps);
   if (tooOld) lines.push(tooOld);
   lines.push(

@@ -1,5 +1,35 @@
 import { atom, read, update } from "claude-code";
-import type { Register, UiCopyArgs } from "claude-code";
+import type { Register, ToolCallResult, UiCopyArgs } from "claude-code";
+
+import { listsFrom, NO_DEFAULTS, readDefaults, type Defaults } from "./doc-sync/choice.ts";
+import { createDocSync, type DocSync } from "./doc-sync/engine.ts";
+import { SUGGEST_SCHEMA, suggestPrompt } from "./doc-sync/folder-config.ts";
+import { POLL_MS as SYNC_POLL_MS, TICK_MS as SYNC_TICK_MS } from "./doc-sync/lease.ts";
+import {
+  NO_SET_TOOLS_TOAST,
+  rootProblemToast,
+  SYNC_NOT_OFF_TEXT,
+  SYNC_NOT_ON_TEXT,
+  SYNC_OFF_TEXT,
+  SETTINGS_TOOL_DESCRIPTION,
+  SETTINGS_TOOL_KEPT_TEXT,
+  SETTINGS_TOOL_NOBODY_TEXT,
+  settingsToolMissingToast,
+  settingsToolUnreadText,
+  SYNC_SETTINGS_DISMISSED_TEXT,
+  SYNC_SETTINGS_KEPT_TEXT,
+  SYNC_SETTINGS_NOTHING_TEXT,
+  SYNC_SETTINGS_OFF_TEXT,
+  syncOnText,
+  syncSettingsFailedText,
+  syncUsage,
+} from "./doc-sync/messages.ts";
+import { parseResult } from "./doc-sync/mcp-result.ts";
+import { resolvePath } from "./doc-sync/paths.ts";
+import { remoteOf } from "./doc-sync/remote.ts";
+import { parseSyncRoots } from "./doc-sync/roots.ts";
+import { createSetup, type SettingsResult } from "./doc-sync/setup.ts";
+import { parseSyncArgs } from "./doc-sync/switch.ts";
 
 import type {
   AgentLinks,
@@ -110,14 +140,14 @@ const LIMITED_NOTICE =
 const MAX_BACKOFF_MS = 5 * 60 * 1000;
 
 // The server in use, and the setting it was resolved under: what the pane holds is that server's.
-const serverInUse = atom({ plugin: "wardby-runs", key: "server" } as const, null as string | null);
-const serverSetting = atom({ plugin: "wardby-runs", key: "serverSetting" } as const, null as string | null);
+const serverInUse = atom({ plugin: "wardby", key: "server" } as const, null as string | null);
+const serverSetting = atom({ plugin: "wardby", key: "serverSetting" } as const, null as string | null);
 // The wardby servers last found.
-const servers = atom({ plugin: "wardby-runs", key: "servers" } as const, [] as string[], { shape: "servers-1" });
+const servers = atom({ plugin: "wardby", key: "servers" } as const, [] as string[], { shape: "servers-1" });
 
 // Change a tag when that value's fields change: it declines what an earlier
 // version stored, which outlives a reload.
-const runs = atom({ plugin: "wardby-runs", key: "runs" } as const, [], { shape: "runs-4" });
+const runs = atom({ plugin: "wardby", key: "runs" } as const, [], { shape: "runs-4" });
 
 // How each Run.trigger value reads in the pane.
 const TRIGGER_LABELS: Record<string, string> = {
@@ -142,31 +172,27 @@ function taskUrl(task: string | null): string | null {
   const kind = /issue/i.test(match[1]) ? "issues" : "pull";
   return `https://github.com/${match[3]}/${kind}/${match[2]}`;
 }
-const selected = atom({ plugin: "wardby-runs", key: "selected" } as const, null);
-const detail = atom({ plugin: "wardby-runs", key: "detail" } as const, null, { shape: "detail-4" });
+const selected = atom({ plugin: "wardby", key: "selected" } as const, null);
+const detail = atom({ plugin: "wardby", key: "detail" } as const, null, { shape: "detail-4" });
 // A run's steps as get_run_steps returned them (stored already redacted); drawn as plain text only.
-const runSteps = atom({ plugin: "wardby-runs", key: "steps" } as const, null, { shape: "steps-3" });
+const runSteps = atom({ plugin: "wardby", key: "steps" } as const, null, { shape: "steps-3" });
 // The step whose detail is shown (one at a time), and the terminal's cursor among steps with detail.
-const openStep = atom({ plugin: "wardby-runs", key: "openStep" } as const, null, { shape: "open-step-1" });
-const poll = atom({ plugin: "wardby-runs", key: "poll" } as const, { at: 0, error: null }, { shape: "poll-2" });
+const openStep = atom({ plugin: "wardby", key: "openStep" } as const, null, { shape: "open-step-1" });
+const poll = atom({ plugin: "wardby", key: "poll" } as const, { at: 0, error: null }, { shape: "poll-2" });
 // Continue locally: the folder to import into, and how the last import went. Never the download link.
-const resume = atom({ plugin: "wardby-runs", key: "resume" } as const, null, { shape: "resume-2" });
+const resume = atom({ plugin: "wardby", key: "resume" } as const, null, { shape: "resume-2" });
 // The run whose long fields (request, task, final text) are shown in full, not cut to a line.
-const expanded = atom({ plugin: "wardby-runs", key: "expanded" } as const, null);
+const expanded = atom({ plugin: "wardby", key: "expanded" } as const, null);
 // The ledger's groups the person opened or folded, by group key (a pull request, or "other").
-const groupOpen = atom({ plugin: "wardby-runs", key: "groupOpen" } as const, {}, { shape: "group-open-1" });
+const groupOpen = atom({ plugin: "wardby", key: "groupOpen" } as const, {}, { shape: "group-open-1" });
 // The desktop's list view, and the step each strip card shows (by group key).
-const view = atom({ plugin: "wardby-runs", key: "view" } as const, "ledger");
-const picked = atom({ plugin: "wardby-runs", key: "picked" } as const, {}, { shape: "picked-1" });
-const filter = atom(
-  { plugin: "wardby-runs", key: "filter" } as const,
-  { status: "all", text: "" },
-  { shape: "filter-1" },
-);
+const view = atom({ plugin: "wardby", key: "view" } as const, "ledger");
+const picked = atom({ plugin: "wardby", key: "picked" } as const, {}, { shape: "picked-1" });
+const filter = atom({ plugin: "wardby", key: "filter" } as const, { status: "all", text: "" }, { shape: "filter-1" });
 
 // Older runs the server found for the filter text, beyond the day the pane holds.
 const IDLE_OLDER: Older = { text: "", rows: [], next: null, state: "idle", error: null };
-const older = atom({ plugin: "wardby-runs", key: "older" } as const, IDLE_OLDER, { shape: "older-1" });
+const older = atom({ plugin: "wardby", key: "older" } as const, IDLE_OLDER, { shape: "older-1" });
 // How long typing must pause before the filter text is sent to the server.
 const SEARCH_PAUSE_MS = 600;
 // A query no run's id, agent name, status, trigger, repository or branch holds: a server that answers it
@@ -174,42 +200,38 @@ const SEARCH_PAUSE_MS = 600;
 const PROBE_QUERY = "wardby-runs-probe-no-such-run-3f9c1d";
 
 // The pane's two tabs: runs (the list and a run's detail) and agents (flows: agents that work together).
-const tab = atom({ plugin: "wardby-runs", key: "tab" } as const, "runs" as "runs" | "agents");
+const tab = atom({ plugin: "wardby", key: "tab" } as const, "runs" as "runs" | "agents");
 // list_agent_links' reply (wardby 0.9.14+), or what the pane built from per-agent calls on an older server.
 const links = atom(
-  { plugin: "wardby-runs", key: "links" } as const,
+  { plugin: "wardby", key: "links" } as const,
   { at: 0, data: null, error: null, notice: null } as LinksState,
   { shape: "links-1" },
 );
 // The Agents tab's flows the person opened or folded, by flow key; and the agent open in Detail or Flow.
-const flowOpen = atom({ plugin: "wardby-runs", key: "flowOpen" } as const, {} as Record<string, boolean>, {
+const flowOpen = atom({ plugin: "wardby", key: "flowOpen" } as const, {} as Record<string, boolean>, {
   shape: "flow-open-1",
 });
 const agentOpen = atom(
-  { plugin: "wardby-runs", key: "agentOpen" } as const,
+  { plugin: "wardby", key: "agentOpen" } as const,
   null as { id: string; tab: "detail" | "flow" } | null,
   { shape: "agent-open-1" },
 );
 // The Detail tab's get_agent reply for the agent last opened there, read once and kept for the session
 // (r reads it again). As the server sent it: names only, never a secret's value.
 const agentInfo = atom(
-  { plugin: "wardby-runs", key: "agentInfo" } as const,
+  { plugin: "wardby", key: "agentInfo" } as const,
   null as { id: string; at: number; value: Record<string, unknown> | null; error: string | null } | null,
   { shape: "agent-info-1" },
 );
 // The agent whose system prompt is shown in full on Detail (Show all), by agent id.
-const promptOpen = atom({ plugin: "wardby-runs", key: "promptOpen" } as const, null as string | null, {
+const promptOpen = atom({ plugin: "wardby", key: "promptOpen" } as const, null as string | null, {
   shape: "prompt-open-1",
 });
 // The terminal Flow tree's cursor: the tree line it sits on, for the agent whose Flow tab is open (a
 // different agent starts it on that agent's own line).
-const flowCursor = atom(
-  { plugin: "wardby-runs", key: "flowCursor" } as const,
-  null as { id: string; line: number } | null,
-  {
-    shape: "flow-cursor-1",
-  },
-);
+const flowCursor = atom({ plugin: "wardby", key: "flowCursor" } as const, null as { id: string; line: number } | null, {
+  shape: "flow-cursor-1",
+});
 // The most run chains "Recent runs in this flow" lists.
 const FLOW_RECENT = 5;
 // The agents and their links change rarely: the Agents tab reads them again after this long, or on r.
@@ -1453,18 +1475,6 @@ function wardbyServers(toolNames: string[], configured: string, current: string)
   return [configured, ...[...bySpelling.values()].sort((a, b) => a.localeCompare(b))];
 }
 
-/** The first text block of an MCP result, parsed as JSON; an error result throws its text. */
-function parseResult(tool: string, result: { content: { type: string; text?: string }[]; isError: boolean }): unknown {
-  const text = result.content.find((block) => block.type === "text")?.text ?? "";
-  if (result.isError) throw new Error(`${tool}: ${text.slice(0, 200) || "the wardby server reported an error"}`);
-  try {
-    return JSON.parse(text);
-  } catch {
-    // An error the server or client sent back as plain text: show it, not the parse failure.
-    throw new Error(`${tool}: ${text.slice(0, 200) || "empty reply"}`);
-  }
-}
-
 const num = (value: unknown): number => (value == null ? 0 : Number(value));
 const str = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 
@@ -2156,6 +2166,41 @@ export const register: Register = (on, options) => {
   // Polls only while the pane is open, so a closed pane never keeps a server
   // that sleeps when idle awake.
   let timer: { cancel: () => void } | null = null;
+  // The Markdown sync of this session (doc-sync/): null while the syncRoots setting is empty, or before a start.
+  let sync: DocSync | null = null;
+  // The full name `$.tool.register` gave wardby_sync_settings; null until registered, or when sync is off.
+  let settingsTool: string | null = null;
+  // Whether a person attends this session (set at its start): nobody is there to answer a proposal when not.
+  let isAttended = false;
+  // The sync's 5 s tick (lease, and changes other sessions handed over); replaced at each start.
+  let syncTimer: { cancel: () => void } | null = null;
+  // The plugin's two options as typed; empty: no default. A changed option reloads the plugin with new `options`.
+  const optionNames = () => ({
+    owner: String(options.defaultOwner ?? ""),
+    writerAgent: String(options.defaultWriterAgent ?? ""),
+  });
+  // What the options come to against Wardby's lists, read once per session and kept; a failed read is not kept.
+  let resolvedDefaults: Promise<Defaults> | null = null;
+  function defaultsOf(): Promise<Defaults> {
+    const names = optionNames();
+    const needsTeams = names.owner.trim() !== "";
+    const needsAgents = names.writerAgent.trim() !== "" && names.writerAgent.trim().toLowerCase() !== "none";
+    if (!needsTeams && !needsAgents) return Promise.resolve(NO_DEFAULTS);
+    resolvedDefaults ??= (async () => {
+      const remote = remoteOf((tool, args) => connection.call(tool, args));
+      // Only what an option needs is asked of Wardby.
+      const [me, teams, agents] = await Promise.all([
+        needsTeams ? remote.whoami() : { id: "", name: "you", teamIds: [] as string[] },
+        needsTeams ? remote.listTeams() : [],
+        needsAgents ? remote.listWriterAgents() : [],
+      ]);
+      return readDefaults(names, listsFrom(me, teams, agents));
+    })().catch((error: unknown) => {
+      resolvedDefaults = null;
+      throw error;
+    });
+    return resolvedDefaults;
+  }
 
   on("session.start", async ($, e, next) => {
     const connect = (name: string): Connection =>
@@ -3144,7 +3189,334 @@ export const register: Register = (on, options) => {
       description: "Show your wardby agent runs in a pane (/wardby-runs close | clear | server [name])",
     });
 
+    // Markdown under the sync roots syncs to Wardby documents. A failure here leaves sync off, never the pane.
+    sync = null;
+    resolvedDefaults = null;
+    syncTimer?.cancel();
+    syncTimer = null;
+    const sessionId = await $.session.id().catch(() => undefined);
+    // Whether a person attends this session, as Claude Code tells the session's own hooks: 1 where the desktop
+    // app started it, 0 in a headless run, also one started inside such a session. Only this flag is kept.
+    isAttended = await $.process.hookEnv().then(
+      (env) => env.CLAUDE_CODE_SESSION_ATTENDED === "1",
+      () => false,
+    );
+    try {
+      const roots = parseSyncRoots(options.syncRoots, (problem) => $.ui.toast(rootProblemToast(problem)));
+      if (roots.length > 0) {
+        // Servers seen with document sets. Asked at a file's first sync, not here: a server may join after the
+        // start, and a session that never writes under a root never hears of it.
+        const withSets = new Set<string>();
+        let isToldNoSets = false;
+        /** The server's tools as listed now; none while it isn't connected yet, or when there is no list. */
+        const serverTools = async (): Promise<string[]> => {
+          const prefix = `mcp__${toolSpelling(connection.server)}__`;
+          const names = await $.tool.list().then(
+            (tools) => tools.map((tool) => tool.name),
+            () => [] as string[],
+          );
+          return names.filter((name) => name.startsWith(prefix));
+        };
+        sync = createDocSync({
+          call: (tool, args) => connection.call(tool, args),
+          // Bound one call at a time: a mod spells each $ call at its site, never passing a noun on.
+          fs: {
+            read: (path) => $.fs.read(path),
+            stat: (path) => $.fs.stat(path),
+            write: (path, text, options) => $.fs.write(path, text, options),
+            list: (path) => $.fs.list(path),
+          },
+          store: {
+            get: (key, options) => $.store.get(key, options),
+            set: (key, value, options) => $.store.set(key, value, options),
+            keys: () => $.store.keys(),
+            delete: (key, options) => $.store.delete(key, options),
+          },
+          clock: { now: () => $.clock.now(), after: (ms, fn) => $.clock.after(ms, fn) },
+          workspace: await $.session.root(),
+          roots,
+          toast: (text) => $.ui.toast(text),
+          hasSetTools: async () => {
+            const server = connection.server;
+            if (withSets.has(server)) return true;
+            const names = await serverTools();
+            // No tool list, or none of the server's tools yet (a connector that connects after the start):
+            // whether it has sets is unknown, so no sync and no toast.
+            if (names.length === 0) return false;
+            if (names.includes(`mcp__${toolSpelling(server)}__add_to_set`)) {
+              withSets.add(server);
+              return true;
+            }
+            if (!isToldNoSets) $.ui.toast(NO_SET_TOOLS_TOAST);
+            isToldNoSets = true;
+            return false;
+          },
+          isServerUp: async () => withSets.has(connection.server) || (await serverTools()).length > 0,
+          // The lease's owner. Without an id this session still holds its lease under a name of its own.
+          session: sessionId ?? `session-${Math.random().toString(36).slice(2)}`,
+          // Only a session a person works in leads; a headless run hands its changes over (TDD D9). That is a
+          // session something draws, asked at every lease step since surfaces attach and detach, or one Claude
+          // Code marks as attended: the desktop app draws a session only once a mod asks it to.
+          canLead: async () => isAttended || (await $.session.surfaces()).length > 0,
+          defaults: defaultsOf,
+          optionNames,
+          // A new set's name and issue: one small-model call over its files. Any failure (the model didn't answer,
+          // was cut short, timed out, or its reply isn't JSON) reads as no suggestion; nothing of the reply is kept.
+          suggestSet: async (files) => {
+            try {
+              const reply = await $.model.complete({
+                model: "haiku",
+                prompt: suggestPrompt(files),
+                schema: SUGGEST_SCHEMA,
+                maxTokens: 150,
+                timeoutMs: 15_000,
+              });
+              if (!reply.isAnswered) return null;
+              try {
+                return JSON.parse(reply.text) as unknown;
+              } catch {
+                return null;
+              }
+            } catch {
+              return null;
+            }
+          },
+        });
+        // One session per workspace syncs: this one, if it takes the lease, sweeps in the background what
+        // changed while no session was open, asking Wardby too. The tick renews the lease, takes it when it is
+        // free, and as the leader syncs what other sessions handed over.
+        const started = sync;
+        await started.start().catch(() => {});
+        // Every second a leader looks for what followers handed over; every fifth time it is the full tick.
+        let polls = 0;
+        syncTimer = $.clock.every(SYNC_POLL_MS, () => {
+          polls += 1;
+          const step = polls % (SYNC_TICK_MS / SYNC_POLL_MS) === 0 ? started.tick() : started.poll();
+          void step.catch(() => {});
+        });
+      }
+    } catch {
+      sync = null;
+    }
+    await $.command.register({
+      name: "wardby-sync",
+      description:
+        "Turn Markdown sync to Wardby on or off for this workspace, show its status, or change a set's name and issue",
+      argumentHint: "on | off | status | settings",
+    });
+    // Claude proposes a change with this tool; the person's answer to the question it opens is the confirmation.
+    if (sync) {
+      settingsTool = await $.tool
+        .register({
+          name: "wardby_sync_settings",
+          description: SETTINGS_TOOL_DESCRIPTION,
+          inputSchema: {
+            type: "object",
+            properties: {
+              path: { type: "string", description: "A synced file or folder: picks its set" },
+              set: { type: "string", description: "The new set name" },
+              issue: { type: "string", description: 'A Jira key or GitHub issue ref, or "none"' },
+              owner: { type: "string", description: 'The new owner of the set: "me" or a team\'s name' },
+              writerAgent: { type: "string", description: 'The set\'s writer agent by name, or "none"' },
+              defaults: {
+                type: "boolean",
+                description: "true: owner and writerAgent are what new sets get from now on (no path, set or issue)",
+              },
+            },
+          },
+          isDeferred: true,
+        })
+        .then(
+          (registered) => registered.tool,
+          (error: unknown) => {
+            // Without this the tool just never shows up and nothing says why.
+            $.ui.toast(settingsToolMissingToast(error instanceof Error ? error.message : "the engine refused it"));
+            return null;
+          },
+        );
+    }
+
     return next(e);
+  });
+
+  /** What wardby_sync_settings tells Claude of what came of its proposal. */
+  function settingsToolAnswer(result: SettingsResult): string {
+    switch (result.kind) {
+      case "changed":
+        return result.what;
+      case "refused":
+        return result.what;
+      case "unread":
+        return settingsToolUnreadText(result.answer);
+      case "off":
+        return SYNC_SETTINGS_OFF_TEXT;
+      case "nothing":
+        return SYNC_SETTINGS_NOTHING_TEXT;
+      case "failed":
+        return syncSettingsFailedText(result.code);
+      // Esc, or No: the person kept the settings.
+      default:
+        return SETTINGS_TOOL_KEPT_TEXT;
+    }
+  }
+
+  /** The tool's result with the sync's lines (and any waiting notices) added to its context; a deny unchanged. */
+  function withContext<R extends ToolCallResult>(result: R, lines: readonly string[]): R {
+    if (result.deny !== undefined) return result;
+    const all = [...lines, ...(sync?.takeNotices() ?? [])];
+    return all.length > 0 ? { ...result, context: [...(result.context ?? []), ...all] } : result;
+  }
+
+  // Claude's writes of a file under a sync root publish it to its Wardby document, after the write. A sync
+  // failure never fails the call: it becomes a line of context, and the tool's own result stands.
+  async function afterWrite<R extends ToolCallResult>(cwd: () => Promise<string>, path: string, result: R): Promise<R> {
+    try {
+      const lines =
+        sync && result.deny === undefined && !result.isError && path !== ""
+          ? await sync.afterWrite(resolvePath(await cwd(), path))
+          : [];
+      return withContext(result, lines);
+    } catch {
+      return result;
+    }
+  }
+  on("tool.call", { tool: "Write" }, async ($, e, next) =>
+    afterWrite(() => $.session.cwd(), e.file_path, await next(e)),
+  );
+  on("tool.call", { tool: "Edit" }, async ($, e, next) =>
+    afterWrite(() => $.session.cwd(), e.file_path, await next(e)),
+  );
+  on("tool.call", { tool: "NotebookEdit" }, async ($, e, next) =>
+    afterWrite(() => $.session.cwd(), e.notebook_path, await next(e)),
+  );
+  // Before Claude reads a synced file, Wardby's newer version is written into it (Wardby leads), or Claude
+  // hears of a conflict. A sync failure never stops the Read: the file is read as it stands.
+  on("tool.call", { tool: "Read" }, async ($, e, next) => {
+    let lines: string[] = [];
+    try {
+      if (sync && e.file_path !== "") lines = await sync.beforeRead(resolvePath(await $.session.cwd(), e.file_path));
+    } catch {
+      lines = [];
+    }
+    return withContext(await next(e), lines);
+  });
+
+  // Any Bash command may change files under the roots (cp, git checkout, scripts): after it, what changed syncs.
+  // Unchanged files are skipped by size and time, so a command that touches nothing costs listings only. The
+  // roots are listed just before it too: Markdown the command wrote starts its task folder (TDD D17), or is this
+  // session's in a by-session root (D11).
+  on("tool.call", { tool: "Bash" }, async ($, e, next) => {
+    const before = sync ? await sync.beforeBash().catch(() => undefined) : undefined;
+    const result = await next(e);
+    try {
+      return withContext(result, sync && result.deny === undefined ? await sync.afterBash(before) : []);
+    } catch {
+      return result;
+    }
+  });
+  // At the end of a turn, saves still waiting for their batch publish; their lines come with a later tool call.
+  on("turn.complete", async ($, e, next) => {
+    void sync?.flush().catch(() => {});
+    return next(e);
+  });
+  // At the end, the session lets go of its leases, so another session takes over on its next tick. A /clear goes
+  // on in the same process, which keeps syncing.
+  on("session.end", async ($, e, next) => {
+    if (e.reason !== "clear") {
+      syncTimer?.cancel();
+      syncTimer = null;
+      await sync?.release().catch(() => {});
+    }
+    return next(e);
+  });
+  // The tool Claude proposes settings with: its own question is the confirmation, so no permission prompt first.
+  on("tool.check", async ($, e, next) =>
+    settingsTool !== null && e.tool === settingsTool ? { decision: "allow" } : next(e),
+  );
+  on("tool.run", async ($, e, next) => {
+    if (settingsTool === null || e.tool !== settingsTool) return next(e);
+    // Nobody to ask (a headless run): an error for Claude, and no question.
+    if (!sync || !(isAttended || (await $.session.surfaces()).length > 0)) return { deny: SETTINGS_TOOL_NOBODY_TEXT };
+    const result = await createSetup({
+      ask: (question, options) => $.ui.ask(question, options),
+      store: {
+        get: (key, options) => $.store.get(key, options),
+        set: (key, value, options) => $.store.set(key, value, options),
+      },
+      sync,
+      remote: remoteOf((tool, args) => connection.call(tool, args)),
+      config: {
+        // The plugin's two options, changed as the person does in /config: only after their yes to a proposal.
+        set: async (key, value) => {
+          try {
+            return (await $.config.set({ key: `wardby.${key}`, value })).deny === undefined;
+          } catch {
+            return false;
+          }
+        },
+      },
+    }).settings(e);
+    const answer = settingsToolAnswer(result);
+    const context = result.kind === "changed" ? [...result.lines, ...sync.takeNotices()] : [];
+    return { result: answer, content: [{ type: "text", text: answer }], ...(context.length > 0 ? { context } : {}) };
+  });
+  // /wardby-sync on turns the workspace's sync on and syncs; status lists the sets and
+  // files; off turns it off; anything else shows how to use it and changes nothing (TDD D19). What was typed is never shown back.
+  on("command.run", { command: "wardby-sync" }, async ($, e) => {
+    if (!sync) return { text: "Markdown sync is off: the syncRoots setting is empty, or the session hasn't started." };
+    const asked = parseSyncArgs(e.args ?? "");
+    if (asked === "usage") return { text: syncUsage(await sync.isOn()) };
+    if (asked === "off") {
+      return { text: (await sync.turnOff()) ? SYNC_OFF_TEXT : SYNC_NOT_OFF_TEXT };
+    }
+    if (asked === "status") return { text: await sync.status() };
+    if (asked === "settings") {
+      if (!(await sync.isOn())) return { text: SYNC_SETTINGS_OFF_TEXT };
+      const result = await createSetup({
+        ask: (question, options) => $.ui.ask(question, options),
+        store: {
+          get: (key, options) => $.store.get(key, options),
+          set: (key, value, options) => $.store.set(key, value, options),
+        },
+        sync,
+        remote: remoteOf((tool, args) => connection.call(tool, args)),
+        config: {
+          // The plugin's two options, changed as the person does in /config: only after their yes to a proposal.
+          set: async (key, value) => {
+            try {
+              return (await $.config.set({ key: `wardby.${key}`, value })).deny === undefined;
+            } catch {
+              return false;
+            }
+          },
+        },
+      }).settings();
+      if (result.kind === "changed") {
+        const context = [...result.lines, ...sync.takeNotices()];
+        return { text: result.what, ...(context.length > 0 ? { context } : {}) };
+      }
+      if (result.kind === "off") return { text: SYNC_SETTINGS_OFF_TEXT };
+      if (result.kind === "refused") return { text: `${result.what} ${SYNC_SETTINGS_KEPT_TEXT}` };
+      if (result.kind === "nothing") return { text: SYNC_SETTINGS_NOTHING_TEXT };
+      if (result.kind === "dismissed") return { text: SYNC_SETTINGS_DISMISSED_TEXT };
+      if (result.kind === "failed") return { text: syncSettingsFailedText(result.code) };
+      return { text: SYNC_SETTINGS_KEPT_TEXT };
+    }
+    // Nothing is asked: sync turns on, syncs, and says which defaults new sets get.
+    const lines = await sync.turnOn();
+    if (!(await sync.isOn())) return { text: SYNC_NOT_ON_TEXT };
+    // Wardby couldn't be asked: the options as typed.
+    const defaults = await defaultsOf().catch(() => null);
+    const names = optionNames();
+    const context = [...lines, ...sync.takeNotices()];
+    return {
+      text: syncOnText({
+        owner: defaults ? (defaults.owner?.name ?? "you") : names.owner.trim() || "you",
+        writerAgent: defaults ? (defaults.writerAgent?.name ?? null) : names.writerAgent.trim() || null,
+        problems: defaults?.problems ?? [],
+      }),
+      ...(context.length > 0 ? { context } : {}),
+    };
   });
 
   // Set in session.start, where the MCP call is bound; the pane's buttons reach it here.
