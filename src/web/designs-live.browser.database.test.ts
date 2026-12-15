@@ -1048,6 +1048,19 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect([...a.errors, ...b.errors]).toEqual([]);
     }, 120_000);
 
+    it("on a slow page, one Undo takes back all the typing in a box, however long the keystrokes and the close take", async () => {
+      const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
+      const a = await open(cookie, documentId);
+      const before = await h1Text(a);
+      // A slow computer: keystrokes and the box's close land more than Yjs's 500 ms between Undo steps apart.
+      await (await a.context().newCDPSession(a)).send("Emulation.setCPUThrottlingRate", { rate: 16 });
+      await typeInHeading(a, " SLOW-UNDO");
+      await a.waitForTimeout(3000);
+      await a.locator('button[title^="Undo"], button[aria-label^="Undo"]').first().click();
+      await expect.poll(() => h1Text(a), { timeout: 10_000 }).toBe(before);
+      expect(a.errors).toEqual([]);
+    }, 120_000);
+
     it("opening a design, visiting and playing every board, and taking in a version with no edit saves nothing", async () => {
       const { documentId, cookie } = await server.design({ title: "Coffee", files: files(), access: "write" });
       const versions = () =>
