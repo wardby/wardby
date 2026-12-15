@@ -35,26 +35,28 @@ export function createProjectEventBus(options: ListenBusOptions): ProjectEventBu
   );
 }
 
-type Db = Pick<PrismaClient, "$executeRaw" | "project" | "stage" | "document">;
+type Db = Pick<PrismaClient, "$executeRaw">;
 
 const errorName = (err: unknown) => (err instanceof Error ? err.name : typeof err);
 
-async function send(db: Pick<PrismaClient, "$executeRaw">, projectId: string): Promise<void> {
-  const payload = JSON.stringify(ProjectEventSchema.parse({ projectId }));
-  // $executeRaw, not $queryRaw: pg_notify returns void, which Prisma cannot read as a row.
-  await db.$executeRaw`SELECT pg_notify(${PROJECTS_CHANNEL}, ${payload})`;
-}
+/*
+ * Each notify is one statement: it finds the project (and its parent) and sends both events, so a write that tells its
+ * project pays one round trip. The payload is built from the stored ids alone; every bus checks it on receipt
+ * (ProjectEventSchema).
+ */
 
 /**
  * Tells every replica that a project changed, and its parent project (whose page counts its child projects and lists
- * their pins). Call after the write commits, with the client (not a transaction). Never throws.
+ * their pins). Call after the write commits, with the client (not a transaction). Nothing for a project that does not
+ * exist. Never throws.
  */
 export async function notifyProjectChange(db: Db, projectId: string | null | undefined): Promise<void> {
   if (!projectId) return;
   try {
-    await send(db, projectId);
-    const row = await db.project.findUnique({ where: { id: projectId }, select: { parentProjectId: true } });
-    if (row?.parentProjectId) await send(db, row.parentProjectId);
+    await db.$executeRaw`
+      WITH t AS (SELECT "id", "parentProjectId" FROM "Project" WHERE "id" = ${projectId})
+      SELECT pg_notify(${PROJECTS_CHANNEL}, json_build_object('projectId', x."id")::text)
+      FROM (SELECT "id" FROM t UNION SELECT "parentProjectId" FROM t WHERE "parentProjectId" IS NOT NULL) x`;
   } catch (err) {
     log.warn({ errorName: errorName(err) }, "could not send a project event");
   }
@@ -64,8 +66,12 @@ export async function notifyProjectChange(db: Db, projectId: string | null | und
 export async function notifyProjectOfSet(db: Db, setId: string | null | undefined): Promise<void> {
   if (!setId) return;
   try {
-    const stage = await db.stage.findUnique({ where: { setId }, select: { projectId: true } });
-    if (stage) await notifyProjectChange(db, stage.projectId);
+    await db.$executeRaw`
+      WITH t AS (
+        SELECT p."id", p."parentProjectId" FROM "Stage" s JOIN "Project" p ON p."id" = s."projectId"
+        WHERE s."setId" = ${setId})
+      SELECT pg_notify(${PROJECTS_CHANNEL}, json_build_object('projectId', x."id")::text)
+      FROM (SELECT "id" FROM t UNION SELECT "parentProjectId" FROM t WHERE "parentProjectId" IS NOT NULL) x`;
   } catch (err) {
     log.warn({ errorName: errorName(err) }, "could not send a project event");
   }
@@ -74,8 +80,13 @@ export async function notifyProjectOfSet(db: Db, setId: string | null | undefine
 /** notifyProjectOfSet for a document's set. Never throws. */
 export async function notifyProjectOfDocument(db: Db, documentId: string): Promise<void> {
   try {
-    const doc = await db.document.findUnique({ where: { id: documentId }, select: { setId: true } });
-    await notifyProjectOfSet(db, doc?.setId);
+    await db.$executeRaw`
+      WITH t AS (
+        SELECT p."id", p."parentProjectId" FROM "Document" d
+        JOIN "Stage" s ON s."setId" = d."setId" JOIN "Project" p ON p."id" = s."projectId"
+        WHERE d."id" = ${documentId})
+      SELECT pg_notify(${PROJECTS_CHANNEL}, json_build_object('projectId', x."id")::text)
+      FROM (SELECT "id" FROM t UNION SELECT "parentProjectId" FROM t WHERE "parentProjectId" IS NOT NULL) x`;
   } catch (err) {
     log.warn({ errorName: errorName(err) }, "could not send a project event");
   }

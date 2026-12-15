@@ -14,7 +14,7 @@ import type { WorkWho } from "../work/loader.js";
 import { requireProjectOwner } from "./issue.js";
 import { notifyProjectChange, notifyProjectOfSet } from "./events.js";
 
-type Db = Pick<PrismaClient, "documentReviewEvent" | "document" | "stage" | "project" | "$executeRaw">;
+type Db = Pick<PrismaClient, "documentReviewEvent" | "document" | "stage" | "$executeRaw">;
 
 /** Whether a review event changed what its stage hands on: it left approved, or a new version was written. */
 const changesWork = (e: { kind: string; fromState: string; toState: string }) =>

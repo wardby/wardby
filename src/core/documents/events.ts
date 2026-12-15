@@ -50,7 +50,7 @@ const PROJECT_KINDS = new Set<DocumentEventKind>(["version", "review"]);
  * tells that project (projects/events.ts), so pages showing the project's other stages hear it. Never throws.
  */
 export async function notifyDocumentChange(
-  db: Pick<PrismaClient, "$executeRaw" | "project" | "stage" | "document">,
+  db: Pick<PrismaClient, "$executeRaw">,
   documentId: string,
   kind: DocumentEventKind,
 ): Promise<void> {
