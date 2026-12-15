@@ -23,7 +23,10 @@ export const HISTORY_FOLDED = 5;
 /** What the page keeps for its session about one project's History. */
 export interface HistoryState {
   open: boolean;
-  /** Pages read with Show more, oldest last, and whether older entries still remain after them. */
+  /**
+   * Everything shown when Show more last loaded (the first page then, and every page since), oldest last, and whether
+   * older entries still remain after them.
+   */
   older: ProjectHistoryView[];
   olderMore: boolean | null;
   loading: boolean;
@@ -77,7 +80,10 @@ export function renderHistory(p: HistoryProps): HTMLElement {
     p.redraw();
     p.load(p.projectId, last.id).then(
       (page) => {
-        s.older = [...s.older, ...page.entries];
+        // Keep the first page this one was read after, not only the new page: a live refresh can replace the first
+        // page with a newer 20, and its old tail (newer than this page, older than the new first page) would
+        // otherwise drop out of the middle of the list.
+        s.older = [...merged(p.entries, s.older), ...page.entries];
         s.olderMore = page.more;
         s.loading = false;
         p.redraw();

@@ -90,6 +90,25 @@ describe("project History (work-history.ts)", () => {
     expect(button(/^Show more$/)).toBeUndefined();
   });
 
+  it("a live refresh with newer events after Show more keeps the old first page's tail: no gap in the list", async () => {
+    const state = historyState();
+    const first = Array.from({ length: 20 }, (_, i) => event(i));
+    const older = Array.from({ length: 5 }, (_, i) => event(20 + i));
+    const load = vi.fn(async () => ({ entries: older, more: true }));
+    const before = mount({ entries: first, count: 40, more: true, load, state });
+    before.button(/^Show all/)!.click();
+    before.button(/^Show more$/)!.click();
+    await vi.waitFor(() => expect(before.rows()).toHaveLength(25));
+    // Two newer events: the fresh first page is the newest 20, so ev18 and ev19 drop out of it.
+    const fresh = [event(-2), event(-1), ...first.slice(0, 18)];
+    const after = mount({ entries: fresh, count: 42, more: true, load, state });
+    const docs = after.rows().map((r) => r.querySelector(".p-history-title")!.textContent);
+    expect(docs).toEqual(Array.from({ length: 27 }, (_, i) => `Doc ${i - 2}`));
+    // Show more still reads before the oldest entry shown.
+    after.button(/^Show more$/)!.click();
+    expect(load).toHaveBeenLastCalledWith("p1", "ev24");
+  });
+
   it("a failed Show more says so and can be tried again", async () => {
     const load = vi.fn().mockRejectedValueOnce(new Error("boom"));
     const { host, button } = mount({
