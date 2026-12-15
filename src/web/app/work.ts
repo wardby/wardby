@@ -337,7 +337,10 @@ function main(): void {
       onMessage: (m) => {
         if (m.event === "changed") void refresh();
       },
-      onReconnect: () => void refresh(),
+      // Only a reconnect refetches here: a refetch on arrival redraws the list the viewer has just been shown.
+      onSynced: (first) => {
+        if (!first) void refresh();
+      },
       onState: setLive,
     },
   );

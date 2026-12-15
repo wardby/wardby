@@ -126,8 +126,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         await compare.getByRole("textbox", { name: "Note (optional), kept with the choice" }).fill("B reads best.");
         await compare.getByRole("button", { name: "Choose Direction B", exact: true }).click();
         await page.getByText("You chose Direction B.").waitFor({ timeout: 20_000 });
-        // The compare page closes once the choice and the page's reload are done; the review panel can say
-        // "You chose" a moment earlier (a live update), so wait for the layer to go rather than counting at once.
+        // The compare page closes as the review panel says "You chose", once the choice and the page's reload are
+        // done; the layer leaves just after, so wait for it rather than counting at once.
         await page.locator(".overlay.choose").waitFor({ state: "detached", timeout: 20_000 });
 
         const chip = async (id: string) => {

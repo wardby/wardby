@@ -922,6 +922,15 @@ describe("Parts of this feature on a phone", () => {
     expect(dialog.contains(host)).toBe(true);
     expect(dialog.getAttribute("aria-label")).toBe("Documents in this set");
     expect(document.activeElement).toBe(host.querySelector('[aria-current="page"]'));
+    // A live update redraws the list while the sheet is open: focus stays on the current page's link.
+    renderPlanBar(host, {
+      number: 2,
+      approved: 0,
+      counted: 1,
+      summary: "0 of 1 approved",
+      documents: [{ ...doc("plan.md", "in_review"), current: true }],
+    });
+    expect(document.activeElement).toBe(host.querySelector('[aria-current="page"]'));
     (dialog as HTMLDialogElement).close();
     expect(document.querySelector("dialog.parts-sheet")).toBeNull();
     expect(home.contains(host)).toBe(true);

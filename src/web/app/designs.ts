@@ -1661,7 +1661,11 @@ async function mount(
             void refresh();
           }
         },
-        onReconnect: () => void refresh(),
+        // Only a reconnect refetches here: the live join already brings the boards, and a refetch on arrival lands
+        // during the page's arrival transition.
+        onSynced: (first) => {
+          if (!first) void refresh();
+        },
         onState: (state) => {
           liveState = state;
           showLive(state);
