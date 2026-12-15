@@ -883,6 +883,27 @@ On a screen narrower than 768px the list is hidden and a **Parts of this
 feature ▸** button above the page opens it as a sheet; Escape or **Close**
 closes it.
 
+The inputs' heading folds them like a stage (folded, it reads
+**Inputs · N**), and the fold is remembered in the browser per project (per
+set outside a project), except on an input's own page, where they always show.
+Under the project's name, its pinned documents the viewer can read show as the
+Projects card's pinned line (the first three titles, then **+N more**), and a
+stage document's row offers the **Pin** / **Pinned** toggle on hover or focus
+to a viewer who can write it (the same `POST /web/api/work/pin` as the project
+view). Hovering a row (after a short delay) or focusing it shows a card with
+the document's full name, its stage, kind and version, and its state label (for
+a document in review, the In review label with its own reviewers); Escape
+closes it, and there is no card on a phone. The magnifier beside the name, or
+`/` when not typing in a field, opens **Filter by name**: it narrows the pinned
+line (every pin while filtering, not only the first three), the stages' documents and the inputs to the full names that hold the
+typed text (any case), bolds the match, folds stages with no match into one
+"No match in …" line and says "No documents named …" when nothing matches;
+Escape or ✕ closes it. It filters only what the list already has (no request),
+and Ctrl K still opens the navigation drawer. The page API's `parts` carries
+`id`, `pinned` (each pin's `documentId`, `title`, `kind`, `words` and
+`pagePath`; never its note or who pinned it) and `canPin`, and each stage
+document carries `version` and `label`.
+
 **Revisions.** Sending threads to the agent starts the plan's own planner with
 the current version of every document still in the plan (not removed); only a
 document it changed, and nobody edited meanwhile, gets a new version, and the
