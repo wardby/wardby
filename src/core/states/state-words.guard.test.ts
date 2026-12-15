@@ -47,6 +47,11 @@ const ALLOWED: { file: string; text: string; why: string }[] = [
     text: "# of #",
     why: 'the compare page\'s One at a time pager ("2 of 3"), not a state count',
   },
+  {
+    file: "src/web/app/plan-bar.ts",
+    text: "# of # match",
+    why: 'the side bar\'s name filter: how many document names match what was typed ("3 of 9 match"), not a state count',
+  },
 ];
 
 const STATE_CODES = new Set([

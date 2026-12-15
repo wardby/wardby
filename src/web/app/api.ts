@@ -427,6 +427,11 @@ export class Api {
   }
 
   /** A review action on another document (a choice made from the plan bar posts to the chosen option). */
+  /** Pins (or unpins) a document on its project from the side bar: the Work page's own pin route (work-routes.ts). */
+  pinOnProject(projectId: string, documentId: string, pinned: boolean): Promise<{ pinned: boolean }> {
+    return this.request("POST", "/web/api/work/pin", { projectId, documentId, pinned });
+  }
+
   reviewOf(documentId: string, body: ReviewAction): Promise<{ review: ReviewPayload }> {
     return this.request("POST", `/d/api/${encodeURIComponent(documentId)}/review`, body);
   }

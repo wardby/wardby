@@ -1,7 +1,7 @@
 ---
 id: parts-of-this-feature
 title: Parts of this feature - the list of stages and documents beside a document or design
-summary: The list left of a document page (and atop the design viewer's left panel) shows the project's stages in order with their documents nested under them, or a loose set's documents; on a phone it opens as a sheet.
+summary: The list left of a document page (and atop the design viewer's left panel) shows the project's stages in order with their documents nested under them, or a loose set's documents, with the project's pins, a details card on hover, foldable inputs and a filter by name; on a phone it opens as a sheet.
 audience: operator
 tags:
   [
@@ -19,6 +19,15 @@ tags:
     review tab,
     agent working,
     live updates,
+    pins,
+    pinned documents,
+    hover card,
+    document details,
+    fold inputs,
+    inputs not counted,
+    filter by name,
+    find a document,
+    search the side bar,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -44,6 +53,7 @@ list is titled **Parts of this feature**:
   one rejected.
 - **Inputs · not counted** at the bottom: what the work was based on (documents
   the set links to) and the project's issue. They never count toward approval.
+  The heading folds them away like a stage; folded, it reads **Inputs · 3**.
 
 A stage you cannot read keeps its mark and shows no name, words or documents.
 
@@ -53,6 +63,62 @@ is live), its row shows a pulsing dot and the agent's name under its label:
 `<agent> working`, or `<agent> starting` before the run begins. The page's
 working bar above the document counts the minutes. The document the run is
 writing, or whose review its router is routing, pulses beside its title.
+
+## Pinned documents
+
+Under the project's name, the project's [pinned documents](pinned-documents.md)
+show as one line, the same as on its card in the Projects list: a pin icon, the
+first three pinned titles as links (hover one for its state), then **+N more**.
+A project with no pins adds nothing.
+
+Pointing at a stage's document (or moving focus to it) shows **Pin** at the
+right of its row if you can write it; a pinned document keeps a pressed
+**Pinned** button, which unpins it. The line updates at once. If the pin is
+refused (for example `project_pin_limit`, when the project already has ten), the
+line goes back and the reason shows under the project's name.
+
+## Details on hover
+
+Resting the pointer on a document row for a moment, or moving focus to it with
+the keyboard, shows a small card beside the list:
+
+- the document's full name (a long title is cut short in the row);
+- where it sits: its stage, Document or Design, and its version (`v2`);
+- its state label: for a document in review, the In review label with its own
+  reviewers (`In review · 1 of 2 approved · waiting for Priya`); otherwise its
+  state words.
+
+Escape closes the card, and so does moving the pointer or focus away. On a
+phone (the list is a sheet there) there is no card: a tap opens the document.
+
+## Folding the inputs
+
+**Inputs · not counted** folds and unfolds with a click on its heading. Folded,
+the heading shows how many there are (**Inputs · 3**); open, it says they are
+not counted and shows the count at the right. The choice is remembered in this
+browser for the project (for a set in no project, for the set), so it stays
+folded as you move between the project's pages. On an input's own page the
+inputs open anyway, so the page you are on is never hidden.
+
+## Filter by name
+
+The magnifier beside the list's name (**Filter by name**), or `/` anywhere on
+the page while you are not typing in a field, opens a name field under the
+name. The magnifier stays pressed while it is open.
+
+- Typing narrows every group to the documents whose full name holds the text, in
+  any case and anywhere in the name: the pinned line, each stage's documents and
+  the inputs. The matching text is bold, and "3 of 9 match" says how many.
+- A stage with a match opens while you filter; stages with no match fold into
+  one line, such as "No match in Directions, Plan". The inputs show how many of
+  theirs match ("1 of 3").
+- When nothing matches, the list says "No documents named …" with **Clear**.
+- Escape, the ✕, or emptying the field and leaving it closes the filter; every
+  group is back as it was.
+
+The filter narrows what the list already shows: it makes no request and finds
+nothing the list does not have. **Ctrl K** (⌘ K on a Mac) still opens the
+navigation drawer.
 
 ## Live updates
 
@@ -87,6 +153,8 @@ button above the page opens it as a sheet; Escape or **Close** closes it and
 returns you to the button.
 
 ## Related
+
+- [Pinned documents](pinned-documents.md): pin a project's key documents.
 
 - [Review and approve documents](document-review.md): the Review tab, verdicts and choices.
 - [Plan documents](plan-documents.md): plans written by a planner agent.

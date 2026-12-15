@@ -91,6 +91,23 @@ export interface PartsDocument {
   current: boolean;
   /** A live run is writing it, or routing its review (work/working.ts writingDocuments): its row pulses. */
   writing: boolean;
+  /** Its current version number (the hover card's "v2"). */
+  version: number;
+  /**
+   * Its label for the hover card (states/words.ts): in review, the In review label with its own reviewers
+   * ("In review · 1 of 2 approved · waiting for Priya"); otherwise its state words, as `stateWords`.
+   */
+  label: string;
+  pagePath: string;
+}
+
+/** A document pinned on the project, as the side bar's pinned line shows it (projects/pins.ts PinnedDocument). */
+export interface PartsPin {
+  documentId: string;
+  title: string;
+  kind: "document" | "design";
+  /** Its state words (states/words.ts documentListWords): the link's tooltip. */
+  words: string;
   pagePath: string;
 }
 
@@ -130,10 +147,17 @@ export interface PartsStage {
  *
  * Output: display names inside the state model's words, document titles the viewer reads, the project's name (as the
  * project view shows it to the same viewer: its issue's title, else its key), its issue key and in-app link (never
- * the tracker's own URL), and ids. No notes, reasons, run output or secret values reach it; nothing here logs.
+ * the tracker's own URL), its pins' titles and state words (never a pin's note or who pinned it), and ids. No
+ * notes, reasons, run output or secret values reach it; nothing here logs.
  */
 export interface ProjectParts {
+  /** The project's id: what Pin posts to, and the key the side bar remembers its folded inputs by. */
+  id: string;
   name: string;
+  /** Its pinned documents the viewer reads, in pin order (the work card's pinned line). */
+  pinned: PartsPin[];
+  /** The documents of its stages the viewer may pin or unpin (write access, projects/pins.ts): ids only. */
+  canPin: string[];
   /** The project-level line and where the current stage is: "Open · stage 2 of 4". */
   summary: string;
   issue: { provider: string; key: string; href: string } | null;

@@ -487,7 +487,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         const p = await open(d.ownerCookie, d.documentId);
         const bar = p.getByRole("navigation", { name: "Documents in this set" });
         await expect.poll(() => bar.locator(".parts-summary").textContent()).toBe("0 of 3 approved");
-        expect(await bar.locator(".plan-group-head h3").allTextContents()).toEqual([
+        expect(await bar.locator(".plan-group-head h3, .parts-inputs-label").allTextContents()).toEqual([
           "Wireframes options",
           "Other documents",
           "Inputs · not counted",
