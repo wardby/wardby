@@ -1588,6 +1588,55 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await context.close();
   }, 120_000);
 
+  it("a live redraw keeps the scroll: focus put back on a row's toggle does not scroll the page to it", async () => {
+    const me = await person("Remy Redrawn");
+    const a = await agent(me.principalId);
+    const epic = await issue(89, "Redrawn project");
+    let target = "";
+    let other = "";
+    const stages: [string, string][] = [];
+    for (let i = 0; i < 12; i++) {
+      const s = await set(me.principalId, a.id, `Redraw ${String(i).padStart(2, "0")}`);
+      const d = await doc(me.principalId, `Redraw doc ${i}`, { agentId: a.id, setId: s });
+      stages.push([`Step ${i}`, s]);
+      if (i === 6) target = s;
+      if (i === 11) other = d;
+    }
+    await storedProject(me.principalId, stages, { workItemId: epic.id });
+    const context = await browser.newContext({ viewport: { width: 1000, height: 420 } });
+    await context.addCookies([me.cookie]);
+    const p = await context.newPage();
+    await p.goto(`${server.origin}/d/?issue=jira:${projectKey}-89`);
+    await expect.poll(() => p.locator(".project-view .w-row").count()).toBe(12);
+    // Let the arrival's own live refresh land first (the stream sends one when it connects).
+    await p.locator(".live-state.live").waitFor();
+    await new Promise((r) => setTimeout(r, 2500));
+    const toggle = p.locator(`[data-focus-key="row:${target}:toggle"]`);
+    await toggle.click();
+    await p.evaluate("window.scrollTo(0, 0)");
+    const y = await p.evaluate<number>("window.scrollY");
+    // The toggle is below the screen now, and still focused.
+    expect(await toggle.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThan(420);
+    expect(await p.evaluate<string | null>("document.activeElement?.getAttribute('data-focus-key') ?? null")).toBe(
+      `row:${target}:toggle`,
+    );
+    // A review elsewhere on the project: the view refetches and redraws.
+    await submitForReview(server.db, TEST_CIPHER, {
+      documentId: other,
+      viewer: { kind: "principal", principalId: me.principalId },
+      reviewers: [me.principalId],
+    });
+    await expect
+      .poll(() => p.locator(".project-view .w-row").last().textContent(), { timeout: 15_000 })
+      .toMatch(/review/i);
+    // Focus is back on the toggle, and the page did not move to show it.
+    expect(await p.evaluate<string | null>("document.activeElement?.getAttribute('data-focus-key') ?? null")).toBe(
+      `row:${target}:toggle`,
+    );
+    expect(await p.evaluate<number>("window.scrollY")).toBe(y);
+    await context.close();
+  }, 120_000);
+
   it("a set crumb's #stage- link puts that stage at the top, over the view's remembered scroll", async () => {
     const me = await person("Hal Hashfollower");
     const a = await agent(me.principalId);
