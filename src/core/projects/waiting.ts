@@ -71,9 +71,11 @@ export function waitingNotices(loaded: LoadedStage, now: Date = new Date()): Wai
   const ownerId = loaded.facts.owner.id;
   const out: WaitingNotice[] = [];
   for (const id of view.facts.holderIds) {
-    // In review, a reviewer is told about the first counted document they owe a verdict on.
+    // In review, a reviewer is told about the first counted document they owe a verdict on. The owner holding it for
+    // a marker (a parked date that passed, an issue to confirm) is asked to open the work, even if they also review.
+    const forMarker = id === ownerId && (parked !== null || loaded.facts.markers.issueToConfirm !== null);
     const owed =
-      view.state === "in_review" && id !== ownerId
+      view.state === "in_review" && !forMarker
         ? counted.find((d) => d.reviewState === "in_review" && d.reviewers.some((r) => r.id === id && !r.verdict))
         : undefined;
     const doc = owed ?? about;
@@ -108,7 +110,10 @@ export async function peopleOf(db: WaitingDb, ids: readonly string[]): Promise<M
   return out;
 }
 
-/** Records a waiting_for_me event for each person the project's open stages wait on. Never throws. */
+/**
+ * Records a waiting_for_me event for each person the project's open stages wait on. Never throws. Returns how many
+ * events it asked the recorder for: one already sent (same dedupe key) is counted too, and recorded once.
+ */
 export async function notifyWaiting(db: WaitingDb, projectId: string, now: Date = new Date()): Promise<number> {
   if (!workflowEventsOn()) return 0;
   try {
@@ -191,21 +196,46 @@ async function projectNameOf(
   return project.stages[0]?.label ?? "Project";
 }
 
-/** Parked projects whose date has passed: each is checked again (the dedupe key keeps it to one message per date). */
-export async function sweepParkedDue(db: WaitingDb, now: Date = new Date()): Promise<number> {
+/** How many parked projects one sweep reads at a time. */
+export const SWEEP_BATCH = 500;
+
+export interface SweepOptions {
+  now?: Date;
+  /** Only dates after this one: the last sweep's time, so a project whose date passed long ago is not read again. */
+  since: Date;
+  batch?: number;
+  /** For tests: what checking one project does. */
+  notify?: (db: WaitingDb, projectId: string, now: Date) => Promise<number>;
+}
+
+/**
+ * Parked projects whose date passed since the last sweep, oldest date first, read in batches until none are left: each
+ * is checked again (the dedupe key keeps it to one message per date). A project stays parked after its date, so the
+ * window is what keeps each sweep small.
+ */
+export async function sweepParkedDue(db: WaitingDb, o: SweepOptions): Promise<number> {
   if (!workflowEventsOn()) return 0;
+  const now = o.now ?? new Date();
+  const batch = o.batch ?? SWEEP_BATCH;
+  const notify = o.notify ?? notifyWaiting;
+  let sent = 0;
+  let cursor: string | undefined;
   try {
-    const due = await db.project.findMany({
-      where: { state: "parked", parkedUntil: { not: null, lte: now } },
-      select: { id: true },
-      take: 500,
-    });
-    let sent = 0;
-    for (const p of due) sent += await notifyWaiting(db, p.id, now);
-    return sent;
+    for (;;) {
+      const due = await db.project.findMany({
+        where: { state: "parked", parkedUntil: { gt: o.since, lte: now } },
+        orderBy: [{ parkedUntil: "asc" }, { id: "asc" }],
+        select: { id: true },
+        take: batch,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      });
+      for (const p of due) sent += await notify(db, p.id, now);
+      if (due.length < batch) return sent;
+      cursor = due[due.length - 1].id;
+    }
   } catch (err) {
     log.warn({ errorName: errorName(err) }, "could not sweep parked projects");
-    return 0;
+    return sent;
   }
 }
 
@@ -223,17 +253,26 @@ export interface WaitingNotifierDeps {
   settleMs?: number;
   /** How often to sweep parked projects. */
   sweepMs?: number;
+  /** How far back the first sweep looks for passed dates (a server that was down meanwhile). */
+  firstSweepBackMs?: number;
+  /** For tests: what the settle step and the sweep call. */
+  notify?: (db: WaitingDb, projectId: string) => Promise<number>;
+  sweep?: (db: WaitingDb, o: SweepOptions) => Promise<number>;
+  now?: () => Date;
 }
 
 /** Starts checking projects after their changes; returns a stop function (process shutdown). */
 export function startWaitingNotifier(deps: WaitingNotifierDeps): () => void {
   const settleMs = deps.settleMs ?? 2_000;
+  const notify = deps.notify ?? ((db: WaitingDb, id: string) => notifyWaiting(db, id));
+  const sweepOnce = deps.sweep ?? sweepParkedDue;
+  const now = deps.now ?? (() => new Date());
   const pending = new Map<string, NodeJS.Timeout>();
   const check = (projectId: string) => {
     if (pending.has(projectId)) return;
     const t = setTimeout(() => {
       pending.delete(projectId);
-      void notifyWaiting(deps.db, projectId);
+      void notify(deps.db, projectId);
     }, settleMs);
     t.unref?.();
     pending.set(projectId, t);
@@ -252,7 +291,16 @@ export function startWaitingNotifier(deps: WaitingNotifierDeps): () => void {
       }),
     );
   }
-  const sweep = setInterval(() => void sweepParkedDue(deps.db), deps.sweepMs ?? 5 * 60_000);
+  let since = new Date(now().getTime() - (deps.firstSweepBackMs ?? 24 * 60 * 60_000));
+  const sweep = setInterval(
+    () => {
+      const at = now();
+      const from = since;
+      since = at;
+      void sweepOnce(deps.db, { now: at, since: from });
+    },
+    deps.sweepMs ?? 5 * 60_000,
+  );
   sweep.unref?.();
   return () => {
     for (const stop of stops) stop();

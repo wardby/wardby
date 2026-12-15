@@ -172,11 +172,31 @@ describe("waitingNotices: who is told", () => {
     expect(due[0].action).toBe("Open");
   });
 
-  it("a failed run puts its marker in the key, so the owner is told again after a retry fails", () => {
+  it("a failed run puts its marker in the key: the owner is told once it fails, not again for each failed retry", () => {
     const failed = waitingNotices(
       stage({ counted: [doc({ run: { agent: "feature-writer", status: "failed" } })] }),
       NOW,
     );
     expect(failed[0].stateKey).toBe("being_written+run_failed");
+  });
+
+  it("an owner who also reviews and owes a verdict is asked to review, unless they hold it for a marker", () => {
+    const withOwner = doc({
+      reviewState: "in_review",
+      reviewers: [
+        { id: "dana", name: "Dana", verdict: null },
+        { id: "lee", name: "Lee", verdict: null },
+      ],
+    });
+    const plain = waitingNotices(stage({ counted: [withOwner] }), NOW).find((n) => n.principalId === "dana");
+    expect(plain).toMatchObject({ action: "Open to review", path: "/d/brief?tab=review" });
+    const conflict = waitingNotices(
+      stage({
+        counted: [withOwner],
+        markers: { update: null, parked: null, issueToConfirm: { set: "JIRA-9", project: "JIRA-123" } },
+      }),
+      NOW,
+    ).find((n) => n.principalId === "dana");
+    expect(conflict).toMatchObject({ action: "Open", path: "/d/brief" });
   });
 });

@@ -137,8 +137,12 @@ describe.skipIf(!process.env.DATABASE_URL)("waiting_for_me (database)", () => {
     await notifyWaiting(db, projectId);
     expect(await dmsTo(world.owner.id)).toHaveLength(0);
     await world.parkDatePasses(2);
-    // The sweep finds it (nothing writes when a date passes); checking again tells nobody twice.
-    expect(await sweepParkedDue(db)).toBeGreaterThanOrEqual(1);
+    const day = 24 * 60 * 60_000;
+    // A sweep whose window starts after the date leaves it alone: a project stays parked, and is not read again.
+    expect(await sweepParkedDue(db, { since: new Date(Date.now() - day) })).toBe(0);
+    expect(await dmsTo(world.owner.id)).toHaveLength(0);
+    // The sweep whose window holds the date finds it (nothing writes when a date passes); checking again tells nobody twice.
+    expect(await sweepParkedDue(db, { since: new Date(Date.now() - 3 * day) })).toBeGreaterThanOrEqual(1);
     await notifyWaiting(db, projectId);
     const owner = await dmsTo(world.owner.id);
     expect(owner).toHaveLength(1);
