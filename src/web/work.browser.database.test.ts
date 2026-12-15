@@ -1633,4 +1633,49 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await selectedTab(p)).toBe("Projects");
     await context.close();
   }, 120_000);
+
+  it("a document page's navigation button slides in the work sidebar: counts, Recently opened, Ctrl K, Escape", async () => {
+    const me = await person("nav-drawer");
+    const w = await agent(me.principalId);
+    const d = await doc(me.principalId, "Drawer notes", { agentId: w.id });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await context.addCookies([me.cookie]);
+    const p = await context.newPage();
+    await p.goto(`${server.origin}/d/${d}`);
+    await p.locator(".editor").waitFor({ timeout: 20_000 });
+    const button = p.locator(".topbar").getByRole("button", { name: "Open navigation" });
+    // The button is the top bar's first item, before the trail.
+    expect(await p.locator(".topbar > :first-child").getAttribute("aria-label")).toBe("Open navigation");
+    expect(await p.locator(".nav-drawer").isVisible()).toBe(false);
+    await button.click();
+    const drawer = p.locator(".nav-drawer");
+    await drawer.waitFor();
+    expect(await button.getAttribute("aria-expanded")).toBe("true");
+    expect(await drawer.locator(".side-link .side-label").allTextContents()).toEqual([
+      "Waiting for me",
+      "Active",
+      "Done",
+      "Projects",
+      "Archived",
+    ]);
+    // The page itself was just opened, so it is in Recently opened; Active counts its set.
+    await expect.poll(() => drawer.locator(".recent-stage").allTextContents()).toContain("Drawer notes");
+    await expect.poll(() => drawer.locator(".side-count:not([hidden])").count()).toBeGreaterThan(0);
+    if (process.env.NAV_DRAWER_SHOT) await p.screenshot({ path: process.env.NAV_DRAWER_SHOT });
+    await p.keyboard.press("Escape");
+    await expect.poll(() => drawer.isVisible()).toBe(false);
+    await expect.poll(() => button.getAttribute("aria-expanded")).toBe("false");
+    if (process.env.NAV_DRAWER_SHOT)
+      await p.screenshot({ path: process.env.NAV_DRAWER_SHOT.replace(".png", "-closed.png") });
+    // Ctrl K opens it with the search focused; a search leaves for Active with it.
+    await p.locator("body").click({ position: { x: 5, y: 300 } });
+    await p.keyboard.press("Control+k");
+    await drawer.waitFor();
+    expect(await p.evaluate<string>('document.activeElement?.className ?? ""')).toBe("side-search-input");
+    await p.keyboard.type("Drawer");
+    await p.keyboard.press("Enter");
+    await p.locator(".work-page").waitFor({ timeout: 20_000 });
+    expect(new URL(p.url()).search).toBe("?tab=active&q=Drawer");
+    await context.close();
+  }, 120_000);
 });

@@ -384,6 +384,11 @@ agent is not named on rows or offered as a filter; its documents stay.
 A sidebar picks the view (the address keeps it as `?tab=`), with each view's
 count; on a phone it is a bar above the page.
 
+On a document or design page, the button at the left end of the top bar
+(before the **Work** crumb) slides in the same sidebar as a drawer, for
+members: its views, counts, search and Recently opened lead to the work page.
+**Ctrl K** (**⌘ K**) opens it with the search focused; **Escape** closes it.
+
 | View (`tab`)               | Shows                                                                                                                                                                                                                                     |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Waiting for me (`waiting`) | Work that is with the viewer, as a list in three groups: **Others wait on you** (the stage waits on the viewer alone), **Only you**, and **Coming to you** (not counted: a document they review is still being written or revised).       |

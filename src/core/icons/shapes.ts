@@ -141,6 +141,11 @@ export const SHAPES = {
       "M15 3.75l5.25 5.25-3 1.5-3.75 3.75.75 4.5-1.5 1.5-3.75-3.75L4.5 21l-.75-.75 4.5-4.5L4.5 12l1.5-1.5 4.5.75 3.75-3.75z",
     ],
   ],
+  /** Open the navigation (the work sidebar, as a drawer): a panel with its left column marked. */
+  sidebar: [
+    ["rect", 3.75, 4.5, 16.5, 15, 2],
+    ["path", "M9.75 4.5v15"],
+  ],
   /** Projects: a folder. */
   folder: [["path", "M3 6h6l2.25 2.25H21V19.5H3z"]],
   /** Attach to issue: a link. */

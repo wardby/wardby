@@ -26,6 +26,7 @@ import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
 import { fatalPage } from "./fatal.js";
 import { renderCrumbs, workingBarHost } from "./crumbs.js";
+import { pageNavDrawer } from "./nav-drawer.js";
 import { documentExportMenu } from "./exports-menu.js";
 import { shareButton } from "./share-ui.js";
 import { pageWidthToggle } from "./page-width.js";
@@ -136,6 +137,8 @@ async function mount(
   const canShare = () => viewer.kind === "member" && atLeast(viewer.access, "write");
   share.setAllowed(canShare());
   const exportNote = h("span", { class: "export-note", role: "status" });
+  // The work page's sidebar as a drawer, from the button before the trail (nav-drawer.ts): members only.
+  const navDrawer = pageNavDrawer(boot);
   const account = h("span", { class: "account" });
   const reviewBanner = h("div", { class: "review-banner", role: "status" });
   const banner = h("div", { class: "banner", hidden: true, role: "note" });
@@ -263,6 +266,7 @@ async function mount(
       h(
         "header",
         { class: "topbar" },
+        navDrawer.button,
         renderCrumbs(payload.crumbs ?? [], title, version),
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
@@ -310,6 +314,7 @@ async function mount(
   // ---- who is viewing ----
   const renderViewer = () => {
     share.setAllowed(canShare());
+    navDrawer.button.hidden = viewer.kind !== "member";
     clear(account);
     // Who is signed in, Sign out and Slack messages, in the account menu (account-menu.ts): the top bar's room goes to
     // the status.

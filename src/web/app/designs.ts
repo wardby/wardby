@@ -43,6 +43,7 @@ import { atLeast, CommentsUI } from "./comments-ui.js";
 import { append, clear, h } from "./dom.js";
 import { fatalPage } from "./fatal.js";
 import { renderCrumbs, workingBarHost } from "./crumbs.js";
+import { pageNavDrawer } from "./nav-drawer.js";
 import { measureFidelity } from "./fidelity.js";
 import { DesignSurface } from "./design-surface.js";
 import { DesignHistory } from "./design-history.js";
@@ -388,6 +389,8 @@ async function mount(
   const version = h("span", { class: "badge version" }, `design · v${baseNumber}`);
   const saveState = h("span", { class: "save", aria: { live: "polite" } });
   const liveNote = h("span", { class: "live-note", hidden: true, role: "status" });
+  // The work page's sidebar as a drawer, from the button before the trail (nav-drawer.ts): members only.
+  const navDrawer = pageNavDrawer(boot);
   const account = h("span", { class: "account" });
   const banner = h("div", { class: "banner", hidden: true, role: "note" });
   const changedBanner = h(
@@ -588,6 +591,7 @@ async function mount(
       h(
         "header",
         { class: "topbar" },
+        navDrawer.button,
         renderCrumbs(payload.crumbs ?? [], title, version),
         // The review status, beside what the page is; then the page's actions.
         reviewBanner,
@@ -648,6 +652,7 @@ async function mount(
   // ---- who is viewing ----
   const renderViewer = () => {
     share.setAllowed(canShare());
+    navDrawer.button.hidden = viewer.kind !== "member";
     clear(account);
     // Who is signed in, Sign out and Slack messages, in the account menu (account-menu.ts): the top bar's room goes to
     // the status.
