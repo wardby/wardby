@@ -1830,6 +1830,9 @@ start nothing. The short guide is the help article
 | `link_document` `routerAgentId`             | Document owner                | Change or clear (`null`) the router of a document not in a set; a router the caller can run.                                                                                                    |
 | `request_work`                              | Anyone with `runs:trigger`    | Without `router`, ranks up to 5 routers you can run by their descriptions, plus up to 5 exposed tools you can call (`tools`), and starts nothing; with `router`, starts it with your `request`. |
 | `request_work` `startAt`                    | Anyone with `runs:trigger`    | With `router`: a label on that router's stage list to start the work at; refused with `project_stage_unknown` otherwise.                                                                        |
+| `request_work` `documents`                  | Anyone with `runs:trigger`    | With `router`: up to 20 document ids you can read; the router and the agents it starts may read them for this request only. Refused with `document_not_found`.                                  |
+| `request_work` `issue`                      | Anyone with `runs:trigger`    | With `router`: `jira:KEY` or `github:owner/repo#n`, tracked by an agent you can read; the run counts toward it. Refused with `issue_not_tracked`.                                               |
+| `trigger_agent` `documents`                 | Anyone who can run the router | On a router: up to 20 document ids you can read, as `request_work` `documents`.                                                                                                                 |
 
 **Which router.** The router whose work produced the document, found up the run
 tree when the document is created (router, then lead, then writer, at any
@@ -1928,8 +1931,8 @@ and option label; `doc_list` `set` (a name or id) keeps one set's documents, so
 a router can check whether a stage already has work before it starts an agent.
 A native agent it starts needs `documentTools` when the router was
 given documents, else the start is refused with
-`review_route_target_no_documents` (a `request_work` run has none, so any
-attached agent may take it). A coding agent gets the documents as files in
+`review_route_target_no_documents` (a `request_work` run without `documents`
+has none, so any attached agent may take it). A coding agent gets the documents as files in
 `/tmp/wardby-plan` (a planner gets none), and documents too large for a coding
 run refuse with `plan_too_large`. An agent owned by
 someone else runs its own instructions, and the router's task text is dropped.
@@ -1954,6 +1957,15 @@ means people who can run it may send requests. Assistants are told to start the
 router when one clearly fits and to ask when several do. Documents the work
 produces route back to it. A Jira project, repository, schedule or webhook can
 be linked to a router like to any agent.
+
+A request can carry what the work needs, checked before anything starts:
+
+| Argument    | What it does                                                                                                                                                                                                                                                              | Refused with                                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `documents` | Up to 20 document ids. The router run gets read on each for its run tree only (the router and every agent below it), as a routed review action's documents; no standing share is made. The task lists them after the request. `trigger_agent` on a router takes the same. | `document_not_found` when you cannot read one; nothing starts                                                            |
+| `issue`     | `jira:KEY` or `github:owner/repo#n`. The router run counts toward the issue, and the sets its run tree makes are linked to it, so the project takes it as its issue.                                                                                                      | `issue_not_tracked` unless an agent you can read links its project or repository; `invalid_request` when it is not a ref |
+
+Without `router`, `request_work` ignores both.
 
 **Stage list.** A router may have an ordered stage list (`stages`), each entry
 a `label` (1 to 60 characters, unique ignoring case), a `shape` (`single`: one

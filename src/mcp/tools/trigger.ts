@@ -52,6 +52,8 @@ import { SHA, isSafeRefName, localGit } from "../../coding/local-git.js";
 import { z } from "zod";
 import type { WardbyMcpServer } from "../server.js";
 import { McpError } from "../errors.js";
+import { requestDocumentsText } from "../../core/review-routing/task.js";
+import { parseRequestDocuments, readableRequestDocuments, REQUEST_DOCUMENTS_SCHEMA } from "./request-inputs.js";
 import { createTaskResult, getTask, cancelTask } from "../tasks/manager.js";
 import { requireOwnedTask } from "../auth/ownership.js";
 import { agentAccess, assertAgentAccess, ownsAgent } from "../auth/access.js";
@@ -82,6 +84,8 @@ const TriggerAgentSchema = z
     /** The workflow script's args (#582): a JSON object, at most MAX_WORKFLOW_ARGS_BYTES serialized. */
     workflowArgs: WorkflowArgsSchema.optional(),
     issue: z.unknown().optional(),
+    /** A router's request documents (#796): checked by parseRequestDocuments. */
+    documents: z.unknown().optional(),
     review: z
       .object({
         repository: z.string().optional(),
@@ -356,6 +360,11 @@ export function registerTriggerTool(mcp: WardbyMcpServer): void {
           properties: { provider: { type: "string", enum: ["jira"] }, key: { type: "string" } },
           required: ["provider", "key"],
         },
+        documents: {
+          ...REQUEST_DOCUMENTS_SCHEMA,
+          description:
+            "Router agents only: up to 20 document ids you can read that the work needs. The router and the agents it starts may read them for this run only, and its task lists them. Refused with document_not_found when you cannot read one.",
+        },
       },
       required: ["agentId"],
     },
@@ -475,6 +484,19 @@ export function registerTriggerTool(mcp: WardbyMcpServer): void {
         }
       }
 
+      // A router's documents (#796), checked before any run exists: the run tree may read them, no standing grant.
+      let requestDocuments: { id: string; title: string }[] = [];
+      if (args.documents !== undefined) {
+        if (!agent.router || agent.kind !== "native" || args.review !== undefined) {
+          throw new McpError(
+            400,
+            "Invalid trigger_agent arguments: documents: only for a router agent, without review.",
+          );
+        }
+        requestDocuments = await readableRequestDocuments(ctx, parseRequestDocuments("trigger_agent", args.documents));
+      }
+      const documentLines = requestDocumentsText(requestDocuments);
+
       // The pull request row is made first (its serial number is in the task
       // text) and removed again if the run is not dispatched.
       const pullRequest = review
@@ -494,6 +516,18 @@ export function registerTriggerTool(mcp: WardbyMcpServer): void {
           codingTask: agent.kind === "coding" ? args.task : undefined,
           // A native agent's task text, appended to its instructions for this run (allowTaskOverride for others).
           ...(agent.kind === "native" && args.task !== undefined ? { taskOverride: args.task } : {}),
+          // The documents line is Wardby's own text after the caller's task (none: after the router's instructions).
+          ...(documentLines.length > 0
+            ? {
+                taskOverride: [...(args.task !== undefined ? [args.task, ""] : []), ...documentLines].join("\n"),
+                afterPersist: async (tx, run) => {
+                  await tx.runDocumentGrant.createMany({
+                    data: requestDocuments.map((d) => ({ runId: run.id, documentId: d.id })),
+                    skipDuplicates: true,
+                  });
+                },
+              }
+            : {}),
           ...(args.workflowArgs !== undefined ? { codingWorkflowArgs: args.workflowArgs } : {}),
           codingBaseRef: args.baseRef,
           codingBranch: args.branch,

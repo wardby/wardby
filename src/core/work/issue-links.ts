@@ -251,6 +251,20 @@ async function trackedKey(db: PrismaClient, provider: string, rawKey: string, vi
 }
 
 /**
+ * The stored WorkItem for an issue tracked for this viewer (trackedKey's rule, else issue_not_tracked), made when
+ * it is new: request_work's `issue` (#796) attributes its router run to it. Snapshotted on the response-path budget.
+ */
+export async function trackedWorkItem(
+  db: PrismaClient,
+  trackers: IssueTrackerRegistry | undefined,
+  input: { provider: string; key: string; viewer: WorkWho },
+): Promise<string> {
+  const key = await trackedKey(db, input.provider, input.key, workViewer(input.viewer));
+  const item = await resolveWorkItem(db, trackers, input.provider, key, RESPONSE_PATH_SNAPSHOT_BUDGET);
+  return db.$transaction((tx) => upsertWorkItemFor(tx, item, new Date()));
+}
+
+/**
  * Rule 5: a person attaches the target to an issue tracked for them. Needs write on the target's documents
  * (document_access_denied); the key must be in a project or repository an agent they can read links (trackedKey,
  * else issue_not_tracked). The link is `person`: it moves a set's

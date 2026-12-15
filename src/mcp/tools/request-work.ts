@@ -15,7 +15,14 @@ import { liveAgentWhere } from "../../core/live-agent.js";
 import { createProject } from "../../core/projects/create.js";
 import { projectStageLines, resolveStartStage } from "../../core/projects/stage-brief.js";
 import { MAX_STAGE_LABEL_CHARS } from "../../core/projects/stage-list.js";
-import { stageListText } from "../../core/review-routing/task.js";
+import { requestDocumentsText, stageListText } from "../../core/review-routing/task.js";
+import {
+  parseRequestDocuments,
+  readableRequestDocuments,
+  REQUEST_DOCUMENTS_SCHEMA,
+  REQUEST_ISSUE_SCHEMA,
+  trackedRequestIssue,
+} from "./request-inputs.js";
 
 /** The most router names a no-match answer lists. */
 const MAX_YOURS = 20;
@@ -64,7 +71,8 @@ async function callableTools(ctx: McpRequestContext, request: string) {
  * request_work (#646, spec §5): a person asks for work without knowing which agent does it. Without `router`, it
  * ranks the routers the caller can run and starts nothing; with `router`, it starts that router with the request as
  * its task (router: true means its owner accepts requests from people who can run it), as trigger_agent starts a
- * run, and opens a review job so the documents the work produces route back to it.
+ * run, and opens a review job so the documents the work produces route back to it. With `router`, `documents` gives
+ * the run tree read on those documents for this request (#796), and `issue` attributes the router run to an issue.
  */
 export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
   mcp.registerTool({
@@ -75,7 +83,9 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
       "For a question a listed tool can answer, call it with call_exposed_tool (inputSchema from list_exposed_tools) instead of starting a router: it runs no agent. " +
       "If one router clearly fits, start it by calling again with router, and tell the person which one; ask the person only when several fit. " +
       "With router: starts it with your request. " +
-      "startAt (only with router): a stage label on that router's stage list (get_agent stages) to start the work there; earlier stages show as Not run. Refused with project_stage_unknown when it is not on the list or the router has none.",
+      "startAt (only with router): a stage label on that router's stage list (get_agent stages) to start the work there; earlier stages show as Not run. Refused with project_stage_unknown when it is not on the list or the router has none. " +
+      "documents (only with router; ignored without): up to 20 document ids you can read that the work needs; the router and the agents it starts may read them for this request only, and its task lists them. Refused with document_not_found when you cannot read one. " +
+      "issue (only with router; ignored without): the issue the work is for, as jira:PROJ-1 or github:owner/repo#1, tracked by an agent you can read (issue_not_tracked otherwise); the run counts toward it and the sets it makes are linked to it.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -83,11 +93,19 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
         request: { type: "string", minLength: 1, maxLength: MAX_REVIEW_NOTE_CHARS },
         router: { type: "string" },
         startAt: { type: "string", minLength: 1, maxLength: MAX_STAGE_LABEL_CHARS },
+        documents: REQUEST_DOCUMENTS_SCHEMA,
+        issue: REQUEST_ISSUE_SCHEMA,
       },
       required: ["request"],
     },
     handler: async (rawArgs: unknown, ctx) => {
-      const args = (rawArgs ?? {}) as { request?: unknown; router?: unknown; startAt?: unknown };
+      const args = (rawArgs ?? {}) as {
+        request?: unknown;
+        router?: unknown;
+        startAt?: unknown;
+        documents?: unknown;
+        issue?: unknown;
+      };
       // The request is people-written: no message below repeats it.
       if (typeof args.request !== "string" || args.request.trim() === "") {
         throw new McpError(400, "Invalid request_work arguments: request: write what you need, in plain words.");
@@ -143,6 +161,13 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
         }
       }
 
+      // What the request carries, checked before anything exists: a refusal starts nothing (#796).
+      const documents =
+        args.documents === undefined
+          ? []
+          : await readableRequestDocuments(ctx, parseRequestDocuments("request_work", args.documents));
+      const workItemId = args.issue === undefined ? null : await trackedRequestIssue(ctx, "request_work", args.issue);
+
       const job = await claimJob(ctx.db, {
         reviewEventId: `request:${randomUUID()}`,
         documentId: null,
@@ -163,7 +188,8 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
       });
       // With a stage list on the router, its task carries it after the request (spec section 2).
       const stageLines = stageListText(await projectStageLines(ctx.db, projectId));
-      const task = stageLines.length > 0 ? [request, "", ...stageLines].join("\n") : request;
+      const extra = [...requestDocumentsText(documents), ...stageLines];
+      const task = extra.length > 0 ? [request, "", ...extra].join("\n") : request;
       const selfDefects = { db: ctx.db, issueTrackers: ctx.providers.issueTrackers };
       // The shared router-start path: the job keeps its outcome (started, a refusal code, route_failed).
       // A start that is refused or throws hands nothing over: this request's project (new, and its own) goes with it.
@@ -176,8 +202,11 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
           triggeredById: ctx.principal.id,
           jobId: job.id,
           projectId,
-          documentIds: [],
+          // The router run reads them, and so does every run below it (runTreeGrant); no standing grant is made.
+          documentIds: documents.map((d) => d.id),
           trigger: "manual",
+          // Attributed as a routed review action's run is: the sets its run tree makes are linked to the issue.
+          workItemId,
           // Re-checked through the transaction: a concurrent revoke or make_owner conflicts.
           recheck: async (tx, current) => {
             await requireTriggerable(ctx, current, agent.id, {}, tx);

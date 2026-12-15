@@ -30,7 +30,7 @@ export async function startRouterRun(
     jobId: string;
     documentIds: string[];
     trigger: "review_action" | "manual";
-    /** The issue the work is linked to (work index rule 4): the run is attributed to it as `routed`. None for request_work. */
+    /** The issue the work is linked to (work index rule 4): the run is attributed to it as `routed`. request_work: its `issue`. */
     workItemId?: string | null;
     /** The project the work belongs to (projects/create.ts): the router run is recorded as working for it. */
     projectId?: string | null;
