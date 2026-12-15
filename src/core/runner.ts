@@ -1233,8 +1233,9 @@ export async function loadNativeRun(options: LoadNativeRunOptions) {
           names,
           // A coding child that runs a workflow script (#582): its tool also takes workflowArgs.
           edge.child?.kind === "coding" && Boolean(edge.child.codingProfile?.workflowName),
-          // A router with a stage list names the stage a delegation starts (#804).
-          storedStageList(agent.stages) !== null,
+          // A router with a stage list names the stage a delegation starts (#804). A list kept while router is
+          // off (#799) does nothing.
+          agent.router && storedStageList(agent.stages) !== null,
         );
       }),
     );

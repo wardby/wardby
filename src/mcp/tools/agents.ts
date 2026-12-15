@@ -839,11 +839,13 @@ function checkStages(stages: unknown, router: boolean): Prisma.InputJsonValue | 
 }
 
 const STAGES_DESCRIPTION =
-  `On a router: the ordered stages its work goes through, 1-${MAX_STAGES} entries of { label, shape, optional? }. ` +
-  `label: 1-${MAX_STAGE_LABEL_CHARS} characters, unique ignoring case; shape: single (one document reviewed), options ` +
+  `On a router: the ordered stages its work goes through, 1-${MAX_STAGES} entries of { label, shape, optional?, match? }. ` +
+  `label: 1-${MAX_STAGE_LABEL_CHARS} characters, unique ignoring case; match: the set name the entry matches when it ` +
+  `differs from the label, an exact name or *suffix (e.g. *-prototype), ignoring case, and no two entries may match one name; shape: single (one document reviewed), options ` +
   "(an overview reviewed, then one option chosen), bundle (every document reviewed), children (waits for the child " +
   "projects); optional: true for a stage added only when the router chooses it. The router's task carries the list, a " +
-  "set named after a label becomes that stage, and request_work may start at a stage (startAt). Null clears it. " +
+  "set whose name matches an entry (its match, else its label) becomes that stage, and request_work may start at a " +
+  "stage (startAt). Null clears it; turning router off keeps it, unused until router is on again. " +
   "Refused with agent_stages_invalid. See help article router-stage-list.";
 
 /** checkRouterSettings with its error mapped to a fixed-text 400. */
@@ -1111,6 +1113,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
               label: { type: "string" },
               shape: { type: "string", description: "single, options, bundle or children" },
               optional: { type: "boolean" },
+              match: { type: "string", description: "The set name it matches, exact or *suffix; default: the label" },
             },
           },
           description: STAGES_DESCRIPTION,
@@ -1342,6 +1345,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
               label: { type: "string" },
               shape: { type: "string", description: "single, options, bundle or children" },
               optional: { type: "boolean" },
+              match: { type: "string", description: "The set name it matches, exact or *suffix; default: the label" },
             },
           },
           description: STAGES_DESCRIPTION,
@@ -1715,11 +1719,9 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           } = args;
           const nextRouter = args.router ?? existing.router ?? false;
           checkRouterFinish(args.routerFinish, nextRouter);
-          // Turning router off clears the list: only a router has one.
-          const stagesData = checkStages(
-            stagesArg === undefined && !nextRouter && existing.stages !== null ? null : stagesArg,
-            nextRouter,
-          );
+          // Turning router off keeps the list (#799): it does nothing until router is turned on again. Only a
+          // router may be given a new one; null clears it either way.
+          const stagesData = checkStages(stagesArg, nextRouter);
           // The setting is judged against the kind the agent has after this update; a coding agent
           // keeps no setting, so becoming coding clears it.
           const nextDocumentTools =

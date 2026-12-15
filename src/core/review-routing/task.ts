@@ -71,17 +71,32 @@ const STATUS_WORDS: Record<StageListLine["status"], string | null> = {
 export function stageListText(stages: readonly StageListLine[] | null | undefined): string[] {
   if (!stages || stages.length === 0) return [];
   const entries = stages.map((st) => {
-    const about = [st.shape, st.optional ? "optional" : null, STATUS_WORDS[st.status]].filter((x) => x !== null);
+    const about = [
+      st.shape,
+      st.optional ? "optional" : null,
+      STATUS_WORDS[st.status],
+      st.match ? `set name ${oneLine(st.match)}` : null,
+    ].filter((x) => x !== null);
     return `${oneLine(st.label)} (${about.join(", ")})`;
   });
   const example =
     stages.find((st) => st.status === "next" && !st.optional) ?? stages.find((st) => st.status === "next");
-  const named = example ? ` (a set named ${oneLine(example.label)} becomes the ${oneLine(example.label)} stage)` : "";
+  const named = example ? ` (${setNamedLike(example)} becomes the ${oneLine(example.label)} stage)` : "";
+  const rule = stages.some((st) => st.match)
+    ? "Name a stage's set to fit its set name where the list gives one (* stands for any start, such as the feature), else after its label"
+    : "Name a stage's set after its label";
   return [
     `Stages (your stage list, in order): ${entries.join(", ")}.`,
-    `Name a stage's set after its label${named}; you cannot add a stage that is not on the list.`,
+    `${rule}${named}; you cannot add a stage that is not on the list.`,
     "When you delegate the work that starts a stage, pass its label as stage; a stage starts once, so if the delegation is refused with stage_exists, it was already started: do not start it again.",
   ];
+}
+
+/** How a set that becomes this entry is named, for the example in the naming rule. */
+function setNamedLike(st: StageListLine): string {
+  if (!st.match) return `a set named ${oneLine(st.label)}`;
+  const m = oneLine(st.match);
+  return m.startsWith("*") ? `a set whose name ends in ${m.slice(1)}` : `a set named ${m}`;
 }
 
 export function routerTask(input: RouterTaskInput): string {

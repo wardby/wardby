@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   entryForSet,
   entryIndex,
+  matchIndex,
   notRunEntries,
   parseStageList,
   stageListLines,
@@ -40,6 +41,33 @@ describe("parseStageList", () => {
     ["an unknown shape", [{ label: "A", shape: "pair" }]],
     ["a non-boolean optional", [{ label: "A", shape: "single", optional: "yes" }]],
     ["an unknown field", [{ label: "A", shape: "single", extra: 1 }]],
+    ["an empty match", [{ label: "A", shape: "single", match: " " }]],
+    ["a match that is not text", [{ label: "A", shape: "single", match: 3 }]],
+    ["a match of a lone *", [{ label: "A", shape: "single", match: "*" }]],
+    ["a match with two *", [{ label: "A", shape: "single", match: "*-a*" }]],
+    ["a match with * not at the start", [{ label: "A", shape: "single", match: "a-*" }]],
+    ["a 121-character match", [{ label: "A", shape: "single", match: "x".repeat(121) }]],
+    [
+      "two matches one name could fit",
+      [
+        { label: "Epic", shape: "bundle", match: "*-epic" },
+        { label: "Big epic", shape: "bundle", match: "*-big-epic" },
+      ],
+    ],
+    [
+      "a match that fits another entry's label",
+      [
+        { label: "Final-epic", shape: "single" },
+        { label: "Epic", shape: "bundle", match: "*-EPIC" },
+      ],
+    ],
+    [
+      "an exact match equal to another entry's label",
+      [
+        { label: "Plan", shape: "bundle" },
+        { label: "Build", shape: "single", match: "plan" },
+      ],
+    ],
     [
       "labels that repeat ignoring case",
       [
@@ -54,6 +82,52 @@ describe("parseStageList", () => {
   it("allows 20 entries and 60-character labels", () => {
     const raw = Array.from({ length: 20 }, (_, i) => ({ label: `${i}`.padEnd(60, "x"), shape: "single" }));
     expect(parseStageList(raw)).toHaveLength(20);
+  });
+});
+
+describe("parseStageList match", () => {
+  it("keeps a trimmed match only on the entries that give one", () => {
+    expect(
+      parseStageList([
+        { label: "Concepts", shape: "options", match: " *-concepts " },
+        { label: "Epic", shape: "bundle", match: "feature-epic" },
+        { label: "Prototype", shape: "bundle" },
+      ]),
+    ).toEqual([
+      { label: "Concepts", shape: "options", optional: false, match: "*-concepts" },
+      { label: "Epic", shape: "bundle", optional: false, match: "feature-epic" },
+      { label: "Prototype", shape: "bundle", optional: false },
+    ]);
+  });
+
+  it("allows an entry's own label to fit its match, and suffixes that cannot overlap", () => {
+    expect(
+      parseStageList([
+        { label: "Concepts", shape: "options", match: "*concepts" },
+        { label: "Epic", shape: "bundle", match: "*-epic" },
+        { label: "Prototype", shape: "bundle", match: "*-prototype" },
+      ]),
+    ).toHaveLength(3);
+  });
+});
+
+const FEATURE_LOOP: StageListEntry[] = [
+  { label: "Concepts", shape: "options", optional: false, match: "*-concepts" },
+  { label: "Stories", shape: "bundle", optional: false, match: "*-stories" },
+  { label: "Design brief", shape: "single", optional: false, match: "*-design-brief" },
+  { label: "Prototype", shape: "bundle", optional: false, match: "*-prototype" },
+  { label: "Release", shape: "single", optional: false },
+];
+
+describe("matchIndex", () => {
+  it("matches by match (exact or suffix, ignoring case), else by label", () => {
+    expect(matchIndex(FEATURE_LOOP, "expense-hub-first-visit-prototype")).toBe(3);
+    expect(matchIndex(FEATURE_LOOP, " Expense-Hub-CONCEPTS ")).toBe(0);
+    expect(matchIndex(FEATURE_LOOP, "release")).toBe(4);
+    expect(matchIndex(FEATURE_LOOP, "Prototype")).toBe(-1);
+    expect(matchIndex(FEATURE_LOOP, "expense-hub-prototype-notes")).toBe(-1);
+    expect(matchIndex(FEATURE_LOOP, null)).toBe(-1);
+    expect(matchIndex([{ label: "Epic", shape: "bundle", optional: false, match: "the-epic" }], "x-the-epic")).toBe(-1);
   });
 });
 
@@ -102,7 +176,32 @@ describe("entryForSet", () => {
   });
 });
 
+describe("entryForSet with match", () => {
+  it("places sets by their match, mid-loop and in parallel, and keeps the label for the stage", () => {
+    // Work that starts mid-loop: the first set is the prototype, not entry 1.
+    expect(entryForSet(FEATURE_LOOP, { name: "hub-prototype", storedLabels: [], startStage: null })).toBe(3);
+    // Two stages started in the same router run, in either order.
+    expect(entryForSet(FEATURE_LOOP, { name: "hub-design-brief", storedLabels: ["Concepts"], startStage: null })).toBe(
+      2,
+    );
+    expect(
+      entryForSet(FEATURE_LOOP, { name: "hub-stories", storedLabels: ["Concepts", "Design brief"], startStage: null }),
+    ).toBe(1);
+    // An entry already started is not started again.
+    expect(
+      entryForSet(FEATURE_LOOP, { name: "other-concepts", storedLabels: ["Concepts"], startStage: null }),
+    ).toBeNull();
+    // A name that matches nothing still takes the next entry.
+    expect(entryForSet(FEATURE_LOOP, { name: "notes", storedLabels: ["Concepts"], startStage: null })).toBe(1);
+  });
+});
+
 describe("stageListLines", () => {
+  it("carries an entry's match", () => {
+    expect(stageListLines(FEATURE_LOOP, [], null)[0]).toMatchObject({ label: "Concepts", match: "*-concepts" });
+    expect(stageListLines(FEATURE_LOOP, [], null)[4]).not.toHaveProperty("match");
+  });
+
   it("marks started, current, not run and still to come", () => {
     expect(stageListLines(LIST, ["Critique"], "Critique").map((l) => l.status)).toEqual([
       "not_run",

@@ -1939,16 +1939,21 @@ be linked to a router like to any agent.
 a `label` (1 to 60 characters, unique ignoring case), a `shape` (`single`: one
 current document is reviewed; `options`: an overview is reviewed, then one
 option is chosen; `bundle`: every document of the set; `children`: the
-project's child projects) and `optional` (added only when the router chooses
-it). With a list:
+project's child projects), `optional` (added only when the router chooses
+it) and `match` (the set name the entry matches when it differs from the label:
+an exact name or `*suffix`, ignoring case, 1 to 120 characters; no two entries
+may be able to match one set name, counting labels of entries without one).
+Turning `router` off keeps the list, unused until `router` is on again; while
+it is off the list can be cleared but not changed. With a list:
 
 - the router's task (and a `request_work` task, after the request) lists the
-  stages in order with which are started, the current one and which were not
-  run, and tells it to name a stage's set after its label, add no stage that
+  stages in order with which are started, the current one, which were not
+  run and each entry's `match`, and tells it to name a stage's set to fit its
+  `match` (else after its label), add no stage that
   is not on the list, and pass the label as `stage` when it delegates the work
   that starts a stage;
-- a set the work makes becomes the entry whose label equals its name (ignoring
-  case), else the next entry after the project's last stage that is not
+- a set the work makes becomes the entry its name matches (the entry's `match`,
+  else its label, ignoring case), else the next entry after the project's last stage that is not
   optional; the stage takes the entry's label and shape (a plan set is always a
   bundle, whatever the entry's shape).
   A set coming past the end of the list gets no stage and stays loose;
@@ -1956,7 +1961,7 @@ it). With a list:
   project run at the same time: a router's `delegate_to_*` call with `stage`
   claims that entry just before its sub-agent starts (after every other check,
   so a delegation refused for another reason claims nothing), and a run working for the
-  project that makes a set named after an entry claims it before the set is
+  project that makes a set whose name matches an entry claims it before the set is
   made. Either is refused with `stage_exists` (naming the existing set, and the
   run that made it or is starting it) when the stage already has a set in the
   project or another run of the project holds it. A claim is held until its run

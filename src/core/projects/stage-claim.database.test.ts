@@ -16,6 +16,7 @@ describe.skipIf(!process.env.DATABASE_URL)("stage claims (database)", { timeout:
   let ownerId: string;
   let router: string;
   let writer: string;
+  let loopRouter: string;
   const STAGES = [
     { label: "Kickoff", shape: "single", optional: false },
     { label: "Brief", shape: "single", optional: false },
@@ -35,15 +36,21 @@ describe.skipIf(!process.env.DATABASE_URL)("stage claims (database)", { timeout:
     const base = { systemPrompt: "p", model: "m", budgetUsd: 1, ownerId };
     router = (await db.agent.create({ data: { ...base, name: `sc-router-${s}`, router: true, stages: STAGES } })).id;
     writer = (await db.agent.create({ data: { ...base, name: `sc-writer-${s}`, documentTools: DOC_TOOLS } })).id;
+    // A feature loop router (#793): its sets are named per feature, matched to the list by suffix.
+    const loop = [
+      { label: "Kickoff", shape: "single", optional: false },
+      { label: "Brief", shape: "single", optional: false, match: "*-brief" },
+    ];
+    loopRouter = (await db.agent.create({ data: { ...base, name: `sc-loop-${s}`, router: true, stages: loop } })).id;
   });
 
   afterAll(async () => {
     await db.project.deleteMany({ where: { ownerId } });
     await db.document.deleteMany({ where: { ownerId } });
     await db.documentSet.deleteMany({ where: { ownerId } });
-    await db.run.deleteMany({ where: { agentId: { in: [router, writer] }, parentRunId: { not: null } } });
-    await db.run.deleteMany({ where: { agentId: { in: [router, writer] } } });
-    await db.agent.deleteMany({ where: { id: { in: [router, writer] } } });
+    await db.run.deleteMany({ where: { agentId: { in: [router, writer, loopRouter] }, parentRunId: { not: null } } });
+    await db.run.deleteMany({ where: { agentId: { in: [router, writer, loopRouter] } } });
+    await db.agent.deleteMany({ where: { id: { in: [router, writer, loopRouter] } } });
     await db.principal.deleteMany({ where: { id: ownerId } });
     await db.$disconnect();
   });
@@ -163,6 +170,44 @@ describe.skipIf(!process.env.DATABASE_URL)("stage claims (database)", { timeout:
     expect(await db.stageClaim.findMany({ where: { projectId }, select: { labelKey: true, runId: true } })).toEqual([
       { labelKey: "explore", runId: second },
     ]);
+  });
+
+  it("a set whose name fits an entry's match claims that entry; the stage keeps the entry's label (#793)", async () => {
+    const kickoff = (await db.documentSet.create({ data: { ownerId, name: "Kickoff" } })).id;
+    const { projectId } = await createProject(db, {
+      ownerId,
+      routerAgentId: loopRouter,
+      triggerKind: "document",
+      setId: kickoff,
+    });
+    const run = async () =>
+      writerRun((await db.run.create({ data: { agentId: loopRouter, status: "running", projectId } })).id);
+    const first = await run();
+    const setId = await makeSet(first, "expense-hub-brief");
+    expect((await stages(projectId)).map((st) => st.label)).toEqual(["Kickoff", "Brief"]);
+    const err = await makeSet(await run(), "other-feature-BRIEF").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StageExistsError);
+    expect((err as StageExistsError).holder).toMatchObject({ stage: "Brief", setId, runId: first });
+    // A set named after the label alone matches nothing: it is not this entry's set name.
+    expect(await makeSet(await run(), "Brief")).toEqual(expect.any(String));
+    // Delegation still names the stage by its label.
+    const routerRunId = (await db.run.create({ data: { agentId: loopRouter, status: "running", projectId } })).id;
+    expect(
+      await claimStageForDelegation(db, { runId: routerRunId, agentId: loopRouter, projectId, stage: "brief" }),
+    ).toContain("stage_exists");
+  });
+
+  it("an agent whose router is off names no stage, even with its list kept (#799)", async () => {
+    const projectId = await project();
+    const runId = await routerRun(projectId);
+    await db.agent.update({ where: { id: router }, data: { router: false } });
+    try {
+      expect(
+        JSON.parse((await claimStageForDelegation(db, { runId, agentId: router, projectId, stage: "Brief" }))!),
+      ).toMatchObject({ error: "project_stage_unknown" });
+    } finally {
+      await db.agent.update({ where: { id: router }, data: { router: true } });
+    }
   });
 
   it("refuses a stage not on the list; a run working for no project claims nothing", async () => {
