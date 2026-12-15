@@ -57,7 +57,7 @@ See [`docs/getting-started-identity-provider.md`](../docs/getting-started-identi
 for the supported self-hosted and delegated identity-provider setup.
 
 From Wardby 0.8.0, Claude Code can show your runs in a pane beside the chat
-through the `wardby-runs` plugin: run `wardby claude-plugin install`, then
+through the `wardby` plugin: run `wardby claude-plugin install`, then
 `/wardby-runs`. Search help for "claude code plugin" (article
 `claude-code-run-pane`, Wardby 0.8.0 and later).
 

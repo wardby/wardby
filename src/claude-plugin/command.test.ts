@@ -26,6 +26,10 @@ function fakeDeps(
     settings?: unknown;
     /** What `claude --version` prints (default a release new enough for the pane). */
     version?: string;
+    /** Ids of copies installed under the plugin's earlier name, wardby-runs, listed until uninstalled. */
+    oldCopies?: string[];
+    /** `claude plugin uninstall` of an old copy fails. */
+    oldUninstallFails?: boolean;
   } = {},
 ) {
   const configDir = mkdtempSync(join(tmpdir(), "claude-config-"));
@@ -40,6 +44,7 @@ function fakeDeps(
   const lines: string[] = [];
   let pluginListed = false;
   let pluginEnabled = !opts.installsDisabled;
+  const oldCopies = [...(opts.oldCopies ?? [])];
   const deps: ClaudePluginDeps = {
     run: (command, args) => {
       calls.push([command, ...args]);
@@ -62,12 +67,19 @@ function fakeDeps(
         if (opts.listOutput !== undefined) return { ...ok, stdout: opts.listOutput };
         return {
           ...ok,
-          stdout: pluginListed
-            ? `  ❯ wardby-runs@wardby\n    Version: 0.9.0\n    Scope: user\n    Status: ${pluginEnabled ? "✔ enabled" : "✘ disabled"}\n`
-            : "",
+          stdout:
+            (pluginListed
+              ? `  ❯ wardby@wardby\n    Version: 0.13.0\n    Scope: user\n    Status: ${pluginEnabled ? "✔ enabled" : "✘ disabled"}\n`
+              : "") + oldCopies.map((id) => `  ❯ ${id}\n    Version: 0.12.0\n    Status: ✔ enabled\n`).join(""),
         };
       }
       if (args[0] === "plugin" && args[1] === "uninstall") {
+        const old = oldCopies.indexOf(args[2] ?? "");
+        if (old >= 0) {
+          if (opts.oldUninstallFails) return { status: 1, stdout: "", stderr: "Plugin is managed by policy" };
+          oldCopies.splice(old, 1);
+          return ok;
+        }
         pluginListed = false;
         return ok;
       }
@@ -86,7 +98,7 @@ describe("wardby claude-plugin install", () => {
   it("installs from wardby/wardby by default and keeps permission rules alone unless agreed", async () => {
     const { deps, calls, lines, configDir } = fakeDeps({ hasServer: true });
     expect(await claudePluginCommand(["install"], deps)).toBe(0);
-    expect(calls).toContainEqual(["claude", "plugin", "install", "wardby-runs", "--marketplace", "wardby/wardby"]);
+    expect(calls).toContainEqual(["claude", "plugin", "install", "wardby", "--marketplace", "wardby/wardby"]);
     expect(existsSync(join(configDir, "settings.json"))).toBe(false);
     expect(lines.join("\n")).toMatch(/Left permission rules alone/);
   });
@@ -94,14 +106,7 @@ describe("wardby claude-plugin install", () => {
   it("installs from an operator's own marketplace", async () => {
     const { deps, calls } = fakeDeps({ hasServer: true });
     await claudePluginCommand(["install", "--marketplace", "your-org/claude-plugins", "--no-allow-tools"], deps);
-    expect(calls).toContainEqual([
-      "claude",
-      "plugin",
-      "install",
-      "wardby-runs",
-      "--marketplace",
-      "your-org/claude-plugins",
-    ]);
+    expect(calls).toContainEqual(["claude", "plugin", "install", "wardby", "--marketplace", "your-org/claude-plugins"]);
   });
 
   it("adds the pane's read-only tools to the allow list, keeping every other setting and rule, and never stop_run", async () => {
@@ -188,15 +193,15 @@ describe("wardby claude-plugin install turns the plugin on", () => {
   it("enables a plugin that Claude Code installed turned off, by its exact id", async () => {
     const { deps, calls, lines } = fakeDeps({ hasServer: true, installsDisabled: true });
     expect(await claudePluginCommand(["install", "--no-allow-tools"], deps)).toBe(0);
-    expect(calls).toContainEqual(["claude", "plugin", "enable", "wardby-runs@wardby"]);
-    expect(lines.join("\n")).toMatch(/Turned on wardby-runs@wardby/);
+    expect(calls).toContainEqual(["claude", "plugin", "enable", "wardby@wardby"]);
+    expect(lines.join("\n")).toMatch(/Turned on wardby@wardby/);
   });
 
   it("says how to turn it on when enabling fails", async () => {
     const { deps, lines } = fakeDeps({ hasServer: true, installsDisabled: true, enableFails: true });
     await claudePluginCommand(["install", "--no-allow-tools"], deps);
     expect(lines.join("\n")).toMatch(
-      /! wardby-runs@wardby is installed but turned off, and turning it on failed: Plugin not found in any marketplace\. Run \/plugin/,
+      /! wardby@wardby is installed but turned off, and turning it on failed: Plugin not found in any marketplace\. Run \/plugin/,
     );
   });
 
@@ -210,19 +215,77 @@ describe("wardby claude-plugin install turns the plugin on", () => {
     const { pluginEntries } = await import("./command.js");
     const listOutput = [
       "Installed plugins:",
-      "  ❯ wardby-runs@wardby",
-      "    Version: 0.9.0",
+      "  ❯ wardby@wardby",
+      "    Version: 0.13.0",
       "    Status: ✔ enabled",
       "  ❯ other-plugin@somewhere",
       "    Status: ✘ disabled",
-      "  ❯ wardby-runs@wardby-runs-local",
+      "  ❯ wardby-runs@wardby",
+      "    Status: ✔ enabled",
+      "  ❯ wardby@wardby-local",
       "    Status: ✘ disabled",
       "",
     ].join("\n");
     expect(pluginEntries(fakeDeps({ listOutput }).deps)).toEqual([
-      { id: "wardby-runs@wardby", enabled: true },
-      { id: "wardby-runs@wardby-runs-local", enabled: false },
+      { id: "wardby@wardby", enabled: true },
+      { id: "wardby@wardby-local", enabled: false },
     ]);
+    // Copies under the earlier name are found only when asked for.
+    expect(pluginEntries(fakeDeps({ listOutput }).deps, "wardby-runs")).toEqual([
+      { id: "wardby-runs@wardby", enabled: true },
+    ]);
+  });
+});
+
+describe("wardby claude-plugin and the plugin's earlier name, wardby-runs", () => {
+  it("install removes a copy installed under the earlier name, by its exact id", async () => {
+    const { deps, calls, lines } = fakeDeps({ hasServer: true, oldCopies: ["wardby-runs@wardby"] });
+    expect(await claudePluginCommand(["install", "--no-allow-tools"], deps)).toBe(0);
+    expect(calls).toContainEqual(["claude", "plugin", "install", "wardby", "--marketplace", "wardby/wardby"]);
+    expect(calls).toContainEqual(["claude", "plugin", "uninstall", "wardby-runs@wardby"]);
+    expect(lines.join("\n")).toMatch(/✓ Removed wardby-runs@wardby, the plugin under its earlier name\./);
+  });
+
+  it("install says how to remove the old copy when uninstalling it fails, and still succeeds", async () => {
+    const { deps, lines } = fakeDeps({ hasServer: true, oldCopies: ["wardby-runs@wardby"], oldUninstallFails: true });
+    expect(await claudePluginCommand(["install", "--no-allow-tools"], deps)).toBe(0);
+    expect(lines.join("\n")).toMatch(
+      /! wardby-runs@wardby \(the plugin under its earlier name\) is still installed; removing it failed: Plugin is managed by policy\. Run `claude plugin uninstall wardby-runs@wardby`\./,
+    );
+  });
+
+  it("install leaves other plugins alone when there is no old copy", async () => {
+    const { deps, calls } = fakeDeps({ hasServer: true });
+    await claudePluginCommand(["install", "--no-allow-tools"], deps);
+    expect(calls.some((c) => c[1] === "plugin" && c[2] === "uninstall")).toBe(false);
+  });
+
+  it("status reports an old copy, both alone and beside the current plugin", async () => {
+    const alone = fakeDeps({ hasServer: true, oldCopies: ["wardby-runs@wardby"] });
+    expect(await claudePluginCommand(["status"], alone.deps)).toBe(1);
+    expect(alone.lines.slice(0, 2)).toEqual([
+      "✗ wardby plugin not installed",
+      "! wardby-runs@wardby is this plugin under its earlier name (now wardby): run `wardby claude-plugin install` to replace it, or `claude plugin uninstall wardby-runs@wardby`",
+    ]);
+    const listOutput =
+      "  ❯ wardby@wardby\n    Status: ✔ enabled\n  ❯ wardby-runs@other-marketplace\n    Status: ✔ enabled\n";
+    const both = fakeDeps({ hasServer: true, listOutput });
+    await claudePluginCommand(["status"], both.deps);
+    expect(both.lines[0]).toBe("✓ wardby plugin installed and on");
+    expect(both.lines[1]).toMatch(/^! wardby-runs@other-marketplace is this plugin under its earlier name/);
+  });
+
+  it("doctor reports an old copy, warning but never failing", () => {
+    const alone = claudePluginDoctorLines(fakeDeps({ hasServer: true, oldCopies: ["wardby-runs@wardby"] }).deps);
+    expect(alone).toEqual([
+      "○ Claude Code runs pane not installed (optional: npx @wardby/cli@latest claude-plugin install)",
+      "! wardby-runs@wardby is this plugin under its earlier name (now wardby): run `wardby claude-plugin install` to replace it, or `claude plugin uninstall wardby-runs@wardby`",
+    ]);
+    const listOutput = "  ❯ wardby@wardby\n    Status: ✔ enabled\n  ❯ wardby-runs@wardby\n    Status: ✔ enabled\n";
+    const both = claudePluginDoctorLines(fakeDeps({ hasServer: true, listOutput }).deps);
+    expect(both[0]).toBe("✓ wardby Claude Code plugin installed");
+    expect(both[1]).toMatch(/^! wardby-runs@wardby is this plugin under its earlier name/);
+    expect(both.some((line) => line.startsWith("✗"))).toBe(false);
   });
 });
 
@@ -234,7 +297,7 @@ describe("wardby claude-plugin uninstall and status", () => {
     });
     await claudePluginCommand(["install", "--allow-tools", "--fullscreen"], deps);
     expect(await claudePluginCommand(["uninstall"], deps)).toBe(0);
-    expect(calls).toContainEqual(["claude", "plugin", "uninstall", "wardby-runs"]);
+    expect(calls).toContainEqual(["claude", "plugin", "uninstall", "wardby"]);
     // get_run was there before install, so it stays; the rest go, and so does the view install switched on.
     expect(settings()).toEqual({ permissions: { allow: ["Bash(git *)", "mcp__wardby__get_run"] } });
   });
@@ -242,35 +305,33 @@ describe("wardby claude-plugin uninstall and status", () => {
   it("reports the plugin, the MCP server and the rules", async () => {
     const { deps, lines } = fakeDeps({ hasServer: true });
     expect(await claudePluginCommand(["status"], deps)).toBe(1);
-    expect(lines.join("\n")).toMatch(/✗ wardby-runs plugin not installed/);
+    expect(lines.join("\n")).toMatch(/✗ wardby plugin not installed/);
     lines.length = 0;
     await claudePluginCommand(["install", "--allow-tools"], deps);
     lines.length = 0;
     expect(await claudePluginCommand(["status"], deps)).toBe(0);
     expect(lines).toEqual([
-      "✓ wardby-runs plugin installed and on",
+      "✓ wardby plugin installed and on",
       "✓ wardby MCP server configured",
       expect.stringMatching(/^✓ the pane's tools are allowed in /),
     ]);
   });
 
   it("reports an installed-but-off plugin as a failure, naming the command that turns it on", async () => {
-    const listOutput = "  ❯ wardby-runs@wardby\n    Status: ✘ disabled\n";
+    const listOutput = "  ❯ wardby@wardby\n    Status: ✘ disabled\n";
     const { deps, lines } = fakeDeps({ hasServer: true, listOutput });
     expect(await claudePluginCommand(["status"], deps)).toBe(1);
-    expect(lines[0]).toBe(
-      "✗ wardby-runs@wardby is installed but turned off: run `claude plugin enable wardby-runs@wardby`",
-    );
+    expect(lines[0]).toBe("✗ wardby@wardby is installed but turned off: run `claude plugin enable wardby@wardby`");
     expect(lines.join("\n")).not.toMatch(/installed and on/);
   });
 });
 
 describe("wardby doctor's Claude Code pane lines", () => {
   it("warns when the plugin is installed but turned off", async () => {
-    const listOutput = "  ❯ wardby-runs@wardby\n    Status: ✘ disabled\n";
+    const listOutput = "  ❯ wardby@wardby\n    Status: ✘ disabled\n";
     const lines = claudePluginDoctorLines(fakeDeps({ hasServer: true, listOutput }).deps);
-    expect(lines[0]).toMatch(/^! wardby-runs@wardby is installed but turned off/);
-    expect(lines[0]).toContain("claude plugin enable wardby-runs@wardby");
+    expect(lines[0]).toMatch(/^! wardby@wardby is installed but turned off/);
+    expect(lines[0]).toContain("claude plugin enable wardby@wardby");
   });
 
   it("says nothing without Claude Code, and suggests the pane when it isn't installed", async () => {
@@ -286,14 +347,14 @@ describe("wardby doctor's Claude Code pane lines", () => {
     const ready = fakeDeps({ hasServer: true });
     await claudePluginCommand(["install", "--allow-tools"], ready.deps);
     expect(claudePluginDoctorLines(ready.deps)).toEqual([
-      "✓ wardby-runs Claude Code plugin installed",
+      "✓ wardby Claude Code plugin installed",
       "✓ wardby MCP server configured in Claude Code",
       "✓ the pane's tools are allowed for auto mode",
     ]);
     const bare = fakeDeps({ hasServer: false });
     await claudePluginCommand(["install", "--no-allow-tools"], bare.deps);
     const lines = claudePluginDoctorLines(bare.deps);
-    expect(lines[0]).toBe("✓ wardby-runs Claude Code plugin installed");
+    expect(lines[0]).toBe("✓ wardby Claude Code plugin installed");
     expect(lines[1]).toMatch(/^! Claude Code has no MCP server named wardby/);
     expect(lines[2]).toMatch(/^! not allowed for auto mode/);
     expect(lines.some((line) => line.startsWith("✗"))).toBe(false);

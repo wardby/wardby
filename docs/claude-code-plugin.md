@@ -1,9 +1,16 @@
-# Claude Code plugin: the wardby runs pane
+# Claude Code plugin: the wardby runs pane and Markdown sync
 
-From Wardby 0.8.0, the `wardby-runs` Claude Code plugin shows your wardby agent
+From Wardby 0.8.0, the `wardby` Claude Code plugin shows your wardby agent
 runs in a pane beside the chat. It lists runs grouped by pull request, shows a
 run's request, outcomes, services, errors and final answer, and can continue a
 finished Claude Code run in your own terminal.
+
+The plugin also syncs the Markdown that planning skills write in your workspace
+(task folders under `.agents/artifacts` and `.scratch`, superpowers' specs and
+plans under `docs/superpowers`) to read-only Wardby documents, one document set
+per task or per session, so people can read and review them in Wardby. Nothing
+syncs until you run `/wardby-sync on` in a workspace. See
+[Sync Markdown to Wardby](#sync-markdown-to-wardby).
 
 The plugin lives in this repository under `plugins/claude-code/`, and the
 repository is its marketplace (`.claude-plugin/marketplace.json`). It talks only
@@ -22,6 +29,8 @@ later; the pane checks again every few refreshes.
 
 The pane needs Claude Code 2.1.299 or later (`claude --version`; update with
 `claude update`). See [The pane opens nothing](#the-pane-opens-nothing).
+Markdown sync needs 2.1.333 or later (see
+[What sync needs](#what-sync-needs)).
 
 ### With the wardby CLI
 
@@ -69,7 +78,7 @@ settings file that isn't valid JSON instead of overwriting it.
 At the prompt of a terminal session:
 
 ```
-/plugin install wardby-runs --marketplace wardby/wardby
+/plugin install wardby --marketplace wardby/wardby
 ```
 
 In the desktop app, where `/plugin` doesn't run: click **+** next to the prompt
@@ -79,6 +88,48 @@ desktop app's local Code sessions that read the same Claude Code configuration.
 
 Open the pane with `/wardby-runs`; `/wardby-runs close` closes it and
 `/wardby-runs clear` clears its filters.
+
+### Upgrading from `wardby-runs`
+
+Before version 0.13.0 the plugin was named `wardby-runs`. Its commands keep
+their names. The marketplace maps the old name to `wardby`, and Claude Code
+moves the plugin's `enabledPlugins` and `pluginConfigs` entries to
+`wardby@<marketplace>` in user, project and local settings, so your options
+carry over. It does not carry over the install itself: once Claude Code sees
+the rename, `claude plugin list` no longer shows the plugin. Install it again
+wherever you had it, at the same scope (for a local-scope install, in each
+project):
+
+```sh
+claude plugin install wardby@<marketplace> --scope <user|project|local>
+```
+
+Or run `wardby claude-plugin install` (user scope). It also removes a copy
+still installed under the old name; `status` and `doctor` show a `!` line for
+one.
+
+Claude Code can't rewrite managed settings: change any `wardby-runs@<marketplace>`
+keys in their `enabledPlugins` and `pluginConfigs` to `wardby@<marketplace>`.
+
+The plugin keeps its own data under the plugin id, so that data starts empty:
+pick a server again with `/wardby-runs server` if you had picked one, and
+Markdown sync creates a new document set, once, for a folder it had already
+synced.
+
+### Options
+
+Set them in Claude Code's plugin settings (`/plugin`, then the plugin's
+options), or preset them for your users (see
+[Add it to your own marketplace](#add-it-to-your-own-marketplace)):
+
+| Option                                                         | Default                                                      | What it does                                                                                                                                                                  |
+| -------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **wardby MCP server** (`server`)                               | `wardby`                                                     | The MCP server the pane and the Markdown sync use, as `/mcp` lists it                                                                                                         |
+| **Refresh while a run is active** (`pollSeconds`)              | `10`                                                         | How often the pane asks for runs while one is pending or running                                                                                                              |
+| **Refresh when nothing is active** (`idleSeconds`)             | `60`                                                         | How often the pane asks for runs otherwise                                                                                                                                    |
+| **Markdown sync roots** (`syncRoots`)                          | `.agents/artifacts, .scratch, docs/superpowers (by session)` | The workspace folders whose Markdown syncs to Wardby, comma-separated; `(by session)` groups a folder's files by session. Empty turns sync off. See [Sync roots](#sync-roots) |
+| **Markdown sync: default owner** (`defaultOwner`)              | empty                                                        | The name of a team that owns new document sets, as Wardby lists it. Empty: you. See [Owner and writer agent](#owner-and-writer-agent-of-new-sets)                             |
+| **Markdown sync: default writer agent** (`defaultWriterAgent`) | empty                                                        | The name of a writer agent for the documents of new sets, so `@agent` works in a comment on them. Empty: none                                                                 |
 
 ### The MCP server
 
@@ -282,6 +333,614 @@ and takes clicks. Turn it on with `"tui": "fullscreen"` in your Claude Code
 settings (or `--fullscreen` above, or `CLAUDE_CODE_NO_FLICKER=1`), then restart
 Claude Code. The desktop app needs none of this.
 
+## Sync Markdown to Wardby
+
+Planning skills write their work as Markdown in the workspace: a task folder of
+research, requirements and designs, or a spec and a plan. The plugin publishes
+each of those files to a read-only Wardby document, grouped into
+[document sets](../help/document-sets.md), so people can read, comment on and
+review them in Wardby while Claude keeps writing the files. Wardby leads: when
+someone changes a document in Wardby, the change comes back into the file.
+
+### Turn sync on and off
+
+Nothing syncs until you turn sync on in a workspace. A workspace is one checkout
+or worktree: two worktrees of one repository are two workspaces. Installing or
+enabling the plugin publishes nothing.
+
+| Command                                   | What it does                                                                                                                                                            |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/wardby-sync on`                         | Turns sync on for this workspace, starts the folders this session already wrote in, and syncs now. It asks nothing, and says what new sets get. Already on: syncs again |
+| `/wardby-sync off`                        | Turns sync off for this workspace. Sets and documents already in Wardby stay as they are                                                                                |
+| `/wardby-sync status`                     | Lists each set's name, issue, owner and writer agent, then each file's state and link                                                                                   |
+| `/wardby-sync settings`                   | Changes a set's name, issue, owner or writer agent                                                                                                                      |
+| `/wardby-sync`, or anything else after it | Shows the four forms and whether sync is on in this workspace. Changes nothing, so a mistyped command never publishes                                                   |
+
+Once on, sync stays on for every session in the workspace, across restarts,
+until someone runs `/wardby-sync off`. Sessions already running pick up another
+session's `on` or `off` within about 5 seconds. Only you can run the command:
+Claude can't run a plugin's slash command.
+
+**A task folder starts when a session writes Markdown in it** while the
+workspace is on: Claude's `Write`, `Edit` or `NotebookEdit` of a `.md` file
+there, or a `Bash` command that creates or changes one (`cp`, a script,
+`git checkout`). From then on the whole folder syncs as one set, including the
+files that were there before.
+
+```text
+~/repo/.claude/worktrees/feat-x/        /wardby-sync on run here: on
+└── .agents/artifacts/
+    ├── feat-x/       Claude writes 04-prd.md: starts; all its .md files sync
+    └── old-spike/    checked out from git, never written: not synced
+~/repo/  (main checkout)                never turned on: nothing syncs
+```
+
+A folder no session wrote in is never published; `/wardby-sync status` lists it
+on one line:
+
+```text
+.agents/artifacts/old-spike/   not synced: no session wrote in this folder (3 files)
+```
+
+In a by-session root, each file is claimed by the session that writes it (see
+[By session](#by-session-one-set-per-claude-session)), and only while the
+workspace is on.
+
+- **While sync is off,** Claude is told once per session, at its first write
+  under a sync root, that sync is off and that only you can turn it on. There is
+  no toast. When you run `/wardby-sync on` in that same session, the folders
+  Claude wrote in while off start too, and its by-session files are claimed. A
+  file Claude made with `Bash` while off (a `cp`, a script) waits for the next
+  write in its folder.
+- **Folders that synced before** (they already have documents) resume once the
+  workspace is on: edits go out, and Wardby's edits come back. While off, they
+  are left as they are.
+- **The setting is per machine,** kept in Claude Code's plugin store with the
+  sync's map of files to documents. When a worktree's folder is deleted, its
+  setting is dropped at the next session start. A worktree removed and made
+  again at the same path before any session starts keeps the old setting.
+
+### What sync needs
+
+- **Claude Code 2.1.333 or later.** Sync keeps its map of files to documents in
+  Claude Code's plugin store, and needs the versioned store added in 2.1.333. On
+  an older release sync turns itself off with one toast, "Markdown sync needs a
+  newer Claude Code: run `claude update`, then restart Claude Code.", and the
+  runs pane keeps working (it needs 2.1.299).
+- **A wardby server with document sets** (the `add_to_set` tool), reached as the
+  plugin's **wardby MCP server** option names it. Against an older server sync
+  stays off and one toast says "Markdown sync needs a wardby server with
+  document sets (the add_to_set tool)." A server that connects a few seconds
+  after the session starts, as a connector often does, is fine: sync waits for
+  it.
+- **A session that is shown somewhere.** Sync runs in a Claude Code session that
+  a terminal, the desktop app, an IDE or Remote Control shows. A `claude -p` run
+  or a plain Agent SDK run never syncs by itself; see
+  [Several sessions in one workspace](#several-sessions-in-one-workspace).
+- **Write access to documents** for the account the MCP server signs in as
+  (`documents:write`). Documents and sets are created as that account's own.
+
+The sync calls `create_document`, `publish_version`, `get_document`,
+`list_documents`, `add_to_set`, `remove_from_set`, `archive_document`,
+`attach_issue`, `detach_issue`, `link_document` and `transfer_resource`, and
+`whoami`, `list_teams` and `list_agents` for the defaults and the settings
+questions. It sends a file's text only to those tools on
+your own server, and never shows file or document text in a toast, a notice or
+`/wardby-sync`: they name paths, titles, version numbers, error codes and links.
+Under auto mode its calls pass the same safety check as the pane's (see
+[Permissions](#permissions)), and `wardby claude-plugin install --allow-tools`
+adds rules only for the pane's read-only tools. If auto mode refuses a sync
+call, one toast per session names the tools to allow, Claude is told the file
+was not synced (`refused_by_auto_mode`), and `/wardby-sync status` shows the file as
+"changed, not synced yet (last try: refused_by_auto_mode)". Allow the tools in
+`/permissions`; the files sync on their next save.
+
+### Sync roots
+
+The **Markdown sync roots** option (`syncRoots`) lists the folders that sync,
+relative to the workspace (the folder the session opened), separated by commas.
+The default is:
+
+```text
+.agents/artifacts, .scratch, docs/superpowers (by session)
+```
+
+| Entry                                                                                                     | Means                                                                                           |
+| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `.agents/artifacts`                                                                                       | A root grouped **by task folder**: each folder directly inside it is one task, with its own set |
+| `docs/superpowers (by session)`                                                                           | A root grouped **by session**: the files one Claude session writes there share one set          |
+| Empty                                                                                                     | Sync is off, with no toast                                                                      |
+| An absolute path, a path with `..`, the workspace itself (`.`), a folder inside another root, or a repeat | That entry is skipped with a toast; the others apply                                            |
+| More than 10 entries                                                                                      | The first 10 apply, with a toast                                                                |
+
+A root that doesn't exist yet is fine: nothing happens until a skill creates
+it. Removing a root from the list stops syncing it and leaves its documents as
+they are; adding it back resumes them. A root switched between the two
+groupings starts over, with new documents.
+
+### Which files sync, and their titles
+
+Every `.md` file (the extension is case-sensitive) at most 4 folders below its
+task folder, or below a by-session root, syncs. Its document's title is its path
+inside the task folder or root, without `.md`:
+
+| File                                                       | Set                    | Title                            |
+| ---------------------------------------------------------- | ---------------------- | -------------------------------- |
+| `.agents/artifacts/fix-PROJ-123-login/04-prd.md`           | `fix-PROJ-123-login`'s | `04-prd`                         |
+| `.agents/artifacts/fix-PROJ-123-login/probe/README.md`     | `fix-PROJ-123-login`'s | `probe/README`                   |
+| `.scratch/export/issues/01-csv.md`                         | `export`'s             | `issues/01-csv`                  |
+| `docs/superpowers/specs/2026-01-15-export-design.md`       | the writing session's  | `specs/2026-01-15-export-design` |
+| `.agents/artifacts/notes.md`, directly in a by-folder root | none                   | not synced: no task folder       |
+
+- **Skipped:** names starting with `.` (files and folders), symbolic links, `node_modules`, files that
+  aren't `.md`, and files more than 4 folders deep.
+- **Titles** are set when the document is created. A title over 200 characters
+  keeps its end: `…` and the last part of the path, which holds the file's name.
+- Every document is created **read only** (see
+  [Read-only documents](../help/read-only-documents.md)): people comment and
+  review on the page; they turn on editing with **Make editable** when they want
+  to change the text themselves.
+
+### By task folder: one set per folder
+
+In a by-folder root, each task folder's files go to one set. The set's name and
+ticket come from the folder's files (see
+[A new set's name and issue](#a-new-sets-name-and-issue)), never from the
+folder's name, and change with `/wardby-sync settings`.
+
+- **A renamed task folder keeps its set,** its name, its ticket and its
+  documents: nothing moves in Wardby.
+- **A folder's `.wardby.yml` is no longer read.** A folder that still has one
+  gets one toast saying so; change its set name or issue with
+  `/wardby-sync settings` instead.
+- **A set name that is taken** by another of your sets that this workspace
+  didn't make (a set you made by hand, or one from another machine or
+  repository) is not joined: the folder's set becomes `<name> (2)` (up to
+  `(9)`), with a toast. Two task folders in one workspace with the same chosen
+  name share one set. Set names are cut to 100 characters.
+
+### A new set's name and issue
+
+When a set is about to be made, one request to a small model (Claude Haiku,
+through the session's own model access) reads the set's files and suggests a
+name that says what the work is, and the issue the files name as the goal.
+
+- **What it reads.** The first 4,000 characters of each Markdown file in the
+  folder (or the session's files), 16,000 in all, in path order, sent as data
+  inside a wrapper the model is told to treat as quoted text, never as
+  instructions. Nothing from the reply is logged or shown beyond the name and
+  the issue it is read into.
+- **The issue needs evidence.** It is kept only when the reply quotes a line
+  that appears word for word in one of those files and holds the issue's key
+  (a Jira key such as `PROJ-123`, or `github:owner/repo#1`). Otherwise the set
+  goes on no issue.
+- **The name** is one line of 1 to 100 characters; quotes are stripped.
+- **No answer, no change of plan.** A model that doesn't answer in 15 seconds,
+  or answers something unusable, gives no suggestion: the set is named by its
+  first file's first heading (else the file's name) and goes on no issue.
+- **It is asked once.** The suggestion is stored as the folder's choice, so
+  later files and edits don't move the set; `/wardby-sync settings` offers a
+  fresh suggestion when you ask for a new name or issue. A set made by an
+  earlier version keeps the name and issue it has.
+
+### Owner and writer agent of new sets
+
+`/wardby-sync on` asks nothing. The two plugin options say what **new sets** get
+(a set already made keeps its own):
+
+- **Markdown sync: default owner** (`defaultOwner`): a team you belong to, by
+  the name Wardby lists. Empty: you.
+- **Markdown sync: default writer agent** (`defaultWriterAgent`): a writer agent
+  you can run, by name: a native agent whose document tools are set to write.
+  Empty: none. Comments on a document reach its writer agent with `@agent`, so a
+  document with none has no agent to answer them.
+
+`/wardby-sync on` answers `Markdown sync is on. New sets: owner PAY team, writer
+agent pay-doc-writer.` and `/wardby-sync status` repeats the defaults. A name
+Wardby doesn't list for you, or that its owner can't run, is told once per
+session ("Default owner "…" isn't a team you can use, so set "…" is yours.
+Change it in /config (wardby)."), and the set is made without it. The plugin
+asks Wardby only for what an option needs, and keeps only each agent's id, name
+and owner: an agent's system prompt never reaches a toast, a question, a notice
+or the plugin store.
+
+- **A set has one writer agent.** Every document in it is made with it, and a
+  document added later joins with the set's, not with the default as it is
+  then. When Wardby refuses the agent for one more document
+  (`document_agent_unavailable`), the document is made without it, with one
+  toast.
+- **Each new set is announced** with one toast: its folder, name, issue, owner
+  and writer agent, and how to change them.
+
+### Change a set's settings
+
+`/wardby-sync settings` changes a set's name, issue, owner or writer agent. With
+one set, the first question names it, as in `Set "Payment retry budget" is on
+PAY-123, owned by PAY team, writer agent pay-doc-writer. Change what?`, and
+offers **Name**, **Issue**, **Owner** and **Writer agent**. With several sets it
+asks which first: the four whose files changed last are listed by set name, and
+any other set is typed as a set name or folder path. The answer is the
+confirmation, and Esc keeps everything. In a by-session root it changes this
+session's own set. Each answer is stored as the set's choice, and the leading
+session applies it with Wardby at once or at its next sync.
+
+- **Name** offers the name the set's files suggest now when it differs from the
+  current one, or a typed name. The folder's documents move to a set of the new
+  name, keeping each document with its comments and history; the old set is
+  deleted once empty. A set with an approved, rejected or archived document
+  keeps its name, because such a document can't change sets and a rename would
+  split the set: the question says so and changes nothing. The plugin asks
+  Wardby whether each document is locked (`get_document`) before it renames, so
+  a rename costs one call per document.
+- **Issue** detaches the old ticket and attaches the new one: **No issue**, the
+  issue the files name as the goal when it isn't the current one, or a typed
+  Jira key or `github:owner/repo#1`.
+- **Owner** offers you and up to two of your teams (any other team of yours is
+  typed), then asks "Move set … to PAY team?" with **Yes** and **No**. Yes moves
+  the whole set with one `transfer_resource` call: all its documents, with
+  their comments, versions, share links, issue links and review state.
+  - When the set's writer agent isn't the new owner's, a second question asks
+    right away which writer agent the documents should have: one the new owner
+    owns, **No writer agent**, or **Keep as is**.
+  - A new owner that can't run the writer agent (Wardby answers
+    `document_transfer_agent_unavailable`, for example for an agent you own and
+    the team doesn't) has the agent taken off every document and the move tried
+    again, with one toast ("Set "…"'s writer agent was removed: PAY team can't
+    run pay-doc-writer."), unless you chose another agent with the owner.
+  - A team that already has a set of that name
+    (`document_transfer_set_name_taken`), or an owner you can't act for
+    (`document_owner_invalid`), leaves the set where it is, with one toast.
+- **Writer agent** lists the set owner's writer agents first, then others you can
+  run (three in all), with **No writer agent**; any other name is typed. Wardby
+  links the agent to every document of the set (`link_document`, or takes it away
+  for none). A document whose comment thread is being sent
+  (`document_link_busy`) can't change its link just then and is linked at the
+  next sync. When the documents of one set have different writer agents in
+  Wardby, the question says "writer agent mixed", and choosing one links them
+  all. An agent Wardby won't link (`document_agent_unavailable`) is told once
+  and dropped from the choice.
+
+#### Claude proposes changes: `wardby_sync_settings`
+
+While sync is on, the plugin gives Claude a `wardby_sync_settings` tool with the
+arguments `set`, `issue`, `owner` (`me` or a team's name), `writerAgent` (a name,
+or `none`), `path` (which folder, when there are several sets) and `defaults`.
+A call never changes anything by itself: it opens one Yes/No question, for
+example `Claude proposes to rename the set of <folder> to "Retry budget". Its
+documents move to a set with that name. Go ahead?`, and only Yes applies it. The
+tool therefore needs no permission prompt of its own.
+
+Claude Code refuses a plugin's tool when an MCP server in the session has the
+plugin's own name, and `wardby` is both. When your wardby server is named
+`wardby`, the plugin shows a toast at start and Claude has no
+`wardby_sync_settings`; `/wardby-sync settings` and `/config` still work. To
+give Claude the tool, register the server under another name (for example
+`wardby-api`) and set the plugin's `server` option to it.
+
+With `defaults: true`, `owner` and `writerAgent` name what new sets get from now
+on, and no `path`, `set` or `issue` is given. After Yes the plugin writes the
+two options as the `/config` menu does (`wardby.defaultOwner` and
+`wardby.defaultWriterAgent`); a hook that refuses the change leaves them as
+they are.
+
+| The person                            | Claude is told                                                            |
+| ------------------------------------- | ------------------------------------------------------------------------- |
+| Answers Yes                           | What changed                                                              |
+| Answers No, or dismisses the question | "The person kept the current settings."                                   |
+| Types another value under Other       | The value is read as the proposed one; if it isn't one, Claude is told so |
+| Is not there (a headless run)         | An error: ask the person to run `/wardby-sync settings`                   |
+
+A proposal that can't be asked (a locked set, a path with no set, nothing to
+change, an owner or writer agent Wardby doesn't list for you, or a default mixed
+with a set field in one call) is refused with its reason and no question opens.
+
+### By session: one set per Claude session
+
+In a by-session root, such as superpowers' `docs/superpowers`, a session's
+specs and plans go to one set. Its name and issue come from the session's files
+the same way a task folder's do (see
+[A new set's name and issue](#a-new-sets-name-and-issue)); the branch decides
+nothing.
+
+- **A file belongs to the session whose own tool call wrote it:** Claude's
+  `Write`, `Edit` or `NotebookEdit` of it, or a `Bash` command that created or
+  changed it. Files that were already there, or that another editor wrote, stay
+  unsynced until a session's tool call writes them; `/wardby-sync status` lists them
+  as not synced. While the workspace is off, nothing is claimed (see
+  [Turn sync on and off](#turn-sync-on-and-off)).
+- **A session never joins another session's set.** A set whose name another
+  session's set holds gets `(2)`, then `(3)`, …, and Claude is told the new
+  set's link.
+- **A synced file edited by a later session** publishes a new version and stays
+  in its set.
+- A by-session set's name, issue, owner and writer agent change with
+  `/wardby-sync settings`, for this session's own set.
+
+### When files sync
+
+Only in a workspace where sync is on (see
+[Turn sync on and off](#turn-sync-on-and-off)). While it is off, none of these
+triggers calls Wardby.
+
+| Trigger                                                     | What happens                                                                                                                          |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude's `Write`, `Edit` or `NotebookEdit` of a synced file | It publishes right after the write, and starts its task folder if no session had written there; Claude's tool result carries the link |
+| Claude's `Read` of a synced file                            | Wardby's newer version, if any, is written into the file first                                                                        |
+| Any `Bash` command                                          | Files it created, changed, renamed or deleted in started folders sync after it; a new or changed `.md` starts its folder              |
+| Session start                                               | Changes to started folders made while no session was open sync, and Wardby's newer versions come back, in the background              |
+| `/wardby-sync on`                                           | Turns sync on if it is off, syncs every started folder now                                                                            |
+| End of Claude's turn                                        | Saves waiting in a batch publish                                                                                                      |
+
+- **Rapid saves batch.** A file's first save publishes at once; later saves
+  within 15 seconds become one version, published when the 15 seconds are up or
+  the turn ends.
+- **Unchanged files cost nothing.** A file whose size and modification time
+  match the last sync isn't read, so a `Bash` command that touches nothing under
+  the roots makes no call to Wardby.
+- **A hook waits at most 5 seconds.** A sync that takes longer finishes in the
+  background, and Claude hears of it with its next tool call. A sync failure
+  never fails Claude's tool call.
+- **Edits made outside Claude** (in an editor, while Claude is idle) sync at the
+  next trigger: a `Bash` command, the next session start, or `/wardby-sync on`.
+- **Wardby unreachable** (no connection to the server, or an MCP connection
+  that closes or times out during a call): changed files wait, and sync on a
+  later trigger. After a failed call the sync waits 30 seconds before calling
+  again, doubling up to 10 minutes; a new session starts without waiting. One
+  toast per outage says how many files wait, and Claude is told the file was
+  not synced (`unreachable`).
+
+### Wardby leads: newer versions and conflicts
+
+Each file remembers the Wardby version it last published or pulled. Before
+publishing, the sync checks whether Wardby has a newer one.
+
+- **Only Wardby changed:** the next `Read` of the file, session start or
+  `/wardby-sync on` writes Wardby's version into the file, and Claude is told the
+  text came from people, to read as data.
+- **Only the file changed:** it publishes as the next version.
+- **Both changed:** nothing is published. A toast says "Conflict: `<file>` and
+  Wardby both changed. Claude was asked to merge.", and Claude is told to merge
+  Wardby's changes into the file, keeping Wardby's side where they disagree. The
+  notice gives Claude the two `get_document` calls that read Wardby's version
+  and the common base, never the text itself. Once Claude saves the merged file,
+  the next sync publishes it as the version after Wardby's.
+- **The server merged a concurrent edit** into a publish (someone was typing on
+  the page): the merged text is written back into the file, and Claude is told
+  to re-read it.
+- **Wardby's text can't be written back as it is** (it holds text Wardby
+  escapes for safety, such as `<untrusted`): the file is left alone and Claude
+  merges by hand, as for a conflict.
+
+If your organization requires approval for the wardby `get_document` tool,
+Claude can't read Wardby's version to merge until someone approves the call.
+The file stays in conflict until then.
+
+A document that is **approved, rejected or archived** in Wardby no longer takes
+versions: the file stops syncing, with a toast. Reopen or unarchive the
+document in Wardby, then run `/wardby-sync on`; the file syncs again.
+
+### Renames and deletes
+
+- **A renamed or moved file keeps its document** (and its comments and
+  history), when the rename happens in one `Bash` command (`mv`, `git mv`). The
+  title stays as it was. A renamed subfolder keeps all its files' documents,
+  even files edited in the same command.
+- **A deleted file archives its document.** A file that comes back at the same
+  path unarchives it and publishes.
+- **A file moved into another task folder** moves its document to that folder's
+  set. An approved, rejected or archived document can't change sets: the file
+  syncs to a new document there, with a toast.
+- **A deleted task folder, or a deleted root, changes nothing in Wardby.** Its
+  documents stay as they are.
+- A rename is only seen within one command: Claude writing the new file and
+  deleting the old one in separate tool calls gives a new document and archives
+  the old one.
+
+### Links between synced files
+
+A link in one synced file to another synced file opens the linked document in
+Wardby. The file on disk keeps its relative link; only the published text
+changes, to the document's page path `/d/<id>`, keeping any `#anchor`. When
+Wardby's text comes back, its `/d/<id>` links to synced files become relative
+paths again.
+
+- **Counted:** inline links (`[text](04-prd.md#scope)`, `[text](<my file.md>)`,
+  with or without a title) and reference definitions (`[id]: 04-prd.md`), to a
+  synced `.md` file anywhere in the workspace, in any set. `../` and `%20` are
+  resolved.
+- **Left as written:** links in code blocks, code spans and HTML comments,
+  autolinks, raw HTML links, absolute URLs, `#anchor`-only links, and links to
+  files that aren't synced Markdown.
+- **Two new files that link to each other** in one command both resolve: one is
+  republished once after the other's document exists.
+- **Dead links** (to a file that doesn't exist, isn't Markdown, or is outside
+  the roots) open nothing in Wardby. Claude is told their line numbers, and
+  `/wardby-sync status` lists them as `<file>:<line>` with the reason; neither shows
+  the link's text.
+- **Known limit:** a link written before its target file exists stays dead in
+  Wardby until the linking file is saved again; syncing the target later doesn't
+  republish it.
+- A link to a renamed file keeps working in versions already published; the
+  linking file's next publish sends the old path, which is dead, and Claude is
+  told. Fix the link in the file.
+
+### Several sessions in one workspace
+
+Only one session per workspace talks to Wardby; the others hand their changes
+over. The first session you work in to start (one in a terminal, an IDE, Remote
+Control or the desktop app) takes a lease in the plugin store and renews it
+every few seconds. Another session in the same workspace (a second
+terminal, a session the desktop app starts beside yours, a `claude -p` run
+started from Bash) records what it wrote and lets the leading session know; the
+leader creates a new file's document within about a second, and batches later
+saves as it does its own (15 seconds). Only the session that wrote the file
+hears of it: it waits up to 5 seconds for a new file's document, and its Claude
+gets the same "synced … to Wardby document" line, with the link, that the
+leader's own writes get; an edit's line, or one the leader took longer for,
+comes with that session's next tool call. The line tells Claude that sync is on
+and needs no action, so Claude doesn't ask you about each publish. Any session
+whose Claude next reads or edits a file in conflict gets the merge notice, and
+the leader publishes the merge.
+
+When the leading session ends, another session you work in takes over on its
+next tick; one that stops without ending (a crash) is replaced after 60 seconds.
+
+A headless run (`claude -p` or a plain Agent SDK run) never leads, even one
+started inside a desktop app session. A workspace that only ever has headless
+runs never syncs: they hand over to nobody, and Claude is told once that the
+file isn't synced yet. Their changes sync when a session you work in opens the
+workspace.
+
+Subagents run inside their session and share its sync.
+
+### `/wardby-sync`
+
+The command takes `on`, `off`, `status` or `settings`, in any session of the
+workspace, leading or not.
+
+`/wardby-sync on` asks nothing. It turns sync on for the workspace if it isn't,
+starts the folders this session wrote in while it was off, and syncs now (asking
+Wardby too). Already on, it syncs again. It answers "Markdown sync is on. New
+sets: owner …, writer agent …." with the defaults from the plugin's options (see
+[Owner and writer agent of new sets](#owner-and-writer-agent-of-new-sets)).
+
+`/wardby-sync status` lists each task folder or session set with its set name,
+issue, owner and writer agent, then each file's state and link. A folder no session
+wrote in is one line:
+
+```text
+Markdown sync is on · 1 file synced, 2 not
+Roots: .agents/artifacts, .scratch, docs/superpowers
+Defaults for new sets: owner PAY team · writer agent pay-doc-writer
+
+.agents/artifacts/payment-retries
+  Set           Payment retry budget
+  Issue         jira:PROJ-123
+  Owner         PAY team
+  Writer agent  pay-doc-writer
+  04-prd.md  synced v3                      https://wardby.example.com/d/…
+  05-tdd.md  changed, publishes within 15 s https://wardby.example.com/d/…
+  notes/raw.txt  not synced: not a .md file
+  04-prd.md:12: link opens nothing in Wardby: it points at a file that doesn't exist
+.agents/artifacts/old-spike/   not synced: no session wrote in this folder (3 files)
+
+Change any of these with /wardby-sync settings, or ask Claude.
+```
+
+A file's state is one of: synced (with its version), changed and not synced yet
+(with the last error code), conflict, not syncing (its document is approved,
+rejected or archived), deleted (archived), or not synced with the reason. A
+ticket Wardby refused shows "(not attached: none of your agents track it)". Sync
+off: "Markdown sync is off for this workspace" and how to turn it on. In a
+session that doesn't lead, the list says which session syncs the workspace, and
+asks it to sync now.
+
+`/wardby-sync settings` changes a task folder's (or this session's) set name,
+issue, owner or writer agent (see
+[Change a set's settings](#change-a-sets-settings)). It answers what changed, or
+"Nothing changed." when the person kept what is there; with sync off it changes
+nothing and says so, and with no set yet it says no folder has one.
+
+`/wardby-sync off` turns sync off for the workspace, in every session there,
+and answers "Markdown sync is off for this workspace. Its sets and documents
+stay in Wardby as they are; /wardby-sync on turns it back on." Nothing in
+Wardby is archived or deleted.
+
+`/wardby-sync` alone, or with anything else, changes nothing and shows:
+
+```text
+/wardby-sync on        turn Markdown sync to Wardby on for this workspace, and sync now
+/wardby-sync off       turn it off; sets and documents already in Wardby stay as they are
+/wardby-sync status    show each set's name, issue and owner, and each file's state and link
+/wardby-sync settings  change a set's name, issue, owner or writer agent
+Sync is off in this workspace.
+```
+
+### Sync limits
+
+- At most 4 folders below a task folder or by-session root.
+- At most 200 files per task folder or session set, 200 task folders per root,
+  and 2,000 files per workspace. Files already syncing keep syncing; new files
+  past a limit don't, with one toast per session, and `/wardby-sync status` lists
+  them.
+- A file whose text is over about 1 MB (the size one request to the server
+  carries) doesn't sync, with a toast.
+- At most 10 sync roots.
+- The map of files to documents, and whether sync is on in each workspace, are
+  kept per machine, in Claude Code's plugin store. Another machine, or a cleared plugin store, makes new documents for the
+  same files, in a set named `<name> (2)`; the old documents stay in Wardby.
+- A session that stops between creating a document and recording it (a crash)
+  can leave a duplicate document with the same title.
+- Documents you published by hand are not taken over: the sync makes its own.
+
+### Sync messages and what to do
+
+Toasts are for you; Claude gets its own notices in its tool results.
+
+| Toast                                                                                                                                                                                                                                                       | What to do                                                                                                                                                                                                                                                                                                             |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Markdown sync needs a newer Claude Code: run `claude update`, then restart Claude Code.                                                                                                                                                                     | Update to 2.1.333 or later (`claude update`, or update the desktop app) and restart.                                                                                                                                                                                                                                   |
+| Markdown sync needs a wardby server with document sets (the add_to_set tool).                                                                                                                                                                               | Upgrade the wardby server, or point the **wardby MCP server** option at one that has document sets.                                                                                                                                                                                                                    |
+| Markdown sync roots: … is skipped: …, or only the first 10 … are synced.                                                                                                                                                                                    | Fix that entry of `syncRoots`: a folder relative to the workspace, not the workspace itself, without `..`, not inside another root, listed once; at most 10 entries.                                                                                                                                                   |
+| Synced `<folder>` to set "`<name>`" (issue `<key>`). Change it with /wardby-sync settings, or ask Claude.                                                                                                                                                   | Nothing: a new set was made. Change its name, issue, owner or writer agent as the message says.                                                                                                                                                                                                                        |
+| Default owner (writer agent) "`<name>`" isn't a team (a writer agent) you can use, so set "`<set>`" is yours (has none). Change it in /config (wardby).                                                                                                     | Fix the option in `/config`, under the plugin's settings: a team you belong to, or a writer agent you can run.                                                                                                                                                                                                         |
+| Writer agent "`<name>`" can't be linked to a new document in set "`<set>`", so it has none.                                                                                                                                                                 | Choose another writer agent for the set with `/wardby-sync settings`.                                                                                                                                                                                                                                                  |
+| `<folder>`: Wardby won't link writer agent "`<name>`" to the documents of set "`<set>`": its owner can't run it.                                                                                                                                            | Choose a writer agent the set's owner can run, with `/wardby-sync settings`.                                                                                                                                                                                                                                           |
+| `<folder>`: Set "`<set>`" wasn't moved: `<owner>` already has a set named "`<set>`" (you can't move sets to `<owner>`). It stays with its owner.                                                                                                            | Rename the set or the team's set, or choose another owner with `/wardby-sync settings`.                                                                                                                                                                                                                                |
+| Set "`<set>`"'s writer agent was removed: `<owner>` can't run `<agent>`.                                                                                                                                                                                    | Choose a writer agent `<owner>` can run with `/wardby-sync settings`.                                                                                                                                                                                                                                                  |
+| `<folder>`/.wardby.yml is no longer read.                                                                                                                                                                                                                   | Delete the file, and change the set name or issue with `/wardby-sync settings`.                                                                                                                                                                                                                                        |
+| `<folder>`: Set "`<name>`" keeps its name: N of its documents are approved (rejected, archived). The name you chose was dropped.                                                                                                                            | Reopen or unarchive those documents in Wardby, then rename the set; or leave the set as it is.                                                                                                                                                                                                                         |
+| `<folder>`: Set "`<name>`" keeps its name … The renamed folder stays in it.                                                                                                                                                                                 | As above: the folder keeps syncing into the old set.                                                                                                                                                                                                                                                                   |
+| Set name "`<name>`" is taken by another of your sets; using "`<name>` (2)".                                                                                                                                                                                 | Nothing, or rename one of the sets in Wardby, or choose another name with `/wardby-sync settings`.                                                                                                                                                                                                                     |
+| `<folder>`: set name … and its numbered variants are all taken by other sets; its documents sync without a set.                                                                                                                                             | Rename one of those sets, or choose another name with `/wardby-sync settings`.                                                                                                                                                                                                                                         |
+| N documents of `<folder>` stay in set "`<old>`": approved, rejected or archived documents can't move.                                                                                                                                                       | Reopen or unarchive them in Wardby, then run `/wardby-sync on`, if they should move too.                                                                                                                                                                                                                               |
+| `<folder>`: `<ticket>` isn't tracked by any of your agents. Link the project or repository to an agent.                                                                                                                                                     | The documents still sync; only the ticket isn't attached. Link the Jira project or GitHub repository to one of your agents (see [issue_not_tracked](../help/errors/issue-not-tracked.md)); the next session start tries again. Or choose **Issue**, then **No issue**, in `/wardby-sync settings`.                     |
+| `<root>`: set name … and its numbered variants are all taken by other sets; this session's documents sync without a set.                                                                                                                                    | Rename or delete some of the older sets with that name.                                                                                                                                                                                                                                                                |
+| Conflict: `<file>` and Wardby both changed. Claude was asked to merge.                                                                                                                                                                                      | Let Claude merge (approve its `get_document` calls if your organization asks). Or merge the file yourself and save it.                                                                                                                                                                                                 |
+| `<file>`: Wardby's newer text can't be written into the file as it is. Claude was asked to merge it.                                                                                                                                                        | As for a conflict.                                                                                                                                                                                                                                                                                                     |
+| `<file>` no longer syncs: its Wardby document is approved (rejected, archived). Reopen (Unarchive) it in Wardby to sync it again.                                                                                                                           | Reopen or unarchive the document in Wardby if the file should keep syncing, then run `/wardby-sync on`. See [document_locked](../help/errors/document-locked.md).                                                                                                                                                      |
+| `<file>` moved to `<file>`, but its Wardby document is … and can't change sets: … syncs to a new document.                                                                                                                                                  | Nothing: the old document stays where it was; the moved file has a new one.                                                                                                                                                                                                                                            |
+| `<file>` is too large to sync to Wardby (over 1 MB).                                                                                                                                                                                                        | Split the file into smaller files.                                                                                                                                                                                                                                                                                     |
+| N Markdown files under the sync roots are past the sync's limits … /wardby-sync status lists them.                                                                                                                                                          | Move or remove files, split a large task folder, or narrow `syncRoots`.                                                                                                                                                                                                                                                |
+| Wardby unreachable: N files waiting to sync.                                                                                                                                                                                                                | Check the server in `/mcp`. A connection that closes or a call that times out counts as an outage too. The files sync on the first trigger after the retry wait (at most 10 minutes), or at the next session start.                                                                                                    |
+| Markdown sync: auto mode refused its calls to the wardby server. Allow the server's create_document, get_document, … link_document, transfer_resource, whoami, list_teams and list_agents tools in your permission settings; files sync on their next save. | Allow the wardby server's `create_document`, `get_document`, `publish_version`, `list_documents`, `add_to_set`, `remove_from_set`, `archive_document`, `attach_issue`, `detach_issue`, `link_document`, `transfer_resource`, `whoami`, `list_teams` and `list_agents` tools in `/permissions`. Shown once per session. |
+
+There is no toast while sync is off: Claude is told once per session, at its
+first write under a sync root, and you turn sync on with `/wardby-sync on`.
+
+When a file doesn't sync, Claude's notice reads
+"`<file>` was not synced to Wardby: `<code>`." Besides the server's error codes
+(such as `document_version_conflict` or `document_locked`), the code can be:
+
+- `unreachable`: Wardby couldn't be reached, or the connection closed or timed
+  out during the call. The file waits for the outage to end, with the
+  "Wardby unreachable" toast.
+- `refused_by_auto_mode`: auto mode refused the sync's call, with the toast
+  above.
+- `bad_reply` or `error`: anything else, such as an answer the sync couldn't
+  read, or the file or the plugin store refusing.
+
+`/wardby-sync` itself may say:
+
+- "Markdown sync is off: the syncRoots setting is empty, or the session hasn't
+  started." Set **Markdown sync roots**, or start a new session.
+- "Markdown sync is off: it needs a newer Claude Code." Update, as above.
+- "Markdown sync is waiting: the wardby server isn't connected yet." Run it
+  again in a moment.
+- "Markdown sync is off: the wardby server isn't connected, or has no document
+  sets (the add_to_set tool)." Check the server in `/mcp`, or upgrade it.
+- "Nothing syncs this workspace now: this session runs headless …" Open the
+  workspace in a terminal, an IDE or the desktop app.
+- "Markdown sync couldn't be turned on: the plugin's store was busy." Run
+  `/wardby-sync on` again in a moment.
+- "Nothing changed: Wardby couldn't be asked (`<code>`)." from
+  `/wardby-sync settings`: the settings questions read your teams and writer
+  agents with the wardby server's `whoami`, `list_teams` and `list_agents`
+  tools. Check the server in `/mcp`. When auto mode refused them, the message
+  says so: allow those three tools.
+- "Markdown sync couldn't be turned off: the plugin's store was busy." Sync
+  stays on. Run `/wardby-sync off` again in a moment.
+
 ## Add it to your own marketplace
 
 The plugin keeps everything it needs in `plugins/claude-code/` and has no
@@ -291,7 +950,7 @@ release:
 
 ```json
 {
-  "name": "wardby-runs",
+  "name": "wardby",
   "source": {
     "source": "git-subdir",
     "url": "wardby/wardby",
@@ -302,8 +961,9 @@ release:
 ```
 
 Preset its options for your users in managed settings under
-`pluginConfigs["wardby-runs@<your marketplace>"].options` (for example the MCP
-server's name), and ship the allow rules above in the same managed settings.
+`pluginConfigs["wardby@<your marketplace>"].options` (for example the MCP
+server's name, or `syncRoots` for the folders your planning skills write to; an
+empty `syncRoots` turns Markdown sync off), and ship the allow rules above in the same managed settings.
 When managed settings set `allowManagedHooksOnly`, a plugin a user installs
 loads no hooks: install it through managed settings instead.
 

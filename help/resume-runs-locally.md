@@ -146,7 +146,7 @@ A run over several repositories resumes with only `/workspace` mapped; see
 Full setup: [Resume a run locally](../docs/coding-agent-setup.md#resume-a-run-locally).
 See also [Choose a native or coding agent](help://creating-agents).
 
-The `wardby-runs` Claude Code plugin can start the import from a run's detail
+The `wardby` Claude Code plugin can start the import from a run's detail
 (**Continue locally**); see `claude-code-run-pane` (Wardby 0.8.0 and later).
 It runs the import in your clone of the run's repository, suggested as a folder
 of that name beside the session's folder. When no folder is there, the pane

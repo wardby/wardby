@@ -1,4 +1,4 @@
-# wardby-runs: a Claude Code pane for wardby runs
+# wardby: a Claude Code pane for wardby runs
 
 A pane beside the chat in Claude Code that lists your wardby agent runs and
 shows each run's details. It talks to the wardby MCP server your Claude Code
@@ -23,6 +23,18 @@ what those tools show you.
 - Filters, adaptive refreshing, and a toast when a run finishes.
 - A server switcher when the session has more than one wardby server (also
   `/wardby-runs server <name>`).
+- Markdown sync: the Markdown planning skills write in the workspace
+  (`.agents/artifacts`, `.scratch`, `docs/superpowers`) publishes to read-only
+  Wardby documents, one document set per task folder or per session. Nothing
+  syncs until you run `/wardby-sync on` in a workspace, which asks nothing:
+  the **Default owner** and **Default writer agent** options (in `/config`) say
+  who owns new sets and which writer agent their documents get, so `@agent`
+  works in a comment. A new set's name and issue come from its files.
+  `/wardby-sync status` lists each file's state, `/wardby-sync settings`
+  changes a set's name, issue, owner and writer agent (Claude can propose them,
+  and the defaults, too), and `/wardby-sync off` turns sync off. Needs Claude
+  Code 2.1.333 or later; see
+  [Sync Markdown to Wardby](../../docs/claude-code-plugin.md#sync-markdown-to-wardby).
 
 Against a server older than 0.8.0 the pane runs in a limited mode (each agent's
 latest runs, no pull-request grouping, outcomes or run steps) and says so at the
@@ -43,7 +55,7 @@ npx @wardby/cli@latest claude-plugin install
 Or install it in Claude Code yourself:
 
 ```
-/plugin install wardby-runs --marketplace wardby/wardby
+/plugin install wardby --marketplace wardby/wardby
 ```
 
 Then open it with `/wardby-runs` (`/wardby-runs close` closes it).

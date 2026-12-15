@@ -1,6 +1,6 @@
 {
-  "name": "wardby-runs",
-  "version": "0.11.4",
+  "name": "wardby",
+  "version": "0.13.0",
   "description": "A pane listing your wardby agent runs, with pull-request chains, run details and Continue locally",
   "author": {
     "name": "wardby",
@@ -28,6 +28,24 @@
       "title": "Refresh when nothing is active (seconds)",
       "description": "How often the pane asks the server for runs while none is pending or running",
       "default": 60
+    },
+    "syncRoots": {
+      "type": "string",
+      "title": "Markdown sync roots",
+      "description": "Folders in the workspace whose Markdown syncs to Wardby, comma-separated. Add \"(by session)\" to group a folder's files by Claude session. Empty turns sync off.",
+      "default": ".agents/artifacts, .scratch, docs/superpowers (by session)"
+    },
+    "defaultOwner": {
+      "type": "string",
+      "title": "Markdown sync: default owner",
+      "description": "A team that owns new document sets, as Wardby lists it. Empty: you.",
+      "default": ""
+    },
+    "defaultWriterAgent": {
+      "type": "string",
+      "title": "Markdown sync: default writer agent",
+      "description": "A writer agent for new documents, so @agent works in a comment. Empty: none.",
+      "default": ""
     }
   }
 }

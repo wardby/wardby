@@ -459,7 +459,7 @@ src/providers/  Swappable model, job, VCS, email, auth, secret, and storage seam
 src/coding-worker/ and src/claude-coding-worker/
                 Isolated Codex and Claude Code execution
 plugins/claude-code/
-                The wardby-runs Claude Code plugin (this repository is its marketplace)
+                The wardby Claude Code plugin (this repository is its marketplace)
 deploy/         Local, production-reference, observability, and cloud deployment
 prisma/         Schema and reviewed migrations
 docs/           Architecture, security, setup, and operator guidance

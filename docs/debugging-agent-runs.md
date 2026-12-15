@@ -222,7 +222,7 @@ Code's `x-claude-code-agent-id`, read on workflow runs only), and the worker
 reports the script's phases and sub-agents through the proxy's
 `/wardby/workflow-progress` route, relayed with the steps. `get_run_steps`
 returns the tree as `workflow` and each sub-agent step's `agent`; the
-`wardby-runs` pane draws Phase, then sub-agent, then its steps. Titles and
+`wardby` plugin's pane draws Phase, then sub-agent, then its steps. Titles and
 labels are the script's text, redacted by exact value and cut to 200 characters.
 
 **Levels.**
@@ -271,7 +271,7 @@ include `lastStep`, the newest step as one line. Access is the same as
 owner and to the person who started the run (and to the stdio operator); anyone
 else, including an admin who does not own the agent, gets the lines only.
 `lastStep`, the admin viewer API and its `step` events never include detail.
-The `wardby-runs` Claude Code pane shows them (see
+The `wardby` Claude Code plugin's pane shows them (see
 [Claude Code plugin](claude-code-plugin.md#using-the-pane)); the admin viewer API
 sends a `step` event for each one and lists a run's newest 200 in its detail
 (see [Viewer API](viewer-api.md)), and the Wardby Viewer app shows them in a

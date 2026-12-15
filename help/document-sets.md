@@ -90,4 +90,6 @@ If a set changes between `create_document`'s check and its join (approved meanwh
 
 A set started over MCP has no creating agent, and that gives no agent access to its documents. Agents reach a set's documents as they reach any set's: a native agent that writes one document of the set reads its others with the same owner.
 
+The `wardby` Claude Code plugin makes sets this way for the Markdown your planning skills write, one set per task folder or per session: see [Sync workspace Markdown to Wardby documents](claude-code-doc-sync.md).
+
 See also [Document review](document-review.md#sets-made-by-native-agents) and [Work index](work-index.md).

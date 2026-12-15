@@ -209,7 +209,7 @@ export type LinksState = {
 
 declare module "claude-code" {
   interface PluginState {
-    "wardby-runs": {
+    wardby: {
       server: string | null;
       serverSetting: string | null;
       servers: Shaped<string[]>;
