@@ -1671,6 +1671,27 @@ button.parts-stage-toggle:hover {
 .parts-stage.mark-done > .parts-stage-state {
   color: var(--ok);
 }
+/* Who is working on the stage: the working bar's pulsing dot and the agent's name, under the stage's head. */
+.parts-working {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0 0.5rem 0.1rem calc(0.5rem + 14px + 0.4rem);
+  font-size: 0.72rem;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+/* The same dot beside the title of the document the run is writing. */
+.parts-working-dot,
+.parts-doc-dot {
+  flex: none;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: working-bar-pulse 1.6s ease-in-out infinite;
+}
 .parts-choose {
   align-self: flex-start;
   margin: 0.2rem 0 0.1rem calc(0.5rem + 14px + 0.4rem);
@@ -2558,7 +2579,9 @@ button.bubble .icon {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .working-bar-dot {
+  .working-bar-dot,
+  .parts-working-dot,
+  .parts-doc-dot {
     animation: none;
   }
 }

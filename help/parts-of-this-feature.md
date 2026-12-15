@@ -17,6 +17,8 @@ tags:
     phone,
     sheet,
     review tab,
+    agent working,
+    live updates,
   ]
 appliesTo: ">=0.12.0"
 ---
@@ -44,6 +46,22 @@ list is titled **Parts of this feature**:
   the set links to) and the project's issue. They never count toward approval.
 
 A stage you cannot read keeps its mark and shows no name, words or documents.
+
+While an agent is working on a stage (the same rule as the Work board's
+**agent working** marker: the stage's state says someone is working and a run
+is live), its row shows a pulsing dot and the agent's name under its label:
+`<agent> working`, or `<agent> starting` before the run begins. The page's
+working bar above the document counts the minutes. The document the run is
+writing, or whose review its router is routing, pulses beside its title.
+
+## Live updates
+
+The list keeps itself current while the page is open: a stage moving on, a new
+stage and its documents, a document added to a stage, a run starting or
+finishing on any stage, the Update and issue markers, a pin, and the project
+being done, parked, ended or reopened all show without a reload. Only members
+get these updates (a share-link guest does not see the project's parts). The
+project view on the Work page updates live for the same changes.
 
 ## A set in no project
 

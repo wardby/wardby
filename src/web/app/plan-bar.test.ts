@@ -608,6 +608,7 @@ describe("Parts of this feature: a project's stages", () => {
     removed: false,
     chosen: false,
     current: false,
+    writing: false,
     pagePath: `/d/${id}`,
     ...over,
   });
@@ -626,6 +627,7 @@ describe("Parts of this feature: a project's stages", () => {
         line: null,
         documents: [pd("b1", "Brief", { state: "approved" })],
         chooseHref: null,
+        working: null,
       },
       {
         key: "s2",
@@ -640,6 +642,7 @@ describe("Parts of this feature: a project's stages", () => {
           pd("ob", "B title", { option: "b", state: "rejected", removed: true }),
         ],
         chooseHref: null,
+        working: null,
       },
       {
         key: "s3",
@@ -655,6 +658,7 @@ describe("Parts of this feature: a project's stages", () => {
           pd("p3", "Data model", { state: "approved" }),
         ],
         chooseHref: null,
+        working: null,
       },
       {
         key: "e3",
@@ -666,10 +670,88 @@ describe("Parts of this feature: a project's stages", () => {
         line: null,
         documents: [],
         chooseHref: null,
+        working: null,
       },
     ],
   };
   const stages = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>(".parts-stage")];
+
+  it("marks the stage an agent is working on with a pulsing dot and its name, and the row it is writing", () => {
+    const host = document.createElement("nav");
+    const working = (status: "starting" | "working") => ({
+      ...PARTS,
+      stages: PARTS.stages.map((st) =>
+        st.key === "s3"
+          ? {
+              ...st,
+              working: { agentName: "chris-prototype-builder", startedAt: "2026-12-15T10:00:00Z", status },
+              documents: st.documents.map((d) => (d.id === "p3" ? { ...d, writing: true } : d)),
+            }
+          : st,
+      ),
+    });
+    renderPlanBar(host, undefined, working("working"));
+    const markers = [...host.querySelectorAll<HTMLElement>(".parts-working")];
+    expect(markers).toHaveLength(1);
+    const plan = stages(host)[2];
+    expect(plan.contains(markers[0])).toBe(true);
+    expect(markers[0].textContent).toBe("chris-prototype-builder working");
+    // The dot is decorative: the words say it.
+    expect(markers[0].querySelector(".parts-working-dot")?.getAttribute("aria-hidden")).toBe("true");
+    // It sits between the stage's head and its state words.
+    expect(markers[0].previousElementSibling?.classList.contains("parts-stage-toggle")).toBe(true);
+    expect(markers[0].nextElementSibling?.classList.contains("parts-stage-state")).toBe(true);
+    // The row being written pulses; the others do not.
+    expect([...plan.querySelectorAll(".parts-doc.writing .plan-title")].map((t) => t.textContent)).toEqual([
+      "Data model",
+    ]);
+    expect(plan.querySelector(".parts-doc.writing .parts-doc-dot")?.getAttribute("aria-hidden")).toBe("true");
+    // A run that has not started yet: "starting".
+    renderPlanBar(host, undefined, working("starting"));
+    expect(host.querySelector(".parts-working")?.textContent).toBe("chris-prototype-builder starting");
+    // Nobody working: no marker, no pulsing row.
+    renderPlanBar(host, undefined, PARTS);
+    expect(host.querySelector(".parts-working, .parts-doc.writing")).toBeNull();
+  });
+
+  it("pulses the row being written in the page's own stage too (its set as the plan bar knows it)", () => {
+    const host = document.createElement("nav");
+    const parts: ProjectParts = {
+      ...PARTS,
+      stages: PARTS.stages.map((st) =>
+        st.key === "s3"
+          ? {
+              ...st,
+              documents: [pd("e", "Epic", { current: true }), pd("s", "Stories", { writing: true })],
+              working: { agentName: "pm-stories", startedAt: "2026-12-15T10:00:00Z", status: "working" as const },
+            }
+          : st,
+      ),
+    };
+    const own = (id: string, title: string, reviewState: string) => ({
+      id,
+      title,
+      kind: "document" as const,
+      reviewState,
+      stateWords: w(reviewState),
+      path: title,
+      removed: false,
+      current: id === "e",
+      versionNumber: 1,
+      pagePath: `/d/${id}`,
+    });
+    const set: PlanSetPayload = {
+      kind: "options",
+      name: "Stories",
+      number: 0,
+      approved: 0,
+      counted: 2,
+      summary: "",
+      documents: [own("e", "Epic", "approved"), own("s", "Stories", "draft")],
+    };
+    renderPlanBar(host, set, parts);
+    expect([...host.querySelectorAll(".parts-doc.writing .plan-title")].map((t) => t.textContent)).toEqual(["Stories"]);
+  });
 
   it("lists each stage in order with its mark, label and words, its documents nested, the current stage open", () => {
     const host = document.createElement("nav");

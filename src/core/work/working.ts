@@ -158,3 +158,71 @@ export async function setsWorkedOnByRun(db: PrismaClient, runId: string): Promis
   }
   return [...out];
 }
+
+/**
+ * The documents a live run is writing, per set (the side bar's pulsing rows, work/projects.ts projectParts): the
+ * set's documents a live run wrote a version of, and those whose review a live run, or a run above it, routes (a
+ * revision has written nothing yet). A soft-deleted agent's runs count for nothing. Ids only; sets with none are
+ * absent.
+ */
+export async function writingDocuments(db: PrismaClient, setIds: string[]): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>();
+  if (setIds.length === 0) return out;
+  const docs = await db.document.findMany({ where: { setId: { in: setIds } }, select: { id: true, setId: true } });
+  const setOfDoc = new Map(docs.flatMap((d) => (d.setId ? [[d.id, d.setId] as const] : [])));
+  if (setOfDoc.size === 0) return out;
+  const docIds = [...setOfDoc.keys()];
+  // run id -> documents it writes (its own versions) or routes (passed down to the runs below it)
+  const own = new Map<string, Set<string>>();
+  const routed = new Map<string, Set<string>>();
+  const add = (map: Map<string, Set<string>>, runId: string | null, documentId: string | null) => {
+    if (!runId || !documentId) return;
+    let s = map.get(runId);
+    if (!s) map.set(runId, (s = new Set()));
+    s.add(documentId);
+  };
+  const [versions, jobs] = await Promise.all([
+    db.documentVersion.findMany({
+      where: { documentId: { in: docIds }, runId: { not: null } },
+      distinct: ["documentId", "runId"],
+      select: { documentId: true, runId: true },
+    }),
+    db.reviewJob.findMany({
+      where: { routerRunId: { not: null }, documentId: { in: docIds } },
+      select: { documentId: true, routerRunId: true },
+    }),
+  ]);
+  for (const v of versions) add(own, v.runId, v.documentId);
+  for (const j of jobs) add(routed, j.routerRunId, j.documentId);
+
+  // Routed documents pass down the run tree, one query per level.
+  let frontier = [...routed.keys()];
+  for (let depth = 0; depth < MAX_DEPTH && frontier.length > 0; depth++) {
+    const children = await db.run.findMany({
+      where: { parentRunId: { in: frontier } },
+      select: { id: true, parentRunId: true },
+    });
+    const next: string[] = [];
+    for (const c of children) {
+      const before = routed.get(c.id)?.size ?? 0;
+      for (const d of routed.get(c.parentRunId as string) ?? []) add(routed, c.id, d);
+      if ((routed.get(c.id)?.size ?? 0) > before) next.push(c.id);
+    }
+    frontier = next;
+  }
+  const candidates = [...new Set([...own.keys(), ...routed.keys()])];
+  if (candidates.length === 0) return out;
+  const live = await db.run.findMany({
+    where: { id: { in: candidates }, status: { in: ["pending", "running"] }, agent: LIVE_AGENT },
+    select: { id: true },
+  });
+  for (const r of live) {
+    for (const d of [...(own.get(r.id) ?? []), ...(routed.get(r.id) ?? [])]) {
+      const setId = setOfDoc.get(d) as string;
+      let s = out.get(setId);
+      if (!s) out.set(setId, (s = new Set()));
+      s.add(d);
+    }
+  }
+  return out;
+}

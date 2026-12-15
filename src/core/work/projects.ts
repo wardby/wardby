@@ -30,6 +30,7 @@ import {
 import { documentAccess } from "../documents/access.js";
 import { atLeast } from "../grants.js";
 import { buildStrip, projectLine, type Strip, type StripInputStage } from "./strip.js";
+import { writingDocuments } from "./working.js";
 import { entryIndex, notRunEntries, storedStageList } from "../projects/stage-list.js";
 
 /**
@@ -630,6 +631,11 @@ export async function projectParts(db: PrismaClient, who: WorkWho, documentId: s
     db,
     detail.strip.stages.flatMap((s) => (s.setId ? (v.rowBySet.get(s.setId)?.docs ?? []).map((d) => d.id) : [])),
   );
+  // The documents a live run is writing, for the stages someone is working on (the row's working mark).
+  const workingSets = detail.strip.stages.flatMap((s) =>
+    s.setId && s.label !== null && v.rowBySet.get(s.setId)?.row.working ? [s.setId] : [],
+  );
+  const writing = await writingDocuments(db, workingSets);
   const stages = detail.strip.stages.map((s, i): PartsStage => {
     const extra = extras[i];
     const row = s.label === null ? undefined : s.setId ? v.rowBySet.get(s.setId) : undefined;
@@ -649,8 +655,10 @@ export async function projectParts(db: PrismaClient, who: WorkWho, documentId: s
       removed: d.removedFromPlan || d.state === "rejected" || d.state === "archived",
       chosen: extra?.chosenDocumentId === d.id,
       current: d.id === documentId,
+      writing: (s.setId ? writing.get(s.setId)?.has(d.id) : false) ?? false,
       pagePath: `/d/${d.id}`,
     }));
+    const mark = s.label === null ? null : (row?.row.working ?? null);
     // The row's order (options, then oldest first) for what is in the set, then what left it.
     const order = new Map(row?.row.documents.map((d, n) => [d.id, n]) ?? []);
     docs.sort(
@@ -668,6 +676,10 @@ export async function projectParts(db: PrismaClient, who: WorkWho, documentId: s
       line: extra?.words?.detail ?? null,
       documents: docs,
       chooseHref,
+      working:
+        mark && mark.status !== "failed"
+          ? { agentName: mark.agentName, startedAt: mark.startedAt.toISOString(), status: mark.status }
+          : null,
     };
   });
   const total = stages.length;
