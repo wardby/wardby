@@ -764,6 +764,9 @@ export function renderPlanBar(
   // A re-render while the filter field has focus (typing, a live update) puts focus and the caret back after.
   const typing = host.querySelector<HTMLInputElement>(".parts-filter-input");
   const caret = typing && document.activeElement === typing ? typing.selectionStart : null;
+  // Focus elsewhere in the list (a link, or in the phone sheet) comes back to the same link, or to the current page's.
+  const focused = document.activeElement instanceof HTMLElement && host.contains(document.activeElement);
+  const focusedHref = focused ? (document.activeElement as HTMLElement).getAttribute("href") : null;
   hideCard(host);
   clear(host);
   shown.set(host, plan);
@@ -868,6 +871,14 @@ export function renderPlanBar(
     const field = host.querySelector<HTMLInputElement>(".parts-filter-input");
     field?.focus();
     field?.setSelectionRange(caret, caret);
+  } else if (focused && !host.contains(document.activeElement)) {
+    const again =
+      (focusedHref !== null
+        ? [...host.querySelectorAll<HTMLAnchorElement>("a[href]")].find((a) => a.getAttribute("href") === focusedHref)
+        : undefined) ??
+      host.querySelector<HTMLElement>('[aria-current="page"]') ??
+      host.closest("dialog")?.querySelector<HTMLElement>(".parts-sheet-close");
+    again?.focus();
   }
   // "Pick an option": for members (a guest sees part of the set) when there are options to choose between.
   const chooser = choosers.get(host);
