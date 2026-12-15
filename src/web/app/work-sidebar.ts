@@ -8,9 +8,12 @@
  * sidebar is a bar above the page (work.css): the views in one row, Recently opened in one row that scrolls inside
  * its own box.
  *
+ * The same sidebar is the navigation drawer of the document and design pages (nav-drawer.ts).
+ *
  * Counts and Recently opened are updated in place, keeping focus (work-rows.ts keepFocus). Every server string is set
  * as text (dom.ts h()).
  */
+import "./work-sidebar.css";
 import { append, clear, h } from "./dom.js";
 import { icon, type IconName } from "./icons.js";
 import { ARCHIVED_WORD } from "./work-archived.js";
@@ -33,6 +36,14 @@ export function recentParts(r: RecentView): { stage: string; feature: string | n
   return { stage: r.title, feature: feature && feature !== r.title ? feature : null };
 }
 
+export interface WorkSidebarOptions {
+  /**
+   * Called by Ctrl K (⌘ K) before the search box is focused: the navigation drawer opens itself here, so the box
+   * can take focus. False leaves the key alone (the drawer's button is not on the page, as for a guest).
+   */
+  beforeSearchShortcut?: () => boolean;
+}
+
 export class WorkSidebar {
   readonly el = h("aside", { class: "work-side", aria: { label: "Work" } });
   readonly searchInput: HTMLInputElement;
@@ -49,6 +60,7 @@ export class WorkSidebar {
   constructor(
     private readonly nav: WorkNav,
     account: HTMLElement,
+    options: WorkSidebarOptions = {},
   ) {
     this.searchInput = h("input", {
       type: "search",
@@ -84,10 +96,13 @@ export class WorkSidebar {
       this.searchInput.value = "";
       cleared();
     });
-    // Ctrl K (⌘ K on a Mac) focuses the box from anywhere on the page, unless a dialog is open.
+    // Ctrl K (⌘ K on a Mac) focuses the box from anywhere on the page, unless a dialog other than the one holding
+    // the sidebar (the navigation drawer) is open.
     document.addEventListener("keydown", (e) => {
       if (e.key.toLowerCase() !== "k" || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-      if (document.querySelector("dialog[open]")) return;
+      const dialog = document.querySelector("dialog[open]");
+      if (dialog && !dialog.contains(this.el)) return;
+      if (options.beforeSearchShortcut && !options.beforeSearchShortcut()) return;
       e.preventDefault();
       this.searchInput.focus();
       this.searchInput.select();

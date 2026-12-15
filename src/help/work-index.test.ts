@@ -23,6 +23,8 @@ describe("work index help articles", () => {
     ["peek reviewers", "work-index"],
     ["list_work", "work-index"],
     ["attach_issue", "work-index"],
+    ["navigation drawer", "work-index"],
+    ["jump to projects from a document", "work-index"],
     ["issueDocumentsBlock", "issue-documents-block"],
     ["Wardby documents", "issue-documents-block"],
     ["issue block", "issue-documents-block"],

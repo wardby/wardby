@@ -70,21 +70,24 @@ export async function drainQueuedRouting(db: PrismaClient): Promise<number> {
 /**
  * Routes the review actions held while the project was parked, done or ended, oldest first, now that it is open
  * (projects/actions.ts on Unpark and Reopen). Each held row is deleted before its action runs, so a concurrent replay
- * routes it once.
+ * routes it once. Returns how many it routed.
  */
-export async function replayHeldActions(db: PrismaClient, projectId: string): Promise<void> {
+export async function replayHeldActions(db: PrismaClient, projectId: string): Promise<number> {
   const held = await db.reviewJob.findMany({
     where: { heldProjectId: projectId, outcome: "held" },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, heldAction: true },
   });
+  let routed = 0;
   for (const job of held) {
     const taken = await db.reviewJob.deleteMany({ where: { id: job.id, outcome: "held" } });
     const action = job.heldAction as HeldAction | null;
     if (taken.count === 0 || !action || !Array.isArray(action.eventIds) || action.eventIds.length === 0) continue;
     await runReviewActionHook(db, action);
+    routed += 1;
   }
   await drainQueuedRouting(db);
+  return routed;
 }
 
 /**
@@ -276,6 +279,14 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     rootJobId,
   });
   if (!job) return;
+  // A review action on a waiting stage's set ends the wait: the router is told of it and decides again (docs/states.md
+  // "How a router finishes", leaving the wait).
+  if (set) {
+    await db.stage.updateMany({
+      where: { setId: set.id, OR: [{ waitAt: { not: null } }, { waitRunId: { not: null } }] },
+      data: { waitAt: null, waitRunId: null, waitReason: null },
+    });
+  }
   try {
     // A router run that continues a job is a start of that job (spec §4): counted on the root, refused past it.
     if (rootJobId) {

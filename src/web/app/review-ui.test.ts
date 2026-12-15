@@ -253,9 +253,55 @@ describe("ReviewPanel: Request changes asks for the reason first", () => {
       },
       2,
     );
-    verdictButton(panel, "Change my verdict: request changes on v2…").click();
+    const change = verdictButton(panel, "Change my verdict");
+    expect(change.title).toBe("Change my verdict: request changes on v2…");
+    change.click();
     expect(form(panel)).not.toBeNull();
     expect(host.api.review).not.toHaveBeenCalled();
+  });
+});
+
+describe("ReviewPanel: the next step waits on the viewer", () => {
+  const approvedByMe = (waitingOnMe: boolean | undefined): ReviewPayload => ({
+    ...payload(2),
+    progress: { approved: 1, total: 2 },
+    reviewers: [
+      { ...payload(2).reviewers[0], verdict: "approved", versionNumber: 2, current: true },
+      { ...payload(2).reviewers[0], id: "r2", name: "Lee", me: false },
+    ],
+    inSet: true,
+    stage: {
+      of: "stage",
+      label: "Directions",
+      state: "in_review",
+      headline: "In review · 1 of 2 approved · waiting for Lee",
+      line: null,
+      facts: { done: false, holder: ["Lee"], working: false },
+      ...(waitingOnMe === undefined ? {} : { waitingOnMe }),
+      actions: ["change_my_verdict"],
+    },
+  });
+  const card = (panel: HTMLElement) => panel.querySelector<HTMLElement>(".rv-card")!;
+
+  it("a reviewer who approved sees who it waits for, their verdict and Change my verdict, not Give your review", () => {
+    for (const waiting of [false, undefined]) {
+      const { host, panel } = setup(null);
+      new ReviewPanel(host, approvedByMe(waiting), 2);
+      expect(card(panel).querySelector("h3")?.textContent).toBe("Waiting");
+      expect(card(panel).textContent).toContain("waiting for Lee");
+      expect(card(panel).textContent).not.toContain("Give your review");
+      expect(card(panel).querySelector(".rv-mine")?.textContent).toBe("You approved v2");
+      const buttons = [...card(panel).querySelectorAll<HTMLButtonElement>(".rv-verdict button")];
+      expect(buttons.map((b) => b.textContent)).toEqual(["Change my verdict"]);
+      expect(buttons[0].classList.contains("primary")).toBe(false);
+    }
+  });
+
+  it("asks for the next step while the server says it waits on the viewer", () => {
+    const { host, panel } = setup(null);
+    new ReviewPanel(host, { ...payload(2), stage: { ...approvedByMe(true).stage!, actions: ["approve"] } }, 2);
+    expect(card(panel).querySelector("h3")?.textContent).toBe("Your next step");
+    expect(card(panel).textContent).toContain("Give your review.");
   });
 });
 

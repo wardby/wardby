@@ -530,19 +530,177 @@ const LAST_STAGE: Scenario = {
       ],
     },
     {
-      name: "Dana reopens the project",
-      act: (w) => w.reopenProject(),
+      name: "Dana reopens the project, saying why the work is not done",
+      act: (w) => w.reopenProject("The API section is missing."),
       expect: [
         { stage: "Critique", row: "Approved", context: (w) => awaiting(w, [], 2) },
         { stage: "Directions", row: "Moved on", context: (w) => movedOn(w) },
       ],
-      covers: ["Project rules › the owner reopens a done or ended project"],
+      told: (w) => `Note from ${w.owner.name}: "The API section is missing."`,
+      covers: [
+        "Project rules › the owner reopens a done or ended project",
+        "Project rules › the owner reopens a done project and no review action was held",
+      ],
+      project: { row: "Open" },
+    },
+    {
+      name: "the router, asked again, starts nothing more and its run ends",
+      act: (w) => w.routerEnds(),
+      expect: [
+        { stage: "Critique", row: "Last stage done", context: (w) => ({ ...awaiting(w, [], 2), ...PROJECT_DONE }) },
+      ],
+      covers: ["How a router finishes › implicit"],
+      project: { row: "Done" },
+    },
+  ],
+};
+
+/** The Critique's two reviewers approve it (the router's run for the approval is the one deciding next). */
+const APPROVE_CRITIQUE: Step[] = [
+  {
+    name: "the Critique's writer asks Lee and Priya",
+    act: (w, s) => w.submit(stage(s, "Critique"), [w.lee, w.priya]),
+    expect: [{ stage: "Critique", row: "In review", context: (w) => awaiting(w, ["lee", "priya"], 0) }],
+  },
+  {
+    name: "Lee and Priya approve the Critique",
+    act: async (w, s) => {
+      await w.approve(stage(s, "Critique"), w.lee);
+      await w.approve(stage(s, "Critique"), w.priya);
+    },
+    expect: [{ stage: "Critique", row: "Approved", context: (w) => awaiting(w, [], 2) }],
+  },
+];
+
+const EXPLICIT: Step = {
+  name: "Dana makes the router's finish explicit",
+  act: (w) => w.setRouterFinish("explicit"),
+  expect: [],
+};
+
+/**
+ * A router whose finish is explicit (docs/states.md "How a router finishes"): when its run after the approval starts
+ * nothing, the project stays open and the stage waits, with no reason and then with one; a review action brings the
+ * work back to the router; the owner can still mark the project done.
+ */
+const EXPLICIT_WAIT: Scenario = {
+  name: "explicit finish, the router waits",
+  steps: [
+    EXPLICIT,
+    ...SMOOTH.steps,
+    ...APPROVE_CRITIQUE,
+    {
+      name: "the router's run ends, starting nothing and saying nothing",
+      act: (w) => w.routerEnds(),
+      expect: [{ stage: "Critique", row: "Approved, waiting on no reason", context: (w) => awaiting(w, [], 2) }],
+      covers: ["How a router finishes › explicit", "The router saying where things stand › stays without saying why"],
+      project: { row: "Open" },
+    },
+    {
+      name: "Priya changes her mind on the Critique",
+      act: (w, s) => w.requestChanges(stage(s, "Critique"), w.priya),
+      expect: [
+        {
+          stage: "Critique",
+          row: "Changes asked",
+          context: (w) => ({ ...awaiting(w, [], 1), askers: [w.priya.name], role: "asker" }),
+        },
+      ],
+      told: "Review action: changes requested",
+      covers: ["Leaving the wait › a review action happens on the stage's set"],
+    },
+    {
+      name: "the Critique's writer revises it",
+      act: (w, s) => w.revise(stage(s, "Critique")),
+      expect: [],
+    },
+    {
+      name: "Lee and Priya approve the Critique v2",
+      act: async (w, s) => {
+        await w.approve(stage(s, "Critique"), w.lee);
+        await w.approve(stage(s, "Critique"), w.priya);
+      },
+      expect: [{ stage: "Critique", row: "Approved", context: (w) => ({ ...awaiting(w, [], 2), version: 2 }) }],
+    },
+    {
+      name: "the router says what it is waiting on",
+      act: (w) => w.routerSaysWaiting("target user and success metric are empty"),
+      expect: [{ stage: "Critique", row: "Approved", context: (w) => ({ ...awaiting(w, [], 2), version: 2 }) }],
+    },
+    {
+      name: "the router's run ends, starting nothing",
+      act: (w) => w.routerEnds(),
+      expect: [
+        {
+          stage: "Critique",
+          row: "Approved, waiting on a reason",
+          context: (w) => ({
+            ...awaiting(w, [], 2),
+            version: 2,
+            waitingOn: "target user and success metric are empty",
+          }),
+        },
+      ],
+      covers: [
+        "The router saying where things stand › says what it is waiting on (project_waiting)",
+        "The router saying where things stand › stays, waiting on a reason",
+      ],
       project: { row: "Open" },
     },
     {
       name: "the scheduler leader's sweep runs again",
       act: (w) => w.routerEnds(),
-      expect: [{ stage: "Critique", row: "Approved", context: (w) => awaiting(w, [], 2) }],
+      expect: [
+        {
+          stage: "Critique",
+          row: "Approved, waiting on a reason",
+          context: (w) => ({
+            ...awaiting(w, [], 2),
+            version: 2,
+            waitingOn: "target user and success metric are empty",
+          }),
+        },
+      ],
+    },
+    {
+      name: "Dana marks the project done",
+      act: (w) => w.markProjectDone(),
+      expect: [
+        {
+          stage: "Critique",
+          row: "Ended by a person, marked done",
+          context: (w) => ({ ...awaiting(w, [], 2), version: 2, ...ended(w, null) }),
+        },
+      ],
+      covers: ["Leaving the wait › the owner marks the project done"],
+      project: { row: "Ended" },
+    },
+  ],
+};
+
+/** An explicit router says the work is done: refused before the stage is approved, then the project is done. */
+const EXPLICIT_DONE: Scenario = {
+  name: "explicit finish, the router says done",
+  steps: [
+    EXPLICIT,
+    ...SMOOTH.steps,
+    APPROVE_CRITIQUE[0],
+    {
+      name: "the router says the work is done while the Critique is in review",
+      act: (w) => w.routerSaysDone("Everything is written."),
+      refused: "project_done_not_approved",
+      expect: [{ stage: "Critique", row: "In review", context: (w) => awaiting(w, ["lee", "priya"], 0) }],
+      covers: ["The router saying where things stand › says the work is done while the newest stage is not approved"],
+    },
+    APPROVE_CRITIQUE[1],
+    {
+      name: "the router says the work is done",
+      act: (w) => w.routerSaysDone("The critique is approved and nothing is left."),
+      expect: [
+        { stage: "Critique", row: "Last stage done", context: (w) => ({ ...awaiting(w, [], 2), ...PROJECT_DONE }) },
+      ],
+      covers: ["The router saying where things stand › says the work is done while the newest stage is approved"],
+      project: { row: "Done" },
     },
   ],
 };
@@ -1389,6 +1547,8 @@ const SCENARIOS: Scenario[] = [
   ISSUE_TO_CONFIRM,
   REOPEN_EARLIER,
   LAST_STAGE,
+  EXPLICIT_WAIT,
+  EXPLICIT_DONE,
   CHOOSE,
   CHANGE_OF_MIND_WHILE_APPROVED,
   CHANGES_IN_REVIEW,

@@ -32,7 +32,17 @@ export const REVIEW_EVENT_KINDS = [
   "read_only_off",
   // An option chosen on an options stage: on the overview, the option in its note (chooseOption).
   "chosen",
+  // The owner reopened a done project (projects/actions.ts): on its last stage's document, the owner's note in its
+  // note. It changes no state; it asks the router again what comes next (docs/states.md "Project rules").
+  "project_reopened",
+  // An explicit router's word on its project (docs/states.md "How a router finishes"), on the newest stage's document,
+  // by the router's run, its reason in the note: it stayed, waiting (projects/finish.ts), or said the work is done
+  // (projects/router-finish.ts). They change no state and are never routed.
+  "router_stayed",
+  "router_done",
 ] as const;
+/** The router's own word on its project: recorded with the review events, never routed. */
+export const ROUTER_EVENT_KINDS = ["router_stayed", "router_done"] as const;
 /** Read only switched on or off (setReadOnly): recorded with the review events, never routed, ending no round. */
 export const READ_ONLY_EVENT_KINDS = ["read_only_on", "read_only_off"] as const;
 export type ReviewEventKind = (typeof REVIEW_EVENT_KINDS)[number];

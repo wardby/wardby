@@ -111,6 +111,7 @@ import { checkPlanDocumentSetting } from "../../core/plans/settings.js";
 import { checkDocumentToolsSetting, DocumentToolsSchema } from "../../core/documents/tools-setting.js";
 import { checkRouterSettings } from "../../core/review-routing/settings.js";
 import { MAX_STAGES, MAX_STAGE_LABEL_CHARS, parseStageList, StageListError } from "../../core/projects/stage-list.js";
+import { ROUTER_FINISHES } from "../../core/router-finish-names.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
 
@@ -390,6 +391,7 @@ const agentFields = {
   router: z.boolean(),
   reviewRouter: z.string().min(1).max(128),
   maxStartsPerDecision: z.number().int().min(1).max(100),
+  routerFinish: z.enum(ROUTER_FINISHES),
   schedule: z.string().trim().min(1).max(256),
   timezone: z.string().trim().min(1).max(128),
   scheduleEnabled: z.boolean(),
@@ -444,6 +446,7 @@ const CreateAgentSchema = z
     /** Checked by the handler (checkStages), so a bad list is agent_stages_invalid. */
     stages: z.unknown().optional(),
     maxStartsPerDecision: agentFields.maxStartsPerDecision.optional(),
+    routerFinish: agentFields.routerFinish.optional(),
     schedule: agentFields.schedule.optional(),
     timezone: agentFields.timezone.optional(),
     scheduleEnabled: agentFields.scheduleEnabled.optional(),
@@ -518,6 +521,7 @@ const UpdateAgentSchema = z
     /** Checked by the handler (checkStages), so a bad list is agent_stages_invalid. */
     stages: z.unknown().optional(),
     maxStartsPerDecision: agentFields.maxStartsPerDecision.optional(),
+    routerFinish: agentFields.routerFinish.optional(),
     schedule: agentFields.schedule.nullable().optional(),
     timezone: agentFields.timezone.optional(),
     scheduleEnabled: agentFields.scheduleEnabled.optional(),
@@ -808,6 +812,20 @@ async function checkDocumentTools(
  * A router's stage list as given (undefined: unchanged; null: cleared), checked, or a 400 with agent_stages_invalid:
  * a bad entry, or a list on an agent that is no router after this change. The message names the entry, never its text.
  */
+/** A router's finish (docs/states.md "How a router finishes"): explicit only on a router. */
+function checkRouterFinish(finish: string | undefined, router: boolean): void {
+  if (finish === "explicit" && !router) {
+    throw new McpError(400, "agent_router_finish_invalid: only a router (router: true) has an explicit finish.");
+  }
+}
+
+const ROUTER_FINISH_JSON = {
+  type: "string",
+  enum: [...ROUTER_FINISHES],
+  description:
+    "On a router: how its projects finish. implicit (default): a router run after an approval that starts nothing finishes the project. explicit: only the router's project_done finishes it; a run that starts nothing leaves the stage waiting, with the reason it gave through project_waiting. See help article router-finish.",
+};
+
 function checkStages(stages: unknown, router: boolean): Prisma.InputJsonValue | typeof Prisma.DbNull | undefined {
   if (stages === undefined) return undefined;
   if (stages === null) return Prisma.DbNull;
@@ -1084,6 +1102,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           description:
             "On a router: the most agents one person decision may set off, across every router run that decision leads to (default 20). maxDelegationsPerRun still limits each single run.",
         },
+        routerFinish: ROUTER_FINISH_JSON,
         stages: {
           type: ["array", "null"],
           items: {
@@ -1168,6 +1187,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         ...agentFieldsData
       } = args;
       const stagesChecked = checkStages(stages ?? undefined, args.router ?? false);
+      checkRouterFinish(args.routerFinish, args.router ?? false);
       const documentToolsChecked = documentTools
         ? await checkDocumentTools(ctx.db, { id: "", ownerId, kind: args.kind }, actsForOf(ctx), documentTools)
         : undefined;
@@ -1313,6 +1333,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           description:
             "On a router: the most agents one person decision may set off, across every router run that decision leads to (default 20). maxDelegationsPerRun still limits each single run.",
         },
+        routerFinish: ROUTER_FINISH_JSON,
         stages: {
           type: ["array", "null"],
           items: {
@@ -1490,6 +1511,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         args.reviewRouter !== undefined ||
         args.stages !== undefined ||
         args.maxStartsPerDecision !== undefined ||
+        args.routerFinish !== undefined ||
         args.allowTaskOverride !== undefined;
       const refuseOwnerOnly = () => {
         throw new McpError(
@@ -1692,6 +1714,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             ...fieldUpdates
           } = args;
           const nextRouter = args.router ?? existing.router ?? false;
+          checkRouterFinish(args.routerFinish, nextRouter);
           // Turning router off clears the list: only a router has one.
           const stagesData = checkStages(
             stagesArg === undefined && !nextRouter && existing.stages !== null ? null : stagesArg,
@@ -1738,6 +1761,10 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             ...fieldUpdates,
             ...(reviewRouterArg !== undefined ? { reviewRouterId: reviewRouterArg } : {}),
             ...(stagesData !== undefined ? { stages: stagesData } : {}),
+            // Turning router off makes its finish implicit again: only a router has an explicit one.
+            ...(!nextRouter && args.routerFinish === undefined && existing.routerFinish !== "implicit"
+              ? { routerFinish: "implicit" }
+              : {}),
             ...documentToolsData,
             ...(modeArg ? { nativeExecutionMode: toStoredMode(modeArg) } : {}),
           };

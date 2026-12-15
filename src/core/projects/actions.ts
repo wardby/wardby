@@ -12,10 +12,15 @@
  * | unpark      | parked       | state open; parkedUntil and parkedById cleared                                |
  * | reopen      | done, ended  | state open; the end fields cleared, and the stages' ended and last-done outcomes cleared |
  *
+ * Reopen routes the review actions held while the project was closed. A done project that held none asks its router
+ * again what comes next (docs/states.md "Project rules"): a project_reopened review event on its last stage's document,
+ * with the owner's note, is routed as any review action is. The router decided the work was done; the owner says it
+ * is not, and why.
+ *
  * Anything else is project_action_invalid; arguments that do not fit the action are invalid_request. The state
  * change is one conditional update, so two owners acting at once cannot both succeed from the same state.
  *
- * Secrets (CLAUDE.md "Secrets never leave their boundary"): the end reason is text a person wrote. It is redacted by
+ * Secrets (CLAUDE.md "Secrets never leave their boundary"): the end reason, and Reopen's note, is text a person wrote. It is redacted by
  * exact value (the shared redactor) against the secret values of every agent in the project (its router, and the
  * agents of its stages' sets and documents) before it is stored; reading the values failing fails the action. It is
  * shown only to people who can read the project (the document page's stage line, get_project / list_projects, which
@@ -28,6 +33,9 @@ import { redactExactSecretValues } from "../secret-spans.js";
 import type { ProjectState } from "../states/model.js";
 import { workViewer, type WorkWho } from "../work/loader.js";
 import { drainQueuedRouting, replayHeldActions } from "../review-routing/hook.js";
+import { recordProjectEvent } from "../documents/review.js";
+import { runReviewActionHook } from "../documents/review-hooks.js";
+import { stageDocumentId } from "./stage-document.js";
 import { notifyParentRouter } from "./parent.js";
 import { requireProjectOwnerById } from "./issue.js";
 
@@ -54,7 +62,10 @@ type Cipher = Parameters<typeof documentSecretValues>[1];
 export interface ProjectActionInput {
   projectId: string;
   action: ProjectActionKind;
-  /** Stop only: why, at most 500 characters. Blank is no reason. */
+  /**
+   * Stop: why. Reopen: a note for the router when a done project asks it again (why the work is not done). At most
+   * 500 characters; blank is none.
+   */
   reason?: string | null;
   /** Park (optional) and Change date (required): when it comes back to the owner. Future, at most a year away. */
   until?: Date | null;
@@ -83,7 +94,7 @@ export function projectActionArgsProblem(
 ): string | null {
   const hasReason = input.reason !== undefined && input.reason !== null;
   const hasUntil = input.until !== undefined && input.until !== null;
-  if (hasReason && input.action !== "stop") return "reason is only for stop";
+  if (hasReason && input.action !== "stop" && input.action !== "reopen") return "reason is only for stop and reopen";
   if (hasReason && (input.reason as string).length > MAX_END_REASON_CHARS) {
     return `reason is at most ${MAX_END_REASON_CHARS} characters`;
   }
@@ -156,7 +167,10 @@ export async function updateProject(
   }
   const project = await requireProjectOwnerById(db, input.projectId, input.who);
   const principalId = workViewer(input.who).principalId;
-  const reason = input.action === "stop" ? await storedReason(db, cipher, project.id, input.reason) : null;
+  const reason =
+    input.action === "stop" || input.action === "reopen"
+      ? await storedReason(db, cipher, project.id, input.reason)
+      : null;
   const until = input.until ?? null;
 
   const ending = input.action === "stop" || input.action === "mark_done";
@@ -164,7 +178,7 @@ export async function updateProject(
     ? {
         state: "ended",
         endKind: input.action === "stop" ? "stopped" : "marked_done",
-        endReason: reason,
+        endReason: input.action === "stop" ? reason : null,
         endedById: principalId,
         endedAt: now,
         parkedUntil: null,
@@ -178,12 +192,15 @@ export async function updateProject(
           ? { state: "open", parkedUntil: null, parkedById: null }
           : { state: "open", endKind: null, endReason: null, endedById: null, endedAt: null, reopenedAt: now };
 
+  let wasDone = false;
   const result = await db.$transaction(async (tx): Promise<ProjectActionResult> => {
-    const changed = await tx.project.updateMany({
-      where: { id: project.id, state: { in: FROM[input.action] } },
-      data,
-    });
+    // The state it changes from, and the update conditional on it: two owners acting at once cannot both succeed.
+    const before = (await tx.project.findUnique({ where: { id: project.id }, select: { state: true } }))?.state;
+    const from = before as ProjectState | undefined;
+    if (!from || !FROM[input.action].includes(from)) throw new Error("project_action_invalid");
+    const changed = await tx.project.updateMany({ where: { id: project.id, state: from }, data });
     if (changed.count === 0) throw new Error("project_action_invalid");
+    wasDone = from === "done";
     if (ending) {
       // The current stage (the newest one still open) ends with the project; stages already closed keep theirs.
       const current = await tx.stage.findFirst({
@@ -212,7 +229,12 @@ export async function updateProject(
       endedAt: after.endedAt,
     };
   });
-  if (input.action === "unpark" || input.action === "reopen") await routeHeldActions(db, project.id);
+  if (input.action === "unpark") await routeHeldActions(db, project.id);
+  if (input.action === "reopen") {
+    const held = await routeHeldActions(db, project.id);
+    // A done project that held nothing: its router is asked again what comes next, with the owner's note.
+    if (held === 0 && wasDone && principalId) await askRouterAgain(db, project.id, principalId, reason);
+  }
   // A child project that ended: its parent's router is asked what comes next (docs/states.md, children stage).
   if (ending && (await notifyParentRouter(db, project.id))) await drainQueuedRouting(db);
   return result;
@@ -223,8 +245,31 @@ export async function updateProject(
  * hook got it), routed now that it is open again, oldest first, each exactly as it was made; then any router jobs
  * that waited in the queue start. A held job is taken by deleting it, so a concurrent unpark routes it once.
  */
-export async function routeHeldActions(db: PrismaClient, projectId: string): Promise<void> {
-  await replayHeldActions(db, projectId);
+export async function routeHeldActions(db: PrismaClient, projectId: string): Promise<number> {
+  return replayHeldActions(db, projectId);
+}
+
+/**
+ * Asks a reopened project's router again what comes next (docs/states.md "Project rules"): a project_reopened event
+ * on the last stage's document (stage-document.ts), routed as any review action is. A project whose stages have no document asks nothing. Ids only; the note
+ * was redacted when stored.
+ */
+async function askRouterAgain(
+  db: PrismaClient,
+  projectId: string,
+  principalId: string,
+  note: string | null,
+): Promise<void> {
+  const documentId = await stageDocumentId(db, { projectId });
+  if (!documentId) return;
+  const eventId = await recordProjectEvent(db, {
+    documentId,
+    viewer: { kind: "principal", principalId },
+    kind: "project_reopened",
+    note,
+  });
+  await runReviewActionHook(db, { documentId, eventIds: [eventId], actorId: principalId });
+  await drainQueuedRouting(db);
 }
 
 /**

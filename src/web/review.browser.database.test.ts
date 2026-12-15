@@ -1724,8 +1724,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     it("Wide view gives tables the window's width: words never break mid-word, the choice is kept, very wide tables still scroll", async () => {
       const header = (n: number, w: string) =>
         `| ${Array.from({ length: n }, (_, i) => `${w} ${i + 1}`).join(" | ")} |\n|${" --- |".repeat(n)}\n`;
-      const seven = header(7, "Milestone") + `|${" Deliver the onboarding flow |".repeat(7)}\n`;
-      const many = header(14, "Column") + `|${" value |".repeat(14)}\n`;
+      const seven = header(7, "Milestone") + `|${" Deliver the documentation workflow |".repeat(7)}\n`;
+      const many = header(20, "Column") + `|${" value |".repeat(20)}\n`;
       const d = await server.design({
         title: "Wide tables",
         kind: "document",
@@ -1733,7 +1733,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         access: "comment",
       });
       const o = await open(d.ownerCookie, d.documentId);
-      await o.setViewportSize({ width: 1440, height: 900 });
+      await o.setViewportSize({ width: 1920, height: 900 });
       await expect.poll(() => o.locator(".editor .ProseMirror table").count()).toBe(2);
       const button = o.locator(".page-actions .page-width");
       const measure = () =>
@@ -1769,7 +1769,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(normal.tables[0].scroll).toBeGreaterThan(normal.tables[0].client);
       expect(normal.tables[0].bar).toBe("10px");
 
-      // Wide: the editor grows and the seven columns fit; fourteen still scroll inside the table, not the page.
+      // Wide: the editor grows and the seven columns fit; twenty still scroll inside the table, not the page.
       await button.click();
       expect(await button.getAttribute("aria-pressed")).toBe("true");
       await expect.poll(async () => (await measure()).editor).toBeGreaterThan(normal.editor + 100);

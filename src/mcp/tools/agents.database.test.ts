@@ -471,6 +471,23 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
     expect((await db.agent.findUnique({ where: { id: router.id } }))?.stages).toBeNull();
   });
 
+  it("a router's finish is implicit by default, explicit when set; explicit on no router is agent_router_finish_invalid", async () => {
+    const router = await agent(owner.id, { router: true, description: "routes", documentTools: { access: "read" } });
+    const writer = await agent(owner.id, { description: "d" });
+    expect((await db.agent.findUnique({ where: { id: router.id } }))?.routerFinish).toBe("implicit");
+    const mcp = await connect(owner);
+    const set = await mcp.call("update_agent", { id: router.id, routerFinish: "explicit" });
+    expect(set.isError).toBeFalsy();
+    expect((await db.agent.findUnique({ where: { id: router.id } }))?.routerFinish).toBe("explicit");
+    const notRouter = await mcp.call("update_agent", { id: writer.id, routerFinish: "explicit" });
+    expect(notRouter.isError).toBe(true);
+    expect(notRouter.content[0].text).toMatch(/^agent_router_finish_invalid: /);
+    const off = await mcp.call("update_agent", { id: router.id, router: false });
+    await mcp.close();
+    expect(off.isError).toBeFalsy();
+    expect((await db.agent.findUnique({ where: { id: router.id } }))?.routerFinish).toBe("implicit");
+  });
+
   it("turning router off clears the stage list; the list is owner-only", async () => {
     const router = await agent(owner.id, {
       router: true,

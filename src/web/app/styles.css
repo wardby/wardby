@@ -2189,15 +2189,20 @@ a.plan-chip:hover {
 .review-banner button.danger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--bad) 16%, transparent);
 }
+/* A panel button never runs past the panel: a long label wraps inside it. */
 .rv-panel .rv-actions button {
-  height: 28px;
-  padding: 0 11px;
+  height: auto;
+  min-height: 28px;
+  max-width: 100%;
+  padding: 4px 11px;
   font-size: 12.5px;
   font-weight: 500;
+  white-space: normal;
+  text-align: center;
 }
 .rv-panel .rv-form .rv-actions button {
-  height: 34px;
-  padding: 0 14px;
+  min-height: 34px;
+  padding: 4px 14px;
   font-size: 13.5px;
   font-weight: 600;
 }
