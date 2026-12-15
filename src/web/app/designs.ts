@@ -70,6 +70,7 @@ import {
   requestedStep,
   requestedTab,
   setPlanBarChooser,
+  setPlanBarPinner,
   setPlanBarTab,
 } from "./plan-bar.js";
 import { ReviewPanel } from "./review-ui.js";
@@ -410,6 +411,7 @@ async function mount(
   const planBar = planBarHost();
   // "Pick an option…" posts the choice to the chosen option (a guest's partial bar never offers it).
   setPlanBarChooser(planBar, (documentId, body) => api.reviewOf(documentId, body));
+  setPlanBarPinner(planBar, (projectId, documentId, pinned) => api.pinOnProject(projectId, documentId, pinned));
   renderPlanBar(planBar, payload.planSet, payload.parts ?? null);
   const saveBanner = h("div", { class: "banner bad", hidden: true, role: "alert" });
 

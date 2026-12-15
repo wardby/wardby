@@ -377,6 +377,62 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     expect(failed?.stages[1].documents.some((d) => d.writing)).toBe(false);
   });
 
+  it("parts (side bar): pins without their notes, who may pin, and a document's own In review label and version", async () => {
+    const owner = await fresh("parts-side-owner");
+    const reader = await fresh("parts-side-reader");
+    const lee = await fresh("Lee B");
+    const priya = await fresh("Priya B");
+    const setId = await newSet(owner, "Critique set");
+    const critique = await doc(owner, "Payment step critique and accessibility notes", setId);
+    const layout = await doc(owner, "Payment step layout", setId);
+    await setState(critique, "in_review");
+    await db.documentReviewer.create({
+      data: { documentId: critique, principalId: lee, verdict: "approved", versionNumber: 1 },
+    });
+    await db.documentReviewer.create({ data: { documentId: critique, principalId: priya } });
+    const p = await db.project.create({
+      data: { ownerId: owner, routerAgentId: router, triggerKind: "request" },
+      select: { id: true },
+    });
+    await db.stage.create({
+      data: { projectId: p.id, position: 0, label: "Critique", setId, currentDocumentId: critique },
+    });
+    // A pin with a note that holds a fake secret value: the side bar carries the pin, never the note.
+    await db.projectPin.create({
+      data: { projectId: p.id, documentId: layout, position: 0, pinnedByPrincipalId: owner, note: "fake-secret-820" },
+    });
+
+    const mine = await projectParts(db, owner, critique);
+    expect(mine?.id).toBe(p.id);
+    expect(mine?.pinned).toEqual([
+      {
+        documentId: layout,
+        title: "Payment step layout",
+        kind: "document",
+        words: "Content · not in review",
+        pagePath: `/d/${layout}`,
+      },
+    ]);
+    expect(new Set(mine?.canPin)).toEqual(new Set([critique, layout]));
+    const row = mine!.stages[0].documents.find((d) => d.id === critique)!;
+    expect([row.stateWords, row.label, row.version]).toEqual([
+      "In review",
+      "In review · 1 of 2 approved · waiting for Priya B",
+      1,
+    ]);
+    // Anything not in review reads as its state words.
+    expect(mine!.stages[0].documents.find((d) => d.id === layout)?.label).toBe("Content · not in review");
+    expect(JSON.stringify(mine)).not.toContain("fake-secret-820");
+
+    // A reader sees the pins they can read, and may pin nothing.
+    await grantRead(critique, reader);
+    await grantRead(layout, reader);
+    const theirs = await projectParts(db, reader, critique);
+    expect(theirs?.pinned.map((x) => x.documentId)).toEqual([layout]);
+    expect(theirs?.canPin).toEqual([]);
+    expect(JSON.stringify(theirs)).not.toContain("fake-secret-820");
+  });
+
   it("a viewer who reads one stage's set sees the project; other stages keep their mark, not their name", async () => {
     const owner = await fresh("vis-owner");
     const reader = await fresh("vis-reader");

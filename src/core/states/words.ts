@@ -87,6 +87,17 @@ export function stagePosition(at: number, total: number): string {
 /** A stage's detail line once its last run failed (docs/states.md's Run failed marker); the working bar shows it too. */
 export const RUN_FAILED_DETAIL = "The last run failed. Retry, or stop.";
 
+/**
+ * docs/states.md's In review label: "In review · 1 of 3 approved · waiting for Lee and Priya". A stage's label, and
+ * the side bar's document card for one document in review (its own reviewers on its current version).
+ */
+export function inReviewLabel(approved: number, total: number, waitingFor: readonly string[]): string {
+  return (
+    `In review · ${approved} of ${total} approved` +
+    (waitingFor.length > 0 ? ` · waiting for ${namesList(waitingFor)}` : "")
+  );
+}
+
 /** A document taken out of its plan: listed last, struck through, with this word. */
 export const REMOVED_WORD = "Removed";
 
@@ -285,9 +296,7 @@ function baseWords(label: string, v: StageView): { label: string; detail: string
     }
     case "in_review":
       return {
-        label:
-          `In review · ${v.review.approved} of ${v.review.total} approved` +
-          (v.waitingFor.length > 0 ? ` · waiting for ${namesList(v.waitingFor)}` : ""),
+        label: inReviewLabel(v.review.approved, v.review.total, v.waitingFor),
         detail: null,
         code: "in_review",
       };
