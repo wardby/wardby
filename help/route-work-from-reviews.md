@@ -20,6 +20,8 @@ tags:
     stages,
     stage list,
     startAt,
+    request documents,
+    request issue,
   ]
 appliesTo: ">=0.11.0"
 ---
@@ -72,7 +74,7 @@ A person can add a `note` to `submit_for_review`, an approval, a choice or a req
 
 A fixed text: the action, the documents by id (with option labels, titles and review states, so the router sees what is still open), the set a document is in, the set's inputs (the documents outside it that its documents link to by page path, listed as "Inputs"), who acted, the note, "The builder for this plan was already started." when a plan's `onApproved` is `build` (the builder starts exactly as before; the router does not start it again), and, when the router has a stage list (Wardby 0.12.0 and later), the stages in order (which are started, the current one, which were not run) with the rule to name a stage's set to fit its match or label and add no stage that is not on the list. The router and the agents it starts can read those documents by id with `doc_get` for the length of their run. An input is listed and readable only when the owner of the set (or of the document, outside a set) can read it, so a link alone never passes on a document its owner cannot see.
 
-A native agent started this way needs `documentTools` when the router was given documents, otherwise the start is refused with [`review_route_target_no_documents`](errors/review-route-target-no-documents.md) (work from `request_work` carries no documents, so any attached agent may take it). A coding agent gets the documents as files in `/tmp/wardby-plan` (a planner gets none; documents too large for a coding run refuse with [`plan_too_large`](errors/plan-too-large.md)). An agent owned by someone else runs its own instructions; the router's task text is dropped.
+A native agent started this way needs `documentTools` when the router was given documents, otherwise the start is refused with [`review_route_target_no_documents`](errors/review-route-target-no-documents.md) (work from `request_work` without `documents` carries none, so any attached agent may take it). A coding agent gets the documents as files in `/tmp/wardby-plan` (a planner gets none; documents too large for a coding run refuse with [`plan_too_large`](errors/plan-too-large.md)). An agent owned by someone else runs its own instructions; the router's task text is dropped.
 
 ## What the router can find later
 
@@ -88,6 +90,11 @@ A router with `documentTools` lists, in `doc_list`, the documents made by the ag
 ## Ask for work in plain words
 
 `request_work` takes a `request`. Without `router`, it ranks up to 5 routers you can run by the words your request shares with their names and descriptions (common words such as "the" or "which" don't count) and starts nothing (no match: it lists your routers, at most 20). Its answer also lists up to 5 exposed Wardby tools you can call yourself that fit the request (`tools`); for a question one of them answers, call it with `call_exposed_tool` instead of starting a router (search help for "tools over MCP", article `tools-over-mcp`, Wardby 0.12.0 and later). With `router`, it starts that router with your request as its task (followed by its stage list, when it has one); `startAt` (a label on that router's stage list) starts the work at that stage, and anything else is refused with `project_stage_unknown` (Wardby 0.12.0 and later). `router: true` means people who can run the agent may send it requests. Assistants are told to start the router when one clearly fits and to ask you when several do. Documents the work produces route back to that router.
+
+With `router`, a request can also carry what the work needs (Wardby 0.12.0 and later); without `router` both are ignored:
+
+- `documents`: up to 20 document ids you can read, such as the source an Epic starts from. The router and every agent it starts can read them for this request only, so you don't share each one with each agent; no lasting share is made. The router's task lists them after your request. A document you cannot read refuses the request with [`document_not_found`](errors/document-not-found.md) and nothing starts. `trigger_agent` takes the same `documents` when it starts a router.
+- `issue`: the issue the work is for, as `jira:PROJ-1` or `github:owner/repo#1`. The run counts toward it, and the sets the work makes are linked to it, so the project gets the issue without an Attach by hand. It must be tracked by an agent you can read, otherwise `issue_not_tracked` (search help for "issue_not_tracked", article `errors/issue-not-tracked`).
 
 ## Link other work to a router
 

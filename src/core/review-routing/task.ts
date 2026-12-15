@@ -99,6 +99,19 @@ function setNamedLike(st: StageListLine): string {
   return m.startsWith("*") ? `a set whose name ends in ${m.slice(1)}` : `a set named ${m}`;
 }
 
+/**
+ * The line a request's documents add to the router's task (request_work and trigger_agent `documents`, #796): each
+ * by id for doc_get, with its stored (redacted) title kept on one line, as a review action's Documents line is.
+ */
+export function requestDocumentsText(documents: readonly { id: string; title: string }[]): string[] {
+  if (documents.length === 0) return [];
+  const named = documents.map((d) => {
+    const title = oneLine(d.title);
+    return title ? `${d.id} (${title})` : d.id;
+  });
+  return [`Documents for this request (read them with doc_get): ${named.join(", ")}.`];
+}
+
 export function routerTask(input: RouterTaskInput): string {
   const label = input.action.replace(/_/g, " ");
   const versions =
