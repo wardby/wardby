@@ -314,6 +314,32 @@ Parked work:
 | On its date           | it returns to the owner's Waiting for me ("pick it up or extend") |
 | By itself             | it never restarts                                                 |
 
+Telling who has it (the `waiting_for_me` event): a person is told when work starts waiting on them, by the same rule
+as Waiting for me.
+
+| When                                                  | Who is told                                          |
+| ----------------------------------------------------- | ---------------------------------------------------- |
+| a person joins Has it                                 | that person                                          |
+| the owner joins Has it, and a team owns the project   | each member of the team                              |
+| Has it is an agent, the router or nobody              | nobody                                               |
+| a reviewer gives their verdict on the current version | nobody: they leave Has it                            |
+| a new version is sent for review                      | each reviewer who owes a verdict on it, told again   |
+| a parked project's date passes                        | the owner (Parked, date passed)                      |
+| the same person, document version and state again     | nobody: one message each                             |
+| the person turned the event off                       | nobody; a subscription for one document still counts |
+
+What the message shows, by state (the Notification surface):
+
+| State                      | Message                                                                              | Link           |
+| -------------------------- | ------------------------------------------------------------------------------------ | -------------- |
+| In review                  | Directions · Feature brief · In review · 1 of 3 approved · waiting for Lee and Priya | Open to review |
+| Choosing                   | Directions · Feature brief · Choosing · pick one of 3 directions · waiting for Dana  | Choose…        |
+| Being written, no live run | Directions · Feature brief · Being written · nobody is writing                       | Open           |
+| + Run failed               | Directions · Feature brief · Being written · run failed                              | Open           |
+| Approved, waiting on       | Directions · Feature brief · Approved · waiting on: target user is empty             | Open           |
+| + Parked, date passed      | Directions · Feature brief · In review · Parked by Dana · was due Mon                | Open           |
+| + Issue to confirm         | Directions · Feature brief · In review · Issue to confirm: JIRA-9 or JIRA-123        | Open           |
+
 ## Project states
 
 | State  | When                                                     |
@@ -337,13 +363,14 @@ Project rules:
 
 One label per state, the same on every surface:
 
-| Surface        | Shows                                                                                  |
-| -------------- | -------------------------------------------------------------------------------------- |
-| Document page  | the label, and a detail line under it that adds information, never a new name          |
-| Work card      | the label                                                                              |
-| MCP            | the label and the state's code                                                         |
-| Projects strip | the stage's name and the state's name                                                  |
-| Side bar card  | a document's full name, then its label; In review counts that document's own reviewers |
+| Surface        | Shows                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------- |
+| Document page  | the label, and a detail line under it that adds information, never a new name                           |
+| Work card      | the label                                                                                               |
+| MCP            | the label and the state's code                                                                          |
+| Projects strip | the stage's name and the state's name                                                                   |
+| Side bar card  | a document's full name, then its label; In review counts that document's own reviewers                  |
+| Notification   | the stage's name, the document's full name, then its label, and the Work card's lead button as the link |
 
 Names in the tables are examples:
 
