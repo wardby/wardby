@@ -590,9 +590,16 @@ names a stage waiting on the viewer, with its lead button (**Open to review** or
 one. Under the stage cards, **Current stage** lists each document of the
 current stage you can read (its title and version, who wrote that version and
 when) with each reviewer's verdict, worded as on the Review tab, and
-**History** lists the newest review events on the project's documents you can
-read (up to 20, newest first, each with who, what, the document and version,
-and the note), then when the project started. Beside them, on a wide screen,
+**History** lists the review events on the project's documents you can read,
+newest first, each on one line with who, what, the document and version (a long
+title is cut; its full text is the link's tooltip), and the note on one line
+below (a click shows it whole), then when the project started. It shows the
+newest five and **Show all (N)**, N counting every entry you can read; open,
+**Show more** reads the next 20 from
+`GET /web/api/work/project-history?project=<id>&before=<event id>`, back to the
+project's start, with the same read check as the project view (a `before` on an
+event you can't read is `invalid_request`). Whether it is open is kept until the
+page reloads; nothing is saved. Beside them, on a wide screen,
 sit **Pinned** and **Child projects**. Child projects are listed under their
 parent. While a row's state says someone is working (being written, being
 revised, or approved with the router choosing) and a run on its set is pending
