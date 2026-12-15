@@ -597,6 +597,72 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       expect(await a.locator(".tp-row").count()).toBe(1);
     }, 60_000);
 
+    it("a load that started before a delete and answers after it never brings the deleted thread back", async () => {
+      const d = await server.design({
+        title: "Late",
+        kind: "document",
+        markdown: "# L\n\nhello world\n\nsecond line\n",
+        access: "comment",
+      });
+      const me = { kind: "principal" as const, principalId: d.principalIds.first };
+      const mine = await createThread(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: me,
+        anchor: { type: "text", quote: "hello world", prefix: "", suffix: "" },
+        body: "Mine to delete",
+      });
+      const a = await open(d.cookie, d.documentId);
+      const mark = `.comment-mark[data-comment-id="${mine.threadId}"]`;
+      await expect.poll(() => a.locator(mark).count(), { timeout: 10_000 }).toBe(1);
+      await a.waitForTimeout(1000); // the arrival's own loads are done
+      // The next load of the document is answered late, with the document as it was when it was asked for.
+      let release!: () => void;
+      const released = new Promise<void>((r) => (release = r));
+      let held!: () => void;
+      const holding = new Promise<void>((r) => (held = r));
+      let armed = true;
+      const docPath = `/d/api/${encodeURIComponent(d.documentId)}`;
+      await a.route(
+        (u) => u.pathname === docPath,
+        async (route) => {
+          if (!armed || route.request().method() !== "GET") return route.continue();
+          armed = false;
+          const response = await route.fetch();
+          held();
+          await released;
+          await route.fulfill({ response });
+        },
+      );
+      // Someone else comments: the live event makes the page load the document (held, with my thread in it).
+      await createThread(server.db, TEST_CIPHER, {
+        documentId: d.documentId,
+        viewer: owner(d.principalIds),
+        anchor: { type: "text", quote: "second line", prefix: "", suffix: "" },
+        body: "Owner note",
+      });
+      await holding;
+      await a.locator(".tp-row", { hasText: "Mine to delete" }).click();
+      await a.locator(".cpop [data-act=menu]").click();
+      await a.getByRole("menuitem", { name: "Delete my comment" }).click();
+      await a.locator(".cpop .confirm").getByRole("button", { name: "Delete" }).click();
+      await expect.poll(() => a.locator(mark).count(), { timeout: 10_000 }).toBe(0);
+      await a.evaluate((sel) => {
+        const w = globalThis as unknown as {
+          __back: boolean;
+          document: { body: unknown; querySelector(s: string): unknown };
+          MutationObserver: new (cb: () => void) => { observe(target: unknown, opts: object): void };
+        };
+        w.__back = false;
+        new w.MutationObserver(() => {
+          if (w.document.querySelector(sel)) w.__back = true;
+        }).observe(w.document.body, { subtree: true, childList: true, attributes: true });
+      }, mark);
+      release();
+      await a.waitForTimeout(2000);
+      expect(await a.evaluate(() => (globalThis as unknown as { __back: boolean }).__back)).toBe(false);
+      expect(await a.locator(".tp-row", { hasText: "Mine to delete" }).count()).toBe(0);
+    }, 60_000);
+
     it("an outdated thread takes a reply from the page", async () => {
       const d = await server.design({
         title: "Out",
