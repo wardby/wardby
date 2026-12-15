@@ -266,8 +266,16 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     for (let i = 0; i < 27; i++) await approve(await doc(me.principalId, `Approved ${String(i).padStart(2, "0")}`));
     const p = await open(me.cookie, "/d/?tab=approved");
     await expect.poll(() => p.locator(".work-panel .card-feature").count()).toBe(25);
-    await p.locator(".more-sentinel").scrollIntoViewIfNeeded();
-    await expect.poll(() => p.locator(".work-panel .card-feature").count()).toBe(27);
+    // A live refresh can redraw the list (and its sentinel) mid-scroll, so the scroll is retried until the page loads.
+    await expect
+      .poll(async () => {
+        await p
+          .locator(".more-sentinel")
+          .scrollIntoViewIfNeeded({ timeout: 2000 })
+          .catch(() => undefined);
+        return p.locator(".work-panel .card-feature").count();
+      })
+      .toBe(27);
     await p.context().close();
   }, 90_000);
 
