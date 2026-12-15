@@ -111,6 +111,19 @@ describe("keepFocus", () => {
     keepFocus(root, () => root.replaceChildren(renderRow(row(), { api: {} as never, nav, expanded: new Set() })));
     expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("row:s1:toggle");
   });
+
+  it("puts focus back without scrolling: a live redraw never moves the page to an off-screen control", () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const draw = () => root.replaceChildren(renderRow(row(), { api: {} as never, nav, expanded: new Set() }));
+    draw();
+    root.querySelector<HTMLElement>(".w-toggle")!.focus();
+    const calls: (FocusOptions | undefined)[] = [];
+    vi.spyOn(HTMLElement.prototype, "focus").mockImplementation((o) => void calls.push(o));
+    keepFocus(root, draw);
+    vi.restoreAllMocks();
+    expect(calls).toEqual([{ preventScroll: true }]);
+  });
 });
 
 type DocView = WorkRowView["documents"][number];
