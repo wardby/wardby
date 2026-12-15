@@ -60,7 +60,7 @@ function page(stages: StageView[], sets: WorkRowView[], over: Partial<ProjectDet
   const project = {
     id: "p1",
     name: "Lead-to-cash",
-    state: "open",
+    state: "open" as const,
     line: "Open",
     issue: null,
     childProjects: null,
