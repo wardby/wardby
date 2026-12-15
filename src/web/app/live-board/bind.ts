@@ -43,6 +43,8 @@ import {
 export const LOCAL = "wardby-page";
 /** Its own structural writes (a new rule's map and place in the order): never applied back, never undone. */
 export const STRUCTURE = "wardby-page-structure";
+/** Changes this close together are one Undo step (outside a text box: see startBoxStep). */
+const STEP_MS = 500;
 
 type AttrValue = string | boolean;
 /** A live-copy field as text (anything else as the fallback). */
@@ -122,6 +124,8 @@ export function bindBoard(
   // Once destroyed, nothing queued earlier may run: the canvas may already show another board (a board switch
   // replaces it before the page drops this binding), and writing it here would put that board into this one.
   let destroyed = false;
+  /** A box is open, or closed and still going out: its changes are one Undo step (see startBoxStep). */
+  let inBox = false;
   const sync = () => {
     if (applying || destroyed) return;
     if (closing) {
@@ -131,6 +135,8 @@ export function bindBoard(
     }
     const held = editing ?? closing;
     stats.out += readBoard(editor, maps, { since, editing: held, origin: LOCAL, created, structureOrigin: STRUCTURE });
+    // The box caught up, and what that wrote (its inner names, its text as GrapesJS wrote it) joined its step.
+    if (inBox && !held) endBoxStep();
     if (editing && shadow?.id === editing.id) pushShadow(editing.el.innerHTML);
     stats.created = created.size;
     since = snapshotBoard(editor, held);
@@ -413,6 +419,7 @@ export function bindBoard(
   };
   const onEnable = (view: { el: HTMLElement; model: Component }) => {
     closing = null;
+    startBoxStep();
     editing = { id: view.model.getId(), el: view.el };
     startShadow(editing.id, view.el);
     view.el.addEventListener("input", onInput);
@@ -439,7 +446,25 @@ export function bindBoard(
   editor.on("rte:disable", onDisable);
 
   // Undo: this page's changes only (Bo's are not undone by your Undo); undoing reaches GrapesJS like any remote change.
-  const undoManager = new Y.UndoManager([nodes, rules, ruleOrder], { trackedOrigins: new Set([LOCAL]) });
+  const undoManager = new Y.UndoManager([nodes, rules, ruleOrder], {
+    trackedOrigins: new Set([LOCAL]),
+    captureTimeout: STEP_MS,
+  });
+  /**
+   * An edit in a text box, from opening it until its close has gone out, is one Undo step, as in GrapesJS's own Undo.
+   * Otherwise Yjs starts a step at each 500 ms gap, and a busy page makes gaps of its own: in the keystrokes, and
+   * before the close catches up. One Undo then took back only the last letters, or only the box's inner names.
+   */
+  function startBoxStep(): void {
+    undoManager.stopCapturing();
+    undoManager.captureTimeout = Number.POSITIVE_INFINITY;
+    inBox = true;
+  }
+  function endBoxStep(): void {
+    inBox = false;
+    undoManager.captureTimeout = STEP_MS;
+    undoManager.stopCapturing();
+  }
 
   return {
     stats,

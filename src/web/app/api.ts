@@ -281,6 +281,18 @@ export function readBootstrap(value: unknown): Bootstrap {
   return b as Bootstrap;
 }
 
+/** Loads of the document started so far on this page, and the order each loaded payload's load was started in. */
+let loadsStarted = 0;
+const loadOrder = new WeakMap<object, number>();
+
+/**
+ * The order `payload`'s load was started in (a later load is newer), or undefined for a payload not loaded by
+ * `Api.load`. Loads can answer out of order: one started before a change may answer after one started after it.
+ */
+export function loadNumber(payload: object): number | undefined {
+  return loadOrder.get(payload);
+}
+
 export class Api {
   private csrf: string;
 
@@ -341,9 +353,12 @@ export class Api {
   }
 
   /** The document, with the rail of the set it was opened from as an input when the address carries `?set=`. */
-  load(): Promise<DocumentPayload> {
+  async load(): Promise<DocumentPayload> {
+    const order = ++loadsStarted;
     const set = new URLSearchParams(location.search).get("set");
-    return this.request("GET", this.doc(set ? `?set=${encodeURIComponent(set)}` : ""));
+    const payload = await this.request<DocumentPayload>("GET", this.doc(set ? `?set=${encodeURIComponent(set)}` : ""));
+    if (payload && typeof payload === "object") loadOrder.set(payload, order);
+    return payload;
   }
 
   mentions(): Promise<{ candidates: MentionEntry[] }> {
