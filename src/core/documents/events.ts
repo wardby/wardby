@@ -16,6 +16,7 @@ import { z } from "zod";
 import type { PrismaClient } from "#prisma";
 import { createListenBus, type ListenBus, type ListenBusOptions } from "../listen-bus.js";
 import { logger } from "../logger.js";
+import { notifyProjectOfDocument } from "../projects/events.js";
 
 export const DOCUMENTS_CHANNEL = "wardby_documents";
 
@@ -41,9 +42,15 @@ export function createDocumentEventBus(options: ListenBusOptions): DocumentEvent
   );
 }
 
-/** Tells every replica that a document changed. Never throws. */
+/** Kinds that can change what the document's project shows (its stage's state words, its documents' rows). */
+const PROJECT_KINDS = new Set<DocumentEventKind>(["version", "review"]);
+
+/**
+ * Tells every replica that a document changed. A version or review event of a document in a project stage's set also
+ * tells that project (projects/events.ts), so pages showing the project's other stages hear it. Never throws.
+ */
 export async function notifyDocumentChange(
-  db: Pick<PrismaClient, "$executeRaw">,
+  db: Pick<PrismaClient, "$executeRaw" | "project" | "stage" | "document">,
   documentId: string,
   kind: DocumentEventKind,
 ): Promise<void> {
@@ -54,4 +61,5 @@ export async function notifyDocumentChange(
   } catch (err) {
     log.warn({ kind, errorName: err instanceof Error ? err.name : typeof err }, "could not send a document event");
   }
+  if (PROJECT_KINDS.has(kind)) await notifyProjectOfDocument(db, documentId);
 }

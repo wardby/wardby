@@ -37,6 +37,7 @@ import { createLiveServer } from "../web/live/server.js";
 import { createOidcLogin } from "../web/oidc-login.js";
 import { sendThreadsToAgent } from "../core/documents/agent-loop.js";
 import { createDocumentEventBus } from "../core/documents/events.js";
+import { createProjectEventBus } from "../core/projects/events.js";
 import type { WebDeps } from "../web/routes.js";
 import { prisma } from "../core/db.js";
 import { guardDatastore, guardAgentMemory } from "../core/secret-guarded-stores.js";
@@ -660,6 +661,10 @@ export async function startMcp(options: StartMcpOptions = {}): Promise<McpServer
   const documentsBus = process.env.DATABASE_URL
     ? createDocumentEventBus({ connectionString: process.env.DATABASE_URL })
     : undefined;
+  // Live project events (the project page and a stage document's side bar), fed by pg_notify from the project code.
+  const projectsBus = process.env.DATABASE_URL
+    ? createProjectEventBus({ connectionString: process.env.DATABASE_URL })
+    : undefined;
   const viewer = viewerBus
     ? createViewerApi({
         db: prisma,
@@ -674,9 +679,15 @@ export async function startMcp(options: StartMcpOptions = {}): Promise<McpServer
   // The document pages (/d/, /s/, /web/). Delegating mode signs browsers in
   // with OIDC against AUTH_ISSUER; self-hosted mode bridges its own login.
   const webOidc = loadWebOidcConfig();
-  // The work index's stream shares the document streams' bus, per-session count and shutdown, and hears runs
-  // on the Viewer bus.
-  const documentStreams = documentsBus ? createDocumentStreams({ bus: documentsBus }) : undefined;
+  // The work index's stream shares the document streams' bus, per-session count and shutdown; both hear runs on the
+  // Viewer bus and projects on the projects bus.
+  const documentStreams = documentsBus
+    ? createDocumentStreams({
+        bus: documentsBus,
+        ...(projectsBus ? { projects: projectsBus } : {}),
+        ...(viewerBus ? { runs: viewerBus } : {}),
+      })
+    : undefined;
   const web: WebDeps = {
     db: prisma,
     cipher: providers.secrets,
@@ -686,7 +697,7 @@ export async function startMcp(options: StartMcpOptions = {}): Promise<McpServer
     ...(documentStreams
       ? {
           events: documentStreams,
-          workEvents: createWorkStreams({ documents: documentStreams, ...(viewerBus ? { runs: viewerBus } : {}) }),
+          workEvents: createWorkStreams({ documents: documentStreams }),
         }
       : {}),
     ...(providers.issueTrackers ? { trackers: providers.issueTrackers } : {}),
@@ -766,6 +777,7 @@ export async function startMcp(options: StartMcpOptions = {}): Promise<McpServer
       await closeQuietly(http.close(), "HTTP transport close");
       await closeQuietly(viewerBus?.close(), "viewer event bus close");
       await closeQuietly(documentsBus?.close(), "documents event bus close");
+      await closeQuietly(projectsBus?.close(), "projects event bus close");
       // Let the runs this instance is executing finish before the executor
       // closes under them; a run abandoned here is lost, never resumed.
       await waitForInFlightRuns(drainSeconds * 1000);

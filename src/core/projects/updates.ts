@@ -12,8 +12,9 @@ import { logger } from "../logger.js";
 import { loadSetStages, updateApplied } from "../states/load.js";
 import type { WorkWho } from "../work/loader.js";
 import { requireProjectOwner } from "./issue.js";
+import { notifyProjectChange, notifyProjectOfSet } from "./events.js";
 
-type Db = Pick<PrismaClient, "documentReviewEvent" | "document" | "stage">;
+type Db = Pick<PrismaClient, "documentReviewEvent" | "document" | "stage" | "project" | "$executeRaw">;
 
 /** Whether a review event changed what its stage hands on: it left approved, or a new version was written. */
 const changesWork = (e: { kind: string; fromState: string; toState: string }) =>
@@ -39,13 +40,17 @@ export async function markLaterStages(db: Db, eventIds: readonly string[], now: 
     select: { id: true, projectId: true, position: true },
   });
   let marked = 0;
+  const projects = new Set<string>();
   for (const s of stages) {
     const later = await db.stage.updateMany({
       where: { projectId: s.projectId, position: { gt: s.position } },
       data: { updateFromStageId: s.id, updateAt: now },
     });
     marked += later.count;
+    if (later.count > 0) projects.add(s.projectId);
   }
+  // Pages showing the project hear the marker (events.ts).
+  for (const id of projects) await notifyProjectChange(db, id);
   return marked;
 }
 
@@ -86,7 +91,10 @@ export async function clearAppliedUpdates(
         where: { id: s.id, updateAt: s.updateAt },
         data: { updateFromStageId: null, updateAt: null },
       });
-      if (result.count > 0) cleared.push(s.id);
+      if (result.count > 0) {
+        cleared.push(s.id);
+        await notifyProjectOfSet(db, s.setId);
+      }
     }
   } catch (err) {
     log.warn({ errorName: err instanceof Error ? err.name : typeof err }, "applied updates not cleared");
@@ -108,5 +116,6 @@ export async function dismissStageUpdate(
     data: { updateFromStageId: null, updateAt: null },
   });
   if (cleared.count === 0) throw new Error("project_action_invalid");
+  await notifyProjectChange(db, stage.projectId);
   return { stageId: stage.id, projectId: stage.projectId };
 }

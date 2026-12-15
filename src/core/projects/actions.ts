@@ -38,6 +38,7 @@ import { runReviewActionHook } from "../documents/review-hooks.js";
 import { stageDocumentId } from "./stage-document.js";
 import { notifyParentRouter } from "./parent.js";
 import { requireProjectOwnerById } from "./issue.js";
+import { notifyProjectChange } from "./events.js";
 
 export const PROJECT_ACTION_KINDS = ["stop", "mark_done", "park", "change_date", "unpark", "reopen"] as const;
 export type ProjectActionKind = (typeof PROJECT_ACTION_KINDS)[number];
@@ -229,6 +230,8 @@ export async function updateProject(
       endedAt: after.endedAt,
     };
   });
+  // Pages showing the project hear the change (events.ts).
+  await notifyProjectChange(db, project.id);
   if (input.action === "unpark") await routeHeldActions(db, project.id);
   if (input.action === "reopen") {
     const held = await routeHeldActions(db, project.id);

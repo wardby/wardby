@@ -23,6 +23,7 @@ import { assertNotLocked, recomputeAfterPublish } from "./review.js";
 import { runReviewHooks } from "./review-hooks.js";
 import { stageVersion, versionColumns, writeVersion, type PublishVia } from "./version-write.js";
 import type { VersionWarning } from "./warnings.js";
+import { notifyProjectOfSet } from "../projects/events.js";
 
 type Cipher = Parameters<typeof loadAgentSecretValues>[1];
 export type DocumentServiceDb = PrismaClient;
@@ -119,6 +120,8 @@ export async function createDocument(
   // A lone document a run made takes the run's issue (work/issue-links.ts rule 1); a set's document goes with its set.
   // After the commit, and it never fails the create.
   if (input.runId && !input.setId) await linkCreatedWork(db, { documentId: created.id }, input.runId);
+  // A document made in a project stage's set: pages showing the project list it (projects/events.ts).
+  if (input.setId) await notifyProjectOfSet(db, input.setId);
   return created;
 }
 

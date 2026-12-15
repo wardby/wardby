@@ -32,6 +32,7 @@ import { createProject, owningProjectOfWork } from "../projects/create.js";
 import { addChildrenStageIfNext } from "../projects/parent.js";
 import { projectStageLines } from "../projects/stage-brief.js";
 import { readyUpdates } from "../states/load.js";
+import { notifyProjectChange, notifyProjectOfSet } from "../projects/events.js";
 
 const log = logger.child({ module: "review-routing" });
 
@@ -282,10 +283,11 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
   // A review action on a waiting stage's set ends the wait: the router is told of it and decides again (docs/states.md
   // "How a router finishes", leaving the wait).
   if (set) {
-    await db.stage.updateMany({
+    const cleared = await db.stage.updateMany({
       where: { setId: set.id, OR: [{ waitAt: { not: null } }, { waitRunId: { not: null } }] },
       data: { waitAt: null, waitRunId: null, waitReason: null },
     });
+    if (cleared.count > 0) await notifyProjectOfSet(db, set.id);
   }
   try {
     // A router run that continues a job is a start of that job (spec §4): counted on the root, refused past it.
@@ -383,12 +385,14 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     }
     // A router stage list's children entry that is now due becomes the next stage before the router is told the list
     // (projects/parent.ts). Never fails the routing; ids only.
-    await addChildrenStageIfNext(db, projectId).catch((err: unknown) =>
+    const childrenStage = await addChildrenStageIfNext(db, projectId).catch((err: unknown) => {
       log.warn(
         { projectId, jobId: job.id, errorName: err instanceof Error ? err.name : typeof err },
         "children stage not added",
-      ),
-    );
+      );
+      return null;
+    });
+    if (childrenStage) await notifyProjectChange(db, projectId);
     // Later stages whose Update is ready: the router is told to bring them up to date (docs/states.md step 3). Never
     // fails the routing: a failed read routes without them; ids and the error name only.
     const updates = await readyUpdates(db, projectId).catch((err: unknown) => {

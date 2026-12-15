@@ -17,6 +17,7 @@ import { actsForOwner } from "../grants.js";
 import { requestBlockWrite } from "../work/block-writer.js";
 import { assignParentFromIssue } from "./parent.js";
 import { accessViewer, workViewer, type WorkViewer, type WorkWho } from "../work/loader.js";
+import { notifyProjectChange } from "./events.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -160,6 +161,7 @@ export async function resolveProjectIssue(
     throw err;
   }
   await blocksChanged(db, before, result.workItemId);
+  await notifyProjectChange(db, result.projectId);
   return result;
 }
 
@@ -192,6 +194,7 @@ export async function attachProjectIssue(
     throw err;
   }
   await blocksChanged(db, before, input.workItemId);
+  await notifyProjectChange(db, stage.projectId);
   return { projectId: stage.projectId, stageId: stage.id, workItemId: input.workItemId };
 }
 
@@ -217,7 +220,10 @@ export async function detachProjectIssue(
     });
     return cleared.count + links.count > 0;
   });
-  if (changed) await requestBlockWrite(db, input.workItemId);
+  if (changed) {
+    await requestBlockWrite(db, input.workItemId);
+    await notifyProjectChange(db, stage.projectId);
+  }
   return changed;
 }
 

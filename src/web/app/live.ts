@@ -64,7 +64,7 @@ export class SseParser {
 }
 
 /** What the page does for a stream message. */
-export type LiveAction = "threads" | "version" | "review" | "resync" | "status" | null;
+export type LiveAction = "threads" | "version" | "review" | "parts" | "resync" | "status" | null;
 
 export function liveAction(message: SseMessage): LiveAction {
   switch (message.event) {
@@ -76,6 +76,9 @@ export function liveAction(message: SseMessage): LiveAction {
       return "version";
     case "review":
       return "review";
+    // The side bar's project changed (another stage, a run, the project's state): only "Parts of this feature".
+    case "parts":
+      return "parts";
     case "resync":
       return "resync";
     case "hello":
