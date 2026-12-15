@@ -150,33 +150,45 @@ describe("LiveConnection", () => {
   afterEach(() => vi.useRealTimers());
   const flush = () => new Promise((r) => setTimeout(r, 0));
 
-  it("sends the share token header, delivers messages and refetches after a reconnect", async () => {
+  it("sends the share token header, delivers messages and refetches on each stream's hello", async () => {
     const f = fakeFetch();
     const s1 = f.stream();
     const s2 = f.stream();
     f.queue.push(s1.response, s2.response);
     const messages: string[] = [];
     const states: LiveState[] = [];
-    const onReconnect = vi.fn();
+    const onSynced = vi.fn();
     const live = new LiveConnection(
       "/d/api/doc/events",
       { "x-wardby-share": "tok" },
-      { onMessage: (m) => messages.push(m.event), onReconnect, onState: (st) => states.push(st) },
+      { onMessage: (m) => messages.push(m.event), onSynced, onState: (st) => states.push(st) },
       f.impl,
     );
     live.start();
     await flush();
+    // Open but not yet listening: nothing to refetch until the server's hello.
+    expect(states).toEqual(["live"]);
+    expect(onSynced).not.toHaveBeenCalled();
+    // The first stream's hello refetches too: a change between the page's load and the server listening sent no event.
     s1.push("retry: 5\n\nevent: hello\ndata: {}\n\nevent: comment\ndata: {}\n\n");
     await flush();
     expect(messages).toEqual(["hello", "comment"]);
     expect(f.calls[0].headers).toMatchObject({ accept: "text/event-stream", "x-wardby-share": "tok" });
-    expect(onReconnect).not.toHaveBeenCalled();
+    expect(onSynced).toHaveBeenCalledExactlyOnceWith(true);
     s1.end();
     await flush();
     expect(states).toContain("offline");
     await new Promise((r) => setTimeout(r, 20)); // the server's retry: 5
-    expect(onReconnect).toHaveBeenCalledOnce();
     expect(states.at(-1)).toBe("live");
+    expect(onSynced).toHaveBeenCalledOnce();
+    // A reconnect refetches once its hello arrives, and a second hello on the same stream does not.
+    s2.push("event: hello\ndata: {}\n\n");
+    await flush();
+    expect(onSynced).toHaveBeenCalledTimes(2);
+    expect(onSynced).toHaveBeenLastCalledWith(false);
+    s2.push("event: hello\ndata: {}\n\n");
+    await flush();
+    expect(onSynced).toHaveBeenCalledTimes(2);
     live.stop();
   });
 
@@ -191,7 +203,7 @@ describe("LiveConnection", () => {
     const live = new LiveConnection(
       "/d/api/doc/events",
       {},
-      { onMessage: () => undefined, onReconnect: () => undefined, onState: (st) => states.push(st) },
+      { onMessage: () => undefined, onSynced: () => undefined, onState: (st) => states.push(st) },
       f.impl,
     );
     live.start();
@@ -216,7 +228,7 @@ describe("LiveConnection", () => {
     const live = new LiveConnection(
       "/d/api/doc/events",
       {},
-      { onMessage: () => undefined, onReconnect: () => undefined, onState: () => undefined },
+      { onMessage: () => undefined, onSynced: () => undefined, onState: () => undefined },
       f.impl,
     );
     live.start();

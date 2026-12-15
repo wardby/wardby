@@ -750,7 +750,8 @@ async function mount(
             if (act === "version" || act === "resync") void edits.refresh();
           }
         },
-        onReconnect: () => {
+        // The first stream too: a change made after the page loaded but before the server listened sends no event.
+        onSynced: () => {
           void refresh();
           void edits.refresh();
         },
