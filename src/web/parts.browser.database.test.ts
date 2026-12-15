@@ -186,7 +186,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
         expect(await pick.getAttribute("href")).toMatch(/^\/d\/[^?]+\?step=choose$/);
         // The issue, uncounted, at the bottom.
         const inputs = nav.locator(".parts-inputs");
-        expect(await inputs.locator("h3").textContent()).toBe("Inputs · not counted");
+        expect(await inputs.locator(".parts-inputs-label").textContent()).toBe("Inputs · not counted");
         expect(await inputs.locator(".plan-title").textContent()).toBe(`${w.key} · Jira`);
         expect(await nav.evaluate((el) => el.lastElementChild?.classList.contains("parts-inputs"))).toBe(true);
         // Light and dark: the list's text keeps to the theme tokens.
