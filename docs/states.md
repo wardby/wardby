@@ -337,12 +337,13 @@ Project rules:
 
 One label per state, the same on every surface:
 
-| Surface        | Shows                                                                         |
-| -------------- | ----------------------------------------------------------------------------- |
-| Document page  | the label, and a detail line under it that adds information, never a new name |
-| Work card      | the label                                                                     |
-| MCP            | the label and the state's code                                                |
-| Projects strip | the stage's name and the state's name                                         |
+| Surface        | Shows                                                                                  |
+| -------------- | -------------------------------------------------------------------------------------- |
+| Document page  | the label, and a detail line under it that adds information, never a new name          |
+| Work card      | the label                                                                              |
+| MCP            | the label and the state's code                                                         |
+| Projects strip | the stage's name and the state's name                                                  |
+| Side bar card  | a document's full name, then its label; In review counts that document's own reviewers |
 
 Names in the tables are examples:
 
