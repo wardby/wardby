@@ -18,6 +18,9 @@ describe("document events", () => {
     const failing = { $executeRaw: vi.fn(async () => Promise.reject(new Error("db down"))) };
     await expect(notifyDocumentChange(failing as never, "doc_1", "thread")).resolves.toBeUndefined();
     await expect(notifyDocumentChange(ok as never, "not valid!", "thread")).resolves.toBeUndefined();
-    expect(ok.$executeRaw).toHaveBeenCalledTimes(1);
+    // The version event also told the document's project (projects/events.ts); the invalid id sent nothing.
+    expect(ok.$executeRaw).toHaveBeenCalledTimes(2);
+    expect(String((calls[1][0] as TemplateStringsArray).join("?"))).toContain("pg_notify");
+    expect(calls[1]).toContain("wardby_projects");
   });
 });

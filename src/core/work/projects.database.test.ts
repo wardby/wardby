@@ -44,6 +44,7 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
     await db.documentSet.deleteMany({ where: { agentId: writer } });
     await db.resourceGrant.deleteMany({ where: { granteePrincipalId: { in: principals } } });
     await db.workItem.deleteMany({ where: { scopeKey: project } });
+    await db.run.deleteMany({ where: { agentId: { in: [writer, router] } } });
     await db.agent.deleteMany({ where: { id: { in: [writer, router] } } });
     await db.principalProfile.deleteMany({ where: { principalId: { in: principals } } });
     await db.principal.deleteMany({ where: { id: { in: principals } } });
@@ -319,6 +320,61 @@ describe.skipIf(!process.env.DATABASE_URL)("work projects (database)", { timeout
       await db.project.deleteMany({ where: { routerAgentId: staged } });
       await db.agent.deleteMany({ where: { id: staged } });
     }
+  });
+
+  it("parts: a stage with a live run carries its working mark and the document it writes; never for an unreadable stage or a failed run", async () => {
+    const owner = await fresh("parts-working-owner");
+    const reader = await fresh("parts-working-reader");
+    // Stage 1: a document the reader can open, nobody writing. Stage 2: the writer's live run writes one document;
+    // an archived document in the set is not being written.
+    const shared = await newSet(owner, "Shared stage");
+    const sharedDoc = await doc(owner, "Shared doc", shared);
+    const busy = await newSet(owner, "Busy stage");
+    const runId = (
+      await db.run.create({ data: { agentId: writer, status: "running", trigger: "manual" }, select: { id: true } })
+    ).id;
+    const written = (
+      await createDocument(db, cipher, {
+        ownerId: owner,
+        title: "Being written",
+        markdown: "# W\n",
+        agentId: writer,
+        runId,
+        setId: busy,
+      })
+    ).id;
+    // Archived, so it does not count toward the stage's state, which stays the live run's.
+    const idle = await doc(owner, "Not written", busy);
+    await setState(idle, "archived");
+    const p = await db.project.create({
+      data: { ownerId: owner, routerAgentId: router, triggerKind: "request" },
+      select: { id: true },
+    });
+    await db.stage.create({ data: { projectId: p.id, position: 0, label: "Shared", setId: shared } });
+    await db.stage.create({ data: { projectId: p.id, position: 1, label: "Busy", setId: busy } });
+
+    const started = (await db.run.findUniqueOrThrow({ where: { id: runId } })).startedAt;
+    const mine = await projectParts(db, owner, sharedDoc);
+    expect(mine?.stages.map((st) => st.working)).toEqual([
+      null,
+      { agentName: writer, startedAt: started.toISOString(), status: "working" },
+    ]);
+    const rows = new Map(mine!.stages[1].documents.map((d) => [d.id, d.writing]));
+    expect(rows.get(written)).toBe(true);
+    expect(rows.get(idle)).toBe(false);
+    expect(mine!.stages[0].documents.every((d) => !d.writing)).toBe(true);
+
+    // A viewer who reads only the shared stage: the busy stage shows no agent and no documents.
+    await grantRead(sharedDoc, reader);
+    const theirs = await projectParts(db, reader, sharedDoc);
+    expect(theirs?.stages[1]).toMatchObject({ label: null, working: null, documents: [] });
+    expect(JSON.stringify(theirs)).not.toContain(writer);
+
+    // A failed run is the Run failed marker, never a working mark, and marks no document as being written.
+    await db.run.update({ where: { id: runId }, data: { status: "failed", finishedAt: new Date(Date.now() + 1000) } });
+    const failed = await projectParts(db, owner, sharedDoc);
+    expect(failed?.stages[1].working).toBeNull();
+    expect(failed?.stages[1].documents.some((d) => d.writing)).toBe(false);
   });
 
   it("a viewer who reads one stage's set sees the project; other stages keep their mark, not their name", async () => {

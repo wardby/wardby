@@ -680,7 +680,7 @@ async function mount(
     }
   });
 
-  /** Another document of the plan set changed: only the plan bar is refetched. */
+  /** Another document of the plan set, or the page's project, changed: only the plan bar is refetched. */
   const refreshPlan = coalesce(async () => {
     try {
       renderPlan(await api.load());
@@ -740,7 +740,7 @@ async function mount(
             const up = statusConnected(message.data);
             if (up !== null) serverHears = up;
             showLive(liveState);
-          } else if (act && otherDocument(message.data, boot.documentId)) {
+          } else if (act === "parts" || (act && otherDocument(message.data, boot.documentId))) {
             void refreshPlan();
           } else if (act) {
             void refresh();

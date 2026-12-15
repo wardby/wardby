@@ -27,6 +27,7 @@ import { requireDocumentAccess, type Viewer } from "./access.js";
 import { notifyDocumentChange } from "./events.js";
 import { ensureOwnedSetIn, SET_TX } from "./sets.js";
 import { settleJoinedIssue } from "../projects/create.js";
+import { notifyProjectChange } from "../projects/events.js";
 
 /** At most this many documents join a set in one call. */
 export const MAX_SET_JOIN = 50;
@@ -332,6 +333,8 @@ export async function removeFromSet(
         },
       });
     }
+    // The project whose stage it leaves, read before an emptied set goes (and its stage loses the set).
+    const stage = await tx.stage.findUnique({ where: { setId: doc.setId }, select: { projectId: true } });
     await tx.document.update({ where: { id: doc.id }, data: { setId: null, option: null, routerAgentId: null } });
     const left = await tx.document.count({ where: { setId: doc.setId } });
     // An emptied set goes (its issue links with it: the document holds its copies).
@@ -344,9 +347,11 @@ export async function removeFromSet(
         issuesCopied: copies.length,
       } satisfies RemoveFromSetResult,
       issues: setLinks.map((l) => l.workItemId),
+      projectId: stage?.projectId ?? null,
     };
   }, SET_TX);
   await notifyDocumentChange(db, input.documentId, "review");
+  await notifyProjectChange(db, outcome.projectId);
   for (const workItemId of outcome.issues) await requestBlockWrite(db, workItemId);
   return outcome.result;
 }

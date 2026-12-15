@@ -29,6 +29,7 @@ import { entryIndex, storedStageList } from "./stage-list.js";
 import { projectStageLines } from "./stage-brief.js";
 import { ROUTER_TASK_INSTRUCTION, stageListText } from "../review-routing/task.js";
 import { logger } from "../logger.js";
+import { notifyProjectChange } from "./events.js";
 
 const parentLog = logger.child({ module: "projects" });
 
@@ -126,8 +127,12 @@ export async function setProjectParent(
   input: { projectId: string; parent: string | null; who: WorkWho },
 ): Promise<{ projectId: string; parentProjectId: string | null }> {
   const project = await requireProjectOwnerById(db, input.projectId, input.who);
+  // The parent it leaves (if any) stops counting it: its pages hear the change too (events.ts).
+  const before = await db.project.findUnique({ where: { id: project.id }, select: { parentProjectId: true } });
   if (input.parent === null) {
     await db.project.update({ where: { id: project.id }, data: { parentProjectId: null } });
+    await notifyProjectChange(db, project.id);
+    await notifyProjectChange(db, before?.parentProjectId);
     return { projectId: project.id, parentProjectId: null };
   }
   const parentId = input.parent;
@@ -144,6 +149,8 @@ export async function setProjectParent(
     await tx.project.update({ where: { id: project.id }, data: { parentProjectId: parentId } });
     await addChildrenStageIfNext(tx, parentId);
   });
+  await notifyProjectChange(db, project.id);
+  if (before?.parentProjectId !== parentId) await notifyProjectChange(db, before?.parentProjectId);
   return { projectId: project.id, parentProjectId: parentId };
 }
 

@@ -1,6 +1,6 @@
 /**
- * GET /web/api/work/events against real PostgreSQL: document events (documents bus) and run events (Viewer bus)
- * become a content-free `changed` only when they concern something the viewer can read, at most one per 2 s, with
+ * GET /web/api/work/events against real PostgreSQL: document events (documents bus), project events (projects bus)
+ * and run events (Viewer bus) become a content-free `changed` only when they concern something the viewer can read, at most one per 2 s, with
  * the session re-checked on every heartbeat and the per-session cap shared with document streams. Skipped without
  * DATABASE_URL.
  */
@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../core/db.js";
 import { createDocumentEventBus, notifyDocumentChange, type DocumentEventBus } from "../core/documents/events.js";
 import { createDocument } from "../core/documents/service.js";
+import { createProjectEventBus, notifyProjectChange, type ProjectEventBus } from "../core/projects/events.js";
 import { createShareLink, registerGuest } from "../core/documents/share-links.js";
 import type { HttpServerHandle } from "../mcp/transport/streamable-http.js";
 import { createViewerEventBus, type ViewerEventBus } from "../viewer/event-bus.js";
@@ -42,7 +43,12 @@ describe.skipIf(!process.env.DATABASE_URL)("work event stream (database)", { tim
   let hiddenDoc: string;
   let readableRun: string;
   let hiddenRun: string;
+  let readableProject: string;
+  let hiddenProject: string;
+  let routerRun: string;
+  let laterDoc: string;
   let docsBus: DocumentEventBus;
+  let projectsBus: ProjectEventBus;
   let runsBus: ViewerEventBus;
   let handle: HttpServerHandle;
   let base: string;
@@ -135,6 +141,23 @@ describe.skipIf(!process.env.DATABASE_URL)("work event stream (database)", { tim
       createDocument(db, cipher, { ownerId: owner, title: TITLE, markdown: "# x\n", agentId, setId, runId });
     readableDoc = (await make(readableSet, readableRun)).id;
     hiddenDoc = (await make(hiddenSet, hiddenRun)).id;
+    // A project per set: the member sees the first (they read a document in its stage), not the second.
+    const project = async (setId: string) => {
+      const id = (await db.project.create({ data: { ownerId: owner, triggerKind: "document" } })).id;
+      await db.stage.create({ data: { projectId: id, position: 0, label: "Plan", setId } });
+      return id;
+    };
+    readableProject = await project(readableSet);
+    hiddenProject = await project(hiddenSet);
+    // A router run for the readable project that has written nothing yet.
+    routerRun = (
+      await db.run.create({ data: { agentId, status: "running", trigger: "manual", projectId: readableProject } })
+    ).id;
+    // The readable project's second stage, with a document the member cannot read.
+    const laterSet = (await db.documentSet.create({ data: { agentId, ownerId: owner } })).id;
+    await db.stage.create({ data: { projectId: readableProject, position: 1, label: "Build", setId: laterSet } });
+    laterDoc = (await createDocument(db, cipher, { ownerId: owner, title: TITLE, markdown: "# y\n", setId: laterSet }))
+      .id;
     await db.resourceGrant.create({
       data: {
         resourceType: "document",
@@ -147,20 +170,29 @@ describe.skipIf(!process.env.DATABASE_URL)("work event stream (database)", { tim
     });
     docsBus = createDocumentEventBus({ connectionString: process.env.DATABASE_URL! });
     runsBus = createViewerEventBus({ connectionString: process.env.DATABASE_URL! });
-    // Keep both buses LISTENing for the whole suite, so every stream's hello says connected and no reconnect
+    projectsBus = createProjectEventBus({ connectionString: process.env.DATABASE_URL! });
+    // Keep the buses LISTENing for the whole suite, so every stream's hello says connected and no reconnect
     // `changed` lands inside a test's window.
     keepAlive.push(
       docsBus.subscribe(() => undefined),
       runsBus.subscribe(() => undefined),
+      projectsBus.subscribe(() => undefined),
     );
-    for (let i = 0; i < 100 && !(docsBus.connected() && runsBus.connected()); i++) await sleep(50);
-    const documents = createDocumentStreams({ bus: docsBus, heartbeatMs: 150, maxPerSession: 2 });
+    const up = () => docsBus.connected() && runsBus.connected() && projectsBus.connected();
+    for (let i = 0; i < 100 && !up(); i++) await sleep(50);
+    const documents = createDocumentStreams({
+      bus: docsBus,
+      runs: runsBus,
+      projects: projectsBus,
+      heartbeatMs: 150,
+      maxPerSession: 2,
+    });
     const port = await freePort();
     base = `http://127.0.0.1:${port}`;
     handle = await startWebHttpServer(db, port, {
       cipher,
       events: documents,
-      workEvents: createWorkStreams({ documents, runs: runsBus }),
+      workEvents: createWorkStreams({ documents }),
     });
   });
 
@@ -170,10 +202,12 @@ describe.skipIf(!process.env.DATABASE_URL)("work event stream (database)", { tim
     await handle?.close();
     await docsBus?.close();
     await runsBus?.close();
+    await projectsBus?.close();
     await db.webSession.deleteMany({ where: { principalId: { in: [owner, member] } } });
     await db.document.deleteMany({ where: { ownerId: owner } });
     await db.documentSet.deleteMany({ where: { agentId } });
     await db.run.deleteMany({ where: { agentId } });
+    await db.project.deleteMany({ where: { ownerId: owner } });
     await db.agent.deleteMany({ where: { id: agentId } });
     await db.resourceGrant.deleteMany({ where: { granteePrincipalId: member } });
     await db.principal.deleteMany({ where: { id: { in: [owner, member] } } });
@@ -224,6 +258,26 @@ describe.skipIf(!process.env.DATABASE_URL)("work event stream (database)", { tim
     await own.waitFor(/event: changed\n/);
   });
 
+  it("a project event about a project the viewer sees sends changed; one about a project they do not, nothing", async () => {
+    const st = await liveStream(await memberCookie(member));
+    await notifyProjectChange(db, hiddenProject);
+    await sleep(800);
+    expect(st.changed()).toBe(0);
+    await notifyProjectChange(db, readableProject);
+    await st.waitFor(/event: changed\ndata: \{\}\n\n/);
+    expect(st.text()).not.toContain(readableProject);
+    // The owner sees a project by owning it.
+    const own = await liveStream(await memberCookie(owner));
+    await notifyProjectChange(db, hiddenProject);
+    await own.waitFor(/event: changed\n/);
+  });
+
+  it("a run event for a router run of a project the viewer sees sends changed before it has written anything", async () => {
+    const st = await liveStream(await memberCookie(member));
+    await touchRun(routerRun);
+    await st.waitFor(/event: changed\ndata: \{\}\n\n/);
+  });
+
   it("two events within 2 s send one, and the second is delivered when the window ends", async () => {
     expect(WORK_CHANGED_MIN_MS).toBe(2000);
     const st = await liveStream(await memberCookie(member));
@@ -252,6 +306,58 @@ describe.skipIf(!process.env.DATABASE_URL)("work event stream (database)", { tim
     expect(st.text()).not.toContain(TITLE);
     expect(st.text()).not.toContain(agentId);
     expect(st.text()).toMatch(/^retry: 3000\n\n/);
+  });
+
+  describe("a stage document's stream: parts", () => {
+    const parts = (st: Stream) => (st.text().match(/event: parts\n/g) ?? []).length;
+    async function docStream(cookie: string, documentId = readableDoc) {
+      const st = await stream(cookie, `/d/api/${documentId}/events`);
+      expect(st.status).toBe(200);
+      await st.waitFor(/event: hello\n/);
+      return st;
+    }
+
+    it("sends parts with {} when the document's project changes, and nothing for another project", async () => {
+      const st = await docStream(await memberCookie(member));
+      await notifyProjectChange(db, hiddenProject);
+      await sleep(800);
+      expect(parts(st)).toBe(0);
+      await notifyProjectChange(db, readableProject);
+      await st.waitFor(/event: parts\ndata: \{\}\n\n/);
+      expect(st.text()).not.toContain(readableProject);
+    });
+
+    it("sends parts for a version on another stage's document, even one the viewer cannot read", async () => {
+      const st = await docStream(await memberCookie(member));
+      await notifyDocumentChange(db, laterDoc, "version");
+      await st.waitFor(/event: parts\ndata: \{\}\n\n/);
+      // The document event itself is not forwarded: it is in another set.
+      expect(st.text()).not.toContain(laterDoc);
+    });
+
+    it("sends parts for a run of the project, and nothing for a run of another", async () => {
+      const st = await docStream(await memberCookie(member));
+      await touchRun(hiddenRun);
+      await sleep(800);
+      expect(parts(st)).toBe(0);
+      await touchRun(routerRun);
+      await st.waitFor(/event: parts\ndata: \{\}\n\n/);
+    });
+
+    it("sends a share-link guest no parts", async () => {
+      const link = await createShareLink(db, {
+        documentId: readableDoc,
+        viewer: { kind: "principal", principalId: owner },
+        permission: "view",
+      });
+      const { guestId } = await registerGuest(db, { shareLinkId: link.id, name: "Gwen" });
+      const guest = await createWebSession(db, { guestId, shareLinkId: link.id }, DEV);
+      const st = await docStream(`wardby-dev-web=${guest.token}`);
+      await notifyProjectChange(db, readableProject);
+      await touchRun(routerRun);
+      await sleep(800);
+      expect(parts(st)).toBe(0);
+    });
   });
 
   it("shares the per-session cap with document streams, and a heartbeat ends the stream when the session goes", async () => {

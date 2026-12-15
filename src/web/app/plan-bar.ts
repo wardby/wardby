@@ -22,6 +22,7 @@ import { alternativeSets, choiceResult, chooseCandidates, optionSetWords, type S
 import { errorMessage, type ReviewAction } from "./api.js";
 import { chooseStep, type ChooseStepState } from "./choose-ui.js";
 import { icon } from "./icons.js";
+import { workingText } from "./work-strip.js";
 
 /** The plan each bar last rendered, for the Review tab's "Choose this option" checklist. */
 const shown = new WeakMap<HTMLElement, PlanSetPayload | undefined>();
@@ -239,6 +240,8 @@ interface Row {
   mark?: "chosen" | "rejected";
   /** Opens with `?tab=` (the side panel's tab now): false for an input's link, which carries `?set=`. */
   keepTab?: boolean;
+  /** A live run is writing it (PartsDocument.writing): the row pulses. */
+  writing?: boolean;
 }
 
 /** An option's mark; its name is the row's state words, as the server wrote them. */
@@ -266,10 +269,19 @@ function docRow(host: HTMLElement, r: Row): HTMLElement {
       },
       data: r.pagePath && keep ? { path: r.pagePath } : {},
     },
-    h("span", { class: "parts-doc-line" }, kind, mark, title),
+    h(
+      "span",
+      { class: "parts-doc-line" },
+      kind,
+      mark,
+      title,
+      // Decorative: the stage's working marker names who is writing.
+      r.writing ? h("span", { class: "parts-doc-dot", aria: { hidden: "true" } }) : null,
+    ),
     r.state ? h("span", { class: `plan-state ${r.stateClass}` }, r.state) : null,
   );
-  return h("li", { class: `parts-doc${r.removed ? " removed" : ""}${r.current ? " current" : ""}` }, link);
+  const classes = `parts-doc${r.removed ? " removed" : ""}${r.current ? " current" : ""}${r.writing ? " writing" : ""}`;
+  return h("li", { class: classes }, link);
 }
 
 /** Out of the set: taken out of it (a plan's removed document, a rejected option), or rejected or archived. */
@@ -277,9 +289,10 @@ const gone = (d: PlanSetPayload["documents"][number]) =>
   d.removed || d.reviewState === "rejected" || d.reviewState === "archived";
 
 /** A plan bar document as a row: Rejected, Removed (taken out of the plan) or its review state. */
-function setRow(d: PlanSetPayload["documents"][number], kind: SetKind): Row {
+function setRow(d: PlanSetPayload["documents"][number], kind: SetKind, writing: ReadonlySet<string>): Row {
   const removed = gone(d);
   return {
+    writing: writing.has(d.id),
     title: kind === "options" ? d.path : d.title,
     kind: d.kind,
     state: d.stateWords,
@@ -301,6 +314,7 @@ function partRow(d: PartsDocument): Row {
     removed: d.removed,
     current: d.current,
     pagePath: d.pagePath,
+    writing: d.writing,
     ...(d.chosen
       ? { mark: "chosen" as const }
       : d.option && d.state === "rejected"
@@ -313,7 +327,12 @@ function partRow(d: PartsDocument): Row {
  * The documents of the page's own set: plan.md first, each group of alternatives under its heading (with its Pick
  * button's slot), the other documents, then what left the set, struck through.
  */
-function setDocs(host: HTMLElement, plan: PlanSetPayload, pickSlots: Map<string, HTMLElement>): HTMLElement {
+function setDocs(
+  host: HTMLElement,
+  plan: PlanSetPayload,
+  pickSlots: Map<string, HTMLElement>,
+  writing: ReadonlySet<string> = new Set(),
+): HTMLElement {
   const kind = kindOf(plan);
   const isPlanMd = (d: PlanSetPayload["documents"][number]) => kind === "plan" && d.path === "plan.md";
   const live = plan.documents.filter((d) => !gone(d));
@@ -323,7 +342,7 @@ function setDocs(host: HTMLElement, plan: PlanSetPayload, pickSlots: Map<string,
   );
   const inSets = new Set(sets.flatMap((s) => s.docs.map((d) => d.id)));
   const list = (docs: PlanSetPayload["documents"]) =>
-    h("ul", { class: "plan-chips parts-docs" }, ...docs.map((d) => docRow(host, setRow(d, kind))));
+    h("ul", { class: "plan-chips parts-docs" }, ...docs.map((d) => docRow(host, setRow(d, kind, writing))));
   const out = h("div", { class: "parts-set" });
   const planMd = live.filter(isPlanMd);
   if (planMd.length) out.append(list(planMd));
@@ -345,7 +364,7 @@ function setDocs(host: HTMLElement, plan: PlanSetPayload, pickSlots: Map<string,
   // alternatives when there is nothing else, so a rejected option sits after its siblings.
   const lastList = out.querySelector<HTMLElement>(".plan-group:last-child .parts-docs");
   if (!others.length && removed.length && sets.length && lastList) {
-    lastList.append(...removed.map((d) => docRow(host, setRow(d, kind))));
+    lastList.append(...removed.map((d) => docRow(host, setRow(d, kind, writing))));
   } else if (others.length || removed.length) {
     const rest = list([...others, ...removed]);
     out.append(
@@ -374,7 +393,8 @@ function stageRow(
 ): HTMLElement {
   const here = st.documents.some((d) => d.current);
   // The page's own stage lists its set as the plan bar knows it (removed documents, picks); others from the project.
-  const own = here && plan && !plan.asInput ? setDocs(host, plan, pickSlots) : null;
+  const writing = new Set(st.documents.filter((d) => d.writing).map((d) => d.id));
+  const own = here && plan && !plan.asInput ? setDocs(host, plan, pickSlots, writing) : null;
   // What left the set is listed last, struck through.
   const ordered = [...st.documents.filter((d) => !d.removed), ...st.documents.filter((d) => d.removed)];
   const docs = own ?? h("ul", { class: "plan-chips parts-docs" }, ...ordered.map((d) => docRow(host, partRow(d))));
@@ -417,6 +437,15 @@ function stageRow(
     "li",
     { class: `parts-stage mark-${st.mark}${st.here ? " here" : ""}` },
     head,
+    // Who is working on it right now: the Work card's marker, without its minutes (the page's working bar has them).
+    st.working
+      ? h(
+          "span",
+          { class: `parts-working parts-working-${st.working.status}` },
+          h("span", { class: "parts-working-dot", aria: { hidden: "true" } }),
+          workingText(st.working, Date.now(), { minutes: false }),
+        )
+      : null,
     st.headline ? h("span", { class: "parts-stage-state" }, st.headline) : null,
     st.line ? h("span", { class: "parts-stage-line" }, st.line) : null,
     st.chooseHref
