@@ -310,7 +310,8 @@ describe.skipIf(!process.env.DATABASE_URL)("project actions (database)", { timeo
     expect(problem({ action: "stop", reason: "x".repeat(MAX_END_REASON_CHARS + 1) })).toBe(
       "reason is at most 500 characters",
     );
-    expect(problem({ action: "mark_done", reason: "x" })).toBe("reason is only for stop");
+    expect(problem({ action: "mark_done", reason: "x" })).toBe("reason is only for stop and reopen");
+    expect(problem({ action: "reopen", reason: "x" })).toBeNull();
     expect(problem({ action: "stop", until: new Date(now.getTime() + DAY) })).toBe(
       "until is only for park and change_date",
     );

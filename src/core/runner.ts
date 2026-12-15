@@ -87,6 +87,8 @@ import { ContinuationRefusedError, dispatchRun } from "./dispatch.js";
 import { canDelegate } from "./grants.js";
 import { MEMORY_TOOL_DEFS, MEMORY_TOOL_NAMES, handleMemoryTool } from "./memory-tools.js";
 import { RUN_BADGE_TOOL_DEF, RUN_BADGE_TOOL_NAME, handleRunBadgeTool } from "./run-badge-tool.js";
+import { handleRouterFinishTool, routerFinishToolDefs } from "./router-finish-tools.js";
+import { ROUTER_FINISH_TOOL_NAMES } from "./router-finish-names.js";
 import {
   MESSAGE_OWNER_TOOL_DEF,
   MESSAGE_OWNER_TOOL_NAME,
@@ -1296,6 +1298,8 @@ export async function loadNativeRun(options: LoadNativeRunOptions) {
           ...(issueProjectLinks.length > 0 ? ISSUE_TRACKER_TOOL_DEFS : []),
           ...documentToolDefsFor(documentTools),
           ...(agent.kind === "native" ? [RUN_BADGE_TOOL_DEF] : []),
+          // A router's own word on its project (docs/states.md "How a router finishes").
+          ...routerFinishToolDefs(agent),
         ];
     // Remote MCP tools (native agents only), offered after every other tool; one whose name
     // another tool already uses is left out (mcp-tools.ts withoutClashingPins).
@@ -1737,6 +1741,16 @@ export function createNativeRunTools(options: NativeRunToolsOptions) {
           },
         });
       };
+    }
+    // Only when the load step offered it: a router's own word on its project (router-finish-tools.ts).
+    if (ROUTER_FINISH_TOOL_NAMES.has(name) && loaded.tools.some((t) => t.name === name)) {
+      return async (argsJson: string): Promise<string> =>
+        handleRouterFinishTool(name, argsJson, {
+          db: db as unknown as PrismaClient,
+          cipher: providers.secrets,
+          agentId: loaded.agentId,
+          runId,
+        });
     }
     if (DOCUMENT_TOOL_NAMES.has(name) && loaded.documentToolsAccess) {
       return async (argsJson: string): Promise<string> =>

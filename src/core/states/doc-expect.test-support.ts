@@ -40,6 +40,8 @@ export interface StageContext {
   issues?: { set: string; project: string };
   /** Who ended it, and the reason given. */
   ended?: { by: string; reason: string | null };
+  /** What an explicit router is waiting on (its project_waiting reason). */
+  waitingOn?: string;
   /** The observed reviewer's role, for the reviewer's actions. */
   role?: "reviewer" | "asker" | "final approver";
   /** The project row whose owner actions join the stage's (the page offers both); none for a set in no project. */
@@ -109,6 +111,7 @@ export function fill(text: string, c: StageContext): string {
     const i = need(c.issues, "the issues", text);
     return `${i.set} or ${i.project}`;
   });
+  sub(/waiting on: target user is empty/, () => `waiting on: ${need(c.waitingOn, "what the router waits on", text)}`);
   sub(/stopped by Dana/, () => `stopped by ${need(c.ended, "who ended it", text).by}`);
   sub(/marked done by Dana/, () => `marked done by ${need(c.ended, "who ended it", text).by}`);
   sub(/(going|Goes) back for v\d+/, () => `${t.match(/(going|Goes)/)?.[0]} back for v${c.version + 1}`);

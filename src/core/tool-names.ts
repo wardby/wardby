@@ -17,6 +17,7 @@ import { MEMORY_TOOL_NAMES } from "./memory-tools.js";
 import { SUBAGENT_MEMORY_TOOL_NAMES } from "./subagent-memory-tools.js";
 import { ISSUE_TRACKER_TOOL_NAMES } from "./issue-tracker-tools.js";
 import { RUN_BADGE_TOOL_NAME } from "./run-badge-tool.js";
+import { ROUTER_FINISH_TOOL_NAMES } from "./router-finish-names.js";
 import { MESSAGE_OWNER_TOOL_NAME } from "./notifier/message-owner-tool.js";
 import { exposedNames } from "./mcp-servers.js";
 import { isCodexCoding } from "./mcp-tools.js";
@@ -39,6 +40,7 @@ export function reservedToolNameReason(name: string): string | undefined {
   }
   if (ISSUE_TRACKER_TOOL_NAMES.has(name)) return `Tool name "${name}" is reserved for the built-in Jira tools.`;
   if (name === RUN_BADGE_TOOL_NAME) return `Tool name "${name}" is reserved for the built-in run badge tool.`;
+  if (ROUTER_FINISH_TOOL_NAMES.has(name)) return `Tool name "${name}" is reserved for the built-in router tools.`;
   if (name === MESSAGE_OWNER_TOOL_NAME)
     return `Tool name "${name}" is reserved for the notifier agents' built-in tool.`;
   if (name.startsWith(DOCUMENT_TOOL_PREFIX)) {

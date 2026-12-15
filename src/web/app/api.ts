@@ -140,6 +140,8 @@ export interface ReviewStagePayload {
   /** The detail line under it. */
   line: string | null;
   facts: { done: boolean; holder: string[]; working: boolean };
+  /** It waits on this viewer now (core/states/model.ts waitsOn). Older servers leave it out. */
+  waitingOnMe?: boolean;
   /** Every action offered, by code, including ones the page has no button for yet. */
   actions: string[];
   /** An issue to confirm, for the project's owner: the project's issue and the set's, as `provider:key` refs. */

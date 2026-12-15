@@ -8,10 +8,10 @@ describe("readStates", () => {
   const doc = readStates();
 
   it("reads every row of the words, markers, project and actions tables", () => {
-    expect(doc.stateRows).toHaveLength(22);
+    expect(doc.stateRows).toHaveLength(24);
     expect(doc.markerRows).toHaveLength(6);
     expect(doc.projectRows).toHaveLength(4);
-    expect(doc.actionRows).toHaveLength(25);
+    expect(doc.actionRows).toHaveLength(26);
     expect(doc.revisedRows).toHaveLength(4);
   });
 
@@ -33,6 +33,6 @@ describe("readStates", () => {
     const rules = doc.ruleTables.map((t) => t.name);
     expect(rules).toContain("Document rules");
     expect(rules).toContain("Parked work");
-    expect(doc.ruleTables.find((t) => t.name === "Project rules")?.rows).toHaveLength(4);
+    expect(doc.ruleTables.find((t) => t.name === "Project rules")?.rows).toHaveLength(5);
   });
 });

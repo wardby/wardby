@@ -233,7 +233,7 @@ Checked from the top; the first row that matches gives the state.
 | 2     | a person stopped it, or marked the project done                         | Ended by a person                                                                   |
 | 3     | its counted document is open again (a change of mind, a Reopen)         | that document's state                                                               |
 | 4     | the router started the next stage                                       | Moved on                                                                            |
-| 5     | the router started nothing more                                         | Last stage done                                                                     |
+| 5     | the router finished the project (see How a router finishes)             | Last stage done                                                                     |
 | 6     | a children stage the router has not moved on from                       | Waiting on children                                                                 |
 | 7     | an options stage whose overview is approved and no option is chosen yet | Choosing                                                                            |
 | 8     | otherwise: its counted documents                                        | the worst of them: Being written, Being revised, Changes asked, In review, Approved |
@@ -245,6 +245,32 @@ Checked from the top; the first row that matches gives the state.
 | Not run             | the stage is in the router's list and has not started, or was skipped | Run now, or the loop reaches it: Being written                                                                                                | —                                                                            |
 | Choosing            | an options stage's overview is approved                               | the owner chooses an option: Approved, and the other options read Not chosen; or Ask for new options: the overview goes back to Changes asked | changing the pick reopens the choice                                         |
 | Waiting on children | a children stage is added: one child project per ticket               | the router, asked each time a child project finishes, starts the next stage or starts nothing more                                            | the stuck child project is ended, or the owner marks the parent project done |
+
+### How a router finishes
+
+A router's finish is a setting of the router: implicit (the default) or explicit.
+
+| Router's finish | Its run after an approval starts nothing, and it does not say the work is done   | It says the work is done (project_done) |
+| --------------- | -------------------------------------------------------------------------------- | --------------------------------------- |
+| implicit        | Last stage done                                                                  | Last stage done                         |
+| explicit        | the stage stays Approved, waiting on the router's reason; the project stays open | Last stage done                         |
+
+The router saying where things stand:
+
+| The router                                                   | Then                                                            |
+| ------------------------------------------------------------ | --------------------------------------------------------------- |
+| says the work is done while the newest stage is approved     | the project is done, and its history shows the router's reason  |
+| says the work is done while the newest stage is not approved | refused: project_done_not_approved                              |
+| says what it is waiting on (project_waiting)                 | the stage reads Approved, waiting on that reason                |
+| stays, waiting on a reason                                   | the project's history shows when, the router, and the reason    |
+| stays without saying why                                     | the stage reads Approved, waiting on the router, with no reason |
+
+Leaving the wait:
+
+| When                                       | Then                                                                                    |
+| ------------------------------------------ | --------------------------------------------------------------------------------------- |
+| a review action happens on the stage's set | it routes to the router as before; the router moves on, stays, or says the work is done |
+| the owner marks the project done           | the project is ended, as Mark done always does                                          |
 
 ## Markers
 
@@ -299,12 +325,13 @@ Parked work:
 
 Project rules:
 
-| When                                         | Then                                                                |
-| -------------------------------------------- | ------------------------------------------------------------------- |
-| the owner reopens a done or ended project    | it is open again, with its history kept                             |
-| the issue's status changes in Jira or Linear | the project's state does not change                                 |
-| a child project changes state                | the parent's state does not change, except through a children stage |
-| someone opens a parent project's page        | it shows how many child projects are done                           |
+| When                                                           | Then                                                                              |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| the owner reopens a done or ended project                      | it is open again, with its history kept                                           |
+| the owner reopens a done project and no review action was held | the router is asked again what comes next, with the owner's note if one was given |
+| the issue's status changes in Jira or Linear                   | the project's state does not change                                               |
+| a child project changes state                                  | the parent's state does not change, except through a children stage               |
+| someone opens a parent project's page                          | it shows how many child projects are done                                         |
 
 ## Words per state
 
@@ -339,6 +366,8 @@ Names in the tables are examples:
 | Waiting on children                        | `waiting_on_children` | no   | nobody    | no      | Waiting on children · 2 of 3 done                                                                  | —                                          | Wait for tickets · Waiting on children |
 | Approved                                   | `approved`            | no   | router    | yes     | Approved · feature-router is choosing what comes next                                              | —                                          | Directions · Approved                  |
 | Approved without waiting                   | `approved`            | no   | router    | yes     | Approved without waiting by Dana (Lee, Priya skipped) · feature-router is choosing what comes next | —                                          | Directions · Approved                  |
+| Approved, waiting on a reason              | `approved`            | no   | owner     | no      | Approved · waiting on: target user is empty                                                        | —                                          | Directions · Approved · Waiting on     |
+| Approved, waiting on no reason             | `approved`            | no   | owner     | no      | Approved · waiting on feature-router · no reason given                                             | —                                          | Directions · Approved · Waiting on     |
 | Approved, not in a project                 | `approved`            | yes  | nobody    | no      | Approved · no next step                                                                            | —                                          | —                                      |
 | Approved without waiting, not in a project | `approved`            | yes  | nobody    | no      | Approved without waiting by Dana (Lee, Priya skipped) · no next step                               | —                                          | —                                      |
 | Moved on                                   | `moved_on`            | yes  | nobody    | no      | Moved on · to Critique                                                                             | —                                          | Directions · Moved on                  |
@@ -404,6 +433,7 @@ Only the actions a viewer may use are offered.
 | Choosing                                   | —                                                                      | Choose an option · Ask for new options · Stop | Archive any option                                                  |
 | Waiting on children                        | —                                                                      | Stop                                          | anything about reviews                                              |
 | Approved                                   | Change my verdict                                                      | Stop (the router is choosing)                 | Request changes, "ask someone to reopen"                            |
+| Approved, waiting on a reason              | Change my verdict                                                      | Stop                                          | Request changes                                                     |
 | Approved, not in a project                 | Change my verdict                                                      | —                                             | Stop                                                                |
 | Approved without waiting, not in a project | Change my verdict                                                      | —                                             | Stop                                                                |
 | Moved on                                   | Change my verdict (the next stage gets an update)                      | Reopen                                        | Request changes                                                     |

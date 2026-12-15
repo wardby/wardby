@@ -2,7 +2,15 @@
  * The state model's one state function and one action function (spec sections 3–5 and 13), as plain data in and out.
  */
 import { describe, expect, it } from "vitest";
-import { type DocumentFacts, type StageFacts, actionsFor, documentState, projectActions, stageView } from "./model.js";
+import {
+  type DocumentFacts,
+  type StageFacts,
+  actionsFor,
+  documentState,
+  projectActions,
+  stageView,
+  waitsOn,
+} from "./model.js";
 
 const doc = (over: Partial<DocumentFacts> = {}): DocumentFacts => ({
   id: "d1",
@@ -205,6 +213,35 @@ describe("stageView: the three facts", () => {
       holderIds: [],
       working: false,
     });
+  });
+});
+
+describe("waitsOn: who the work waits on", () => {
+  const inReview = doc({
+    reviewState: "in_review",
+    run: null,
+    reviewers: reviewers(["Lee", "approved"], ["Priya", null]),
+  });
+  const facts = stageView(stage({ counted: [inReview] })).facts;
+
+  it("waits on a reviewer who still owes a verdict, not on one who gave theirs", () => {
+    expect(waitsOn(facts, "dana", { id: "priya", actsForOwner: false })).toBe(true);
+    expect(waitsOn(facts, "dana", { id: "lee", actsForOwner: false })).toBe(false);
+    expect(waitsOn(facts, "dana", { id: null, actsForOwner: false })).toBe(false);
+  });
+
+  it("waits on whoever acts for the owner while the owner has it, and never on a person for the router", () => {
+    const choosing = stageView(stage({ shape: "options", counted: [doc({ reviewState: "approved", run: null })] }));
+    expect(waitsOn(choosing.facts, "dana", { id: "team-member", actsForOwner: true })).toBe(true);
+    expect(waitsOn(facts, "dana", { id: "team-member", actsForOwner: true })).toBe(false);
+    const asked = doc({
+      reviewState: "changes_requested",
+      run: null,
+      reviewers: reviewers(["Lee", "changes_requested"]),
+    });
+    expect(waitsOn(stageView(stage({ counted: [asked] })).facts, "dana", { id: "lee", actsForOwner: false })).toBe(
+      false,
+    );
   });
 });
 

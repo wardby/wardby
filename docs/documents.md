@@ -471,7 +471,16 @@ approved and its router, told of the approval, starts nothing more: once the
 router's run after the newest review action on that stage ends and nothing in
 the project is still running or waiting to be routed, the scheduler leader
 records the stage as **Last stage done · project done** and the project as done.
-Until then the stage reads **Approved · <router> is choosing what comes next**. When an earlier
+Until then the stage reads **Approved · <router> is choosing what comes next**.
+A router can also say the work is done itself, with its `project_done` tool. A
+router whose `routerFinish` is `explicit` finishes a project only that way: when
+its run after an approval starts nothing, the stage stays approved and reads
+**Approved · waiting on: <reason>** (the reason it gave with `project_waiting`),
+its owner has it, and the project's history records the stay; the next review
+action on the stage goes back to the router (see
+[docs/states.md](states.md#how-a-router-finishes) and the `router-finish` help
+article). Reopening a done project that held no review action asks its router
+again what comes next, with the owner's optional note. When an earlier
 stage changes after a later one started (a change of mind or a reopen on an
 approved document, or a new version of one), every later stage carries the
 **Update** marker (`· Update` on its chip; `· Update incoming from Directions v2`,
