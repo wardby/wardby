@@ -22,3 +22,16 @@ describe("Parts of this feature help", () => {
     },
   );
 });
+
+describe("Parts of this feature help: the side bar's pins, card, inputs and filter", () => {
+  it.each(["filter by name", "side bar filter", "hover card document details", "fold inputs", "inputs not counted"])(
+    "finds the article for %s",
+    (query) => {
+      expect(top3(query)).toContain("parts-of-this-feature");
+    },
+  );
+
+  it("pinning finds the pinned documents article", () => {
+    expect(top3("pin a document")).toContain("pinned-documents");
+  });
+});

@@ -56,6 +56,7 @@ import {
   requestedStep,
   requestedTab,
   setPlanBarChooser,
+  setPlanBarPinner,
   setPlanBarTab,
 } from "./plan-bar.js";
 import { ReviewPanel } from "./review-ui.js";
@@ -151,6 +152,7 @@ async function mount(
   const planBar = planBarHost();
   // "Pick an option…" posts the choice to the chosen option (a guest's partial bar never offers it).
   setPlanBarChooser(planBar, (documentId, body) => api.reviewOf(documentId, body));
+  setPlanBarPinner(planBar, (projectId, documentId, pinned) => api.pinOnProject(projectId, documentId, pinned));
   const planWarnings = h("div", { class: "plan-warnings", hidden: true, role: "note" });
   const changedBanner = h(
     "div",
@@ -748,7 +750,8 @@ async function mount(
             if (act === "version" || act === "resync") void edits.refresh();
           }
         },
-        onReconnect: () => {
+        // The first stream too: a change made after the page loaded but before the server listened sends no event.
+        onSynced: () => {
           void refresh();
           void edits.refresh();
         },

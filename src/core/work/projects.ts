@@ -14,7 +14,14 @@ import { principalNames } from "../documents/comments.js";
 import { documentPlacements, loadSetStages, readableFacts } from "../states/load.js";
 import { stageView, type ProjectState, type StageFacts, type StageOutcome, type StageShape } from "../states/model.js";
 import { showOnIssueAccess } from "./block-access.js";
-import { childProjectsDone, documentListWords, stagePosition, stageWords } from "../states/words.js";
+import {
+  childProjectsDone,
+  documentListWords,
+  documentWords,
+  inReviewLabel,
+  stagePosition,
+  stageWords,
+} from "../states/words.js";
 import type { PartsDocument, PartsStage, ProjectParts } from "../plans/page-payload.js";
 import {
   accessViewer,
@@ -350,6 +357,7 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
         }
       : null;
     const href = issue ? issueHref(issue) : projectHref(p.id);
+    const reviews = new Map<string, PartsReview>();
     const inputs: StripInputStage[] = p.stages.map((s) => {
       // A stage with documents is a set (projects/create.ts).
       const row = s.setId ? v.rowBySet.get(s.setId) : undefined;
@@ -362,6 +370,17 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
       const ids = new Set(row?.row.documents.map((d) => d.id) ?? []);
       const facts =
         (stored && readableSet ? readableFacts(stored, (id) => ids.has(id)) : stored) ?? setlessFacts(p, s, nameOf);
+      // Each readable document's reviewers, for the parts list's hover card (names the stage's label already shows).
+      if (row) {
+        for (const d of facts.counted) {
+          if (!ids.has(d.id)) continue;
+          reviews.set(d.id, {
+            approved: d.reviewers.filter((r) => r.verdict === "approved").length,
+            total: d.reviewers.length,
+            waitingFor: d.reviewers.filter((r) => r.verdict === null).map((r) => r.name),
+          });
+        }
+      }
       return {
         stageId: s.id,
         setId: s.setId,
@@ -431,6 +450,7 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
     const recordById = new Map(p.stages.map((s) => [s.id, s]));
     // buildStrip's own order (the same stable sort), so each entry lines up with strip.stages.
     const ordered = [...allInputs].sort((a, b) => a.position - b.position);
+    partsReviews.set(detail, reviews);
     partsExtra.set(
       detail,
       ordered.map((s) => {
@@ -609,6 +629,14 @@ interface PartsExtra {
 }
 const partsExtra = new WeakMap<ProjectDetail, PartsExtra[]>();
 
+/** A readable document's reviewers on its current version, for the parts list's hover card (assemble fills it). */
+interface PartsReview {
+  approved: number;
+  total: number;
+  waitingFor: string[];
+}
+const partsReviews = new WeakMap<ProjectDetail, Map<string, PartsReview>>();
+
 /**
  * The document page's parts list (page-payload.ts ProjectParts) for `documentId`: null when it is in no project's
  * stage, or the viewer sees none of that project. Built from the same rows and strip as the project view, so a stage
@@ -626,6 +654,7 @@ export async function projectParts(db: PrismaClient, who: WorkWho, documentId: s
   if (projects.length === 0) return null;
   const [detail] = await assemble(db, projects, v);
   const extras = partsExtra.get(detail) ?? [];
+  const reviews = partsReviews.get(detail) ?? new Map<string, PartsReview>();
   const here = detail.strip.stages.findIndex((s) => s.here);
   const placed = await documentPlacements(
     db,
@@ -639,25 +668,35 @@ export async function projectParts(db: PrismaClient, who: WorkWho, documentId: s
   const stages = detail.strip.stages.map((s, i): PartsStage => {
     const extra = extras[i];
     const row = s.label === null ? undefined : s.setId ? v.rowBySet.get(s.setId) : undefined;
-    const docs = (row?.docs ?? []).map((d): PartsDocument => ({
-      id: d.id,
-      title: d.title,
-      kind: d.kind,
-      state: d.state,
-      stateWords: documentListWords({
+    const docs = (row?.docs ?? []).map((d): PartsDocument => {
+      const stateWords = documentListWords({
         reviewState: d.state,
         version: d.version,
         removed: d.removedFromPlan,
         option: d.option !== null || d.planSetId !== null,
         ...placed.get(d.id),
-      }),
-      option: d.option,
-      removed: d.removedFromPlan || d.state === "rejected" || d.state === "archived",
-      chosen: extra?.chosenDocumentId === d.id,
-      current: d.id === documentId,
-      writing: (s.setId ? writing.get(s.setId)?.has(d.id) : false) ?? false,
-      pagePath: `/d/${d.id}`,
-    }));
+      });
+      const review = reviews.get(d.id);
+      return {
+        id: d.id,
+        title: d.title,
+        kind: d.kind,
+        state: d.state,
+        stateWords,
+        version: d.version,
+        // In review: the In review label with its own reviewers; anything else reads as its state words.
+        label:
+          review && review.total > 0 && stateWords === documentWords("in_review", null).label
+            ? inReviewLabel(review.approved, review.total, review.waitingFor)
+            : stateWords,
+        option: d.option,
+        removed: d.removedFromPlan || d.state === "rejected" || d.state === "archived",
+        chosen: extra?.chosenDocumentId === d.id,
+        current: d.id === documentId,
+        writing: (s.setId ? writing.get(s.setId)?.has(d.id) : false) ?? false,
+        pagePath: `/d/${d.id}`,
+      };
+    });
     const mark = s.label === null ? null : (row?.row.working ?? null);
     // The row's order (options, then oldest first) for what is in the set, then what left it.
     const order = new Map(row?.row.documents.map((d, n) => [d.id, n]) ?? []);
@@ -683,8 +722,22 @@ export async function projectParts(db: PrismaClient, who: WorkWho, documentId: s
     };
   });
   const total = stages.length;
+  // Pin needs write on the document (projects/pins.ts): the documents of its stages the viewer may pin.
+  const ids = [...new Set(stages.flatMap((st) => st.documents.map((d) => d.id)))];
+  const viewer = accessViewer(v.viewer);
+  const access = await Promise.all(ids.map((id) => documentAccess(db, id, viewer)));
   return {
+    id: detail.id,
     name: detail.name,
+    // Titles, state words and links only: never a pin's note or who pinned it.
+    pinned: detail.pinned.map((pin) => ({
+      documentId: pin.documentId,
+      title: pin.title,
+      kind: pin.kind,
+      words: pin.words,
+      pagePath: pin.pagePath,
+    })),
+    canPin: ids.filter((_, i) => atLeast("document", access[i], "write")),
     summary: here >= 0 ? `${detail.line} · ${stagePosition(here + 1, total)}` : detail.line,
     issue: detail.issue
       ? { provider: detail.issue.provider, key: detail.issue.key, href: issueHref(detail.issue) }

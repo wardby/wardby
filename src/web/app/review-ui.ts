@@ -1283,8 +1283,10 @@ export class ReviewPanel {
       throw new Error(errorMessage(err), { cause: err });
     }
     this.stageView = null;
-    this.lastChoice = `You chose ${option.title}.`;
     await this.host.loadLatest();
+    // Said once the reload is done, as the compare page closes: a render during the reload (a live update) must not
+    // say it while the compare page is still open.
+    this.lastChoice = `You chose ${option.title}.`;
     this.render();
   }
 
