@@ -1,7 +1,7 @@
 ---
 id: router-stage-list
 title: A router's stage list (stages, Start at, options stages)
-summary: Give a router an ordered stage list with create_agent or update_agent stages (label, shape, optional). The router's task carries the list, a set named after a label becomes that stage, request_work startAt starts the work at a later stage, the Projects strip shows stages not run yet, and an options stage has an overview reviewed and one option chosen (create_document partOf, choose_plan_option).
+summary: Give a router an ordered stage list with create_agent or update_agent stages (label, shape, optional, match). The router's task carries the list, a set whose name matches an entry (its match, such as *-prototype, else its label) becomes that stage, request_work startAt starts the work at a later stage, the Projects strip shows stages not run yet, and an options stage has an overview reviewed and one option chosen (create_document partOf, choose_plan_option).
 audience: operator
 tags:
   [
@@ -25,6 +25,11 @@ tags:
     child projects,
     waiting_on_children,
     optional stage,
+    match,
+    stage match,
+    set name,
+    feature loop,
+    router off,
     partOf,
     overview,
     choose option,
@@ -37,7 +42,7 @@ appliesTo: ">=0.12.0"
 
 # A router's stage list
 
-A router can have an ordered **stage list**: the stages its work goes through, for example Directions, Critique, Plan. With a list, a project's stages follow it: the router is told the list, each set its work makes becomes one of the stages, a person can start the work at a later stage, and the Projects strip shows the stages not run yet. Without a list, the router decides freely and only the stages it started are shown. How a router closes the project is its finish setting: see [How a router finishes a project](router-finish.md).
+A router can have an ordered **stage list**: the stages its work goes through, for example Directions, Critique, Plan. With a list, a project's stages follow it: the router is told the list, each set its work makes becomes one of the stages (matched by name), a person can start the work at a later stage, and the Projects strip shows the stages not run yet. Without a list, the router decides freely and only the stages it started are shown. How a router closes the project is its finish setting: see [How a router finishes a project](router-finish.md).
 
 ## Set the list
 
@@ -54,13 +59,14 @@ A router can have an ordered **stage list**: the stages its work goes through, f
 }
 ```
 
-| Field      | Meaning                                                                                            |
-| ---------- | -------------------------------------------------------------------------------------------------- |
-| `label`    | The stage's name, 1 to 60 characters, unique ignoring case.                                        |
-| `shape`    | How the stage is reviewed (below).                                                                 |
-| `optional` | `true`: the stage is added only when the router chooses it (for example after it created tickets). |
+| Field      | Meaning                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `label`    | The stage's name, 1 to 60 characters, unique ignoring case.                                                                     |
+| `shape`    | How the stage is reviewed (below).                                                                                              |
+| `optional` | `true`: the stage is added only when the router chooses it (for example after it created tickets).                              |
+| `match`    | Optional: the set name the entry matches, when it differs from the label ([below](#match-sets-by-a-name-other-than-the-label)). |
 
-1 to 20 entries. `stages: null` clears the list, and turning `router` off clears it too. `get_agent` and `list_agents` show it. A list that does not fit, or a list on an agent that is not a router, is refused with [`agent_stages_invalid`](errors/agent-stages-invalid.md). There is no web form for the list yet: set it over MCP.
+1 to 20 entries. `stages: null` clears the list. Turning `router` off keeps the list: it does nothing while the agent is not a router, and turning `router` back on uses it again. While `router` is off the list can be cleared but not changed. `get_agent` and `list_agents` show it. A list that does not fit, or a list on an agent that is not a router, is refused with [`agent_stages_invalid`](errors/agent-stages-invalid.md). There is no web form for the list yet: set it over MCP.
 
 | Shape      | What is reviewed                                                  | The stage is approved when                        |
 | ---------- | ----------------------------------------------------------------- | ------------------------------------------------- |
@@ -69,14 +75,34 @@ A router can have an ordered **stage list**: the stages its work goes through, f
 | `bundle`   | Every document of the set (a plan's documents still in the plan). | All are approved.                                 |
 | `children` | The project's child projects.                                     | All are done or ended.                            |
 
+## Match sets by a name other than the label
+
+By default an entry matches a set named after its label. When one router runs the same loop for many pieces of work, its sets are usually named per piece (`expense-hub-concepts`, `expense-hub-prototype`), so they can be told apart in `doc_list`. Give those entries a `match`:
+
+```json
+{
+  "stages": [
+    { "label": "Concepts", "match": "*-concepts", "shape": "options" },
+    { "label": "Epic", "match": "*-epic", "shape": "bundle" },
+    { "label": "Prototype", "match": "*-prototype", "shape": "bundle" }
+  ]
+}
+```
+
+- `match` is an exact set name, or `*` followed by the end of the name (`*-prototype` matches any set whose name ends in `-prototype`), ignoring case. 1 to 120 characters; only one `*`, and only at the start.
+- An entry with `match` matches by it, and a set named after its label alone does not match it. An entry without `match` matches by its label, as before.
+- The stage still takes the entry's label, so the strip reads `Prototype · In review`, not the set's full name.
+- No two entries may be able to match the same set name, counting labels of entries without `match`: `*-epic` and `*-big-epic` together, or `*-epic` beside an entry labelled `Final-epic`, are refused with [`agent_stages_invalid`](errors/agent-stages-invalid.md).
+- `startAt` and a delegation's `stage` still name the entry by its label.
+
 ## Which stage a set becomes
 
 Each set the router's work makes (or the set handed to it) becomes a stage of the project:
 
-1. The list entry whose label equals the set's name (ignoring case). Name a stage's set after its label.
+1. The list entry the set's name matches: its `match`, else its label (ignoring case). Name a stage's set to fit it.
 2. Otherwise the next entry after the last stage the project has, skipping optional entries.
 3. A set that comes past the end of the list gets no stage: it stays a loose set (still reviewed, not on the project).
-4. A set named after an entry already started is not made: see [A stage starts once](#a-stage-starts-once).
+4. A set that matches an entry already started is not made: see [A stage starts once](#a-stage-starts-once).
 
 The stage takes the entry's label and shape. A plan set takes the entry's label but is always a bundle, since plan documents are never an overview and options.
 
@@ -86,21 +112,21 @@ A set or document that a project's run makes and that becomes no stage (for exam
 
 Router runs of one project can run at the same time (review actions on different stages' sets each start one), so two of them can both decide the same stage is next. Wardby makes sure a stage starts only once per project:
 
-| When                                                                                    | What happens                                                                                                                                                                                                                            |
-| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A router's `delegate_to_<agent>` call passes `stage` (a label on its list)              | The stage is claimed for the router's run just before the sub-agent starts, after every other check, so a delegation refused for another reason claims nothing. Refused with [`stage_exists`](errors/stage-exists.md) when it is taken. |
-| A run working for the project makes a set named after a list entry (`doc_create` `set`) | The stage is claimed for that run before the set is made. Refused with `stage_exists` when it is taken, and no set or document is made.                                                                                                 |
-| The stage already has a set in the project                                              | It is taken, for every run (the run tree that started it included). The refusal names the set and the run that made it.                                                                                                                 |
-| Another run of the project holds the claim and has not ended                            | It is taken. The refusal names that run. The sub-agent that run delegated to is never refused by its own router's claim.                                                                                                                |
-| The run holding the claim ended without making the stage                                | The next run may claim it.                                                                                                                                                                                                              |
-| `stage` is not on the project's router's list                                           | Refused with [`project_stage_unknown`](errors/project-stage-unknown.md); nothing starts.                                                                                                                                                |
-| The delegating agent has no stage list of its own                                       | `stage` is refused with `project_stage_unknown`; only a router with a list is offered it.                                                                                                                                               |
+| When                                                                                           | What happens                                                                                                                                                                                                                            |
+| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A router's `delegate_to_<agent>` call passes `stage` (a label on its list)                     | The stage is claimed for the router's run just before the sub-agent starts, after every other check, so a delegation refused for another reason claims nothing. Refused with [`stage_exists`](errors/stage-exists.md) when it is taken. |
+| A run working for the project makes a set whose name matches a list entry (`doc_create` `set`) | The stage is claimed for that run before the set is made. Refused with `stage_exists` when it is taken, and no set or document is made.                                                                                                 |
+| The stage already has a set in the project                                                     | It is taken, for every run (the run tree that started it included). The refusal names the set and the run that made it.                                                                                                                 |
+| Another run of the project holds the claim and has not ended                                   | It is taken. The refusal names that run. The sub-agent that run delegated to is never refused by its own router's claim.                                                                                                                |
+| The run holding the claim ended without making the stage                                       | The next run may claim it.                                                                                                                                                                                                              |
+| `stage` is not on the project's router's list                                                  | Refused with [`project_stage_unknown`](errors/project-stage-unknown.md); nothing starts.                                                                                                                                                |
+| The delegating agent has no stage list of its own                                              | `stage` is refused with `project_stage_unknown`; only a router with a list is offered it.                                                                                                                                               |
 
 Revisions publish new versions into the stage's existing set, so they never claim anything. The `stage` argument is offered only to a router with a stage list; leave it out for a revision or any work that starts no stage.
 
 ## What the router is told
 
-The router's task lists the stages in order with their shapes, which are started, the current one and which were not run, then: name a stage's set after its label; you cannot add a stage that is not on the list; pass the label as `stage` when delegating the work that starts a stage, and do not start a stage again when that is refused with `stage_exists`. A request from `request_work` carries the same lines after the request.
+The router's task lists the stages in order with their shapes, which are started, the current one, which were not run and each entry's `match`, then: name a stage's set to fit its `match`, or after its label when it has none; you cannot add a stage that is not on the list; pass the label as `stage` when delegating the work that starts a stage, and do not start a stage again when that is refused with `stage_exists`. A request from `request_work` carries the same lines after the request.
 
 ## Start at a later stage
 

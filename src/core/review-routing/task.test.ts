@@ -32,6 +32,20 @@ describe("routerTask", () => {
     // The instruction stays last.
     expect(lines.at(-1)).toContain("decide who gets the work next");
   });
+  it("shows an entry's set name and the matching rule when the list has matches", () => {
+    const lines = stageListText([
+      { label: "Concepts", shape: "options", optional: false, status: "current", match: "*-concepts" },
+      { label: "Prototype", shape: "bundle", optional: false, status: "next", match: "*-prototype" },
+      { label: "Release", shape: "single", optional: false, status: "next" },
+    ]);
+    expect(lines[0]).toBe(
+      "Stages (your stage list, in order): Concepts (options, current, set name *-concepts), Prototype (bundle, set name *-prototype), Release (single).",
+    );
+    expect(lines[1]).toBe(
+      "Name a stage's set to fit its set name where the list gives one (* stands for any start, such as the feature), else after its label (a set whose name ends in -prototype becomes the Prototype stage); you cannot add a stage that is not on the list.",
+    );
+  });
+
   it("says nothing about stages without a list", () => {
     expect(stageListText(null)).toEqual([]);
     expect(stageListText([])).toEqual([]);

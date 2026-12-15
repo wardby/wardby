@@ -450,6 +450,11 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
       ],
       [{ label: "x".repeat(61), shape: "single" }],
       [{ label: "No shape" }],
+      [{ label: "A", shape: "single", match: "a-*" }],
+      [
+        { label: "A", shape: "single", match: "*-a" },
+        { label: "B", shape: "single", match: "x-a" },
+      ],
     ]) {
       const result = await mcp.call("update_agent", { id: router.id, stages });
       expect(result.isError).toBe(true);
@@ -488,7 +493,7 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
     expect((await db.agent.findUnique({ where: { id: router.id } }))?.routerFinish).toBe("implicit");
   });
 
-  it("turning router off clears the stage list; the list is owner-only", async () => {
+  it("turning router off keeps the stage list and turning it on again restores it (#799); the list is owner-only", async () => {
     const router = await agent(owner.id, {
       router: true,
       description: "routes",
@@ -503,8 +508,19 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
     expect(refused.content[0].text).toMatch(/only its owner can change/);
     const mcp = await connect(owner);
     const off = await mcp.call("update_agent", { id: router.id, router: false });
-    await mcp.close();
     expect(off.isError).toBeFalsy();
+    const kept = [{ label: "A", shape: "single", optional: false }];
+    expect((await db.agent.findUnique({ where: { id: router.id } }))?.stages).toEqual(kept);
+    // While router is off a new list is refused, and null still clears.
+    const refusedOff = await mcp.call("update_agent", { id: router.id, stages: STAGES });
+    expect(refusedOff.content[0].text).toMatch(/^agent_stages_invalid: .*router/);
+    const on = await mcp.call("update_agent", { id: router.id, router: true });
+    expect(on.isError).toBeFalsy();
+    expect((await db.agent.findUnique({ where: { id: router.id } }))?.stages).toEqual(kept);
+    await mcp.call("update_agent", { id: router.id, router: false });
+    const cleared = await mcp.call("update_agent", { id: router.id, stages: null });
+    await mcp.close();
+    expect(cleared.isError).toBeFalsy();
     expect((await db.agent.findUnique({ where: { id: router.id } }))?.stages).toBeNull();
   });
 

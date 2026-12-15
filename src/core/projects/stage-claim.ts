@@ -5,7 +5,7 @@
  *
  * - a router's delegate_to_* call that names the stage it starts (`stage`) claims it before any sub-agent starts, and
  *   is refused with stage_exists when the stage already has a set in the project or another run holds it;
- * - a run inside the project that makes a set named after a stage list entry claims that entry in the same way before
+ * - a run inside the project that makes a set whose name matches a stage list entry claims that entry in the same way before
  *   the set is made, and is refused with stage_exists instead of making a second set that falls off the project.
  *
  * A claim is held by its run until that run ends; once the stage exists, the stage itself refuses. A run inside the
@@ -18,7 +18,7 @@ import type { Prisma, PrismaClient } from "#prisma";
 import { liveAgentWhere } from "../live-agent.js";
 import { DRIVABLE } from "../run-status.js";
 import { projectForRun } from "./create.js";
-import { entryIndex, storedStageList } from "./stage-list.js";
+import { entryIndex, matchIndex, storedStageList, type StageListEntry } from "./stage-list.js";
 
 type Tx = Prisma.TransactionClient;
 type Db = PrismaClient | Tx;
@@ -51,8 +51,16 @@ export class StageExistsError extends Error {
 
 const keyOf = (label: string) => label.trim().toLowerCase();
 
-/** The project's router's stage list entry label that `name` names, or null (no list, or not on it). */
-async function listedLabel(db: Pick<Db, "project" | "agent">, projectId: string, name: string): Promise<string | null> {
+/**
+ * The project's router's stage list entry label that `name` names, or null (no list, or not on it). `find` is
+ * entryIndex for a stage label (delegation) or matchIndex for a set name (the entry's `match`, else its label).
+ */
+async function listedLabel(
+  db: Pick<Db, "project" | "agent">,
+  projectId: string,
+  name: string,
+  find: (list: readonly StageListEntry[], name: string) => number,
+): Promise<string | null> {
   const project = await db.project.findUnique({ where: { id: projectId }, select: { routerAgentId: true } });
   if (!project?.routerAgentId) return null;
   const router = await db.agent.findFirst({
@@ -61,7 +69,7 @@ async function listedLabel(db: Pick<Db, "project" | "agent">, projectId: string,
   });
   const list = storedStageList(router?.stages);
   if (!list) return null;
-  const at = entryIndex(list, name);
+  const at = find(list, name);
   return at >= 0 ? list[at].label : null;
 }
 
@@ -146,10 +154,14 @@ export async function claimStageForDelegation(
   db: ClaimDb,
   input: { runId: string; agentId: string; projectId: string | null; stage: string },
 ): Promise<string | null> {
-  const own = await db.agent.findFirst({ where: liveAgentWhere({ id: input.agentId }), select: { stages: true } });
-  if (!storedStageList(own?.stages)) return STAGE_UNKNOWN;
+  const own = await db.agent.findFirst({
+    where: liveAgentWhere({ id: input.agentId }),
+    select: { router: true, stages: true },
+  });
+  // A list kept while router is off (#799) does nothing: only a router names a stage.
+  if (!own?.router || !storedStageList(own.stages)) return STAGE_UNKNOWN;
   if (!input.projectId) return null;
-  const label = await listedLabel(db, input.projectId, input.stage);
+  const label = await listedLabel(db, input.projectId, input.stage, entryIndex);
   if (!label) return STAGE_UNKNOWN;
   const projectId = input.projectId;
   const holder = await db.$transaction((tx) => claimIn(tx, projectId, label, input.runId), CLAIM_TX);
@@ -164,7 +176,7 @@ export async function claimStageForDelegation(
 export async function claimStageForSet(db: PrismaClient, input: { runId: string; name: string }): Promise<void> {
   const projectId = await projectForRun(db, input.runId);
   if (!projectId) return;
-  const label = await listedLabel(db, projectId, input.name);
+  const label = await listedLabel(db, projectId, input.name, matchIndex);
   if (!label) return;
   const holder = await db.$transaction((tx) => claimIn(tx, projectId, label, input.runId), CLAIM_TX);
   if (holder) throw new StageExistsError(holder);
