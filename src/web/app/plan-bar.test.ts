@@ -466,7 +466,7 @@ describe("a native set's bar", () => {
     });
     expect(head(host)).toBe("landing · 0 of 2 approved");
     const inputs = host.querySelector(".parts-inputs")!;
-    expect(inputs.querySelector("h3")?.textContent).toBe("Inputs · not counted");
+    expect(inputs.querySelector(".parts-inputs-label")?.textContent).toBe("Inputs · not counted");
     expect([...inputs.querySelectorAll(".plan-title")].map((t) => t.textContent)).toEqual([
       "Feature brief",
       "Design tokens",
@@ -476,7 +476,7 @@ describe("a native set's bar", () => {
       "Being written",
     ]);
     expect(inputs.querySelector("a.plan-chip")?.getAttribute("href")).toBe("/d/brief");
-    expect(inputs.querySelector("button")).toBeNull();
+    expect(inputs.querySelector(".plan-pick-open")).toBeNull();
     // Opened with the set: the input's page keeps this rail.
     renderPlanBar(host, {
       ...SET,
@@ -604,6 +604,8 @@ describe("Parts of this feature: a project's stages", () => {
     kind: "document",
     state: "in_review",
     stateWords: w(over.state ?? "in_review", over.removed ?? false),
+    version: 1,
+    label: over.stateWords ?? w(over.state ?? "in_review", over.removed ?? false),
     option: null,
     removed: false,
     chosen: false,
@@ -613,7 +615,10 @@ describe("Parts of this feature: a project's stages", () => {
     ...over,
   });
   const PARTS: ProjectParts = {
+    id: "proj-1",
     name: "Checkout",
+    pinned: [],
+    canPin: [],
     summary: "Open · stage 3 of 4",
     issue: { provider: "jira", key: "PAY-1", href: "/d/?issue=jira:PAY-1" },
     stages: [
@@ -800,7 +805,7 @@ describe("Parts of this feature: a project's stages", () => {
     // Inputs at the bottom: the issue, uncounted.
     const inputs = host.querySelector(".parts-inputs")!;
     expect(host.lastElementChild).toBe(inputs);
-    expect(inputs.querySelector("h3")?.textContent).toBe("Inputs · not counted");
+    expect(inputs.querySelector(".parts-inputs-label")?.textContent).toBe("Inputs · not counted");
     expect(inputs.querySelector("a.plan-chip")?.getAttribute("href")).toBe("/d/?issue=jira:PAY-1");
     expect(inputs.querySelector(".plan-title")?.textContent).toBe("PAY-1 · Jira");
   });
@@ -916,6 +921,15 @@ describe("Parts of this feature on a phone", () => {
     const dialog = document.querySelector("dialog.parts-sheet")!;
     expect(dialog.contains(host)).toBe(true);
     expect(dialog.getAttribute("aria-label")).toBe("Documents in this set");
+    expect(document.activeElement).toBe(host.querySelector('[aria-current="page"]'));
+    // A live update redraws the list while the sheet is open: focus stays on the current page's link.
+    renderPlanBar(host, {
+      number: 2,
+      approved: 0,
+      counted: 1,
+      summary: "0 of 1 approved",
+      documents: [{ ...doc("plan.md", "in_review"), current: true }],
+    });
     expect(document.activeElement).toBe(host.querySelector('[aria-current="page"]'));
     (dialog as HTMLDialogElement).close();
     expect(document.querySelector("dialog.parts-sheet")).toBeNull();

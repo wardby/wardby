@@ -11,6 +11,11 @@
  *
  * A tab hidden for HIDDEN_STOP_MS stops listening; when it is shown again the
  * stream reopens and the page refetches everything (as on `resync`).
+ *
+ * The server sends `hello` once it is listening for the page, so every stream's
+ * first `hello`, the first one included, tells the page it may have missed a
+ * change: one made after the page loaded but before the server listened sends
+ * no event.
  */
 
 /** How long a hidden tab keeps listening (ruling R24). */
@@ -181,8 +186,11 @@ export type LiveState = "connecting" | "live" | "offline" | "stopped";
 
 export interface LiveHandlers {
   onMessage(message: SseMessage): void;
-  /** A stream opened after an earlier one (a reconnect): anything may have been missed. */
-  onReconnect(): void;
+  /**
+   * A stream's `hello` arrived, so the server is listening from now on: anything before it may have been missed, since
+   * the page loaded (`first`, the page's first stream) or while disconnected (a reconnect), so the page refetches.
+   */
+  onSynced(first: boolean): void;
   onState(state: LiveState): void;
 }
 
@@ -193,8 +201,9 @@ export interface LiveHandlers {
  */
 export class LiveConnection {
   private controller: AbortController | null = null;
-  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Whether a stream has been synced before: the next one is a reconnect. */
   private opened = false;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
   private retryMs = DEFAULT_RETRY_MS;
   /** Delay before the next retry after a failed open; doubles per failure, reset by a successful open. */
@@ -262,10 +271,8 @@ export class LiveConnection {
       return res.status === 429 ? this.schedule(BUSY_RETRY_MS) : this.scheduleFailure();
     }
     this.failMs = DEFAULT_RETRY_MS;
-    const reconnect = this.opened;
-    this.opened = true;
     this.handlers.onState("live");
-    if (reconnect) this.handlers.onReconnect();
+    let synced = false;
     const parser = new SseParser();
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -275,6 +282,12 @@ export class LiveConnection {
         if (done) break;
         for (const message of parser.push(decoder.decode(value, { stream: true }))) {
           this.handlers.onMessage(message);
+          if (message.event === "hello" && !synced) {
+            synced = true;
+            const first = !this.opened;
+            this.opened = true;
+            this.handlers.onSynced(first);
+          }
         }
         if (parser.retryMs !== null) this.retryMs = parser.retryMs;
       }

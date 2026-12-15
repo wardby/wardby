@@ -27,12 +27,13 @@ Pin the documents people should find first on a [project](projects.md): the chos
 
 - **The project view**: a **Pinned** section above the work, one line per document with its title, its state, who pinned it and the note, if any.
 - **The Projects list**: on each project's card (Cards) and row (List), the first three pinned titles as links, then **+N more**.
+- **Beside a document**: the same line under the project's name in the page's **Parts of this feature** list (help article `parts-of-this-feature`).
 
 A viewer sees only the pinned documents they can read. A document that leaves the project's stages stops showing.
 
 ## Pin or unpin
 
-- **On the web**: in the project view, open a stage's documents and use **Pin** on a document's row. **Pinned** (or **Unpin** in the Pinned section) takes it off. The button shows only on documents you can write.
+- **On the web**: in the project view, open a stage's documents and use **Pin** on a document's row; or, on a document or design page, point at (or focus) a stage document's row in the **Parts of this feature** list and use **Pin** there. **Pinned** (or **Unpin** in the Pinned section) takes it off. The button shows only on documents you can write.
 - **Over MCP**: `pin_document` (`documents:write`) with `projectId`, `documentId`, `pinned` (default `true`; `false` unpins) and an optional `note` (at most 500 characters). It returns `projectId`, `documentId` and `pinned`.
 - **From a native agent**: `doc_pin` with `documentId`, `pinned` and an optional `note`. It pins on the project the run works for (the router's run, or a run below it); `projectId` is optional. See [Native agent documents](native-agent-documents.md).
 

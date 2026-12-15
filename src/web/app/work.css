@@ -1463,6 +1463,18 @@ a.key-chip:hover {
   overflow-wrap: anywhere;
   min-width: 0;
 }
+/* A live run on the stage: the Work row's working marker, wrapping inside the card for a long agent name. */
+.p-stage-card .working {
+  align-items: flex-start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.p-stage-card .working-dot {
+  flex: none;
+  /* Centred on the first line when the name wraps. */
+  margin-top: calc((1lh - 0.5rem) / 2);
+}
 .dlg-warn {
   color: var(--warn);
   font-size: 13px;
@@ -1506,22 +1518,8 @@ a.key-chip:hover {
 }
 
 /* ---- Pinned documents (work-project.ts pinnedSection, work-projects.ts pinnedLine, work-rows.ts pin toggle) ---- */
-.p-pinned-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  margin-top: 4px;
-  min-width: 0;
-}
-.p-pinned-line a {
-  color: var(--tx);
-  overflow-wrap: anywhere;
-}
-.p-pinned-line svg,
-.p-pin-head svg,
-.w-pin svg {
+/* The pinned line and the Pin toggle are shared with the document page's side bar: styles.css. */
+.p-pin-head svg {
   width: 14px;
   height: 14px;
   flex: none;
@@ -1560,27 +1558,6 @@ a.key-chip:hover {
   margin: 2px 0 0;
   font-size: 12px;
   overflow-wrap: anywhere;
-}
-.w-pin {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--line2);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--tx2);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.w-pin.on {
-  color: var(--tx);
-  background: var(--acbg);
-}
-.w-pin.on svg {
-  color: var(--ac);
 }
 
 /* ---- Account page: Notifications (account-page.ts notificationsSetting) ---- */
