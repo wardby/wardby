@@ -90,10 +90,10 @@ describe("renderStrip", () => {
       stage({ chip: "Critique · in review", here: true, active: "Active · waiting for Lee and Priya" }),
       stage({ chip: "Plan · being written", active: "Active · feature-writer writing" }),
     ]);
-    const pills = [...el.querySelectorAll(".active-pill")];
-    expect(pills.map((p) => p.textContent)).toEqual([
-      "Active · waiting for Lee and Priya",
-      "Active · feature-writer writing",
+    expect([...el.querySelectorAll(".active-pill")].map((p) => p.textContent)).toEqual(["Active", "Active"]);
+    expect([...el.querySelectorAll(".active-who")].map((p) => p.textContent)).toEqual([
+      "waiting for Lee and Priya",
+      "feature-writer writing",
     ]);
     expect(el.querySelector("[aria-current]")).toBeNull();
     expect(el.getAttribute("aria-label")).toContain(
@@ -110,6 +110,12 @@ describe("renderStrip", () => {
     expect(hidden.querySelector("a")).toBeNull();
     expect(hidden.textContent).toBe("✓");
     expect(el.getAttribute("aria-label")).toBe("Directions ✓ → Critique done, Another stage done");
+  });
+
+  it("an Active with nobody named is the pill alone", () => {
+    const el = renderStrip([stage({ active: "Active" })]);
+    expect(el.querySelector(".active-pill")?.textContent).toBe("Active");
+    expect(el.querySelector(".active-who")).toBeNull();
   });
 
   it("sets every server string as text, never markup", () => {

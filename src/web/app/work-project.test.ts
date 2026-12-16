@@ -196,9 +196,20 @@ describe("stage cards: Active on every open stage, a click opens its details", (
 
   it("puts the Active pill on every open stage and none on a done one; no Current pill", async () => {
     const el = await render(parallel());
-    expect(
-      [...el.querySelectorAll(".p-stage-card")].map((c) => c.querySelector(".active-pill")?.textContent ?? null),
-    ).toEqual([null, "Active · Needs you", "Active · waiting for Owner", "Active · kickoff-writer writing"]);
+    const cards = [...el.querySelectorAll(".p-stage-card")];
+    // The pill holds only "Active"; who it waits on follows it as plain text.
+    expect(cards.map((c) => c.querySelector(".active-pill")?.textContent ?? null)).toEqual([
+      null,
+      "Active",
+      "Active",
+      "Active",
+    ]);
+    expect(cards.map((c) => c.querySelector(".active-who")?.textContent ?? null)).toEqual([
+      null,
+      "Needs you",
+      "waiting for Owner",
+      "kickoff-writer writing",
+    ]);
     expect(el.querySelector(".here-pill")).toBeNull();
     expect(el.textContent).not.toContain("Current");
   });

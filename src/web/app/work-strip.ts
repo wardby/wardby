@@ -123,9 +123,25 @@ export function renderStrip(
         },
         markSymbol(s.mark),
         name,
-        s.active && !opts.compact ? h("span", { class: "active-pill" }, s.active) : null,
+        s.active && !opts.compact ? activeMark(s.active) : null,
       );
     }),
+  );
+}
+
+/**
+ * The Active pill and who it waits on, from the server's words ("Active · Needs you"): the pill holds only the first
+ * word, and the rest follows it as plain text.
+ */
+export function activeMark(words: string): HTMLElement {
+  const at = words.indexOf(" · ");
+  const pill = at >= 0 ? words.slice(0, at) : words;
+  const rest = at >= 0 ? words.slice(at + 3) : "";
+  return h(
+    "span",
+    { class: "active-mark" },
+    h("span", { class: "active-pill" }, pill),
+    rest ? h("span", { class: "active-who" }, rest) : null,
   );
 }
 

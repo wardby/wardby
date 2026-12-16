@@ -40,7 +40,7 @@ import {
 import { leadAction, titleLink } from "./work-cards.js";
 import { projectHeadActions } from "./work-projects.js";
 import { historyState, renderHistory, type HistoryState } from "./work-history.js";
-import { holderText, markSymbol, workingMarker } from "./work-strip.js";
+import { activeMark, holderText, markSymbol, workingMarker } from "./work-strip.js";
 import { keepExisting, pageKey, type PageState } from "./work-view-state.js";
 
 export type { ProjectRef };
@@ -524,7 +524,7 @@ export class WorkProject {
           },
           h("div", { class: "p-stage-top" }, markSymbol(s.mark), name),
           s.chip !== null ? stateChip(s.chip, s.code) : null,
-          s.active ? h("span", { class: "active-pill" }, s.active) : null,
+          s.active ? activeMark(s.active) : null,
           working ? workingMarker(working, this.nav.now()) : null,
         );
       }),

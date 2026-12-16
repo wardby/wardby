@@ -73,6 +73,16 @@ a.stage-name:hover {
   background: var(--accent);
   color: var(--accent-text);
 }
+.active-mark {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+}
+.active-who {
+  color: var(--muted);
+}
 .p-title {
   display: flex;
   flex-wrap: wrap;

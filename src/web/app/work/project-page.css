@@ -72,13 +72,10 @@
   box-shadow: inset 0 0 0 1px var(--ac);
   background: var(--acbg);
 }
-/* On a card the pill may wrap (a long agent or reviewer name): a rounded box, not a stretched capsule. */
-.p-stage-card .active-pill {
+/* The Active pill holds the one word; who it waits on follows it as plain text, wrapping under a long name. */
+.p-stage-card .active-mark {
   align-self: flex-start;
   max-width: 100%;
-  border-radius: 6px;
-  padding: 1px 6px;
-  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 .p-stage-top {

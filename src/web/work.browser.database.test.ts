@@ -392,7 +392,8 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       "Stop…",
     ]);
     // The agent is writing the stage's document: the pill says so.
-    expect(await p.locator(".project-view .p-stage-card .active-pill").textContent()).toMatch(/^Active · .+ writing$/);
+    expect(await p.locator(".project-view .p-stage-card .active-pill").textContent()).toBe("Active");
+    expect(await p.locator(".project-view .p-stage-card .active-who").textContent()).toMatch(/^.+ writing$/);
     // The stage's details and History, as the design lays them out under the stage cards.
     expect(await p.locator(".project-view .p-current h2").textContent()).toBe("Stage · Owned stage");
     expect(await p.locator(".project-view .p-current-title").allTextContents()).toEqual(["Owned doc v1"]);
