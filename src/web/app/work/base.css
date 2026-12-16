@@ -1,0 +1,88 @@
+/* The work index and project view (/d/), on the same tokens as the document pages (styles.css). */
+
+.work-page {
+  min-height: 100%;
+  display: flex;
+}
+.work-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.work-page .topbar {
+  flex-wrap: wrap;
+  row-gap: 0.3rem;
+}
+/* The trail and Live sit together at the left; the account menu (.topbar .account) takes the right end, as on the
+   document and design pages. */
+.work-page .crumbs {
+  margin-right: 0;
+}
+.work-page .crumbs a {
+  text-decoration: none;
+}
+.work-page .crumbs .title {
+  min-width: 0;
+}
+.live-state {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.live-state.live::before {
+  content: "";
+  display: inline-block;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-right: 0.3rem;
+  border-radius: 50%;
+  background: var(--ok);
+  vertical-align: 0.05rem;
+}
+.work-main {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 1rem 16px 3rem;
+  min-width: 0;
+}
+.project-view,
+.account-page {
+  max-width: 980px;
+}
+.work-main h1 {
+  font-size: 1.3rem;
+  margin: 0.4rem 0 0.8rem;
+  overflow-wrap: anywhere;
+}
+.work-main h2 {
+  font-size: 0.95rem;
+  margin: 1.4rem 0 0.5rem;
+}
+
+.count {
+  font-size: 0.72rem;
+  font-weight: 500;
+  min-width: 1.3rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  text-align: center;
+}
+.work-panel {
+  padding-top: 0.6rem;
+}
+.work-panel:focus-visible {
+  outline-offset: 4px;
+}
+.empty,
+.loading {
+  padding: 1.2rem 0;
+}
+.month {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin: 1rem 0 0.4rem;
+}

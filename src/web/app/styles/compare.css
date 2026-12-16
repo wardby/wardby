@@ -1,0 +1,267 @@
+/* ---- the options stage's compare page (compare-ui.ts): option cards side by side or one at a time, and the
+   Choose question. Nothing is rejected, so the question carries no list of other options to tick. ---- */
+.overlay.choose {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--tx);
+  z-index: 50;
+}
+/* On an option's own page: just the question, over that page dimmed by the scrim. */
+.overlay.choose.only {
+  background: transparent;
+}
+.cmp-bar {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 18px 24px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--side);
+}
+.cmp-title {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-right: auto;
+  min-width: 0;
+}
+.cmp-title h2 {
+  margin: 0;
+  font-size: 20px;
+  text-wrap: balance;
+}
+.cmp-title p {
+  margin: 0;
+}
+.cmp-views {
+  display: inline-flex;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.cmp-views button {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--mu);
+}
+.cmp-views button + button {
+  border-left: 1px solid var(--line2);
+}
+.cmp-views button[aria-pressed="true"] {
+  background: var(--acbg);
+  color: var(--tx);
+  font-weight: 600;
+}
+.cmp-main {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 24px 24px;
+}
+.cmp-grid {
+  display: grid;
+  /* auto-fit: the cards share the full width (three options split it three ways), wrapping when too narrow. */
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+.cmp-grid.designs {
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+}
+.cmp-main.one .cmp-grid {
+  grid-template-columns: minmax(0, 760px);
+  justify-content: center;
+}
+.cmp-main.one .cmp-grid.designs {
+  grid-template-columns: minmax(0, 1200px);
+}
+/* A design's first board, drawn at its own width and scaled to the card (compare-ui.ts preview). */
+.cmp-preview {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+  border-radius: 8px 8px 0 0;
+  background: var(--bg);
+}
+.cmp-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+  background: #fff;
+}
+.cmp-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.cmp-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  min-width: 0;
+}
+.cmp-card:focus-within {
+  border-color: var(--vio);
+  box-shadow: 0 0 0 1px var(--vio);
+}
+.cmp-excerpt {
+  margin: 0;
+  padding: 14px 14px 12px;
+  min-height: 5.5em;
+  border-bottom: 1px solid var(--line);
+  border-radius: 8px 8px 0 0;
+  background: var(--bg);
+  color: var(--tx2);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.cmp-main.one .cmp-excerpt {
+  min-height: 9em;
+  font-size: 15px;
+}
+.cmp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  flex: 1;
+}
+.cmp-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cmp-head h3 {
+  margin: 0;
+  font-size: 15px;
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.cmp-state {
+  align-self: flex-start;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vio);
+  border: 1px solid var(--vio);
+  border-radius: 999px;
+  padding: 1px 9px;
+}
+.cmp-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+.cmp-open {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  color: var(--tx);
+  text-decoration: none;
+}
+.cmp-open:hover {
+  background: var(--hover);
+}
+button.cmp-choose {
+  margin-left: auto;
+  height: 30px;
+  border: 1px solid var(--vio);
+  background: transparent;
+  color: var(--vio);
+}
+button.cmp-choose:hover {
+  background: var(--hover);
+}
+.cmp-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+}
+.cmp-confirm {
+  position: absolute;
+  left: 50%;
+  top: 120px;
+  transform: translateX(-50%);
+  width: min(520px, calc(100vw - 32px));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 18px 50px var(--shadow);
+}
+.cmp-confirm h3 {
+  margin: 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.cmp-confirm p {
+  margin: 0;
+  color: var(--tx2);
+}
+.cmp-confirm strong {
+  color: var(--tx);
+}
+.cmp-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cmp-note textarea {
+  resize: vertical;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--tx);
+  padding: 8px;
+  font: inherit;
+}
+.cmp-confirm .rv-actions {
+  justify-content: flex-end;
+}
+@media (max-width: 600px) {
+  .cmp-bar,
+  .cmp-main {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .cmp-confirm {
+    top: 48px;
+  }
+}
+
+/* Read by screen readers, not shown (a control's description). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

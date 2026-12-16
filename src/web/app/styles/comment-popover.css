@@ -1,0 +1,304 @@
+/* ---- comment popover (shared with designs) ---- */
+.cpop {
+  position: fixed;
+  z-index: 25;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow:
+    0 12px 36px rgba(0, 0, 0, 0.22),
+    0 2px 6px rgba(0, 0, 0, 0.08);
+  font-size: 14px;
+}
+.cpop .head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem 0.45rem;
+  border-bottom: 1px solid var(--border);
+}
+.cpop .quote {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cpop .quote b {
+  color: var(--text);
+  font-weight: 600;
+}
+.cpop .iconbtn {
+  border: 0;
+  background: transparent;
+  padding: 0.15rem 0.4rem;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.cpop .resolvebtn {
+  border: 1px solid var(--border);
+  background: transparent;
+  padding: 0.1rem 0.5rem;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  color: var(--text);
+  white-space: nowrap;
+}
+.cpop .resolvebtn:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.cpop .iconbtn:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+.cpop .msgs {
+  max-height: 300px;
+  overflow: auto;
+  padding: 0.4rem 0.75rem;
+  display: grid;
+  gap: 0.7rem;
+}
+.cpop .msg {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 0.55rem;
+}
+.av {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 600 11px system-ui;
+  color: #fff;
+  flex: none;
+}
+.av.sm {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+}
+.av.c0 {
+  background: #c1623b;
+}
+.av.c1 {
+  background: #3f5b45;
+}
+.av.c2 {
+  background: #6b4fbb;
+}
+.av.c3 {
+  background: #b26a00;
+}
+.av.c4 {
+  background: #2f6fed;
+}
+.av.c5 {
+  background: #8a3b6b;
+}
+.av.av-agent {
+  background: #1d2330;
+}
+.av.av-deleted {
+  background: transparent;
+  color: var(--muted);
+  border: 1px dashed var(--border);
+}
+.cpop .deleted .body {
+  color: var(--muted);
+  font-style: italic;
+}
+.cpop .who {
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+.cpop .who .t {
+  font-weight: 400;
+  color: var(--muted);
+  margin-left: 0.35rem;
+  font-size: 0.78rem;
+}
+.cpop .body {
+  margin-top: 0.1rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.cpop .body code {
+  font:
+    12px ui-monospace,
+    Menlo,
+    monospace;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  padding: 0 0.25rem;
+  border-radius: 4px;
+}
+.mention {
+  color: var(--accent);
+  font-weight: 600;
+}
+.cpop .agent .who {
+  color: var(--accent);
+}
+.cpop .compose {
+  padding: 0.55rem 0.75rem 0.7rem;
+  border-top: 1px solid var(--border);
+  position: relative;
+}
+.cpop textarea,
+.cpop input[type="text"],
+.cpop input[type="email"] {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem 0.6rem;
+}
+.cpop textarea {
+  min-height: 64px;
+  max-height: 180px;
+  resize: vertical;
+}
+.cpop textarea:focus,
+.cpop input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+  border-color: transparent;
+}
+.cpop .guest {
+  display: grid;
+  gap: 0.4rem;
+  margin-bottom: 0.45rem;
+}
+.cpop .as {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-bottom: 0.4rem;
+}
+.cpop .actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.cpop .actions label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+  margin-right: auto;
+  cursor: pointer;
+}
+.cpop .grow {
+  margin-right: auto;
+}
+.cpop .grow-left {
+  margin-left: auto;
+}
+.cpop .kbd {
+  font:
+    11px ui-monospace,
+    Menlo,
+    monospace;
+  color: var(--muted);
+}
+.cpop .status,
+.chip {
+  font-size: 0.72rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 0.45rem;
+  color: var(--muted);
+}
+.cpop .status.sent,
+.chip.sent {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+.cpop .status.res {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+.cpop .status.out,
+.chip.out {
+  color: var(--bad);
+  border-color: var(--bad);
+}
+.cpop .menu {
+  position: absolute;
+  right: 0.5rem;
+  top: 2.3rem;
+  z-index: 2;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  padding: 0.25rem;
+  display: grid;
+  min-width: 190px;
+}
+.cpop .menu button {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 0.4rem 0.6rem;
+  border-radius: 6px;
+}
+.cpop .menu button:hover,
+.cpop .menu button:focus-visible {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.cpop .suggest {
+  position: absolute;
+  left: 0.75rem;
+  bottom: 100%;
+  margin-bottom: -0.4rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  padding: 0.25rem;
+  min-width: 210px;
+}
+.cpop .suggest div {
+  padding: 0.35rem 0.55rem;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.cpop .suggest div.on,
+.cpop .suggest div:hover {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.cpop .typing {
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-style: italic;
+  padding: 0 0.75rem 0.5rem;
+}
+.cpop .confirm {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+.cpop .confirm span {
+  margin-right: auto;
+}
+.err {
+  color: var(--bad);
+  font-size: 0.82rem;
+  padding: 0 0.75rem 0.6rem;
+}
