@@ -414,15 +414,13 @@ a.plan-chip:hover {
   flex: 1;
   min-width: 0;
 }
-/* Icon only, so the titles beside it keep their room; "Pin" or "Pinned" is the tooltip. */
 .parts-doc > .w-pin {
+  display: none;
   flex: none;
-  justify-content: center;
-  min-width: 1.5rem;
   min-height: 1.5rem;
   margin-top: 0.2rem;
-  padding: 0;
-  display: none;
+  padding: 0 0.4rem;
+  font-size: 0.7rem;
 }
 .parts-doc:hover > .w-pin,
 .parts-doc:focus-within > .w-pin {

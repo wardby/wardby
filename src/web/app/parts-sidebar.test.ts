@@ -156,9 +156,7 @@ describe("the pinned line", () => {
     // Only where the server says the viewer may pin; none on the issue or a row they may not pin.
     expect(rowOf(host, "crit").querySelector(".w-pin")).toBeNull();
     const pin = rowOf(host, "err").querySelector<HTMLButtonElement>(".w-pin")!;
-    // Icon only in the side bar: the word is the tooltip.
-    expect(pin.textContent).toBe("");
-    expect([pin.title, pin.getAttribute("aria-pressed"), pin.getAttribute("aria-label")]).toEqual([
+    expect([pin.textContent, pin.getAttribute("aria-pressed"), pin.getAttribute("aria-label")]).toEqual([
       "Pin",
       "false",
       "Pin Error copy review",
@@ -168,7 +166,7 @@ describe("the pinned line", () => {
     // Pinned at once: the line names it and the row's toggle is pressed, with focus kept on it.
     expect(host.querySelector(".p-pinned-line a")?.textContent).toBe("Error copy review");
     const pressed = rowOf(host, "err").querySelector<HTMLButtonElement>(".w-pin")!;
-    expect([pressed.title, pressed.getAttribute("aria-pressed")]).toEqual(["Pinned", "true"]);
+    expect([pressed.textContent, pressed.getAttribute("aria-pressed")]).toEqual(["Pinned", "true"]);
     expect(document.activeElement).toBe(pressed);
     answer({ pinned: true });
     await new Promise((r) => setTimeout(r, 0));
