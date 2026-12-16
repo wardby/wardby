@@ -1,0 +1,174 @@
+/* The Export menu (exports-menu.ts), shared by the document and design pages. */
+.exp-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 14rem;
+  display: flex;
+  flex-direction: column;
+  padding: 0.3rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
+}
+.exp-menu[hidden] {
+  display: none;
+}
+.exp-menu button {
+  text-align: left;
+  border: 0;
+  background: transparent;
+  white-space: normal;
+}
+.exp-menu button:hover,
+.exp-menu button:focus-visible {
+  background: var(--bg);
+}
+.exp-note {
+  padding: 0.3rem 0.6rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.exp-note:empty {
+  display: none;
+}
+
+/* Review: the banner under the header and the Review tab (review-ui.ts), shared with the design page. */
+.review-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.35rem 1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.9rem;
+}
+/* In the top bar the review status is compact: a dot in the state's colour, then the state and progress on one
+   line (cut short, full text on hover). It opens the Review tab. */
+.topbar .review-banner {
+  position: relative;
+  flex-wrap: nowrap;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 0.85rem;
+}
+.rb-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  max-width: 22rem;
+  padding: 0.15rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+}
+.rb-status:hover {
+  border-color: var(--accent);
+}
+.rb-status::before {
+  content: "";
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.review-banner.state-in_review .rb-status::before {
+  background: var(--accent);
+}
+.review-banner.state-changes_requested .rb-status::before {
+  background: var(--warn);
+}
+.review-banner.state-approved .rb-status::before {
+  background: var(--ok);
+}
+.rb-status .rb-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topbar .rb-newer {
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+/* A lost race drops down under the status: the message, the note as typed and the relabelled buttons. */
+.rb-drop {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  left: 0;
+  z-index: 40;
+  width: 22rem;
+  padding: 0.6rem 0.7rem;
+  background: var(--surface);
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+}
+/* The page's actions sit together on the right of the top bar; editing tools are on the row below. */
+.topbar .group {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0 0.4rem;
+  border-left: 1px solid var(--border);
+}
+.topbar .page-actions {
+  margin-left: auto;
+}
+/* A label and its icon or ▾ stay on one line when the bar is narrow (the button keeps its width). */
+.topbar .page-actions button {
+  flex: none;
+  white-space: nowrap;
+}
+.design-toolbar .group {
+  display: flex;
+  gap: 0.25rem;
+}
+.design-toolbar .group + .group {
+  padding-left: 0.5rem;
+  border-left: 1px solid var(--border);
+}
+.review-banner .rb-newer,
+.review-banner .rb-race {
+  font-weight: 600;
+}
+.review-banner .rb-race {
+  flex-basis: 100%;
+}
+.review-banner .rv-verdict {
+  flex-basis: 100%;
+  margin: 0 0 0.3rem;
+}
+.review-chip.state-in_review {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.review-chip.state-changes_requested {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+.review-chip.state-approved {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+.review-chip.state-rejected {
+  color: var(--muted);
+  border-color: var(--muted);
+  text-decoration: line-through;
+}
+.chip.verdict-approved {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+.chip.verdict-changes_requested {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+.chip.older {
+  color: var(--muted);
+  border-color: var(--border);
+}

@@ -1,0 +1,124 @@
+/* ---- the working marker ---- */
+.working {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.78rem;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.working-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+  animation: work-pulse 1.6s ease-in-out infinite;
+}
+.working-failed {
+  color: var(--bad);
+}
+.working-failed .working-dot {
+  animation: none;
+}
+@keyframes work-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .working-dot {
+    animation: none;
+  }
+}
+
+/* ---- dialogs ---- */
+.work-dialog {
+  width: min(420px, calc(100vw - 32px));
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 1rem 1.1rem;
+}
+.work-dialog::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+.work-dialog h2 {
+  font-size: 1rem;
+  margin: 0 0 0.6rem;
+}
+.dlg-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.dlg-form p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dlg-what {
+  font-weight: 600;
+}
+.dlg-form input,
+.dlg-form select {
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.6rem;
+}
+.dlg-hint {
+  font-size: 0.8rem;
+}
+.dlg-link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.dlg-link:empty {
+  display: none;
+}
+.dlg-error {
+  color: var(--bad);
+  font-size: 0.85rem;
+}
+.dlg-error:empty {
+  display: none;
+}
+.dlg-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
+
+/* Row actions: per document (Approve vN, Open to review) and the Archive confirm. */
+.w-doc-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+  margin-left: 0.3rem;
+}
+.w-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.5rem;
+  min-width: 0;
+}
+.w-confirm-text {
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .w-line {
+    padding-left: 0;
+  }
+}

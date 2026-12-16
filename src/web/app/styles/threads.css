@@ -1,0 +1,191 @@
+/* ---- threads panel ---- */
+.tp-filters {
+  display: flex;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+  padding: 0.7rem 0.9rem 0.2rem;
+}
+.tp-filters button {
+  font-size: 0.8rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+}
+.tp-filters button.on {
+  background: var(--text);
+  color: var(--surface);
+  border-color: var(--text);
+}
+.tp-bulk {
+  padding: 0.5rem 0.9rem 0;
+}
+.tp-bulk button {
+  font-size: 0.82rem;
+}
+.tp-err {
+  padding: 0.5rem 0.9rem 0;
+}
+.tp-list {
+  padding: 0.5rem 0.9rem 1rem;
+  display: grid;
+  gap: 0.45rem;
+}
+.tp-row {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem 0.6rem;
+  cursor: pointer;
+  background: var(--surface);
+  display: grid;
+  gap: 0.2rem;
+}
+.tp-row:hover {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+}
+.tp-row.on {
+  border-color: var(--pin);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--pin) 25%, transparent);
+}
+.tp-row .a {
+  font-size: 0.76rem;
+  color: var(--muted);
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  min-width: 0;
+}
+.tp-row .n {
+  display: inline-flex;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--pin);
+  color: #fff;
+  font: 700 10px/18px system-ui;
+  justify-content: center;
+}
+.tp-row .t {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tp-row .m {
+  font-size: 0.74rem;
+  color: var(--muted);
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.tp-empty {
+  color: var(--muted);
+  padding: 1rem 0.9rem;
+}
+.tp-help {
+  color: var(--muted);
+  font-size: 0.76rem;
+  padding: 0 0.9rem 0.8rem;
+}
+
+/* ---- side panel tabs and the Edits tray ---- */
+/* Shared by the document and design pages: one row (scrolling sideways when it can't fit, never
+   wrapping), so the same tabs sit in the same place on every document of a plan. */
+.tray-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 0.7rem 0.4rem 0;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tray-tabs button {
+  flex: none;
+  white-space: nowrap;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.3rem 0.38rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.tray-tabs .tab-sep {
+  flex: none;
+  width: 1px;
+  margin: 0.35rem 0.25rem 0.5rem;
+  background: var(--border);
+}
+.tray-tabs button.on {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+.ed-row .vn {
+  font-weight: 700;
+  color: var(--text);
+}
+.ed-row .t {
+  white-space: normal;
+}
+.ed-row .m button.link {
+  font-size: inherit;
+}
+.tp-more {
+  padding: 0 0.9rem 0.8rem;
+}
+.tp-more button {
+  font-size: 0.82rem;
+}
+.vbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 860px;
+  margin: 0 auto 12px;
+  padding: 0.5rem 0.75rem;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  font-size: 0.88rem;
+}
+.vbar .vb-text {
+  margin-right: auto;
+}
+.vbar .vb-key {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.vbar .err {
+  flex-basis: 100%;
+  padding: 0;
+}
+.diff-ins {
+  background: var(--ins-bg);
+  border-bottom: 2px solid var(--ok);
+}
+.diff-del,
+.vbar del {
+  background: var(--del-bg);
+  color: var(--bad);
+  text-decoration: line-through;
+}
+.diff-del {
+  margin: 0 0.1em;
+  padding: 0 0.1em;
+  border-radius: 2px;
+}
+
+.export-note {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.export-note:empty {
+  display: none;
+}
