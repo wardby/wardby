@@ -3910,3 +3910,46 @@ model Stage {
   @@unique([projectId, position])
   @@index([updateFromStageId])
 }
+
+/// A friction report (#840): where an agent working for a wardby user got stuck, what it tried, and how
+/// it ended. Wardby sets the reporter, source, client and timestamps; the reporter writes the rest, and every
+/// free-text field is redacted before it is stored (core/friction/reports.ts). Admins triage it.
+/// Principal ids are plain text with no FK, like TeamAudit.actorId.
+model FrictionReport {
+  id             String    @id @default(cuid())
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  /// agent (the report_friction MCP tool) or person (a report from the web app).
+  source         String    @default("agent")
+  reporterId     String
+  /// The OAuth client of the reporting connection, when the token names one.
+  clientId       String?
+  /// The model the reporting agent says it runs on (self-reported).
+  clientModel    String?
+  summary        String
+  labels         String[]  @default([])
+  struggle       String
+  /// [{ what, result: worked | partly | failed }]
+  attempts       Json      @default("[]")
+  /// worked_around | blocked | gave_up
+  outcome        String
+  /// minor | slowed | blocked
+  impact         String
+  suggestion     String?
+  toolName       String?
+  errorCode      String?
+  runId          String?
+  agentId        String?
+  documentId     String?
+  helpArticleIds String[]  @default([])
+  /// new | triaged | fixed | wont_fix | duplicate
+  status         String    @default("new")
+  triageNote     String?
+  issueUrl       String?
+  triagedById    String?
+  triagedAt      DateTime?
+
+  @@index([status, createdAt])
+  @@index([reporterId, createdAt])
+  @@index([labels], type: Gin)
+}

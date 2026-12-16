@@ -61,6 +61,8 @@ through the `wardby` plugin: run `wardby claude-plugin install`, then
 `/wardby-runs`. Search help for "claude code plugin" (article
 `claude-code-run-pane`, Wardby 0.8.0 and later).
 
+When an agent hits friction (it needed a workaround or gave up), it can record it with `report_friction`, and admins triage the reports with `list_friction_reports` and `update_friction_report`. Search help for "friction" (article `friction-reports`, Wardby 0.12.0 and later).
+
 To follow what a run is doing, call `get_run_steps` (article `run-steps`).
 To read the rest of a long request, task, final answer or error, call
 `get_run_text`; for a coding run's packages, `get_run_packages` (article
