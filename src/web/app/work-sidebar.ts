@@ -1,10 +1,11 @@
 /**
- * The work page's sidebar: "wardby" and the account menu; the search box ("Search or jump to…"; Ctrl K, or ⌘ K on a Mac,
+ * The work page's sidebar: "wardby" (and, in the navigation drawer, its ✕); the search box ("Search or jump to…"; Ctrl K, or ⌘ K on a Mac,
  * focuses it), which narrows the work as the address's `q` does; the views with their counts (Waiting for me, Active, Done,
  * Projects, Archived), the current one marked aria-current="page"; and Recently opened at the bottom.
  *
- * A Recently opened entry shows the document's title in full and its feature (the set's name) after it, cut with an
- * ellipsis when it does not fit: the feature is cut, never the stage. The full text is its title. On a phone the
+ * A Recently opened entry shows the document's title and its feature (the set's name) after it, cut with an ellipsis
+ * when they do not fit: the feature is cut first, then the title, so nothing is wider than the sidebar. The full text
+ * is the entry's tooltip. On a phone the
  * sidebar is a bar above the page (work.css): the views in one row, Recently opened in one row that scrolls inside
  * its own box.
  *
@@ -59,7 +60,8 @@ export class WorkSidebar {
 
   constructor(
     private readonly nav: WorkNav,
-    account: HTMLElement,
+    /** At the right end of the top row (the drawer's ✕); the work page's account menu is in its top bar instead. */
+    topEnd: HTMLElement | null,
     options: WorkSidebarOptions = {},
   ) {
     this.searchInput = h("input", {
@@ -128,7 +130,7 @@ export class WorkSidebar {
     }
     append(
       this.el,
-      h("div", { class: "side-top" }, h("strong", { class: "side-brand" }, "wardby"), account),
+      h("div", { class: "side-top" }, h("strong", { class: "side-brand" }, "wardby"), topEnd),
       search,
       h("nav", { class: "side-nav", aria: { label: "Views" } }, list),
       this.recentHost,

@@ -103,7 +103,7 @@ export function accountMenu(o: {
     focusKey: "account-menu",
     button: { content: initialsOf(o.name), className: "account-button", title: header },
     header: [header, ...parts.lines, ...problem],
-    // The work page's sidebar scrolls, which would clip a menu inside it: the menu is placed against the viewport.
+    // Placed against the viewport, so no scrolling or clipping box it sits in can hide it.
     inViewport: true,
     items: [
       ...parts.items,
