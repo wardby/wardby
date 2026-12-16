@@ -1,0 +1,319 @@
+/* ---- editor (the base rules Tiptap would inject; the CSP allows no inline <style>). The same rules draw the
+   read-only preview shown while the live join is in flight (editor.ts renderPreview). ---- */
+:is(.ProseMirror, .doc-preview) {
+  position: relative;
+  outline: none;
+  word-wrap: break-word;
+  white-space: pre-wrap;
+  white-space: break-spaces;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0;
+  font:
+    16px/1.7 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+}
+:is(.ProseMirror, .doc-preview) [contenteditable="false"] {
+  white-space: normal;
+}
+/* Task lists (Tiptap's TaskItem: li > label > input, then div): the checkbox stands where the bullet would. */
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0.25em;
+}
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
+}
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li > label {
+  flex: none;
+  user-select: none;
+}
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li > label input {
+  margin: 0;
+  width: 1em;
+  height: 1em;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* A flex item's margins do not collapse: the item carries the paragraph spacing, so items sit as a plain list's do. */
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li {
+  margin: 1em 0;
+}
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li > div > :first-child {
+  margin-top: 0;
+}
+:is(.ProseMirror, .doc-preview) ul[data-type="taskList"] > li > div > :last-child {
+  margin-bottom: 0;
+}
+/* Readers see the boxes but cannot tick them (TaskItem also undoes a change while the editor is read-only). */
+:is(.ProseMirror[contenteditable="false"], .doc-preview) ul[data-type="taskList"] > li > label input {
+  pointer-events: none;
+  cursor: default;
+}
+/* Code keeps each line whole and scrolls sideways, unless the reader chose Wrap (code-wrap.ts). */
+:is(.ProseMirror, .doc-preview) pre {
+  white-space: pre;
+  overflow-x: auto;
+}
+/* Unwrapped, the code is as wide as its longest line, so a diff's line colours run the whole scrolled width. */
+:root:not(.code-wrap) :is(.ProseMirror, .doc-preview) pre:not(.mermaid-src) code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+.code-wrap :is(.ProseMirror, .doc-preview) pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* A Mermaid diagram's source wraps as before: it is edited beside its drawing, not read as a diff. */
+:is(.ProseMirror, .doc-preview) pre.mermaid-src {
+  white-space: pre-wrap;
+}
+/* Each code block's Wrap button, in its top right corner: a zero-height holder just before the block. */
+.code-tools {
+  position: relative;
+  height: 0;
+  z-index: 1;
+}
+.code-wrap-toggle {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  font: inherit;
+  font-size: 0.75rem;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.1rem 0.5rem;
+  cursor: pointer;
+  opacity: 0.85;
+}
+.code-wrap-toggle:is(:hover, :focus-visible) {
+  opacity: 1;
+  color: var(--text);
+}
+.code-wrap-toggle[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+.code-wrap-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ProseMirror-hideselection *::selection {
+  background: transparent;
+}
+.ProseMirror-hideselection {
+  caret-color: transparent;
+}
+.ProseMirror-gapcursor {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+}
+.ProseMirror-focused .ProseMirror-gapcursor {
+  display: block;
+}
+.ProseMirror-gapcursor::after {
+  content: "";
+  display: block;
+  position: absolute;
+  top: -2px;
+  width: 20px;
+  border-top: 1px solid var(--text);
+}
+img.ProseMirror-separator {
+  display: inline !important;
+  border: none !important;
+  margin: 0 !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+:is(.ProseMirror, .doc-preview) h1,
+:is(.ProseMirror, .doc-preview) h2,
+:is(.ProseMirror, .doc-preview) h3 {
+  line-height: 1.25;
+}
+/* A table never grows past the page: a column is never narrower than its longest word (words do not break
+   mid-word), long links and code wrap anywhere inside their cell, and a table with more columns than fit scrolls
+   sideways in its own box. Wide view (.stage.wide) gives the table the window's width before it scrolls. The table element is that box; its tbody (Tiptap draws every row in
+   one tbody) lays the rows out at full width. border-box keeps the collapsed outer border inside that width, so a
+   table that fits shows no scrollbar. */
+:is(.ProseMirror, .doc-preview) table {
+  display: block;
+  overflow-x: auto;
+  width: 100%;
+  margin: 14px 0;
+}
+/* A table that scrolls says so: a styled scrollbar stays visible (macOS otherwise hides it until a trackpad
+   scroll, so a mouse user never learns the table goes on). Only a table wider than its box gets the bar. */
+:is(.ProseMirror, .doc-preview) table::-webkit-scrollbar {
+  height: 10px;
+}
+:is(.ProseMirror, .doc-preview) table::-webkit-scrollbar-track {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  border-radius: 5px;
+}
+:is(.ProseMirror, .doc-preview) table::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text) 35%, transparent);
+  border-radius: 5px;
+}
+:is(.ProseMirror, .doc-preview) table::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text) 50%, transparent);
+}
+:is(.ProseMirror, .doc-preview) table > tbody {
+  display: table;
+  width: 100%;
+  box-sizing: border-box;
+  border-collapse: collapse;
+}
+:is(.ProseMirror, .doc-preview) th,
+:is(.ProseMirror, .doc-preview) td {
+  border: 1px solid var(--border);
+  padding: 5px 10px;
+  text-align: left;
+  vertical-align: top;
+  min-width: 4em;
+  overflow-wrap: break-word;
+}
+:is(.ProseMirror, .doc-preview) :is(th, td) :is(a, code) {
+  overflow-wrap: anywhere;
+}
+:is(.ProseMirror, .doc-preview) th {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+:is(.ProseMirror, .doc-preview) code {
+  font:
+    0.9em ui-monospace,
+    Menlo,
+    monospace;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  padding: 0 0.25rem;
+  border-radius: 4px;
+}
+:is(.ProseMirror, .doc-preview) pre {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  padding: 0.6rem 0.8rem;
+  border-radius: 6px;
+}
+:is(.ProseMirror, .doc-preview) pre code {
+  background: none;
+  padding: 0;
+}
+/* Syntax highlighting (code-highlight.ts puts highlight.js's class names on the text of a fenced code block
+   with a known language). Colours meet 4.5:1 contrast on the code block in both themes. */
+:root {
+  --code-keyword: #b3195f;
+  --code-string: #1f7a3a;
+  --code-number: #1d5fb8;
+  --code-comment: #6a7280;
+  --code-title: #7041b8;
+  --code-type: #95520f;
+  --code-attr: #1d5fb8;
+  --code-meta: #5d6675;
+  --code-deleted: #8f1d14;
+  --code-added: #14562c;
+}
+:root[data-theme="dark"] {
+  --code-keyword: #ff7ab2;
+  --code-string: #7fd18f;
+  --code-number: #79b8ff;
+  --code-comment: #8b94a3;
+  --code-title: #c4a5ff;
+  --code-type: #f0b37a;
+  --code-attr: #79b8ff;
+  --code-meta: #9aa3b2;
+  --code-deleted: #ffb3ab;
+  --code-added: #9be3ae;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --code-keyword: #ff7ab2;
+    --code-string: #7fd18f;
+    --code-number: #79b8ff;
+    --code-comment: #8b94a3;
+    --code-title: #c4a5ff;
+    --code-type: #f0b37a;
+    --code-attr: #79b8ff;
+    --code-meta: #9aa3b2;
+    --code-deleted: #ffb3ab;
+    --code-added: #9be3ae;
+  }
+}
+:is(.ProseMirror, .doc-preview)
+  pre
+  :is(.hljs-keyword, .hljs-built_in, .hljs-literal, .hljs-selector-tag, .hljs-doctag) {
+  color: var(--code-keyword);
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-string, .hljs-regexp, .hljs-template-tag, .hljs-symbol) {
+  color: var(--code-string);
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-number, .hljs-variable, .hljs-template-variable, .hljs-link) {
+  color: var(--code-number);
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-comment, .hljs-quote) {
+  color: var(--code-comment);
+  font-style: italic;
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-title, .hljs-section, .hljs-selector-id, .hljs-selector-class) {
+  color: var(--code-title);
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-type, .hljs-class, .hljs-params .hljs-type, .hljs-name) {
+  color: var(--code-type);
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-attr, .hljs-attribute, .hljs-property, .hljs-selector-attr) {
+  color: var(--code-attr);
+}
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-meta, .hljs-subst, .hljs-punctuation) {
+  color: var(--code-meta);
+}
+/* Diffs (```diff): each added or removed line is one span, without its newline. It becomes a band across the
+   whole block, past the block's padding, in the History tab's insert and delete colours. */
+:is(.ProseMirror, .doc-preview) pre :is(.hljs-addition, .hljs-deletion) {
+  display: inline-block;
+  box-sizing: border-box;
+  width: calc(100% + 1.6rem);
+  margin: 0 -0.8rem;
+  padding: 0 0.8rem;
+}
+:is(.ProseMirror, .doc-preview) pre .hljs-addition {
+  background: var(--ins-bg);
+  color: var(--code-added);
+}
+:is(.ProseMirror, .doc-preview) pre .hljs-deletion {
+  background: var(--del-bg);
+  color: var(--code-deleted);
+}
+:is(.ProseMirror, .doc-preview) pre .hljs-emphasis {
+  font-style: italic;
+}
+:is(.ProseMirror, .doc-preview) pre .hljs-strong {
+  font-weight: 600;
+}
+:is(.ProseMirror, .doc-preview) blockquote {
+  margin-left: 0;
+  padding-left: 1rem;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+.comment-mark {
+  background: var(--hl);
+  border-bottom: 2px solid var(--pin);
+  cursor: pointer;
+  border-radius: 2px;
+}
+.comment-mark.active,
+.comment-mark.draft {
+  background: var(--hl-on);
+}
+.comment-mark.draft {
+  border-bottom-color: var(--accent);
+}

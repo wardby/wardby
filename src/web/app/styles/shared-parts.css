@@ -1,0 +1,144 @@
+/* ---- shared pieces (ui-parts.ts): the state chip and sentence, live times, icon buttons, the dialog ---- */
+.tone-review {
+  --tone: var(--ac);
+}
+.tone-changes {
+  --tone: var(--warn);
+}
+.tone-choose {
+  --tone: var(--vio);
+}
+.tone-ok {
+  --tone: var(--ok);
+}
+.tone-end {
+  --tone: var(--mu);
+}
+.tone-work {
+  --tone: var(--tx2);
+}
+.tone-bad {
+  --tone: var(--bad);
+}
+.st-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.st-chip {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tone, var(--tx2));
+  overflow-wrap: anywhere;
+}
+.st-chip.pill {
+  align-self: flex-start;
+  border: 1px solid var(--tone, var(--line2));
+  border-radius: 999px;
+  padding: 1px 9px;
+  white-space: nowrap;
+}
+.st-sentence {
+  font-size: 12px;
+  color: var(--tx2);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.st-marker {
+  font-size: 12px;
+  color: var(--tone, var(--warn));
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.rel-time {
+  color: var(--mu);
+  white-space: nowrap;
+}
+.rel-time.over {
+  color: var(--warn);
+}
+button.with-icon,
+a.with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.with-icon .icon,
+.w-menu-item .icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+button.tonal-bad {
+  background: color-mix(in srgb, var(--bad) 16%, transparent);
+  border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+  color: var(--bad);
+  font-weight: 600;
+}
+.w-dialog {
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--tx);
+  padding: 18px;
+  width: min(440px, calc(100vw - 32px));
+  box-shadow: 0 14px 40px var(--shadow);
+}
+.w-dialog::backdrop {
+  background: var(--scrim);
+}
+.dlg-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dlg-title {
+  margin: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.dlg-what {
+  margin: 0;
+  color: var(--tx2);
+}
+.dlg-note {
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: var(--tx2);
+  font-size: 13px;
+  margin: 0;
+}
+.dlg-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dlg-label-text {
+  font-size: 12px;
+  color: var(--mu);
+}
+.dlg-field {
+  font: inherit;
+  color: var(--tx);
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  background: var(--bg);
+  padding: 8px;
+  width: 100%;
+}
+.dlg-problem {
+  margin: 0;
+  color: var(--bad);
+  font-size: 13px;
+}
+.dlg-buttons {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.dlg-buttons button {
+  min-height: 32px;
+}
