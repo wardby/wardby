@@ -9,6 +9,10 @@ import { buildMcpServer } from "../server.js";
 import { SCOPES_SUPPORTED } from "../auth/resource-server.js";
 import { registerRequestWorkTool } from "./request-work.js";
 import { registerTriggerTool } from "./trigger.js";
+import { createPlanDocumentSet, ensureNamedSet } from "../../core/documents/sets.js";
+import { documentAccess } from "../../core/documents/access.js";
+import { listDocumentsFor } from "../../core/documents/list.js";
+import { requesterForRun } from "../../core/router-project.js";
 
 const db = createPrismaClient();
 const principalIds: string[] = [];
@@ -75,6 +79,8 @@ async function document(ownerId: string, title: string) {
 
 afterAll(async () => {
   await db.reviewJob.deleteMany({ where: { routerAgentId: { in: agentIds } } });
+  await db.document.deleteMany({ where: { ownerId: { in: principalIds } } });
+  await db.documentSet.deleteMany({ where: { agentId: { in: agentIds } } });
   await db.runDocumentGrant.deleteMany({ where: { documentId: { in: documentIds } } });
   await db.runAttribution.deleteMany({ where: { run: { agentId: { in: agentIds } } } });
   await db.run.deleteMany({ where: { agentId: { in: agentIds } } });
@@ -386,5 +392,119 @@ describe("request_work", () => {
     expect(job.routerRunId).toBeNull();
     // Nothing was handed over, so no project stays.
     expect(await db.project.count({ where: { routerAgentId: router.id } })).toBe(0);
+  });
+  describe("a router that makes no project (routerProject none, #846)", () => {
+    let n = 0;
+    async function noProjectRouter() {
+      n++;
+      const owner = await principal();
+      const asker = await principal();
+      const router = await agent(owner.id, `no-project-${n}`, {
+        router: true,
+        routerProject: "none",
+        description: "answers questions",
+        stages: [{ label: "Report", shape: "single", optional: false }],
+      });
+      await db.resourceGrant.create({
+        data: {
+          resourceType: "agent",
+          resourceId: router.id,
+          granteeKind: "principal",
+          granteePrincipalId: asker.id,
+          granteeKey: `principal:${asker.id}`,
+          level: "execute",
+        },
+      });
+      const writer = await agent(owner.id, `analyst-${n}`, { description: "writes reports" });
+      return { owner, asker, router, writer };
+    }
+
+    it("starts the router with no project, and its task carries no stage list", async () => {
+      const { asker, router } = await noProjectRouter();
+      const call = await connect(asker);
+      const out = await call({ request: "how does billing work?", router: router.id });
+      expect(out.isError).toBe(false);
+      const run = await db.run.findUniqueOrThrow({ where: { id: JSON.parse(out.text).runId } });
+      expect(run.projectId).toBeNull();
+      expect(run.taskOverride).toBe("how does billing work?");
+      expect(await db.project.count({ where: { routerAgentId: router.id } })).toBe(0);
+      const job = await db.reviewJob.findFirstOrThrow({ where: { routerAgentId: router.id } });
+      expect(job).toMatchObject({ routerRunId: run.id, outcome: "started", startedById: asker.id });
+    });
+
+    it("refuses startAt with project_stage_unknown, and starts nothing", async () => {
+      const { asker, router } = await noProjectRouter();
+      const call = await connect(asker);
+      const out = await call({ request: "go", router: router.id, startAt: "Report" });
+      expect(out.isError).toBe(true);
+      expect(out.text).toMatch(/^project_stage_unknown: /);
+      expect(await db.reviewJob.count({ where: { routerAgentId: router.id } })).toBe(0);
+    });
+
+    it("the person who asked reads the sets and documents its work writes; nobody else gains anything", async () => {
+      const { owner, asker, router, writer } = await noProjectRouter();
+      const stranger = await principal();
+      const call = await connect(asker);
+      const routerRunId = JSON.parse((await call({ request: "explain billing", router: router.id })).text).runId;
+      const child = await db.run.create({ data: { agentId: writer.id, parentRunId: routerRunId } });
+      expect(await requesterForRun(db, child.id)).toBe(asker.id);
+
+      // A named set and a plan's shared set, both made in the run tree, record the person who asked.
+      const setId = await ensureNamedSet(db, {
+        agentId: writer.id,
+        ownerId: owner.id,
+        runId: child.id,
+        name: "Report",
+      });
+      expect((await db.documentSet.findUniqueOrThrow({ where: { id: setId } })).requestedById).toBe(asker.id);
+      const planSetShared = await db.$transaction((tx) =>
+        createPlanDocumentSet(tx, { agentId: writer.id, ownerId: owner.id, runId: child.id }),
+      );
+      expect((await db.documentSet.findUniqueOrThrow({ where: { id: planSetShared } })).requestedById).toBe(asker.id);
+      // No set is a stage: the router makes no project.
+      expect(await db.stage.count({ where: { setId: { in: [setId, planSetShared] } } })).toBe(0);
+
+      const inSet = await db.document.create({ data: { title: "Billing report", ownerId: owner.id, setId } });
+      const loose = await db.document.create({
+        data: { title: "Loose note", ownerId: owner.id, requestedById: asker.id },
+      });
+      const other = await db.document.create({ data: { title: "Unrelated", ownerId: owner.id } });
+      documentIds.push(inSet.id, loose.id, other.id);
+      const as = (p: Principal) => ({ kind: "principal" as const, principalId: p.id });
+      expect(await documentAccess(db, inSet.id, as(asker))).toBe("read");
+      expect(await documentAccess(db, loose.id, as(asker))).toBe("read");
+      expect(await documentAccess(db, other.id, as(asker))).toBe("none");
+      expect(await documentAccess(db, inSet.id, as(stranger))).toBe("none");
+      expect(await documentAccess(db, inSet.id, as(owner))).toBe("owner");
+      const listed = (await listDocumentsFor(db, asker.id, { limit: 50 })).rows.map((r) => r.id);
+      expect(listed).toContain(inSet.id);
+      expect(listed).toContain(loose.id);
+      expect(listed).not.toContain(other.id);
+      expect((await listDocumentsFor(db, asker.id, { limit: 50, ownedOnly: true })).rows).toEqual([]);
+
+      // A later router run that a review action on that set started passes the same person on.
+      const later = await db.run.create({ data: { agentId: router.id } });
+      await db.reviewJob.create({
+        data: {
+          reviewEventId: `review-${randomUUID()}`,
+          setId,
+          routerAgentId: router.id,
+          routerRunId: later.id,
+          startedById: owner.id,
+        },
+      });
+      const laterChild = await db.run.create({ data: { agentId: writer.id, parentRunId: later.id } });
+      expect(await requesterForRun(db, laterChild.id)).toBe(asker.id);
+    });
+
+    it("a router that makes projects records no asker", async () => {
+      const me = await principal();
+      const router = await agent(me.id, "with-project", { router: true, description: "anything" });
+      const writer = await agent(me.id, "writer-with-project", { description: "writes" });
+      const call = await connect(me);
+      const routerRunId = JSON.parse((await call({ request: "plan it", router: router.id })).text).runId;
+      const child = await db.run.create({ data: { agentId: writer.id, parentRunId: routerRunId } });
+      expect(await requesterForRun(db, child.id)).toBeNull();
+    });
   });
 });

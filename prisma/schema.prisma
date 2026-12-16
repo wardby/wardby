@@ -133,6 +133,9 @@ model Agent {
   /// On a router: how its projects finish (docs/states.md "How a router finishes"). implicit: a run after an approval
   /// that starts nothing finishes the project. explicit: only the router's project_done does; otherwise it waits.
   routerFinish          String                @default("implicit")
+  /// On a router: whether a hand-off to it makes a project (help: router-project). per_request: one project per
+  /// hand-off. none: no project; the sets its run trees write stay loose, and request_work's asker reads them.
+  routerProject         String                @default("per_request")
   routedProjects        Project[]             @relation("ProjectRouter")
   /// On a router: the most agents one review job (one person decision) may start.
   maxStartsPerDecision  Int                   @default(20)
@@ -3121,6 +3124,9 @@ model Document {
   /// The router whose work produced the document (spec §2); its owner may change it (link_document).
   routerAgentId            String?
   routerAgent              Agent?                     @relation("DocumentRouter", fields: [routerAgentId], references: [id], onDelete: SetNull)
+  /// A document in no set written by a run tree whose router makes no project: the person whose request_work started
+  /// it, who reads it (documents/access.ts). A document in a set goes by its set's requestedById.
+  requestedById            String?
   /// The shared set this document belongs to (plans and option sets), and its option label.
   setId                    String?
   set                      DocumentSet?               @relation(fields: [setId], references: [id], onDelete: SetNull)
@@ -3144,6 +3150,7 @@ model Document {
   @@index([routerAgentId])
   @@index([setId])
   @@index([partOfId])
+  @@index([requestedById])
 }
 
 /// A planner's plan for one repository and number (docs/private spec §4): its documents are Documents with planSetId.
@@ -3660,6 +3667,9 @@ model DocumentSet {
   routerAgentId  String?
   routerAgent    Agent?          @relation("DocumentSetRouter", fields: [routerAgentId], references: [id], onDelete: SetNull)
   createdByRunId String?
+  /// The person whose request_work started the run tree that made this set, when its router makes no project
+  /// (Agent.routerProject none): they read the set's documents (documents/access.ts).
+  requestedById  String?
   /// Set when the last counted document became approved; cleared by a reopen.
   approvedAt     DateTime?
   approvedById   String?
@@ -3674,6 +3684,7 @@ model DocumentSet {
   @@unique([ownerId, ownedName])
   @@index([agentId])
   @@index([routerAgentId])
+  @@index([requestedById])
 }
 
 /// One review action that reached a router: once per action; counts the agents its work starts (spec §2, §4).

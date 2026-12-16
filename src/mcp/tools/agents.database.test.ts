@@ -493,6 +493,23 @@ describe.skipIf(!process.env.DATABASE_URL)("documentTools setting (PostgreSQL)",
     expect((await db.agent.findUnique({ where: { id: router.id } }))?.routerFinish).toBe("implicit");
   });
 
+  it("a router makes a project per request by default, none when set; none on no router is agent_router_project_invalid", async () => {
+    const router = await agent(owner.id, { router: true, description: "routes", documentTools: { access: "read" } });
+    const writer = await agent(owner.id, { description: "d" });
+    expect((await db.agent.findUnique({ where: { id: router.id } }))?.routerProject).toBe("per_request");
+    const mcp = await connect(owner);
+    const set = await mcp.call("update_agent", { id: router.id, routerProject: "none" });
+    expect(set.isError).toBeFalsy();
+    expect((await db.agent.findUnique({ where: { id: router.id } }))?.routerProject).toBe("none");
+    const notRouter = await mcp.call("update_agent", { id: writer.id, routerProject: "none" });
+    expect(notRouter.isError).toBe(true);
+    expect(notRouter.content[0].text).toMatch(/^agent_router_project_invalid: /);
+    const off = await mcp.call("update_agent", { id: router.id, router: false });
+    await mcp.close();
+    expect(off.isError).toBeFalsy();
+    expect((await db.agent.findUnique({ where: { id: router.id } }))?.routerProject).toBe("per_request");
+  });
+
   it("turning router off keeps the stage list and turning it on again restores it (#799); the list is owner-only", async () => {
     const router = await agent(owner.id, {
       router: true,

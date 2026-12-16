@@ -77,7 +77,7 @@ A project is created when work is handed to a router, before the router's first 
 
 A routed review action makes the set the project's first stage; work already in a project keeps its project. A document in no set is first put in a set of its own, named after it (its issue links move to that set), so every stage's documents are in a set and the stage reads, parks and ends like any other. A `request_work` start that is refused (a budget, a switched-off router) leaves no project behind. A project with no stage yet (a request or a router's own run that has written nothing) is not listed. A router run that answers comments, continues a run or sends a notice works inside existing work and makes no project.
 
-A person creating a document or a set, or an agent run with no router, does not start a project. A set in no project is a **loose set**: it shows on Waiting for me, Active and Approved in the [work index](work-index.md), and is reviewed document by document, but it is not listed under Projects.
+A person creating a document or a set, an agent run with no router, or any hand-off to a router whose `routerProject` is `none` (see [A router that answers without a project](router-project.md)) does not start a project. A set in no project is a **loose set**: it shows on Waiting for me, Active and Approved in the [work index](work-index.md), and is reviewed document by document, but it is not listed under Projects.
 
 ## How stages are added
 

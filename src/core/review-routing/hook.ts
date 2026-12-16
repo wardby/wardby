@@ -29,6 +29,7 @@ import { claimJob, continuedJob, countJobStart, routedIssue } from "./jobs.js";
 import { routerTask } from "./task.js";
 import { drainQueuedReviewJobs, reserveRouterSlot } from "./queue.js";
 import { createProject, owningProjectOfWork } from "../projects/create.js";
+import { routerMakesNoProject } from "../router-project.js";
 import { addChildrenStageIfNext } from "../projects/parent.js";
 import { projectStageLines } from "../projects/stage-brief.js";
 import { readyUpdates } from "../states/load.js";
@@ -365,17 +366,20 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     // The hand-off makes the project (spec section 6) in the step that queues the router's first job, before any
     // run starts: the set is its first stage (a document in no set is put in a set of its own first). Work already in
     // a project keeps it.
+    // A router that makes no project (routerProject none, #846) still gets the action, and the work stays loose.
     const projectId =
       owning?.id ??
-      (
-        await createProject(db, {
-          ownerId: set?.ownerId ?? doc.ownerId,
-          routerAgentId,
-          triggerKind: "document",
-          triggerRef: doc.id,
-          ...(set ? { setId: set.id } : { documentId: doc.id }),
-        })
-      ).projectId;
+      ((await routerMakesNoProject(db, routerAgentId))
+        ? null
+        : (
+            await createProject(db, {
+              ownerId: set?.ownerId ?? doc.ownerId,
+              routerAgentId,
+              triggerKind: "document",
+              triggerRef: doc.id,
+              ...(set ? { setId: set.id } : { documentId: doc.id }),
+            })
+          ).projectId);
     // The piece of work from here on: a document that became a stage is now in its own set, and its job, queue slot
     // and issue go by that set, as every later action on it will.
     const workSetId =
@@ -385,23 +389,27 @@ async function route(db: PrismaClient, deps: ReviewRouterDeps, action: ReviewAct
     }
     // A router stage list's children entry that is now due becomes the next stage before the router is told the list
     // (projects/parent.ts). Never fails the routing; ids only.
-    const childrenStage = await addChildrenStageIfNext(db, projectId).catch((err: unknown) => {
-      log.warn(
-        { projectId, jobId: job.id, errorName: err instanceof Error ? err.name : typeof err },
-        "children stage not added",
-      );
-      return null;
-    });
-    if (childrenStage) await notifyProjectChange(db, projectId);
+    const childrenStage = !projectId
+      ? null
+      : await addChildrenStageIfNext(db, projectId).catch((err: unknown) => {
+          log.warn(
+            { projectId, jobId: job.id, errorName: err instanceof Error ? err.name : typeof err },
+            "children stage not added",
+          );
+          return null;
+        });
+    if (childrenStage && projectId) await notifyProjectChange(db, projectId);
     // Later stages whose Update is ready: the router is told to bring them up to date (docs/states.md step 3). Never
     // fails the routing: a failed read routes without them; ids and the error name only.
-    const updates = await readyUpdates(db, projectId).catch((err: unknown) => {
-      log.warn(
-        { projectId, jobId: job.id, errorName: err instanceof Error ? err.name : typeof err },
-        "ready updates not read",
-      );
-      return [];
-    });
+    const updates = !projectId
+      ? []
+      : await readyUpdates(db, projectId).catch((err: unknown) => {
+          log.warn(
+            { projectId, jobId: job.id, errorName: err instanceof Error ? err.name : typeof err },
+            "ready updates not read",
+          );
+          return [];
+        });
     const task = routerTask({
       action: chose ? "option_chosen" : events[events.length - 1].kind,
       // A plan, and a native set's group of alternatives, act as the set; a native set's other documents act on their

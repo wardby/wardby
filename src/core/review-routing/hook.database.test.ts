@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Principal } from "#prisma";
 import { createPrismaClient } from "../db.js";
 import { attachSecret, createSecret } from "../secrets.js";
-import type { Viewer } from "../documents/access.js";
+import { documentAccess, type Viewer } from "../documents/access.js";
 import {
   runReviewActionHook,
   runReviewHooks,
@@ -240,6 +240,38 @@ describe.skipIf(!process.env.DATABASE_URL)("review router hook (database)", { ti
     await runReviewHooks(db, { documentId: id, eventIds: [approvedEvent.id], actorId: ann.id });
     await settle();
     expect(calls).toHaveLength(2);
+  });
+
+  it("a router that makes no project (routerProject none) still gets each action, and the work stays loose", async () => {
+    install();
+    const loner = await agent({
+      router: true,
+      routerProject: "none",
+      description: "answers questions",
+      stages: [{ label: "Report", shape: "single", optional: false }],
+    });
+    const setId = (
+      await db.documentSet.create({
+        data: { agentId: writer, ownerId: owner.id, name: "Report", routerAgentId: loner, requestedById: bob.id },
+      })
+    ).id;
+    const inSet = await doc({ setId, option: null, title: "Billing report" });
+    const loose = await doc({ title: "Loose answer" });
+    await db.document.update({ where: { id: loose }, data: { routerAgentId: loner } });
+    await submit(inSet);
+    await approve(inSet);
+    await submit(loose);
+    await settle();
+    expect(calls.map((c) => c.routerAgentId)).toEqual([loner, loner, loner]);
+    expect(calls.map((c) => c.projectId ?? null)).toEqual([null, null, null]);
+    // No stage list in the task: stages belong to projects.
+    expect(calls[0].task).not.toContain("Stages (your stage list");
+    expect(await db.project.count({ where: { routerAgentId: loner } })).toBe(0);
+    expect(await db.stage.count({ where: { setId } })).toBe(0);
+    // The loose document was not put in a set of its own: that only happens for a project's first stage.
+    expect((await db.document.findUniqueOrThrow({ where: { id: loose } })).setId).toBeNull();
+    // The person who asked reads the set's documents.
+    expect(await documentAccess(db, inSet, as(bob))).toBe("read");
   });
 
   it("with a stage list on the router, the task carries it and the set becomes its entry", async () => {

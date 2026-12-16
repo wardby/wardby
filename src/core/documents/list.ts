@@ -60,6 +60,12 @@ function toListed(d: Prisma.DocumentGetPayload<{ select: typeof LISTED_SELECT }>
   };
 }
 
+/** Documents `acting` asked for through request_work to a router that makes no project (access.ts askedFor). */
+function askedForWhere(acting: Acting): Prisma.DocumentWhereInput[] {
+  const { ownerId: requestedById } = ownedByWhere(acting);
+  return [{ requestedById }, { set: { requestedById } }, { planSet: { set: { requestedById } } }];
+}
+
 /**
  * The documents and designs `principalId` owns or was granted read access to, newest first, at most
  * `limit`. One query for every caller (MCP list_documents, the Viewer's /admin/api/documents). It lists
@@ -90,6 +96,8 @@ export async function listDocumentsFor(
         owned,
         { id: { in: granted } },
         ...(opts.ownedOnly ? [] : [{ planSet: { accessAgent: { OR: [owned, { id: { in: viaAgent } }] } } }]),
+        // What the principal asked a router that makes no project for (router-project.ts; access.ts askedFor).
+        ...(opts.ownedOnly ? [] : askedForWhere(principalId)),
       ],
       ...(opts.agentId !== undefined ? { agentId: opts.agentId } : {}),
       ...(opts.repository !== undefined ? { repository: opts.repository } : {}),

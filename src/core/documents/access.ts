@@ -4,6 +4,7 @@ import {
   accessFor,
   accessRank,
   agentGranteeKey,
+  actsForOwner,
   atLeast,
   isLevel,
   type Acting,
@@ -227,11 +228,32 @@ async function accessTo(db: DocumentDb, doc: AccessDoc, viewer: Viewer): Promise
     operator: viewer.operator,
   });
   if (viewer.shareLinkId) best = higher(best, await linkAccess(db, doc, viewer.shareLinkId));
+  // The person who asked a router that makes no project reads what its work wrote (router-project.ts).
+  if (best === "none" && (await askedFor(db, doc.id, acting))) best = "read";
   // The plan lookup runs only for plan documents, and only when the cheaper checks gave less than comment.
   if (accessRank("document", best) < accessRank("document", "comment")) {
     best = higher(best, await planAccess(db, doc, acting));
   }
   return best;
+}
+
+/**
+ * Whether `acting` asked for this document: request_work to a router that makes no project, whose run tree wrote it
+ * in a set (DocumentSet.requestedById; a plan's shared set for a plan document) or in no set (Document.requestedById).
+ */
+async function askedFor(db: DocumentDb, documentId: string, acting: Acting): Promise<boolean> {
+  const row = await db.document.findUnique({
+    where: { id: documentId },
+    select: {
+      requestedById: true,
+      set: { select: { requestedById: true } },
+      planSet: { select: { set: { select: { requestedById: true } } } },
+    },
+  });
+  if (!row) return false;
+  return [row.requestedById, row.set?.requestedById, row.planSet?.set?.requestedById].some((id) =>
+    actsForOwner(acting, id ?? null),
+  );
 }
 
 export async function requireDocumentAccess(

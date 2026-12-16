@@ -112,6 +112,7 @@ import { checkDocumentToolsSetting, DocumentToolsSchema } from "../../core/docum
 import { checkRouterSettings } from "../../core/review-routing/settings.js";
 import { MAX_STAGES, MAX_STAGE_LABEL_CHARS, parseStageList, StageListError } from "../../core/projects/stage-list.js";
 import { ROUTER_FINISHES } from "../../core/router-finish-names.js";
+import { ROUTER_PROJECTS } from "../../core/router-project.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
 
@@ -392,6 +393,7 @@ const agentFields = {
   reviewRouter: z.string().min(1).max(128),
   maxStartsPerDecision: z.number().int().min(1).max(100),
   routerFinish: z.enum(ROUTER_FINISHES),
+  routerProject: z.enum(ROUTER_PROJECTS),
   schedule: z.string().trim().min(1).max(256),
   timezone: z.string().trim().min(1).max(128),
   scheduleEnabled: z.boolean(),
@@ -447,6 +449,7 @@ const CreateAgentSchema = z
     stages: z.unknown().optional(),
     maxStartsPerDecision: agentFields.maxStartsPerDecision.optional(),
     routerFinish: agentFields.routerFinish.optional(),
+    routerProject: agentFields.routerProject.optional(),
     schedule: agentFields.schedule.optional(),
     timezone: agentFields.timezone.optional(),
     scheduleEnabled: agentFields.scheduleEnabled.optional(),
@@ -522,6 +525,7 @@ const UpdateAgentSchema = z
     stages: z.unknown().optional(),
     maxStartsPerDecision: agentFields.maxStartsPerDecision.optional(),
     routerFinish: agentFields.routerFinish.optional(),
+    routerProject: agentFields.routerProject.optional(),
     schedule: agentFields.schedule.nullable().optional(),
     timezone: agentFields.timezone.optional(),
     scheduleEnabled: agentFields.scheduleEnabled.optional(),
@@ -819,6 +823,20 @@ function checkRouterFinish(finish: string | undefined, router: boolean): void {
   }
 }
 
+/** Whether a hand-off to a router makes a project (core/router-project.ts): none only on a router. */
+function checkRouterProject(project: string | undefined, router: boolean): void {
+  if (project === "none" && !router) {
+    throw new McpError(400, "agent_router_project_invalid: only a router (router: true) can make no project.");
+  }
+}
+
+const ROUTER_PROJECT_JSON = {
+  type: "string",
+  enum: [...ROUTER_PROJECTS],
+  description:
+    "On a router: whether a hand-off to it makes a project. per_request (default): each request_work, routed review action or own run makes one. none: none does; the sets its work writes stay loose, review actions on them still route to it, and the person who asked with request_work can read them. See help article router-project.",
+};
+
 const ROUTER_FINISH_JSON = {
   type: "string",
   enum: [...ROUTER_FINISHES],
@@ -1105,6 +1123,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             "On a router: the most agents one person decision may set off, across every router run that decision leads to (default 20). maxDelegationsPerRun still limits each single run.",
         },
         routerFinish: ROUTER_FINISH_JSON,
+        routerProject: ROUTER_PROJECT_JSON,
         stages: {
           type: ["array", "null"],
           items: {
@@ -1191,6 +1210,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
       } = args;
       const stagesChecked = checkStages(stages ?? undefined, args.router ?? false);
       checkRouterFinish(args.routerFinish, args.router ?? false);
+      checkRouterProject(args.routerProject, args.router ?? false);
       const documentToolsChecked = documentTools
         ? await checkDocumentTools(ctx.db, { id: "", ownerId, kind: args.kind }, actsForOf(ctx), documentTools)
         : undefined;
@@ -1337,6 +1357,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             "On a router: the most agents one person decision may set off, across every router run that decision leads to (default 20). maxDelegationsPerRun still limits each single run.",
         },
         routerFinish: ROUTER_FINISH_JSON,
+        routerProject: ROUTER_PROJECT_JSON,
         stages: {
           type: ["array", "null"],
           items: {
@@ -1516,6 +1537,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
         args.stages !== undefined ||
         args.maxStartsPerDecision !== undefined ||
         args.routerFinish !== undefined ||
+        args.routerProject !== undefined ||
         args.allowTaskOverride !== undefined;
       const refuseOwnerOnly = () => {
         throw new McpError(
@@ -1719,6 +1741,7 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
           } = args;
           const nextRouter = args.router ?? existing.router ?? false;
           checkRouterFinish(args.routerFinish, nextRouter);
+          checkRouterProject(args.routerProject, nextRouter);
           // Turning router off keeps the list (#799): it does nothing until router is turned on again. Only a
           // router may be given a new one; null clears it either way.
           const stagesData = checkStages(stagesArg, nextRouter);
@@ -1766,6 +1789,10 @@ export function registerAgentTools(mcp: WardbyMcpServer): void {
             // Turning router off makes its finish implicit again: only a router has an explicit one.
             ...(!nextRouter && args.routerFinish === undefined && existing.routerFinish !== "implicit"
               ? { routerFinish: "implicit" }
+              : {}),
+            // Likewise its project setting: only a router makes no project.
+            ...(!nextRouter && args.routerProject === undefined && existing.routerProject !== "per_request"
+              ? { routerProject: "per_request" }
               : {}),
             ...documentToolsData,
             ...(modeArg ? { nativeExecutionMode: toStoredMode(modeArg) } : {}),

@@ -455,7 +455,12 @@ matches titles and issues, and a search for an issue key opens the issue view.
 
 **Projects.** A project starts when work is handed to a router (`request_work`,
 a router's own run, or the first routed review action); a person creating a
-document or set, or an agent run with no router, makes no project. A routed
+document or set, or an agent run with no router, makes no project. Nor does any
+hand-off to a router whose `routerProject` is `none` (default `per_request`):
+the router still starts and still gets review actions on its work, the sets its
+run tree writes stay loose, and the person whose `request_work` started the work
+can read those sets and the documents it writes in no set (the `router-project`
+help article). A routed
 review action makes the set the project's first stage; work already in a project
 keeps it. A document in no set is first put in a set of its own, named after it,
 which takes over its issue links: every stage's documents are in a set, so the
