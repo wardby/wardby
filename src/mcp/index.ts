@@ -95,6 +95,7 @@ import { registerTeamTools } from "./tools/teams.js";
 import { registerPowerTools } from "./tools/power.js";
 import { registerVersionTool } from "./tools/version.js";
 import { registerWhoamiTool } from "./tools/whoami.js";
+import { registerFrictionTools } from "./tools/friction.js";
 import { registerHelpTools } from "./tools/help.js";
 import { registerTriggerTool } from "./tools/trigger.js";
 import { registerRequestWorkTool } from "./tools/request-work.js";
@@ -220,6 +221,7 @@ export function registerAllTools(
   registerHelpTools(mcp);
   registerVersionTool(mcp);
   registerWhoamiTool(mcp);
+  registerFrictionTools(mcp);
   registerTriggerTool(mcp);
   registerRequestWorkTool(mcp);
   registerToolAuthoringTools(mcp);

@@ -128,6 +128,31 @@ must configure authentication, private reachability, retention, alerting, and
 SLOs for their environment. MCP request metrics are not yet exported, so verify
 required signals before production use.
 
+## Friction reports
+
+Agents connected to Wardby's MCP server can record where they got stuck with
+`report_friction`: what got in the way, the workarounds they tried, how it
+ended, labels, and links to the run, agent, tool or error code involved. Wardby
+stores them in the `FrictionReport` table and sets the reporter, the OAuth
+client and the time itself.
+
+- Read them with `list_friction_reports` and `all: true` (needs `admin:view`),
+  filtered by status, label, outcome, source or date. Triage them with
+  `update_friction_report` (needs `agents:admin`): status, labels, a note and
+  the tracking issue's URL.
+- Every text field is redacted before it is stored: token-shaped values
+  always, and the linked agent's secret values when the report names an agent
+  or run. If those values can't be read, the report is refused with
+  `secret_check_unavailable` and nothing is stored.
+- The text of a report linked to an agent is shown only to that agent's owner
+  and to `admin:view` callers. Other readers, the reporter included, see its
+  status and triage with `textWithheld: true`, so redaction can't be used to
+  test guesses at a secret.
+- A person can send at most 30 reports an hour (`friction_rate_limited`, HTTP 429).
+  The limit is approximate under concurrent calls.
+
+See the `friction-reports` help article for the fields agents send.
+
 ## Production checklist
 
 - Keep `/metrics` private; never expose it directly to the internet.
