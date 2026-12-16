@@ -46,8 +46,13 @@ export type RunCompletedPayload = {
   pullRequests: { repository: string; number: number; url: string | null; outcome: string }[];
 };
 
-/** Every payload the recorder stores: the Slack kinds plus hook-only kinds. */
-export type RecordedPayload = WorkflowPayload | RunCompletedPayload;
+/**
+ * Every payload the recorder stores: the Slack kinds, hook-only kinds, and waiting_for_me (subscriptions only: it has
+ * no agent, so no agent link or run hook ever takes it).
+ */
+export type RecordedPayload = WorkflowPayload | RunCompletedPayload | WaitingForMePayload;
+
+export const WAITING_FOR_ME = "waiting_for_me" as const;
 
 /**
  * One known vulnerability (advisory) in a repository's dependencies, as an event names it: ids, names and versions,
@@ -116,6 +121,34 @@ export type WorkflowPayload =
       prUrl: string | null;
     };
 
+/**
+ * Work started waiting on a person (docs/states.md "Telling who has it"). The ids are for matching and the access
+ * check only, never shown; the words are the state model's (stage name, document title, label, lead button).
+ */
+export type WaitingForMePayload = {
+  kind: "waiting_for_me";
+  /** The person it waits on. */
+  principalId: string;
+  /** The document the stage's state is about. */
+  documentId: string;
+  projectId: string;
+  /** The project's name, as its page shows it: a channel thread's subject when the project has no issue. */
+  projectName: string;
+  /** The project's router agent, for the agent filter; null with none. */
+  routerAgentId: string | null;
+  stageLabel: string;
+  documentTitle: string;
+  /** The stage's label, as the Work card shows it. */
+  label: string;
+  /** The Work card's lead button. */
+  action: WaitingAction;
+  /** The page the button opens: a path on this server. */
+  path: string;
+};
+
+export const WAITING_ACTIONS = ["Open to review", "Choose…", "Open"] as const;
+export type WaitingAction = (typeof WAITING_ACTIONS)[number];
+
 /** What a thread's parent message shows about its subject. */
 export interface ThreadSubject {
   /** "PAY-241" or "org/repo#212" or "run abc123". */
@@ -142,6 +175,9 @@ export const dedupeKeys = {
   /** One per pull request that fixed them; without a matched pull request, one per advisory and fix time. */
   vulnerabilityFixed: (codeProvider: string, repository: string, fix: number | string) =>
     `vulnerability_fixed:${codeProvider}:${repository}${typeof fix === "number" ? `#${fix}` : `:${fix}`}`,
+  /** One per person, document version and state (with its markers): docs/states.md "Telling who has it". */
+  waitingForMe: (principalId: string, documentId: string, version: number, state: string) =>
+    `waiting_for_me:${principalId}:${documentId}:v${version}:${state}`,
 };
 
 export const threadKeys = {
@@ -149,6 +185,7 @@ export const threadKeys = {
   pr: (codeProvider: string, repository: string, n: number) => `pr:${codeProvider}:${repository}#${n}`,
   run: (runId: string) => `run:${runId}`,
   repository: (codeProvider: string, repository: string) => `repo:${codeProvider}:${repository}`,
+  project: (projectId: string) => `project:${projectId}`,
 };
 
 /** First line of an error, at most 200 characters; null for empty. */
@@ -178,6 +215,11 @@ export type WorkflowEventSink = (input: WorkflowEventInput) => Promise<void>;
 
 const log = logger.child({ module: "workflow-events" });
 let sink: WorkflowEventSink | null = null;
+
+/** Whether a sink is installed: an emitter may skip the reads an event needs when nothing would record it. */
+export function workflowEventsOn(): boolean {
+  return sink !== null;
+}
 
 /** Installed once per process by startNotifications; null uninstalls (tests). */
 export function setWorkflowEventSink(next: WorkflowEventSink | null): void {

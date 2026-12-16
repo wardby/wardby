@@ -29,6 +29,8 @@ import { accessFor, atLeast } from "../grants.js";
 import { LIVE_AGENT, liveAgentWhere } from "../live-agent.js";
 import { canReadRun } from "../run-visibility.js";
 import { actsForPrincipal } from "../teams/standing.js";
+import { WAITING_FOR_ME } from "../workflow-events.js";
+import { defaultOn } from "./defaults.js";
 
 const MAX_DEPTH = 32;
 
@@ -108,9 +110,39 @@ interface Context {
   documentIds: Set<string>;
   /** A repository event's readers' agents: the live agents linked to its repository; empty for any other event. */
   repositoryAgents: string[];
+  /** A waiting_for_me event: the person it waits on and the document it is about; null for any other event. */
+  waiting: { principalId: string; documentId: string } | null;
+}
+
+/** A waiting_for_me event's matching facts (its payload's ids), or null for any other event. */
+function waitingFacts(
+  facts: EventFacts,
+): { principalId: string; documentId: string; routerAgentId: string | null } | null {
+  if (facts.kind !== WAITING_FOR_ME || !facts.payload || typeof facts.payload !== "object") return null;
+  const p = facts.payload as Record<string, unknown>;
+  if (typeof p.principalId !== "string" || typeof p.documentId !== "string") return null;
+  return {
+    principalId: p.principalId,
+    documentId: p.documentId,
+    routerAgentId: typeof p.routerAgentId === "string" ? p.routerAgentId : null,
+  };
 }
 
 async function loadContext(db: MatchDb, facts: EventFacts): Promise<Context> {
+  const waiting = waitingFacts(facts);
+  if (waiting) {
+    // About a person, not a run: the agent filter is the project's router, the document filter the document.
+    return {
+      facts,
+      run: null,
+      runIds: [],
+      agentIds: new Set(waiting.routerAgentId ? [waiting.routerAgentId] : []),
+      agentOwnerId: null,
+      documentIds: new Set([waiting.documentId]),
+      repositoryAgents: [],
+      waiting: { principalId: waiting.principalId, documentId: waiting.documentId },
+    };
+  }
   let start = facts.runId;
   if (!start && facts.repository && facts.prNumber !== null) {
     const pr = await db.issuePullRequest.findFirst({
@@ -155,7 +187,7 @@ async function loadContext(db: MatchDb, facts: EventFacts): Promise<Context> {
     !facts.runId && !facts.agentId && facts.repository && facts.prNumber === null
       ? await repositoryAgentIds(db, facts.codeProvider ?? "github", facts.repository)
       : [];
-  return { facts, run, runIds, agentIds, agentOwnerId, documentIds, repositoryAgents };
+  return { facts, run, runIds, agentIds, agentOwnerId, documentIds, repositoryAgents, waiting: null };
 }
 
 type Sub = Prisma.EventSubscriptionGetPayload<{ include: { mutes: { select: { principalId: true } } } }>;
@@ -239,6 +271,8 @@ class Matcher {
   }
 
   async filtersMatch(sub: Sub): Promise<boolean> {
+    // waiting_for_me only ever tells the person the work waits on: only their own subscriptions match.
+    if (this.ctx.waiting && sub.ownerId !== this.ctx.waiting.principalId) return false;
     if (!plainFiltersMatch(sub, this.ctx)) return false;
     if (sub.mine) {
       if (!this.ctx.agentOwnerId) return false;
@@ -254,6 +288,17 @@ class Matcher {
   /** Whether a reader (acting for `actsFor`) may see the event, and the subscription's document. */
   async visible(sub: Sub, principalId: string, actsFor: readonly string[]): Promise<boolean> {
     const reader = { principalId, actsFor };
+    if (this.ctx.waiting) {
+      // The reader must still be able to open the document the work waits on.
+      const access = await documentAccess(this.db, this.ctx.waiting.documentId, {
+        kind: "principal",
+        principalId,
+        actsFor,
+      });
+      if (access === "none") return false;
+      if (sub.documentId && sub.documentId !== this.ctx.waiting.documentId) return false;
+      return true;
+    }
     const run =
       this.ctx.run ?? (this.ctx.facts.agentId ? { agentId: this.ctx.facts.agentId, triggeredById: null } : null);
     if (run) {
@@ -381,6 +426,17 @@ export async function matchSubscriptions(db: MatchDb, facts: EventFacts): Promis
     const team = await m.standing.team(ctx.agentOwnerId);
     or.push({ mine: true, ownerId: { in: [ctx.agentOwnerId, ...(team?.members ?? [])] } });
   }
+  if (ctx.waiting) {
+    // Only their own subscriptions can match, then their default direct message.
+    const subs = await db.eventSubscription.findMany({
+      where: { enabled: true, events: { has: facts.kind }, ownerId: ctx.waiting.principalId },
+      include: SUB_INCLUDE,
+      orderBy: { createdAt: "asc" },
+    });
+    const out = await expand(db, m, subs);
+    if (await defaultDirect(db, m, ctx.waiting.principalId)) out.people.add(ctx.waiting.principalId);
+    return out;
+  }
   const watchers = await m.watchOwners();
   if (watchers.size > 0) {
     const ids = new Set(watchers);
@@ -396,10 +452,21 @@ export async function matchSubscriptions(db: MatchDb, facts: EventFacts): Promis
   return expand(db, m, subs);
 }
 
+/** A waiting_for_me event's default direct message: the person has not turned it off, and may open the document. */
+async function defaultDirect(db: MatchDb, m: Matcher, principalId: string): Promise<boolean> {
+  if (!(await defaultOn(db, WAITING_FOR_ME, principalId))) return false;
+  const none = { documentId: null } as Sub;
+  return m.visible(none, principalId, await m.standing.actsFor(principalId));
+}
+
 /** Send-time check for a DM: one of the person's subscriptions (or their teams', unmuted) still matches and they may see it. */
 export async function personStillSubscribed(db: MatchDb, facts: EventFacts, principalId: string): Promise<boolean> {
   const ctx = await loadContext(db, facts);
   const m = new Matcher(db, ctx);
+  if (ctx.waiting) {
+    if (principalId !== ctx.waiting.principalId) return false;
+    if (await defaultDirect(db, m, principalId)) return true;
+  }
   const owners = await m.standing.actsFor(principalId);
   const subs = await db.eventSubscription.findMany({
     where: {

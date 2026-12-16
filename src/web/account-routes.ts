@@ -39,7 +39,8 @@ import {
 } from "../core/personal-notify/types.js";
 import { isJsonObject, resolveContext, sendRedirect, sendWebJson, type WebContext, type WebDeps } from "./context.js";
 import { isSafeReturnTo } from "./return-to.js";
-import { mentionsOn, setMentions } from "../core/event-subscriptions/mentions.js";
+import { defaultOn, setDefault } from "../core/event-subscriptions/defaults.js";
+import { COMMENT_MENTION, WAITING_FOR_ME } from "../core/event-subscriptions/kinds.js";
 import { assertCsrf, assertSameOrigin } from "./security.js";
 
 const API = "/web/api/account/notify";
@@ -119,12 +120,13 @@ async function notifyState(deps: WebDeps, who: Member) {
   const ready = Object.values(deps.personal ?? {}).filter((n): n is PersonalNotifier => !!n);
   if (ready.length === 0) return { providers: [] };
   const names = ready.map((n) => n.provider);
-  const [links, mentions] = await Promise.all([
+  const [links, mentions, waiting] = await Promise.all([
     deps.db.hostIdentity.findMany({
       where: { principalId: who.principalId, provider: { in: names } },
       select: { provider: true, login: true },
     }),
-    mentionsOn(deps.db, who.principalId),
+    defaultOn(deps.db, COMMENT_MENTION, who.principalId),
+    defaultOn(deps.db, WAITING_FOR_ME, who.principalId),
   ]);
   return {
     providers: ready.map((n) => {
@@ -133,8 +135,9 @@ async function notifyState(deps: WebDeps, who: Member) {
         provider: n.provider,
         label: n.label,
         account: link ? { name: link.login } : null,
-        // One switch for every provider: the person's default comment_mention subscription.
+        // One switch each for every provider: the person's default comment_mention and waiting_for_me subscriptions.
         mentions,
+        waiting,
       };
     }),
   };
@@ -171,12 +174,24 @@ async function disconnect(deps: WebDeps, who: Member, notifier: PersonalNotifier
   return { disconnected: count > 0 };
 }
 
-/** The mention switch: one for every provider (the person's default comment_mention subscription). */
+/**
+ * The switches, one each for every provider: `mentions` (the default comment_mention subscription) and `waiting`
+ * (the default waiting_for_me one). A body sets either or both; anything else is refused.
+ */
 async function settings(deps: WebDeps, who: Member, body: Record<string, unknown>) {
-  if (typeof body.mentions !== "boolean") throw new Error("invalid_request");
-  const mentions = body.mentions;
-  await setMentions(deps.db, who.principalId, mentions);
-  return { mentions };
+  const { mentions, waiting } = body;
+  if (mentions === undefined && waiting === undefined) throw new Error("invalid_request");
+  if (
+    (mentions !== undefined && typeof mentions !== "boolean") ||
+    (waiting !== undefined && typeof waiting !== "boolean")
+  )
+    throw new Error("invalid_request");
+  if (typeof mentions === "boolean") await setDefault(deps.db, COMMENT_MENTION, who.principalId, mentions);
+  if (typeof waiting === "boolean") await setDefault(deps.db, WAITING_FOR_ME, who.principalId, waiting);
+  return {
+    ...(typeof mentions === "boolean" ? { mentions } : {}),
+    ...(typeof waiting === "boolean" ? { waiting } : {}),
+  };
 }
 
 /** Raised inside the confirm transaction when the account is another person's. */

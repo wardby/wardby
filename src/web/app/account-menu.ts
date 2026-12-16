@@ -4,7 +4,7 @@
  * Sign out button, which took the room the review status needs (critic feedback on the Review tab). The menu is the
  * shared overflow menu (overflow-menu.ts): keyboard, Escape and click-outside behave the same.
  *
- * Personal notifications (Slack messages when someone @-mentions you): for a member, once the server says a provider
+ * Personal notifications (Slack messages when someone @-mentions you, or work starts waiting on you): for a member, once the server says a provider
  * is set up, the menu also offers Connect <provider>, or, once connected, "<provider>: @name", the mention on/off
  * setting and Disconnect. A provider the server does not list (not set up by an admin) adds nothing at all.
  */
@@ -35,12 +35,15 @@ export interface NotifyProviderState {
   account: { name: string } | null;
   /** Messages when someone @-mentions you (on by default). */
   mentions: boolean;
+  /** Messages when work starts waiting on you (on by default; older servers leave it out). */
+  waiting?: boolean;
 }
 
 export interface NotifyActions {
   connect(provider: string): void;
   disconnect(provider: string): void;
   setMentions(provider: string, on: boolean): void;
+  setWaiting(provider: string, on: boolean): void;
 }
 
 /** The menu's lines and items for the ready providers. */
@@ -66,6 +69,15 @@ export function notifyMenuParts(
       checked: p.mentions,
       onChoose: () => actions.setMentions(p.provider, !p.mentions),
     });
+    if (p.waiting !== undefined) {
+      const on = p.waiting;
+      items.push({
+        label: `${p.label} message when work waits on you`,
+        key: `waiting-${p.provider}`,
+        checked: on,
+        onChoose: () => actions.setWaiting(p.provider, !on),
+      });
+    }
     items.push({
       label: `Disconnect ${p.label}`,
       key: `disconnect-${p.provider}`,
@@ -141,6 +153,10 @@ export class AccountNotifyApi {
   async setMentions(provider: string, mentions: boolean): Promise<void> {
     await this.call("POST", `/web/api/account/notify/${encodeURIComponent(provider)}/settings`, { mentions });
   }
+
+  async setWaiting(provider: string, waiting: boolean): Promise<void> {
+    await this.call("POST", `/web/api/account/notify/${encodeURIComponent(provider)}/settings`, { waiting });
+  }
 }
 
 /**
@@ -171,6 +187,8 @@ export function mountAccountMenu(
       void api.disconnect(provider).then(refresh, () => draw({ providers, actions, problem: failed })),
     setMentions: (provider, on) =>
       void api.setMentions(provider, on).then(refresh, () => draw({ providers, actions, problem: failed })),
+    setWaiting: (provider, on) =>
+      void api.setWaiting(provider, on).then(refresh, () => draw({ providers, actions, problem: failed })),
   };
   function refresh(): void {
     api.state().then(

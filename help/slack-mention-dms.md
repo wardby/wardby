@@ -36,8 +36,10 @@ comment.
 
 The Account page (**Account and appearance** in the same menu) has the same
 controls under **Notifications**: **Connect Slack**, or once connected, who you
-are connected as, the **Slack message when mentioned** switch and **Disconnect
-Slack**.
+are connected as, the **Slack message when mentioned** switch, the **Slack
+message when work waits on you** switch (see
+[Messages when work waits on you](waiting-for-me-messages.md)) and
+**Disconnect Slack**.
 
 Sign in to the same Slack workspace your wardby bot is in. A Slack account can
 be connected to one wardby person only.
@@ -52,7 +54,9 @@ Guests who opened a share link don't get it.
 In the account menu or under **Notifications** on the Account page, **Slack
 message when mentioned** turns the messages off
 (choose it again to turn them back on). **Disconnect Slack** removes the link.
-Either way, nothing is sent for mentions while it is off.
+Either way, nothing is sent for mentions while it is off. **Slack message when work
+waits on you** works the same way for
+[messages when work waits on you](waiting-for-me-messages.md).
 
 The switch is your default `comment_mention` subscription, so
 [`unsubscribe`](unsubscribe-from-events.md) with `default:comment_mention`

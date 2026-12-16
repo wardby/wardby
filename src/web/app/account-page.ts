@@ -73,7 +73,7 @@ export function appearanceSetting(storage: () => Storage = () => localStorage): 
 }
 
 /** What the Notifications section calls: the account menu's API (account-menu.ts AccountNotifyApi). */
-export type NotifyApi = Pick<AccountNotifyApi, "state" | "connect" | "disconnect" | "setMentions">;
+export type NotifyApi = Pick<AccountNotifyApi, "state" | "connect" | "disconnect" | "setMentions" | "setWaiting">;
 
 /**
  * The Notifications section: hidden until the server lists a ready provider, then one row each. Every change asks
@@ -105,6 +105,14 @@ export function notificationsSetting(
     box.checked = p.mentions;
     return box;
   };
+  const waitingBox = (p: NotifyProviderState): HTMLInputElement => {
+    const box = h("input", {
+      type: "checkbox",
+      onChange: () => void api.setWaiting(p.provider, box.checked).then(refresh, fail),
+    });
+    box.checked = p.waiting ?? true;
+    return box;
+  };
   const row = (p: NotifyProviderState): HTMLElement => {
     if (!p.account) {
       return h(
@@ -117,7 +125,7 @@ export function notificationsSetting(
           h(
             "div",
             { class: "set-info" },
-            `Connect your ${p.label} account to get a message when someone @-mentions you.`,
+            `Connect your ${p.label} account to get a message when someone @-mentions you or work waits on you.`,
           ),
         ),
         h(
@@ -143,6 +151,9 @@ export function notificationsSetting(
         "div",
         { class: "set-value notify-actions" },
         h("label", { class: "notify-switch" }, mentionBox(p), ` ${p.label} message when mentioned`),
+        p.waiting !== undefined
+          ? h("label", { class: "notify-switch" }, waitingBox(p), ` ${p.label} message when work waits on you`)
+          : null,
         h(
           "button",
           { type: "button", onClick: () => void api.disconnect(p.provider).then(refresh, fail) },

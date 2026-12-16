@@ -73,7 +73,9 @@ You get one message per event, however many of your subscriptions match.
 
 For "a fix is ready for me to look at", subscribe to
 [`fix_ready`](fix-ready.md). For vulnerabilities found and fixed in a
-repository, see [Vulnerability events](vulnerability-events.md).
+repository, see [Vulnerability events](vulnerability-events.md). For a
+message when work starts waiting on you, see
+[Messages when work waits on you](waiting-for-me-messages.md).
 
 See also [Notifier agents](notifier-agents.md),
 [List your subscriptions](list-subscriptions.md),

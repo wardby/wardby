@@ -127,7 +127,7 @@ The stage then reads **Ended · stopped by** you (with your reason under it) or 
 
 **A done or ended project takes no review actions** on its stages' documents: a verdict, a change of verdict, a reopen for review, a choice or a submit is refused with [`project_closed`](errors/project-closed.md), and its stages offer none of them. Each stage keeps the state it closed with (a stage that had moved on still reads moved on). To change anything, the owner reopens the project first. A reopened project finishes again only after its router has run again.
 
-**Parked** work leaves everyone's Waiting for me. On or after its park date it comes back to the owner's Waiting for me, reading `parked until <date> · pick it up or extend`. It stays parked until you unpark it, change the date or end it: it never restarts by itself.
+**Parked** work leaves everyone's Waiting for me. On or after its park date it comes back to the owner's Waiting for me, reading `parked until <date> · pick it up or extend`. It stays parked until you unpark it, change the date or end it: it never restarts by itself. When work starts waiting on you, including a park date passing, you get a [message](waiting-for-me-messages.md).
 
 **The reason** you give with Stop is shown to people who can see the project (never to a share-link guest). Any secret value of an agent in the project is removed from it before it is stored.
 

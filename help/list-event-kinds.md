@@ -19,10 +19,12 @@ appliesTo: ">=0.12.0"
 Today's kinds: `issue_picked_up`, `run_failed`, `run_blocked`, `pr_opened`,
 `review_posted`, `review_fix`, [`fix_ready`](fix-ready.md), `pr_closed`, `packages_audited`,
 [`vulnerability_found` and `vulnerability_fixed`](vulnerability-events.md),
-`run_completed` and `comment_mention`. New kinds show up here as wardby adds
-them.
+`run_completed`, `comment_mention` and
+[`waiting_for_me`](waiting-for-me-messages.md). New kinds show up here as
+wardby adds them.
 
-`comment_mention` is personal: it only reaches the person mentioned, by direct
-message, and everyone has it on by default.
+`comment_mention` and `waiting_for_me` are personal: they only reach the
+person mentioned, or the person the work waits on, and everyone has them on
+by default as direct messages.
 
 See [Subscribe to events](subscribe-to-events.md).

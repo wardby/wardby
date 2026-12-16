@@ -9,6 +9,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import type { Principal } from "#prisma";
 import { createPrismaClient } from "../../core/db.js";
+import { defaultOn } from "../../core/event-subscriptions/defaults.js";
 import { mentionsOn } from "../../core/event-subscriptions/mentions.js";
 import type { McpProviders, McpRequestContext } from "../context.js";
 import { buildMcpServer } from "../server.js";
@@ -185,6 +186,38 @@ describe.skipIf(!process.env.DATABASE_URL)("event subscription MCP tools (databa
     expect(listed.json.subscriptions[0]).toMatchObject({ id: "default:comment_mention", enabled: false });
     await call("subscribe", { event: "comment_mention" });
     expect(await mentionsOn(db, watcher.id)).toBe(true);
+  });
+
+  it("waiting_for_me: on by default, off and on again; needs no filter; never a team's", async () => {
+    const call = await connect(watcher, [watcher.id, teamPrincipal]);
+    const kinds = (await call("list_event_kinds")).json.kinds;
+    expect(kinds.find((k: { kind: string }) => k.kind === "waiting_for_me")).toMatchObject({
+      filters: ["agent", "project", "document"],
+      targets: ["dm", "channel", "agent"],
+    });
+    const ids = (await call("list_subscriptions")).json.subscriptions.map((x: { id: string }) => x.id);
+    expect(ids.slice(0, 2)).toEqual(["default:comment_mention", "default:waiting_for_me"]);
+
+    await call("unsubscribe", { id: "default:waiting_for_me" });
+    expect(await defaultOn(db, "waiting_for_me", watcher.id)).toBe(false);
+    await call("subscribe", { event: "waiting_for_me" });
+    expect(await defaultOn(db, "waiting_for_me", watcher.id)).toBe(true);
+
+    // To a channel with no filter: allowed, since it is only ever about you.
+    const toChannel = await call("subscribe", { event: "waiting_for_me", deliverTo: { type: "channel", channel } });
+    expect(toChannel.isError).toBe(false);
+    expect(toChannel.json.subscription).toMatchObject({ events: ["waiting_for_me"], filter: {} });
+    await call("unsubscribe", { id: toChannel.json.subscription.id });
+
+    for (const args of [
+      { event: "waiting_for_me", team: `subt-team-${s}`, deliverTo: { type: "channel", channel } },
+      { event: ["waiting_for_me", "run_failed"], filter: { agent } },
+      { event: "waiting_for_me", filter: { repository: "org/repo" } },
+    ]) {
+      const r = await call("subscribe", args);
+      expect(r.isError, JSON.stringify(args)).toBe(true);
+      expect(r.text).toContain("subscription_invalid");
+    }
   });
 
   it("a team subscription is the team's; a member mutes it for themselves", async () => {
