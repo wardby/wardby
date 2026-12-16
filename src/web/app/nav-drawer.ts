@@ -4,8 +4,8 @@
  * opened), so a member can jump to Projects or another view without going back to Work first.
  *
  * The drawer is a modal <dialog>: focus stays inside it, Escape closes it, and focus goes back to the button. A click
- * on the backdrop and the ✕ (in the sidebar's top row, where the work page has the account menu: the page's own top
- * bar already shows it) close it too. Ctrl K (⌘ K) opens it with the search focused, as it focuses the search on the
+ * on the backdrop and the ✕ (at the right end of the sidebar's top row; the account menu stays in the page's own top
+ * bar) close it too. Ctrl K (⌘ K) opens it with the search focused, as it focuses the search on the
  * work page. Its links leave for the work page.
  *
  * The counts and Recently opened are fetched when it opens, at most once per 30 s (as often as the work page's

@@ -1,0 +1,196 @@
+/* Document page and the shared comment dialog, on the Wardby Viewer tokens (apps/viewer/src/styles.css). */
+
+/* The theme (the design canvas's tokens). Light is the default; dark applies when the person picked Dark on the Account
+   page, or picked System (no data-theme) on a device that prefers dark. theme.ts writes data-theme on <html>, from
+   this browser's saved choice, before the first paint (page.ts). The older names below alias the tokens, so every
+   rule reads one set of colours. Every text colour meets 4.5:1 on --bg, --side and --panel in its theme. */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f8fa;
+  --side: #eef0f4;
+  --panel: #ffffff;
+  --hover: #e3e7ee;
+  --line: #d8dce3;
+  --line2: #c4cad4;
+  --tx: #171a20;
+  --tx2: #343a46;
+  --mu: #596273;
+  --ac: #2b5cc8;
+  --acbg: #e8eefc;
+  --acink: #ffffff;
+  --warn: #9a5600;
+  --ok: #1d7347;
+  --bad: #b3261e;
+  --vio: #6a4bbf;
+  --sel: #c9d7f7;
+  --pin: #c2410c;
+  --hl: #ffe3c2;
+  --hl-on: #ffc98a;
+  --ins-bg: #d8f5e2;
+  --del-bg: #fde2e1;
+  --shadow: rgb(0 0 0 / 14%);
+  --scrim: rgb(0 0 0 / 40%);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #14171c;
+  --side: #171a20;
+  --panel: #1c2027;
+  --hover: #232833;
+  --line: #2f3541;
+  --line2: #3a4150;
+  --tx: #e6e9ef;
+  --tx2: #c3c9d4;
+  --mu: #9aa3b2;
+  --ac: #6c9bff;
+  --acbg: #1d2638;
+  --acink: #0c1018;
+  --warn: #f0a33a;
+  --ok: #4cc38a;
+  --bad: #ff8a80;
+  --vio: #b48cff;
+  --sel: #2c4a8a;
+  --pin: #ff9a5c;
+  --hl: #5a3a17;
+  --hl-on: #7a4a14;
+  --ins-bg: #123d26;
+  --del-bg: #4a1b1b;
+  --shadow: rgb(0 0 0 / 40%);
+  --scrim: rgb(0 0 0 / 55%);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --bg: #14171c;
+    --side: #171a20;
+    --panel: #1c2027;
+    --hover: #232833;
+    --line: #2f3541;
+    --line2: #3a4150;
+    --tx: #e6e9ef;
+    --tx2: #c3c9d4;
+    --mu: #9aa3b2;
+    --ac: #6c9bff;
+    --acbg: #1d2638;
+    --acink: #0c1018;
+    --warn: #f0a33a;
+    --ok: #4cc38a;
+    --bad: #ff8a80;
+    --vio: #b48cff;
+    --sel: #2c4a8a;
+    --pin: #ff9a5c;
+    --hl: #5a3a17;
+    --hl-on: #7a4a14;
+    --ins-bg: #123d26;
+    --del-bg: #4a1b1b;
+    --shadow: rgb(0 0 0 / 40%);
+    --scrim: rgb(0 0 0 / 55%);
+  }
+}
+:root {
+  /* The older names, kept as aliases of the tokens. */
+  --surface: var(--panel);
+  --border: var(--line);
+  --text: var(--tx);
+  --muted: var(--mu);
+  --accent: var(--ac);
+  --accent-text: var(--acink);
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  font-size: 14px;
+}
+::selection {
+  background: var(--sel);
+}
+
+/* `hidden` must win over every display rule below. */
+[hidden] {
+  display: none !important;
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+#app {
+  height: 100%;
+}
+button,
+a.button {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.3rem 0.6rem;
+  cursor: pointer;
+  text-decoration: none;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+button.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+button.danger {
+  color: var(--bad);
+}
+button.link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+a {
+  color: var(--accent);
+}
+.muted {
+  color: var(--muted);
+}
+
+/* ---- moving between documents: the browser crossfades page to page (view transitions); the top bar, the review
+   banner, the plan rail and the side panel's tabs are matched across pages, so they hold still. ---- */
+@view-transition {
+  navigation: auto;
+}
+.topbar {
+  view-transition-name: page-topbar;
+}
+.review-banner {
+  view-transition-name: review-banner;
+}
+.plan-rail {
+  view-transition-name: plan-rail;
+}
+.tray-tabs {
+  view-transition-name: side-tabs;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 140ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

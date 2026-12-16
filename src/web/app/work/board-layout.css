@@ -1,0 +1,330 @@
+/* ---- narrower: fewer lanes; on a phone the sidebar becomes a bar above the page ---- */
+@media (max-width: 1180px) {
+  .board {
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  }
+}
+@media (max-width: 767px) {
+  .work-page {
+    flex-direction: column;
+  }
+  .work-page .work-side {
+    width: auto;
+    height: auto;
+    position: static;
+    overflow: visible;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 8px 12px;
+  }
+  .work-page .side-top {
+    padding: 0 0 6px;
+  }
+  .work-page .side-search {
+    margin: 0 0 6px;
+  }
+  .work-page .side-kbd {
+    display: none;
+  }
+  .work-page .side-nav-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .work-page .side-link {
+    white-space: nowrap;
+    padding: 6px 8px;
+  }
+  .work-page .side-recent {
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+  /* Recently opened: one row that scrolls inside its own box, never the page. */
+  .work-page .side-recent-list {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .work-page .side-recent-list li {
+    flex: none;
+  }
+  .work-page .recent-item {
+    border: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .work-page .recent-stage {
+    max-width: 14em;
+  }
+  .work-page .recent-feature {
+    max-width: 10em;
+  }
+  .board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- Projects (work-projects.ts) ---- */
+.p-switch {
+  display: inline-flex;
+  border: 1px solid var(--line2);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.p-switch-btn {
+  border: 0;
+  border-radius: 0;
+  background: var(--panel);
+  color: var(--tx2);
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+.p-switch-btn + .p-switch-btn {
+  border-left: 1px solid var(--line2);
+}
+.p-switch-btn.on {
+  background: var(--acbg);
+  color: var(--tx);
+  font-weight: 600;
+}
+/* ---- Cards or List, per view (work-layout.ts) ---- */
+.layout-switch {
+  display: inline-flex;
+  border: 1px solid var(--line2);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.layout-btn {
+  border: 0;
+  border-radius: 0;
+  background: var(--panel);
+  color: var(--tx2);
+  padding: 4px 10px;
+  font-size: 12.5px;
+  gap: 5px;
+}
+.layout-btn + .layout-btn {
+  border-left: 1px solid var(--line2);
+}
+.layout-btn.on {
+  background: var(--acbg);
+  color: var(--tx);
+  font-weight: 600;
+}
+.card-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.work-main h2.card-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--tx);
+}
+.card-group-note {
+  font-weight: 400;
+  font-size: 12px;
+}
+/* Waiting for me as a board (work-cards.ts renderWaitingBoard): columns by what you are asked, groups as rows. */
+.wb-wrap {
+  container: wb / inline-size;
+}
+.wb {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.wb-cols,
+.wb-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+.wb-cols {
+  border-bottom: 1px solid var(--line2);
+  padding-bottom: 6px;
+}
+.wb-col-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--mu);
+}
+.wb-review .lane-dot {
+  border-color: var(--ac);
+  background: var(--ac);
+}
+.wb-choose .lane-dot {
+  border-color: var(--vio);
+  background: var(--vio);
+}
+.wb-decide .lane-dot {
+  border-color: var(--warn);
+  background: var(--warn);
+}
+.wb-group {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.wb-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.wb-cell-name {
+  display: none;
+  font-size: 12px;
+}
+@container wb (max-width: 899px) {
+  .wb-cols {
+    display: none;
+  }
+  .wb-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wb-cell:empty {
+    display: none;
+  }
+  .wb-cell-name {
+    display: block;
+  }
+}
+.card-list.card-grid,
+.work-view > .panel-content > .card-list.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+  max-width: none;
+}
+.p-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+.p-card.p-child {
+  border-left: 3px solid var(--line2);
+}
+.p-card .p-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.p-card .card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  margin-top: 2px;
+}
+@media (max-width: 767px) {
+  .card-list.card-grid,
+  .work-view > .panel-content > .card-list.card-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.pj-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.pj-table th,
+.pj-table td {
+  text-align: left;
+  vertical-align: middle;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pj-table thead th {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--mu);
+  border-bottom-color: var(--line2);
+}
+.pj-table thead th:nth-child(1) {
+  width: 32%;
+}
+.pj-table thead th:nth-child(3) {
+  width: 18%;
+}
+.pj-table thead th:nth-child(4) {
+  width: 110px;
+}
+.pj-table thead th:nth-child(5) {
+  width: 230px;
+  text-align: right;
+}
+.pj-table .p-row {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+.pj-table .p-row .w-meta,
+.p-meta {
+  font-size: 12px;
+  margin-top: 2px;
+}
+.p-child .p-cell-name {
+  padding-left: 28px;
+}
+.p-depth-2 .p-cell-name {
+  padding-left: 46px;
+}
+.p-depth-3 .p-cell-name {
+  padding-left: 64px;
+}
+.p-child-mark {
+  color: var(--mu);
+}
+.strip-compact {
+  margin: 0;
+  gap: 2px;
+}
+.strip-compact .stage {
+  padding: 0 7px;
+  min-height: 22px;
+  font-size: 12px;
+  color: var(--mu);
+  border-color: var(--line);
+  background: transparent;
+}
+.strip-compact .stage-done {
+  border-color: transparent;
+}
+.strip-compact .stage-done .stage-name {
+  color: var(--ok);
+}
+.strip-compact .stage.here {
+  border-color: var(--ac);
+  background: var(--acbg);
+  font-weight: 600;
+}
+.strip-compact .stage-todo .stage-name {
+  color: var(--mu);
+}
+.p-cell-now .st-chip {
+  display: inline-block;
+}
+.p-holder {
+  display: block;
+  font-size: 12px;
+}
+.p-cell-time {
+  font-size: 12px;
+  color: var(--tx2);
+}
+.p-cell-act .card-actions {
+  justify-content: flex-end;
+}

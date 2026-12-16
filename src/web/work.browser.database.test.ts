@@ -1744,6 +1744,42 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     await context.close();
   }, 120_000);
 
+  it("the account menu is at the top bar's right end; a long Recently opened title is cut, never scrolling the sidebar", async () => {
+    const me = await person("long-recent");
+    const w = await agent(me.principalId);
+    const long = "Notes on the very long running migration of the billing service to the new platform, part two";
+    const d = await doc(me.principalId, long, { agentId: w.id });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await context.addCookies([me.cookie]);
+    const p = await context.newPage();
+    await p.goto(`${server.origin}/d/${d}`);
+    await p.locator(".editor").waitFor({ timeout: 20_000 });
+    await p.goto(`${server.origin}/d/`);
+    await p.locator(".work-page").waitFor({ timeout: 20_000 });
+    const recent = p.locator(".side-recent .recent-item").first();
+    await expect.poll(() => recent.getAttribute("title")).toContain(long);
+    // The sidebar never scrolls sideways, and neither does the page.
+    const widths = await p.evaluate<{ side: number[]; page: number[] }>(
+      `(() => { const s = document.querySelector(".work-side"); const e = document.documentElement;
+        return { side: [s.scrollWidth, s.clientWidth], page: [e.scrollWidth, e.clientWidth] }; })()`,
+    );
+    expect(widths.side[0]).toBeLessThanOrEqual(widths.side[1]);
+    expect(widths.page[0]).toBeLessThanOrEqual(widths.page[1]);
+    expect(await p.locator(".work-side .account-button").count()).toBe(0);
+    // The account menu is the top bar's last item, at its right end, and opens on screen.
+    const button = p.locator(".work-body > .topbar .account-button");
+    const bar = await p.locator(".work-body > .topbar").boundingBox();
+    const at = await button.boundingBox();
+    expect(at && bar && bar.x + bar.width - (at.x + at.width)).toBeLessThan(40);
+    await button.click();
+    const menu = p.getByRole("menu", { name: /^Account/ });
+    await menu.waitFor();
+    const box = await menu.boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= 1280).toBe(true);
+    if (process.env.AVATAR_SHOT) await p.screenshot({ path: process.env.AVATAR_SHOT });
+    await context.close();
+  }, 120_000);
+
   it("a document page's navigation button slides in the work sidebar: counts, Recently opened, Ctrl K, Escape", async () => {
     const me = await person("nav-drawer");
     const w = await agent(me.principalId);
