@@ -40,6 +40,7 @@ import type { McpRequestContext } from "../context.js";
 import { McpError } from "../errors.js";
 import { actsForOf, requireAgentAccess } from "../auth/access.js";
 import { findReadableRun } from "./run-access.js";
+import { liveAgentWhere } from "../../core/live-agent.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
 
@@ -134,7 +135,10 @@ async function ownedAgentIds(ctx: McpRequestContext, agentIds: readonly string[]
   const ids = [...new Set(agentIds)];
   if (ids.length === 0) return new Set();
   const actsFor = actsForOf(ctx);
-  const agents = await ctx.db.agent.findMany({ where: { id: { in: ids } }, select: { id: true, ownerId: true } });
+  const agents = await ctx.db.agent.findMany({
+    where: liveAgentWhere({ id: { in: ids } }),
+    select: { id: true, ownerId: true },
+  });
   return new Set(agents.filter((a) => a.ownerId !== null && actsFor.includes(a.ownerId)).map((a) => a.id));
 }
 
