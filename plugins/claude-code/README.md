@@ -94,7 +94,8 @@ The end-to-end tests start a real `claude` in a pseudo-terminal with this plugin
 over stdio on Postgres, and read the database to check what the sync did: create, publish, pull, rename and
 archive in one session; two sessions in one folder (one leads, the other takes over); and a workspace whose only
 server is not Wardby. Without `DATABASE_URL` they skip locally; with `CI` set they fail. On Linux the terminal is
-`script(1)`; on macOS it is `node-pty`.
+`script(1)`; on macOS it is `node-pty`, which the tests install into their cache on first run (it is not a
+dependency of the package: on Linux `npm ci` would have to compile it).
 
 Installed copies only update when the plugin's version goes up, so a change to anything the plugin ships (not its
 tests, README or generated types) must raise `version` in `.claude-plugin/plugin.json`: a patch for a fix, a minor

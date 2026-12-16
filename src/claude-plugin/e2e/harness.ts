@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import pg from "pg";
 import { serveFakeModel, type FakeModelServer, type Rule } from "./fake-model.js";
 
@@ -45,18 +45,35 @@ type Terminal = {
   kill(signal: "SIGTERM" | "SIGKILL"): void;
 };
 
+/** The part of node-pty's API the macOS terminal uses (node-pty is loaded at run time, not a dependency). */
+type NodePty = {
+  spawn(
+    file: string,
+    args: string[],
+    options: { name: string; cols: number; rows: number; cwd: string; env: Record<string, string> },
+  ): {
+    write(data: string): void;
+    onData(listener: (data: string) => void): unknown;
+    onExit(listener: () => void): unknown;
+    kill(signal?: string): void;
+  };
+};
+
 type TerminalOptions = { file: string; args: string[]; cwd: string; env: Record<string, string> };
 
 /**
  * A program on a pseudo-terminal. Linux uses script(1), which every CI image has and which accepts a pipe as
  * input. macOS's script(1) refuses a pipe ("tcgetattr/ioctl: Operation not supported on socket"), so there the
- * prebuilt node-pty is used; it is never loaded on Linux, where it would need a compiler.
+ * prebuilt node-pty is used. It is not a dependency of this package (on Linux `npm ci` would compile it, which
+ * needs a compiler): the global setup installs it into the test cache on macOS and names it in WARDBY_E2E_NODE_PTY.
  */
 async function openTerminal(options: TerminalOptions): Promise<Terminal> {
   if (process.platform === "darwin") {
-    const pty = await import("node-pty");
-    // The package ships its prebuilt helper without the execute bit once installed by pnpm; spawning fails ("posix_spawnp failed").
-    const prebuilds = join(dirname(createRequire(import.meta.url).resolve("node-pty/package.json")), "prebuilds");
+    const dir = process.env.WARDBY_E2E_NODE_PTY;
+    if (!dir) throw new Error("WARDBY_E2E_NODE_PTY is not set: the plugin-e2e global setup installs node-pty on macOS");
+    const pty = createRequire(join(dir, "package.json"))("node-pty") as NodePty;
+    // Some installs leave the prebuilt helper without the execute bit; spawning then fails ("posix_spawnp failed").
+    const prebuilds = join(dir, "node_modules", "node-pty", "prebuilds");
     for (const dir of readdirSync(prebuilds)) {
       const helper = join(prebuilds, dir, "spawn-helper");
       if (existsSync(helper)) chmodSync(helper, 0o755);
