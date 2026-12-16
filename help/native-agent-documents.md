@@ -120,7 +120,10 @@ id. See the help article `document-sets`.
 Linking the documents a set's work was based on (a brief, a source plan,
 research) by page path makes them the set's **inputs**: the set's rail lists
 them, and its router reads them (see
-[Document review](document-review.md#sets-made-by-native-agents)).
+[Document review](document-review.md#sets-made-by-native-agents)). Inside a
+project, the router's runs and the agents below them also read every stage
+document of that project that its owner can read, so earlier stages need no
+link (search help for "projects", article `projects`).
 
 `doc_create` and `doc_publish_version` describe the
 [board format](design-boards-format.md) a design's files must follow. When a

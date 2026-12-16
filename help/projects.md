@@ -10,6 +10,8 @@ tags:
     mark project done,
     needs you,
     project-action,
+    agent read access,
+    document_not_found,
     stages,
     stage chips,
     progress strip,
@@ -82,6 +84,8 @@ A person creating a document or a set, an agent run with no router, or any hand-
 ## How stages are added
 
 Each set that a run inside the project writes (the router's own run, or an agent it started) becomes the project's next stage, named after the set; a plan set's stage is named **Plan**. The stage the router acted on then reads **Approved · moved on to** the new stage once it is approved. A stage's documents are reviewed one by one, as in a loose set; a set already in a project never starts another.
+
+**What the project's agents can read.** The router's runs and every agent run below them read every stage document of their own project that the project's owner can read, for as long as those runs go: a stage started later can read the earlier stages' documents without anyone sharing them with each agent. It is read only, never more, and the agent still needs `documentTools` (see [Documents from native agents](native-agent-documents.md)). Documents outside the project still reach the agents only as the acted set's inputs (documents its documents link to) or through `request_work` `documents`.
 
 **The project finishes** when its last stage is approved and its router, told of the approval, starts nothing more: once the router's run after the newest review action on that stage ends and nothing in the project is still running or waiting to be routed, the stage reads **Last stage done · project done** and the project is **Done**. The scheduler checks for this on each tick. Until then the stage reads **Approved · feature-router is choosing what comes next** (with your router's name). A router can also close the project itself with `project_done`, and a router whose finish is explicit closes it only that way: see [How a router finishes](router-finish.md).
 
