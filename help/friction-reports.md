@@ -33,15 +33,23 @@ gave up. It takes:
 
 Wardby records who reported it, the connection's OAuth client and the time
 itself; a report cannot set them. It returns the report's `id`. A person can
-send at most 30 reports an hour.
+send at most 30 reports an hour (`friction_rate_limited`).
 
 ## Secret values
 
 Never put secret values in a report. Before a report is saved, token-shaped
 text is replaced with `[REDACTED]` in every text field. When the report names
-a `runId` or `agentId`, you must be able to read that agent, and its secret
-values are also replaced wherever they appear. A label that held a secret is
-dropped.
+a `runId` or `agentId`, you must be able to read that agent (or that run), and
+its secret values are also replaced wherever they appear. A label that held a
+secret, in any letter case, is dropped. If the agent's secrets can't be read,
+the call fails with `secret_check_unavailable` and nothing is saved; try again.
+
+The text of a report linked to an agent (summary, labels, struggle, attempts,
+suggestion, tool name, error code, help article ids, model) is shown only to
+that agent's owner and to `admin:view` callers. Anyone else, the reporter
+included, sees the report's status and triage with `textWithheld: true`, and a
+`label` filter skips those reports. This keeps redaction from confirming a
+guessed secret.
 
 ## See and triage reports
 

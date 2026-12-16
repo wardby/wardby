@@ -50,7 +50,7 @@ export const FRICTION_LIMITS = {
 export const MAX_REPORTS_PER_HOUR = 30;
 export const LABEL_PATTERN = /^[a-z0-9][a-z0-9:_-]*$/;
 
-export type FrictionErrorCode = "invalid_field" | "too_many_reports" | "report_not_found";
+export type FrictionErrorCode = "invalid_field" | "friction_rate_limited" | "report_not_found";
 
 export class FrictionError extends Error {
   constructor(
@@ -124,9 +124,11 @@ function required(field: string, text: unknown, limit: number, secrets: readonly
 export function normalizeLabels(labels: readonly string[] | undefined, secrets: readonly string[] = []): string[] {
   const out: string[] = [];
   for (const raw of labels ?? []) {
-    const label = raw.trim().toLowerCase();
+    const trimmed = raw.trim();
+    const label = trimmed.toLowerCase();
     if (label === "") continue;
-    if (redactSecrets(raw.trim(), secrets) !== raw.trim()) continue;
+    // Check both forms: redaction is case-sensitive, and the lowercased form is what is stored.
+    if (redactSecrets(trimmed, secrets) !== trimmed || redactSecrets(label, secrets) !== label) continue;
     if (label.length > FRICTION_LIMITS.label || !LABEL_PATTERN.test(label)) {
       throw new FrictionError(
         "invalid_field",
@@ -149,13 +151,14 @@ export async function createFrictionReport(
   now: Date = new Date(),
 ): Promise<FrictionReport> {
   const secrets = reporter.secretValues ?? [];
+  // A soft limit: count and create are not atomic, so concurrent calls can go a little past it.
   const recent = await db.frictionReport.count({
     where: { reporterId: reporter.reporterId, createdAt: { gte: new Date(now.getTime() - 60 * 60 * 1000) } },
   });
   if (recent >= MAX_REPORTS_PER_HOUR) {
     throw new FrictionError(
-      "too_many_reports",
-      `You have sent ${MAX_REPORTS_PER_HOUR} friction reports in the last hour; try again later.`,
+      "friction_rate_limited",
+      `friction_rate_limited: you have sent ${MAX_REPORTS_PER_HOUR} friction reports in the last hour; try again later.`,
     );
   }
   const attempts = input.attempts ?? [];
@@ -205,6 +208,8 @@ export interface FrictionListFilter {
   limit?: number;
   /** The id of the last report of the previous page. */
   cursor?: string;
+  /** Only reports linked to no agent or to one of these agents. */
+  textVisibleAgentIds?: readonly string[];
 }
 
 export const MAX_LIST_LIMIT = 100;
@@ -219,6 +224,9 @@ export function listFrictionReports(db: FrictionDb, filter: FrictionListFilter):
   if (filter.source) where.source = oneOf("source", filter.source, FRICTION_SOURCES);
   if (filter.label) where.labels = { has: filter.label.trim().toLowerCase() };
   if (filter.since) where.createdAt = { gte: filter.since };
+  if (filter.textVisibleAgentIds) {
+    where.OR = [{ agentId: null }, { agentId: { in: [...filter.textVisibleAgentIds] } }];
+  }
   const take = Math.min(Math.max(filter.limit ?? 50, 1), MAX_LIST_LIMIT);
   return db.frictionReport.findMany({
     where,
@@ -263,7 +271,11 @@ export async function triageFrictionReport(
   now: Date = new Date(),
 ): Promise<FrictionReport> {
   return db.$transaction(async (tx) => {
-    const report = await tx.frictionReport.findUnique({ where: { id } });
+    // Lock the row so concurrent triage calls do not lose each other's label changes.
+    const locked = await tx.$queryRaw<
+      { id: string }[]
+    >`SELECT "id" FROM "FrictionReport" WHERE "id" = ${id} FOR UPDATE`;
+    const report = locked.length > 0 ? await tx.frictionReport.findUnique({ where: { id } }) : null;
     if (!report) throw new FrictionError("report_not_found", `Friction report "${id}" was not found.`);
     const remove = new Set(normalizeLabels(triage.removeLabels));
     const labels = [...report.labels.filter((l) => !remove.has(l)), ...normalizeLabels(triage.addLabels)];

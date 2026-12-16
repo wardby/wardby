@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/client";
 import type { Principal } from "#prisma";
 import { createPrismaClient } from "../../core/db.js";
 import { MAX_REPORTS_PER_HOUR } from "../../core/friction/reports.js";
+import { principalGranteeKey } from "../../core/grants.js";
 import { identityCipher } from "../../native-worker/fixtures.test-support.js";
 import type { McpProviders } from "../context.js";
 import { buildMcpServer } from "../server.js";
@@ -81,6 +82,7 @@ describe.skipIf(!process.env.DATABASE_URL)("friction report tools (PostgreSQL)",
 
   afterAll(async () => {
     await db.frictionReport.deleteMany({ where: { reporterId: { in: principalIds } } });
+    await db.resourceGrant.deleteMany({ where: { resourceId: { in: agentIds } } });
     await db.agentSecret.deleteMany({ where: { agentId: { in: agentIds } } });
     await db.secret.deleteMany({ where: { id: { in: secretIds } } });
     await db.run.deleteMany({ where: { agentId: { in: agentIds } } });
@@ -289,5 +291,140 @@ describe.skipIf(!process.env.DATABASE_URL)("friction report tools (PostgreSQL)",
     await mcp.close();
     expect(res.isError).toBe(true);
     expect(res.content[0].text).toMatch(/last hour/);
+  });
+
+  async function agentWithSecret(ownerId: string, value: string) {
+    const a = await agent(ownerId);
+    const secretId = `friction-secret-${randomUUID()}`;
+    secretIds.push(secretId);
+    await db.secret.create({
+      data: { id: secretId, name: `friction-${randomUUID()}`, ciphertext: value, keyId: "test", ownerId },
+    });
+    await db.agentSecret.create({ data: { agentId: a.id, secretId, boundName: "api" } });
+    return a;
+  }
+
+  it("drops a label whose lowercased form is a secret or a token", async () => {
+    const hex = "abcdef0123456789abcdef";
+    const a = await agentWithSecret(reporter.id, hex);
+    const mcp = await connect(reporter);
+    const res = await mcp.call("report_friction", {
+      ...minimal,
+      agentId: a.id,
+      labels: ["auth", hex.toUpperCase(), GITHUB_TOKEN.toUpperCase()],
+    });
+    await mcp.close();
+    expect(res.isError).toBeFalsy();
+    const { id } = JSON.parse(res.content[0].text) as { id: string };
+    const row = await db.frictionReport.findUniqueOrThrow({ where: { id } });
+    expect(row.labels).toEqual(["auth"]);
+    expect(JSON.stringify(row)).not.toContain(hex);
+  });
+
+  it("withholds a linked report's text from a reader who does not own the agent", async () => {
+    const probe = "fake-probe-guess-5521";
+    const a = await agentWithSecret(other.id, probe);
+    await db.resourceGrant.create({
+      data: {
+        resourceType: "agent",
+        resourceId: a.id,
+        granteeKind: "principal",
+        granteePrincipalId: reporter.id,
+        granteeKey: principalGranteeKey(reporter.id),
+        level: "read",
+      },
+    });
+    const mcp = await connect(reporter);
+    const res = await mcp.call("report_friction", {
+      ...minimal,
+      struggle: `is it ${probe}?`,
+      labels: ["probe-label"],
+      agentId: a.id,
+    });
+    expect(res.isError).toBeFalsy();
+    const { id } = JSON.parse(res.content[0].text) as { id: string };
+    expect(res.content[0].text).not.toContain("REDACTED");
+    const mine = JSON.parse((await mcp.call("list_friction_reports", { id })).content[0].text) as {
+      reports: Record<string, unknown>[];
+    };
+    expect(mine.reports[0]).toMatchObject({ id, textWithheld: true });
+    expect(mine.reports[0]).not.toHaveProperty("struggle");
+    expect(mine.reports[0]).not.toHaveProperty("labels");
+    const byLabel = JSON.parse((await mcp.call("list_friction_reports", { label: "probe-label" })).content[0].text) as {
+      reports: unknown[];
+    };
+    expect(byLabel.reports).toEqual([]);
+    await mcp.close();
+
+    // An admin sees the text, redacted. (The owner case: the reporter owns the agent in the redaction test.)
+    const adminMcp = await connect(admin, ["admin"]);
+    const seen = JSON.parse((await adminMcp.call("list_friction_reports", { all: true, id })).content[0].text) as {
+      reports: { struggle?: string }[];
+    };
+    expect(seen.reports[0].struggle).toBe("is it [REDACTED]?");
+    await adminMcp.close();
+  });
+
+  it("refuses a run id the caller can't read with the same text as a missing one", async () => {
+    const a = await agent(other.id);
+    const run = await db.run.create({ data: { agentId: a.id } });
+    const mcp = await connect(reporter);
+    const hidden = await mcp.call("report_friction", { ...minimal, runId: run.id });
+    const missing = await mcp.call("report_friction", { ...minimal, runId: "missing-run" });
+    await mcp.close();
+    expect(hidden.isError).toBe(true);
+    expect(hidden.content[0].text.replace(run.id, "X")).toBe(missing.content[0].text.replace("missing-run", "X"));
+  });
+
+  it("pages with a cursor and filters by status, outcome, source and since", async () => {
+    const pager = await principal();
+    const base = Date.now() - 10 * 60 * 1000;
+    await db.frictionReport.createMany({
+      data: Array.from({ length: 5 }, (_, i) => ({
+        reporterId: pager.id,
+        summary: `s${i}`,
+        struggle: "s",
+        outcome: i % 2 === 0 ? "blocked" : "gave_up",
+        impact: "minor",
+        status: i === 0 ? "fixed" : "new",
+        createdAt: new Date(base + i * 60 * 1000),
+      })),
+    });
+    const mcp = await connect(pager);
+    type Page = { reports: { id: string; summary: string }[]; nextCursor: string | null };
+    const list = async (args: Record<string, unknown>) =>
+      JSON.parse((await mcp.call("list_friction_reports", args)).content[0].text) as Page;
+    const first = await list({ limit: 2 });
+    expect(first.reports.map((r) => r.summary)).toEqual(["s4", "s3"]);
+    const second = await list({ limit: 2, cursor: first.nextCursor });
+    expect(second.reports.map((r) => r.summary)).toEqual(["s2", "s1"]);
+    const third = await list({ limit: 2, cursor: second.nextCursor });
+    expect(third.reports.map((r) => r.summary)).toEqual(["s0"]);
+    expect(third.nextCursor).toBeNull();
+    expect((await list({ status: "fixed" })).reports.map((r) => r.summary)).toEqual(["s0"]);
+    expect((await list({ outcome: "gave_up" })).reports.map((r) => r.summary)).toEqual(["s3", "s1"]);
+    expect((await list({ source: "person" })).reports).toEqual([]);
+    const since = new Date(base + 3 * 60 * 1000 - 1000).toISOString();
+    expect((await list({ since })).reports.map((r) => r.summary)).toEqual(["s4", "s3"]);
+    const bad = await mcp.call("list_friction_reports", { since: "not-a-date" });
+    expect(bad.isError).toBe(true);
+    await mcp.close();
+  });
+
+  it("caps labels at 8 on triage and ignores removing a label that is not there", async () => {
+    const mcp = await connect(reporter);
+    const { id } = JSON.parse(
+      (await mcp.call("report_friction", { ...minimal, labels: ["a1", "a2", "a3", "a4", "a5", "a6", "a7"] })).content[0]
+        .text,
+    ) as { id: string };
+    await mcp.close();
+    const adminMcp = await connect(admin, ["admin"]);
+    const ok = await adminMcp.call("update_friction_report", { id, addLabels: ["a8"], removeLabels: ["zz"] });
+    expect(ok.isError).toBeFalsy();
+    const tooMany = await adminMcp.call("update_friction_report", { id, addLabels: ["a9"] });
+    expect(tooMany.isError).toBe(true);
+    expect(tooMany.content[0].text).toMatch(/At most 8 labels/);
+    await adminMcp.close();
+    expect((await db.frictionReport.findUniqueOrThrow({ where: { id } })).labels).toHaveLength(8);
   });
 });

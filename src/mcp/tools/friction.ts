@@ -6,9 +6,15 @@
  * Secret values: when the report names an agent or run the caller can read, that agent's secret values are
  * loaded and every free-text field is redacted against them by exact value before it is stored; token-shaped
  * values are always redacted. The values themselves never leave this handler.
+ *
+ * Which [REDACTED] marks appear would tell a caller whether a guess matched one of those values. So the text of a
+ * report linked to an agent (summary, labels, struggle, attempts, suggestion, tool name, error code, help article
+ * ids, model) is shown only to the agent's owner and to admin:view callers, who already read every owner's run
+ * records; anyone else, its reporter included, gets its status and triage with `textWithheld: true`. The same goes
+ * for the label filter, and report_friction's own result carries no text.
  */
 import type { FrictionReport } from "#prisma";
-import { check } from "../../authz/index.js";
+import { check, isOwnerAll } from "../../authz/index.js";
 import { principalNames } from "../../core/documents/comments.js";
 import {
   FRICTION_ATTEMPT_RESULTS,
@@ -29,16 +35,17 @@ import {
   type FrictionSource,
   type FrictionStatus,
 } from "../../core/friction/reports.js";
-import { loadAgentSecretValues } from "../../core/secret-guard.js";
+import { SECRET_CHECK_UNAVAILABLE_MESSAGE, loadAgentSecretValues } from "../../core/secret-guard.js";
 import type { McpRequestContext } from "../context.js";
 import { McpError } from "../errors.js";
-import { requireAgentAccess } from "../auth/access.js";
+import { actsForOf, requireAgentAccess } from "../auth/access.js";
+import { findReadableRun } from "./run-access.js";
 import type { WardbyMcpServer } from "../server.js";
 import { textResult } from "./text-result.js";
 
 const STATUS: Record<FrictionError["code"], number> = {
   invalid_field: 400,
-  too_many_reports: 429,
+  friction_rate_limited: 429,
   report_not_found: 404,
 };
 
@@ -94,8 +101,8 @@ interface UpdateArgs {
 async function linkedAgentId(ctx: McpRequestContext, args: Pick<ReportArgs, "runId" | "agentId">) {
   let agentId = args.agentId;
   if (args.runId) {
-    const run = await ctx.db.run.findUnique({ where: { id: args.runId }, select: { agentId: true } });
-    if (!run) throw new McpError(404, `Run "${args.runId}" was not found.`);
+    // The same 404 for a missing run and one the caller cannot read.
+    const run = await findReadableRun(ctx, args.runId);
     if (agentId && agentId !== run.agentId) {
       throw new McpError(400, `Run "${args.runId}" belongs to a different agent than agentId.`);
     }
@@ -108,47 +115,77 @@ async function linkedAgentId(ctx: McpRequestContext, args: Pick<ReportArgs, "run
 
 async function linkedSecretValues(ctx: McpRequestContext, agentId: string | undefined): Promise<string[]> {
   if (!agentId) return [];
-  const named = await loadAgentSecretValues(ctx.db, ctx.providers.secrets, agentId);
-  return named.flatMap((n) => n.values);
+  try {
+    const named = await loadAgentSecretValues(ctx.db, ctx.providers.secrets, agentId);
+    return named.flatMap((n) => n.values);
+  } catch {
+    // Never pass the cause on: a key-service or decrypt error is not the caller's to read.
+    throw new McpError(503, SECRET_CHECK_UNAVAILABLE_MESSAGE);
+  }
 }
 
-function view(report: FrictionReport, names: Map<string, string>) {
-  return {
+/** Sees every report's text: admin:view, the stdio operator, or an owner-all caller. */
+function seesAllText(ctx: McpRequestContext): boolean {
+  return ctx.operator === true || isOwnerAll(ctx) || check(ctx, ["admin:view"]) === null;
+}
+
+/** The linked agents, among `agentIds`, whose owner the caller acts for. */
+async function ownedAgentIds(ctx: McpRequestContext, agentIds: readonly string[]): Promise<Set<string>> {
+  const ids = [...new Set(agentIds)];
+  if (ids.length === 0) return new Set();
+  const actsFor = actsForOf(ctx);
+  const agents = await ctx.db.agent.findMany({ where: { id: { in: ids } }, select: { id: true, ownerId: true } });
+  return new Set(agents.filter((a) => a.ownerId !== null && actsFor.includes(a.ownerId)).map((a) => a.id));
+}
+
+function view(report: FrictionReport, names: Map<string, string>, showText: boolean) {
+  const triage = {
+    status: report.status,
+    note: report.triageNote,
+    issueUrl: report.issueUrl,
+    triagedBy: report.triagedById ? { id: report.triagedById, name: names.get(report.triagedById) ?? null } : null,
+    triagedAt: report.triagedAt?.toISOString() ?? null,
+  };
+  const base = {
     id: report.id,
     createdAt: report.createdAt.toISOString(),
     source: report.source,
     reporter: { id: report.reporterId, name: names.get(report.reporterId) ?? null },
     clientId: report.clientId,
+    outcome: report.outcome,
+    impact: report.impact,
+  };
+  const ids = { runId: report.runId, agentId: report.agentId, documentId: report.documentId };
+  if (!showText) return { ...base, textWithheld: true, links: ids, triage };
+  return {
+    ...base,
     model: report.clientModel,
     summary: report.summary,
     labels: report.labels,
     struggle: report.struggle,
     attempts: report.attempts,
-    outcome: report.outcome,
-    impact: report.impact,
     suggestion: report.suggestion,
     links: {
       toolName: report.toolName,
       errorCode: report.errorCode,
-      runId: report.runId,
-      agentId: report.agentId,
-      documentId: report.documentId,
+      ...ids,
       helpArticleIds: report.helpArticleIds,
     },
-    triage: {
-      status: report.status,
-      note: report.triageNote,
-      issueUrl: report.issueUrl,
-      triagedBy: report.triagedById ? { id: report.triagedById, name: names.get(report.triagedById) ?? null } : null,
-      triagedAt: report.triagedAt?.toISOString() ?? null,
-    },
+    triage,
   };
 }
 
 async function views(ctx: McpRequestContext, reports: FrictionReport[]) {
   const ids = reports.flatMap((r) => [r.reporterId, ...(r.triagedById ? [r.triagedById] : [])]);
   const names = await principalNames(ctx.db, ids);
-  return reports.map((r) => view(r, names));
+  const all = seesAllText(ctx);
+  const owned = all
+    ? new Set<string>()
+    : await ownedAgentIds(
+        ctx,
+        reports.flatMap((r) => (r.agentId ? [r.agentId] : [])),
+      );
+  return reports.map((r) => view(r, names, all || r.agentId === null || owned.has(r.agentId)));
 }
 
 export function registerFrictionTools(mcp: WardbyMcpServer): void {
@@ -235,7 +272,6 @@ export function registerFrictionTools(mcp: WardbyMcpServer): void {
           id: report.id,
           status: report.status,
           createdAt: report.createdAt.toISOString(),
-          labels: report.labels,
           message: "Thanks: your friction report is saved for the people who run Wardby to triage.",
         });
       } catch (err) {
@@ -272,8 +308,24 @@ export function registerFrictionTools(mcp: WardbyMcpServer): void {
       }
       const since = args.since ? new Date(args.since) : undefined;
       if (since && Number.isNaN(since.getTime())) throw new McpError(400, "since must be an ISO date-time.");
+      // A label filter over reports whose text the caller can't see would tell them which labels were dropped.
+      let textVisibleAgentIds: string[] | undefined;
+      if (args.label && !seesAllText(ctx)) {
+        const linked = await ctx.db.frictionReport.findMany({
+          where: { reporterId: ctx.principal.id, agentId: { not: null } },
+          distinct: ["agentId"],
+          select: { agentId: true },
+        });
+        textVisibleAgentIds = [
+          ...(await ownedAgentIds(
+            ctx,
+            linked.map((r) => r.agentId!),
+          )),
+        ];
+      }
       try {
         const reports = await listFrictionReports(ctx.db, {
+          textVisibleAgentIds,
           reporterId: args.all ? undefined : ctx.principal.id,
           id: args.id,
           status: args.status,
