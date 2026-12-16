@@ -44,6 +44,7 @@ export function pinnedLine(
         pin.title,
       ),
     ]),
-    more > 0 ? h("span", { class: "muted" }, ` · +${more} more`) : null,
+    more > 0 ? h("span", { class: "muted", aria: { hidden: "true" } }, " · ") : null,
+    more > 0 ? h("span", { class: "muted p-pinned-more" }, `+${more} more`) : null,
   );
 }

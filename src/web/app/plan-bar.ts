@@ -363,7 +363,7 @@ const pinsInFlight = new WeakMap<HTMLElement, Set<string>>();
 
 /**
  * The existing Pin / Pinned toggle (work-rows.ts) on a stage document's row, for a member who may pin it: shown on
- * hover or focus, and always while pinned. A pin changes no state; the list updates at once and goes back if the
+ * hover or focus, and always while pinned. The narrow side bar shows only its icon; "Pin" or "Pinned" is its tooltip. A pin changes no state; the list updates at once and goes back if the
  * server refuses (the refusal shows under the head).
  */
 function pinToggle(host: HTMLElement, id: string, r: Row): HTMLElement | null {
@@ -376,6 +376,7 @@ function pinToggle(host: HTMLElement, id: string, r: Row): HTMLElement | null {
     {
       type: "button",
       class: `w-pin with-icon${on ? " on" : ""}`,
+      attrs: { title: on ? "Pinned" : "Pin" },
       aria: { pressed: on ? "true" : "false", label: `${on ? "Unpin" : "Pin"} ${r.name}` },
       onClick: () => {
         // One request at a time per document: a second click while one is out is ignored, so a refusal can only
@@ -408,7 +409,6 @@ function pinToggle(host: HTMLElement, id: string, r: Row): HTMLElement | null {
       },
     },
     icon("pin"),
-    on ? "Pinned" : "Pin",
   );
 }
 
