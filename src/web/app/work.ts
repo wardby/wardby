@@ -72,7 +72,8 @@ function main(): void {
   // ---- the shell ----
   const crumbs = h("nav", { class: "crumbs", aria: { label: "Breadcrumbs" } });
   const liveState = h("span", { class: "live-state", role: "status" });
-  // Who is signed in, Sign out and Slack messages, in the account menu (account-menu.ts), as on the document pages.
+  // Who is signed in, Sign out and Slack messages, in the account menu (account-menu.ts): at the top bar's right end, in
+  // the same place as on the document and design pages, never in the sidebar (which scrolls).
   const account = h("span", { class: "account" });
   mountAccountMenu(account, {
     name: boot.viewer.name ?? "member",
@@ -121,7 +122,7 @@ function main(): void {
   };
   // Each page (an index tab, an issue or work view) remembers its own open rows, folds and scroll in this browser tab.
   const pageOf = (key: string) => readPage(() => sessionStorage, key);
-  const sidebar = new WorkSidebar(nav, account);
+  const sidebar = new WorkSidebar(nav, null);
   clear(root);
   append(
     root,
@@ -129,7 +130,7 @@ function main(): void {
       "div",
       { class: "work-page" },
       sidebar.el,
-      h("div", { class: "work-body" }, h("header", { class: "topbar" }, crumbs, liveState), main),
+      h("div", { class: "work-body" }, h("header", { class: "topbar" }, crumbs, liveState, account), main),
     ),
   );
   const index = new WorkIndex(
