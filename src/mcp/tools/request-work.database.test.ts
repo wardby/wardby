@@ -12,6 +12,7 @@ import { registerTriggerTool } from "./trigger.js";
 import { createPlanDocumentSet, ensureNamedSet } from "../../core/documents/sets.js";
 import { documentAccess } from "../../core/documents/access.js";
 import { listDocumentsFor } from "../../core/documents/list.js";
+import { createDocument } from "../../core/documents/service.js";
 import { requesterForRun } from "../../core/router-project.js";
 
 const db = createPrismaClient();
@@ -22,6 +23,7 @@ const CANONICAL = "https://host/mcp";
 const tag = randomUUID().slice(0, 8);
 const jiraProject = `RW${tag.toUpperCase().replace(/[^A-Z0-9]/g, "")}`;
 const executor = { start: vi.fn(async () => {}), stop: vi.fn(async () => {}) };
+const cipher = { keyId: () => "test", encrypt: async (v: string) => v, decrypt: async (v: string) => v };
 
 async function principal(): Promise<Principal> {
   const p = await db.principal.create({ data: { subject: `request-work-${randomUUID()}` } });
@@ -465,20 +467,29 @@ describe("request_work", () => {
       expect(await db.stage.count({ where: { setId: { in: [setId, planSetShared] } } })).toBe(0);
 
       const inSet = await db.document.create({ data: { title: "Billing report", ownerId: owner.id, setId } });
-      const loose = await db.document.create({
-        data: { title: "Loose note", ownerId: owner.id, requestedById: asker.id },
-      });
+      // A document the run tree writes in no set records the person who asked when it is created.
+      const loose = (
+        await createDocument(db, cipher, {
+          ownerId: owner.id,
+          title: "Loose note",
+          markdown: "# Loose note",
+          agentId: writer.id,
+          via: "agent",
+          runId: child.id,
+        })
+      ).id;
+      expect((await db.document.findUniqueOrThrow({ where: { id: loose } })).requestedById).toBe(asker.id);
       const other = await db.document.create({ data: { title: "Unrelated", ownerId: owner.id } });
-      documentIds.push(inSet.id, loose.id, other.id);
+      documentIds.push(inSet.id, loose, other.id);
       const as = (p: Principal) => ({ kind: "principal" as const, principalId: p.id });
       expect(await documentAccess(db, inSet.id, as(asker))).toBe("read");
-      expect(await documentAccess(db, loose.id, as(asker))).toBe("read");
+      expect(await documentAccess(db, loose, as(asker))).toBe("read");
       expect(await documentAccess(db, other.id, as(asker))).toBe("none");
       expect(await documentAccess(db, inSet.id, as(stranger))).toBe("none");
       expect(await documentAccess(db, inSet.id, as(owner))).toBe("owner");
       const listed = (await listDocumentsFor(db, asker.id, { limit: 50 })).rows.map((r) => r.id);
       expect(listed).toContain(inSet.id);
-      expect(listed).toContain(loose.id);
+      expect(listed).toContain(loose);
       expect(listed).not.toContain(other.id);
       expect((await listDocumentsFor(db, asker.id, { limit: 50, ownedOnly: true })).rows).toEqual([]);
 
@@ -495,6 +506,19 @@ describe("request_work", () => {
       });
       const laterChild = await db.run.create({ data: { agentId: writer.id, parentRunId: later.id } });
       expect(await requesterForRun(db, laterChild.id)).toBe(asker.id);
+      // And one started by a review action on the loose document.
+      const onLoose = await db.run.create({ data: { agentId: router.id } });
+      await db.reviewJob.create({
+        data: {
+          reviewEventId: `review-${randomUUID()}`,
+          documentId: loose,
+          routerAgentId: router.id,
+          routerRunId: onLoose.id,
+          startedById: owner.id,
+        },
+      });
+      const onLooseChild = await db.run.create({ data: { agentId: writer.id, parentRunId: onLoose.id } });
+      expect(await requesterForRun(db, onLooseChild.id)).toBe(asker.id);
     });
 
     it("a router that makes projects records no asker", async () => {
@@ -505,6 +529,16 @@ describe("request_work", () => {
       const routerRunId = JSON.parse((await call({ request: "plan it", router: router.id })).text).runId;
       const child = await db.run.create({ data: { agentId: writer.id, parentRunId: routerRunId } });
       expect(await requesterForRun(db, child.id)).toBeNull();
+      const made = await createDocument(db, cipher, {
+        ownerId: me.id,
+        title: "Plan note",
+        markdown: "# Plan note",
+        agentId: writer.id,
+        via: "agent",
+        runId: child.id,
+      });
+      documentIds.push(made.id);
+      expect((await db.document.findUniqueOrThrow({ where: { id: made.id } })).requestedById).toBeNull();
     });
   });
 });

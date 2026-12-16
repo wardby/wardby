@@ -26,7 +26,6 @@ import { getReviewView, submitForReview } from "./documents/review.js";
 import { createDocument, getDocument, publishVersion } from "./documents/service.js";
 import { documentSecretValues } from "./documents/redact.js";
 import { contextSetForRun, ensureNamedSet } from "./documents/sets.js";
-import { requesterForRun } from "./router-project.js";
 import { readableOptionSet } from "./plans/set-view.js";
 import { redactExactSecretValues } from "./secret-spans.js";
 import { parseStoredDocumentTools, type DocumentToolsSetting } from "./documents/tools-setting.js";
@@ -744,12 +743,6 @@ async function handleWrite(
         ...(a.partOf !== undefined ? { partOfId: a.partOf } : {}),
         readOnly: a.readOnly ?? setting.readOnly,
       });
-      // A document in no set, written for a router that makes no project: the person who asked reads it
-      // (router-project.ts). A document in a set goes by its set.
-      if (!setId) {
-        const requestedById = await requesterForRun(db, ctx.runId);
-        if (requestedById) await db.document.update({ where: { id: out.id }, data: { requestedById } });
-      }
       return JSON.stringify({
         id: out.id,
         pagePath: pagePath(out.id),

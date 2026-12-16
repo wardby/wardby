@@ -29,7 +29,7 @@ export async function routerMakesNoProject(db: Pick<PrismaClient, "agent">, agen
 /**
  * The person a set made by `runId` is for, when the run's router makes no project: the person whose request_work
  * started the router run at or above it, or, for a router run a review action started, the person recorded on the
- * set (or the document's set) that action was on. Null otherwise: a router that makes projects, a router's own run,
+ * set, or the document (or its set), that action was on. Null otherwise: a router that makes projects, a router's own run,
  * or a run with no router above it.
  */
 export async function requesterForRun(db: Db, runId: string): Promise<string | null> {
@@ -68,11 +68,12 @@ async function requesterForRouterRun(db: Db, routerRunId: string): Promise<strin
     const doc = await db.document.findUnique({
       where: { id: job.documentId },
       select: {
+        requestedById: true,
         set: { select: { requestedById: true } },
         planSet: { select: { set: { select: { requestedById: true } } } },
       },
     });
-    return doc?.set?.requestedById ?? doc?.planSet?.set?.requestedById ?? null;
+    return doc?.requestedById ?? doc?.set?.requestedById ?? doc?.planSet?.set?.requestedById ?? null;
   }
   return null;
 }

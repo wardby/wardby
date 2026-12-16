@@ -7,6 +7,7 @@ import type { Document, DocumentVersion, PrismaClient } from "#prisma";
 import type { loadAgentSecretValues } from "../secret-guard.js";
 import { redactExactSecretValues } from "../secret-spans.js";
 import { routerForRun } from "../review-routing/lineage.js";
+import { requesterForRun } from "../router-project.js";
 import { linkCreatedWork } from "../work/issue-links.js";
 import { preferIndexScans, withSerializableRetry } from "../serializable-retry.js";
 import type { VersionContent } from "./content.js";
@@ -82,11 +83,15 @@ export async function createDocument(
   const title = redactExactSecretValues(input.title, secrets);
   // The router whose work produced this document (#646): its review actions go there.
   const routerAgentId = await routerForRun(db, input.runId ?? null);
+  // A document in no set written for a router that makes no project: the person who asked reads it
+  // (router-project.ts). A document in a set goes by its set.
+  const requestedById = input.runId && !input.setId ? await requesterForRun(db, input.runId) : null;
   const created = await db.$transaction(async (tx) => {
     if (input.partOfId !== undefined) await checkPartOf(tx, { overviewId: input.partOfId, setId: input.setId ?? null });
     const doc = await tx.document.create({
       data: {
         routerAgentId,
+        requestedById,
         kind: fmt.kind,
         title,
         ownerId: input.ownerId,
