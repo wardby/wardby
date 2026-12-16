@@ -404,7 +404,7 @@ a.plan-chip:hover {
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
-/* A stage document's Pin toggle: beside the row on hover or focus, and always while pinned. */
+/* A stage document's Pin toggle: beside the row only on hover or focus, pinned or not (the head lists the pins). */
 .parts-doc.pinnable {
   display: flex;
   align-items: flex-start;
@@ -422,8 +422,6 @@ a.plan-chip:hover {
   min-height: 1.5rem;
   margin-top: 0.2rem;
   padding: 0;
-}
-.parts-doc > .w-pin:not(.on) {
   display: none;
 }
 .parts-doc:hover > .w-pin,
