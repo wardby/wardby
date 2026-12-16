@@ -53,7 +53,7 @@ describe.skipIf(!process.env.DATABASE_URL)("project page boxes (database)", { ti
     await db.$disconnect();
   });
 
-  it("the current stage's documents with chips, history newest first, the start last, the note redacted", async () => {
+  it("a stage's documents with chips, history newest first, the start last, the note redacted", async () => {
     const setId = (await db.documentSet.create({ data: { ownerId, agentId: writer, name: "Plan" } })).id;
     const plan = (
       await createDocument(db, cipher, { ownerId, title: "Plan overview", markdown: "# P\n", agentId: writer, setId })
@@ -81,7 +81,9 @@ describe.skipIf(!process.env.DATABASE_URL)("project page boxes (database)", { ti
 
     const view = await getProject(db, ownerId, { project: projectId });
     const page = await withProjectPage(db, view!, ownerId);
-    const box = page.project?.current;
+    const [box, ...more] = page.project?.stageBoxes ?? [];
+    expect(more).toEqual([]);
+    expect(box?.setId).toBe(setId);
     expect(box?.label).toBe("Plan");
     expect(box?.documents).toEqual([
       expect.objectContaining({
@@ -108,9 +110,25 @@ describe.skipIf(!process.env.DATABASE_URL)("project page boxes (database)", { ti
 
     // Lee reads the document: the same box, with Lee as "you".
     const asLee = await withProjectPage(db, (await getProject(db, leeId, { project: projectId }))!, leeId);
-    expect(asLee.project?.current?.documents[0].reviewers.find((r) => r.you)?.name).toBe("Lee");
+    expect(asLee.project?.stageBoxes[0]?.documents[0].reviewers.find((r) => r.you)?.name).toBe("Lee");
     // Someone who reads none of it gets no project at all.
     expect(await getProject(db, strangerId, { project: projectId })).toBeNull();
+  });
+
+  it("every stage with a set gets its own box, in stage order, so the page can open any of them", async () => {
+    const projectId = (await db.project.create({ data: { ownerId, triggerKind: "request" } })).id;
+    const boxes: string[] = [];
+    for (const [position, name] of ["Brief", "Stories"].entries()) {
+      const setId = (await db.documentSet.create({ data: { ownerId, agentId: writer, name } })).id;
+      await createDocument(db, cipher, { ownerId, title: `${name} doc`, markdown: "# D\n", agentId: writer, setId });
+      await db.stage.create({ data: { projectId, position, label: name, setId } });
+      boxes.push(setId);
+    }
+    const page = await withProjectPage(db, (await getProject(db, ownerId, { project: projectId }))!, ownerId);
+    expect(page.project?.stageBoxes.map((b) => [b.setId, b.label, b.documents.map((d) => d.title)])).toEqual([
+      [boxes[0], "Brief", ["Brief doc"]],
+      [boxes[1], "Stories", ["Stories doc"]],
+    ]);
   });
 
   it("a stage nobody has reviewed yet: its document with no reviewers; history is the project's start alone", async () => {
@@ -119,7 +137,9 @@ describe.skipIf(!process.env.DATABASE_URL)("project page boxes (database)", { ti
     await createDocument(db, cipher, { ownerId, title: "Hidden doc", markdown: "# H\n", agentId: writer, setId });
     await db.stage.create({ data: { projectId, position: 0, label: "Hidden", setId } });
     const page = await withProjectPage(db, (await getProject(db, ownerId, { project: projectId }))!, ownerId);
-    expect(page.project?.current?.documents.map((d) => [d.title, d.reviewers])).toEqual([["Hidden doc", []]]);
+    expect(page.project?.stageBoxes.map((b) => b.documents.map((d) => [d.title, d.reviewers]))).toEqual([
+      [["Hidden doc", []]],
+    ]);
     expect(page.project?.history.map((e) => e.kind)).toEqual(["project_started"]);
     expect(page.project?.historyCount).toBe(1);
     expect(page.project?.historyMore).toBe(false);

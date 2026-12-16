@@ -35,7 +35,7 @@
   background: var(--bg);
   font-size: 0.8rem;
 }
-.stage.here {
+.stage.active {
   border-color: var(--accent);
   background: var(--surface);
 }
@@ -65,13 +65,23 @@ a.stage-name:hover {
 .mark-todo {
   color: var(--muted);
 }
-.here-pill {
+.active-pill {
   font-size: 0.7rem;
   font-weight: 600;
   padding: 0 0.4rem;
   border-radius: 999px;
   background: var(--accent);
   color: var(--accent-text);
+}
+.active-mark {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+}
+.active-who {
+  color: var(--muted);
 }
 .p-title {
   display: flex;

@@ -2,9 +2,10 @@
  * The project page's two read-only boxes (the design's Project board), for the web page only: MCP's get_project does
  * not carry them.
  *
- * - **Current stage**: the stage the project is at, each of its documents the viewer can read (title, version, who
- *   wrote it, when that version was made) and each reviewer of it with their chip (documents/reviewer-chip.ts, the
- *   same words as the Review tab's Reviewers list).
+ * - **Stage details**: for every stage with a set the viewer reads, each of its documents the viewer can read (title,
+ *   version, who wrote it, when that version was made) and each reviewer of it with their chip
+ *   (documents/reviewer-chip.ts, the same words as the Review tab's Reviewers list). The page shows one at a time: the
+ *   stage clicked, else the strip's `here` stage.
  * - **History**: the newest review events on the project's documents the viewer can read, newest first, then the
  *   project's start. Each event is who, its kind (the page words it with the Review tab's history verbs), the
  *   document, the version and the note. The page gets the newest PROJECT_HISTORY_LIMIT, the count of all of them
@@ -24,7 +25,9 @@ import type { ProjectDetail, ProjectView } from "../work/projects.js";
 /** The most history entries one page of History carries. */
 export const PROJECT_HISTORY_LIMIT = 20;
 
-export interface CurrentStageBox {
+export interface StageBox {
+  /** The stage's set: the page's `#stage-<setId>` names it. */
+  setId: string;
   label: string;
   documents: {
     id: string;
@@ -60,7 +63,8 @@ export interface ProjectHistoryEntry {
 }
 
 export type ProjectPageDetail = ProjectDetail & {
-  current: CurrentStageBox | null;
+  /** Every stage with a set the viewer reads and at least one readable document, in stage order. */
+  stageBoxes: StageBox[];
   history: ProjectHistoryEntry[];
   /** Every History entry you can read, the project's start included. */
   historyCount: number;
@@ -79,7 +83,7 @@ const readableDocuments = (detail: ProjectDetail): string[] => [
   ...new Set(detail.sets.flatMap((r) => r.documents.map((d) => d.id))),
 ];
 
-/** The project view with the page's Current stage box and History added to its project. */
+/** The project view with the page's stage details and History added to its project. */
 export async function withProjectPage(
   db: PrismaClient,
   view: ProjectView,
@@ -88,14 +92,14 @@ export async function withProjectPage(
   if (!view.project) return { ...view, project: null };
   const detail = view.project;
   const readable = readableDocuments(detail);
-  const [current, history, events] = await Promise.all([
-    currentStage(db, detail, viewerPrincipalId),
+  const [stageBoxes, history, events] = await Promise.all([
+    stageDetails(db, detail, viewerPrincipalId),
     projectHistory(db, detail.id, readable, null),
     readable.length ? db.documentReviewEvent.count({ where: { documentId: { in: readable } } }) : Promise.resolve(0),
   ]);
   return {
     ...view,
-    project: { ...detail, current, history: history.entries, historyCount: events + 1, historyMore: history.more },
+    project: { ...detail, stageBoxes, history: history.entries, historyCount: events + 1, historyMore: history.more },
   };
 }
 
@@ -121,27 +125,31 @@ export async function projectHistoryPage(
   return projectHistory(db, view.project.id, readable, cursor);
 }
 
-async function currentStage(
+/** Every readable stage's details, from one read of all their documents. */
+async function stageDetails(
   db: PrismaClient,
   detail: ProjectDetail,
   viewerPrincipalId: string | null,
-): Promise<CurrentStageBox | null> {
-  const here = detail.strip.stages.find((s) => s.here);
-  if (!here?.setId) return null;
-  const row = detail.sets.find((r) => r.id === here.setId);
-  if (!row || row.documents.length === 0) return null;
-  return {
-    label: here.label ?? row.title,
-    documents: await documentBoxes(
-      db,
-      row.documents.map((d) => d.id),
-      viewerPrincipalId,
-    ),
-  };
+): Promise<StageBox[]> {
+  const stages = detail.strip.stages.flatMap((s) => {
+    const row = s.setId ? detail.sets.find((r) => r.id === s.setId) : undefined;
+    return row && row.documents.length > 0 ? [{ setId: row.id, label: s.label ?? row.title, row }] : [];
+  });
+  if (stages.length === 0) return [];
+  const boxes = await documentBoxes(
+    db,
+    stages.flatMap((s) => s.row.documents.map((d) => d.id)),
+    viewerPrincipalId,
+  );
+  const byId = new Map(boxes.map((b) => [b.id, b]));
+  return stages.flatMap((s) => {
+    const documents = s.row.documents.flatMap((d) => byId.get(d.id) ?? []);
+    return documents.length ? [{ setId: s.setId, label: s.label, documents }] : [];
+  });
 }
 
-/** One document as the Current stage box and the Work card peek show it. */
-export type DocumentBox = CurrentStageBox["documents"][number];
+/** One document as the stage details and the Work card peek show it. */
+export type DocumentBox = StageBox["documents"][number];
 
 /**
  * The documents among `ids` (not archived), in that order: version, who wrote it, when, and each reviewer with their

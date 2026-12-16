@@ -64,12 +64,14 @@ export function tickWorking(root: ParentNode, now: number = Date.now()): void {
 
 /** The strip's spoken summary: "Directions ✓ → Critique done, Critique · in review in progress". */
 export function stripLabel(stages: readonly StageView[]): string {
-  return stages.map((s) => `${s.chip ?? HIDDEN_STAGE} ${SPOKEN[s.mark]}`).join(", ");
+  return stages.map((s) => `${s.chip ?? HIDDEN_STAGE} ${SPOKEN[s.mark]}${s.active ? ` (${s.active})` : ""}`).join(", ");
 }
 
 /**
  * The strip as an ordered list: one chip per stored stage, its words from the server (the state model's Projects
- * chip). `onNavigate` (optional) turns a stage link's click into in-page navigation; the link keeps its real href.
+ * chip), and the Active pill on every open stage (a tint on the compact strip). Each readable stage links to its
+ * details on the project page; `onNavigate` (optional) turns that click into in-page navigation, and the link keeps
+ * its real href.
  */
 export function renderStrip(
   stages: readonly StageView[],
@@ -84,11 +86,22 @@ export function renderStrip(
     "ol",
     { class: `strip${opts.compact ? " strip-compact" : ""}`, aria: { label: stripLabel(stages) } },
     ...stages.map((s) => {
+      const compactName = s.optional ? `${s.label ?? ""} (optional)` : (s.label ?? "");
       const name =
         s.chip === null
           ? null
           : opts.compact
-            ? h("span", { class: "stage-name" }, s.optional ? `${s.label ?? ""} (optional)` : (s.label ?? ""))
+            ? s.href
+              ? h(
+                  "a",
+                  {
+                    class: "stage-name",
+                    attrs: { href: s.href },
+                    ...(onNavigate ? { onClick: (e: MouseEvent) => onNavigate(s.href as string, e) } : {}),
+                  },
+                  compactName,
+                )
+              : h("span", { class: "stage-name" }, compactName)
             : s.href
               ? h(
                   "a",
@@ -103,20 +116,36 @@ export function renderStrip(
       return h(
         "li",
         {
-          class: `stage stage-${s.mark}${s.here ? " here" : ""}${s.chip === null ? " stage-hidden" : ""}`,
+          class: `stage stage-${s.mark}${s.active ? " active" : ""}${s.chip === null ? " stage-hidden" : ""}`,
           data: { code: s.code },
-          ...(opts.compact && s.chip ? { title: s.chip } : {}),
-          ...(s.here ? { attrs: { "aria-current": "step" } } : {}),
+          // Compact: the Active pill is a tint, its words in the title with the chip's.
+          ...(opts.compact && s.chip ? { title: s.active ? `${s.chip} · ${s.active}` : s.chip } : {}),
         },
         markSymbol(s.mark),
         name,
-        s.here && !opts.compact ? h("span", { class: "here-pill" }, "You are here") : null,
+        s.active && !opts.compact ? activeMark(s.active) : null,
       );
     }),
   );
 }
 
-/** Who has the current stage and whether they are working on it: "Lee and Priya", "feature-writer · working". */
+/**
+ * The Active pill and who it waits on, from the server's words ("Active · Needs you"): the pill holds only the first
+ * word, and the rest follows it as plain text.
+ */
+export function activeMark(words: string): HTMLElement {
+  const at = words.indexOf(" · ");
+  const pill = at >= 0 ? words.slice(0, at) : words;
+  const rest = at >= 0 ? words.slice(at + 3) : "";
+  return h(
+    "span",
+    { class: "active-mark" },
+    h("span", { class: "active-pill" }, pill),
+    rest ? h("span", { class: "active-who" }, rest) : null,
+  );
+}
+
+/** Who has the `here` stage and whether they are working on it: "Lee and Priya", "feature-writer · working". */
 export function holderText(holder: readonly string[], working: boolean): string {
   if (holder.length === 0) return "";
   const names = holder.length === 1 ? holder[0] : `${holder.slice(0, -1).join(", ")} and ${holder[holder.length - 1]}`;

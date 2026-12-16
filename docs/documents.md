@@ -497,8 +497,11 @@ the earlier stage and its current version, on its page and Work card) until the 
 starts an agent on the later stage, the marker reads `· Being updated from Directions v2`, and Not needed is no
 longer offered. When that agent finishes, the marker goes away. Its strip shows one chip per stage, in order,
 with that stage's name and state (`Directions · Moved on`, `Critique · In
-review`, `Plan · Not run` for a stage not run yet) and **You are here** on the current stage. The
-Projects list shows the strip compactly: each stage's mark (✓ done, ● current,
+review`, `Plan · Not run` for a stage not run yet) and the **Active** pill on every open stage, saying who
+it waits on (`Active · Needs you`, `Active · feature-writer writing`, `Active · feature-router choosing`,
+`Active · waiting for Lee and Priya`; the words are in [states.md](states.md)). Several stages are Active at
+once when a router starts them in parallel. The
+Projects list shows the strip compactly: each stage's mark (✓ done, ● open,
 ○ not run) and label, with **(optional)** on a stage the router's stage list
 marks optional; the stage's words show on hover. A
 viewer sees a project they own, or whose stage documents they can read; a stage
@@ -608,12 +611,14 @@ the project a set belongs to (or the set alone when it is loose), and
 `/d/?project=<id>` a project by its id. Under the title a line gives the
 project's state, owner and router, then the owner's actions; a **Needs you** box
 names a stage waiting on the viewer, with its lead button (**Open to review** or
-**Choose…**); each stage is a card with its state and **Current** on the current
-one, and while a run is live on a stage (the state model says someone is
+**Choose…**); each stage is a card with its state and the **Active** pill on every
+open one, and while a run is live on a stage (the state model says someone is
 working and the run is live, the Work row's rule), its card carries the Work
-row's pulsing working marker in place of the line under the cards. Under the stage cards, **Current stage** lists each document of the
-current stage you can read (its title and version, who wrote that version and
-when) with each reviewer's verdict, worded as on the Review tab, and
+row's pulsing working marker in place of the line under the cards. Under the stage cards, the stage's details list each document of one
+stage you can read: the stage whose card was clicked (any stage, finished ones too; the address then names it,
+`#stage-<setId>`, so a link opens it), else the first open stage that waits on the viewer, else the first
+open stage. For each document it shows its title and version, who wrote that version and
+when, and each reviewer's verdict, worded as on the Review tab, and
 **History** lists the review events on the project's documents you can read,
 newest first, each on one line with who, what, the document and version (a long
 title is cut; its full text is the link's tooltip), and the note on one line

@@ -12,6 +12,7 @@ const stage = (over: Partial<StageView>): StageView => ({
   code: "being_written",
   markers: [],
   facts: { done: false, holder: [], working: false },
+  active: null,
   here: false,
   optional: false,
   href: null,
@@ -26,7 +27,7 @@ describe("renderStrip", () => {
     const el = renderStrip(
       [
         stage({ mark: "done", label: "Brief", chip: "Brief ✓" }),
-        stage({ here: true, label: "Plan", chip: "Plan · in review" }),
+        stage({ active: "Active · Needs you", label: "Plan", chip: "Plan · in review", href: "/p#stage-plan" }),
         stage({ mark: "todo", label: "Release", chip: "○ Release", optional: true }),
       ],
       undefined,
@@ -37,7 +38,29 @@ describe("renderStrip", () => {
       "Plan",
       "Release (optional)",
     ]);
-    expect(el.querySelector(".stage.here")?.getAttribute("title")).toBe("Plan · in review");
+    // The Active pill is a tint on the compact strip: its words go in the title, not the chip.
+    expect(el.querySelectorAll(".active-pill")).toHaveLength(0);
+    expect(el.querySelector(".stage.active")?.getAttribute("title")).toBe("Plan · in review · Active · Needs you");
+    // A readable stage links to its details on the project page.
+    expect(el.querySelector(".stage.active a.stage-name")?.getAttribute("href")).toBe("/p#stage-plan");
+  });
+
+  it("tints every open stage on the compact strip, not one", () => {
+    const el = renderStrip(
+      [
+        stage({ label: "Brief", active: "Active · waiting for Lee" }),
+        stage({ label: "Stories", active: "Active · Needs you" }),
+        stage({ label: "Explore", active: "Active · explorer writing" }),
+        stage({ label: "Release", mark: "todo" }),
+      ],
+      undefined,
+      { compact: true },
+    );
+    expect([...el.querySelectorAll(".stage.active .stage-name")].map((n) => n.textContent)).toEqual([
+      "Brief",
+      "Stories",
+      "Explore",
+    ]);
   });
 
   it("draws one chip per stage with the server's words, ✓ ● ○ marks and an accessible label", () => {
@@ -61,16 +84,21 @@ describe("renderStrip", () => {
     ]);
   });
 
-  it("puts the You are here pill on the here stage only", () => {
+  it("puts the Active pill on every open stage, and none on here alone", () => {
     const el = renderStrip([
       stage({ chip: "Directions ✓ → Critique", mark: "done" }),
-      stage({ chip: "Critique · in review", here: true }),
+      stage({ chip: "Critique · in review", here: true, active: "Active · waiting for Lee and Priya" }),
+      stage({ chip: "Plan · being written", active: "Active · feature-writer writing" }),
     ]);
-    const pills = [...el.querySelectorAll(".here-pill")];
-    expect(pills).toHaveLength(1);
-    const here = pills[0].closest("li");
-    expect(here?.textContent).toContain("Critique · in review");
-    expect(here?.getAttribute("aria-current")).toBe("step");
+    expect([...el.querySelectorAll(".active-pill")].map((p) => p.textContent)).toEqual(["Active", "Active"]);
+    expect([...el.querySelectorAll(".active-who")].map((p) => p.textContent)).toEqual([
+      "waiting for Lee and Priya",
+      "feature-writer writing",
+    ]);
+    expect(el.querySelector("[aria-current]")).toBeNull();
+    expect(el.getAttribute("aria-label")).toContain(
+      "Plan · being written in progress (Active · feature-writer writing)",
+    );
   });
 
   it("draws an unreadable stage as its mark alone: no text, no link", () => {
@@ -82,6 +110,12 @@ describe("renderStrip", () => {
     expect(hidden.querySelector("a")).toBeNull();
     expect(hidden.textContent).toBe("✓");
     expect(el.getAttribute("aria-label")).toBe("Directions ✓ → Critique done, Another stage done");
+  });
+
+  it("an Active with nobody named is the pill alone", () => {
+    const el = renderStrip([stage({ active: "Active" })]);
+    expect(el.querySelector(".active-pill")?.textContent).toBe("Active");
+    expect(el.querySelector(".active-who")).toBeNull();
   });
 
   it("sets every server string as text, never markup", () => {

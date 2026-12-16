@@ -2,10 +2,10 @@
  * The project view: `/d/?issue=jira:PROJ-123`, `/d/?work=<setId>` or `/d/?project=<id>`. A project is stored: it
  * starts when work is handed to a router. The view shows the issue key and title (or the project's name), a line
  * with the project's state, owner and router, the owner's actions on the project (work-projects.ts), a "Needs you"
- * box when one of its sets waits on the viewer, a card per stored stage (Current on the current one), every stage's
- * set in stage order (each the target of its stage's `#stage-<id>` link), its child projects, and, for an issue, the loose
- * sets on that issue that are in no project. The issue's tracker page is linked ("Open in Jira ↗") only when its URL
- * is http(s).
+ * box when one of its sets waits on the viewer, a card per stored stage (Active on every open one; a click opens that
+ * stage's details under the cards and puts `#stage-<setId>` in the address), every stage's set in stage order, its
+ * child projects, and, for an issue, the loose sets on that issue that are in no project. The issue's tracker page is
+ * linked ("Open in Jira ↗") only when its URL is http(s).
  *
  * Loads carry a generation (a response for an older load is dropped), and redraws keep focus (work-rows.ts).
  */
@@ -16,7 +16,7 @@ import {
   ApiError,
   workErrorMessage,
   type BlockView,
-  type CurrentStageView,
+  type StageBoxView,
   type PinnedView,
   type ProjectDetailView,
   type ProjectPageView,
@@ -40,7 +40,7 @@ import {
 import { leadAction, titleLink } from "./work-cards.js";
 import { projectHeadActions } from "./work-projects.js";
 import { historyState, renderHistory, type HistoryState } from "./work-history.js";
-import { holderText, markSymbol, workingMarker } from "./work-strip.js";
+import { activeMark, holderText, markSymbol, workingMarker } from "./work-strip.js";
 import { keepExisting, pageKey, type PageState } from "./work-view-state.js";
 
 export type { ProjectRef };
@@ -57,6 +57,20 @@ export function stageWorking(s: StageView, sets: readonly WorkRowView[]): Workin
 
 /** Every row the view shows: the project's sets, then the issue's loose ones. */
 const rowsOf = (p: ProjectPageView): WorkRowView[] => [...(p.project?.sets ?? []), ...p.loose];
+
+/** The stage details section's id: a stage click scrolls it into view. */
+const DETAILS_ID = "p-stage-details";
+
+/** The stage the address names (`#stage-<setId>`), when it is one of this project's stages with a set. */
+function hashStage(p: ProjectDetailView): StageView | null {
+  const m = /^#stage-([A-Za-z0-9_-]+)$/.exec(location.hash);
+  return m ? (p.strip.stages.find((s) => s.setId === m[1] && s.chip !== null) ?? null) : null;
+}
+
+/** The stage whose details show: the one the address names, else the strip's `here` stage (navigation only). */
+export function selectedStage(p: ProjectDetailView): StageView | null {
+  return hashStage(p) ?? p.strip.stages.find((s) => s.here) ?? null;
+}
 
 export class WorkProject {
   readonly el = h("section", { class: "project-view" });
@@ -273,7 +287,7 @@ export class WorkProject {
     canPin: ReadonlySet<string>,
     toggle: (documentId: string, pin: boolean) => void,
   ): HTMLElement | null {
-    const left = [p.current ? this.currentStage(p.current) : null, p.history?.length ? this.history(p) : null];
+    const left = [this.stageDetails(p), p.history?.length ? this.history(p) : null];
     const right = [
       p.pinned && p.pinned.length ? this.pinnedSection(p.pinned, canPin, toggle) : null,
       p.children.length > 0 ? this.childProjects(p) : null,
@@ -287,36 +301,47 @@ export class WorkProject {
     );
   }
 
-  /** Current stage: each of its documents you can read, who wrote that version and when, and each reviewer's chip. */
-  private currentStage(c: CurrentStageView): HTMLElement {
+  /**
+   * The stage details: the selected stage's documents you can read, who wrote that version and when, and each
+   * reviewer's chip. Null when no stage is selected and the `here` stage has none you can read.
+   */
+  private stageDetails(p: ProjectDetailView): HTMLElement | null {
+    const selected = selectedStage(p);
+    const box = selected?.setId ? (p.stageBoxes ?? []).find((b) => b.setId === selected.setId) : undefined;
+    if (!selected?.setId || (!box && !hashStage(p))) return null;
+    const label = box?.label ?? selected.label ?? "Stage";
     return h(
       "section",
-      { class: "p-current", aria: { labelledby: "p-current-h" } },
-      h("h2", { attrs: { id: "p-current-h" } }, `Current stage · ${c.label}`),
-      ...c.documents.map((d) =>
+      { class: "p-current", aria: { labelledby: "p-current-h" }, attrs: { id: DETAILS_ID } },
+      h("h2", { attrs: { id: "p-current-h" } }, `Stage · ${label}`),
+      ...(box ? this.stageDocuments(box) : [h("p", { class: "muted" }, "Nothing in this stage you can open yet.")]),
+    );
+  }
+
+  private stageDocuments(c: StageBoxView): HTMLElement[] {
+    return c.documents.map((d) =>
+      h(
+        "div",
+        { class: "p-box p-current-doc" },
         h(
           "div",
-          { class: "p-box p-current-doc" },
+          { class: "p-current-head" },
           h(
-            "div",
-            { class: "p-current-head" },
-            h(
-              "a",
-              { class: "p-current-title", attrs: { href: d.pagePath }, data: { focusKey: `current:${d.id}` } },
-              `${d.title} v${d.version}`,
-            ),
-            h("span", { class: "muted" }, `by ${d.by} · `, timeEl(d.at)),
+            "a",
+            { class: "p-current-title", attrs: { href: d.pagePath }, data: { focusKey: `current:${d.id}` } },
+            `${d.title} v${d.version}`,
           ),
-          d.reviewers.length
-            ? h(
-                "ul",
-                { class: "p-current-reviewers" },
-                ...d.reviewers.map((r) =>
-                  h("li", {}, h("span", {}, r.you ? `${r.name} (you)` : r.name), h("span", { class: "muted" }, r.chip)),
-                ),
-              )
-            : null,
+          h("span", { class: "muted" }, `by ${d.by} · `, timeEl(d.at)),
         ),
+        d.reviewers.length
+          ? h(
+              "ul",
+              { class: "p-current-reviewers" },
+              ...d.reviewers.map((r) =>
+                h("li", {}, h("span", {}, r.you ? `${r.name} (you)` : r.name), h("span", { class: "muted" }, r.chip)),
+              ),
+            )
+          : null,
       ),
     );
   }
@@ -453,14 +478,17 @@ export class WorkProject {
   }
 
   /**
-   * A card per stage, in order: its mark, its name (a link to its set), its state chip, Current on the current one, and
-   * the Work row's working marker while a run is live on it.
+   * A card per stage, in order: its mark, its name (a link that opens its details below), its state chip, the Active
+   * pill on an open stage, and the Work row's working marker while a run is live on it. Clicking anywhere on a
+   * readable card opens its details; the selected card is marked.
    */
   private stageCards(p: ProjectDetailView): HTMLElement {
+    const selected = selectedStage(p);
     return h(
       "ol",
       { class: "p-stages" },
       ...p.strip.stages.map((s) => {
+        const isSelected = selected !== null && s === selected;
         const name =
           s.chip === null
             ? h("span", { class: "p-stage-name muted" }, "Another stage")
@@ -469,7 +497,8 @@ export class WorkProject {
                   "a",
                   {
                     class: "p-stage-name stage-name",
-                    attrs: { href: s.href },
+                    attrs: { href: s.href, ...(isSelected ? { "aria-current": "true" } : {}) },
+                    data: { focusKey: `stage:${s.setId ?? s.stageId ?? ""}` },
                     onClick: (e: MouseEvent) => this.stageClick(s.href as string, e),
                   },
                   s.label ?? s.chip,
@@ -479,13 +508,23 @@ export class WorkProject {
         return h(
           "li",
           {
-            class: `p-stage-card stage-${s.mark}${s.here ? " here" : ""}${working ? " live" : ""}`,
+            class:
+              `p-stage-card stage-${s.mark}${s.active ? " active" : ""}${isSelected ? " selected" : ""}` +
+              (working ? " live" : ""),
             data: { code: s.code },
-            ...(s.here ? { attrs: { "aria-current": "step" } } : {}),
+            // The whole card opens the stage, as its name link does (a click on another link inside keeps its own).
+            ...(s.href && s.chip !== null
+              ? {
+                  onClick: (e: MouseEvent) => {
+                    if ((e.target as Element | null)?.closest("a, button")) return;
+                    this.stageClick(s.href as string, e);
+                  },
+                }
+              : {}),
           },
           h("div", { class: "p-stage-top" }, markSymbol(s.mark), name),
           s.chip !== null ? stateChip(s.chip, s.code) : null,
-          s.here ? h("span", { class: "here-pill" }, "Current") : null,
+          s.active ? activeMark(s.active) : null,
           working ? workingMarker(working, this.nav.now()) : null,
         );
       }),
@@ -535,29 +574,33 @@ export class WorkProject {
     }
   }
 
-  /** A stage link on this project's own strip scrolls to its set row; others navigate. */
+  /**
+   * A stage link on this project's own cards opens that stage's details: the address takes its `#stage-<setId>`, the
+   * page redraws with it selected, and the details scroll into view. A link to another page navigates.
+   */
   private stageClick(href: string, e: MouseEvent): void {
     const hash = href.indexOf("#");
     const base = hash >= 0 ? href.slice(0, hash) : href;
     if (hash >= 0 && base === `${location.pathname}${location.search}`) {
-      const target = document.getElementById(href.slice(hash + 1));
-      if (target) {
-        e.preventDefault();
-        history.replaceState(null, "", href);
-        target.scrollIntoView({ block: "start" });
-        return;
-      }
+      e.preventDefault();
+      history.replaceState(history.state, "", href);
+      this.draw();
+      this.scrollToHash();
+      return;
     }
     navClick(this.nav, href)(e);
   }
 
-  /** After a navigation: scroll to `#stage-<id>` when the address names one. */
-  /** Scrolls a `#stage-<id>` link's stage to the top; true when there was one to scroll to. */
+  /**
+   * After a navigation, or a stage click: when the address names a stage (`#stage-<setId>`), scrolls its details to
+   * the top, else its Work row. True when there was one to scroll to.
+   */
   scrollToHash(): boolean {
     if (!location.hash) return false;
     const id = decodeURIComponent(location.hash.slice(1));
     if (!/^stage-[A-Za-z0-9_-]+$/.test(id)) return false;
-    const el = document.getElementById(id);
+    const p = this.view?.project;
+    const el = (p && hashStage(p) ? document.getElementById(DETAILS_ID) : null) ?? document.getElementById(id);
     if (!el) return false;
     el.scrollIntoView({ block: "start" });
     return true;

@@ -310,7 +310,7 @@ export function registerWorkTools(mcp: WardbyMcpServer): void {
   mcp.registerTool({
     name: "get_project",
     permission: "documents:read",
-    description: `One project: its state, owner, router, canAct and parentId (as in list_projects), its stages (state code, marker codes, facts, optional), its sets (rows as in list_work) and its child projects. Give exactly one of issue (a ref: the issue's project, plus the loose sets on that issue), work (a set id: its project, or the set alone when it is in none) or project (a project id). project is null when there is no project; loose has the loose sets. work_not_found when you can see none of it. ${UNTRUSTED_NOTE}`,
+    description: `One project: its state, owner, router, canAct and parentId (as in list_projects), its stages (state code, marker codes, facts, optional, active: the Active pill's words on an open stage, else null; here: the stage the project page opens on), its sets (rows as in list_work) and its child projects. Give exactly one of issue (a ref: the issue's project, plus the loose sets on that issue), work (a set id: its project, or the set alone when it is in none) or project (a project id). project is null when there is no project; loose has the loose sets. work_not_found when you can see none of it. ${UNTRUSTED_NOTE}`,
     inputSchema: {
       type: "object",
       properties: { issue: ISSUE_PROP, work: { type: "string" }, project: { type: "string" } },

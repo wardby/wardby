@@ -236,6 +236,23 @@ export function stageWords(label: string, v: StageView, now: Date = new Date()):
   };
 }
 
+/**
+ * The Active pill on an open stage's project page card and strip chip (docs/states.md "The Active pill"), by who has
+ * it: the viewer, a working agent, the working router, someone else, or nobody. Null when the stage is not open (not
+ * run, or done). `mine` is the viewer being one of who has it (model.ts waitsOn); `readable` false names nobody.
+ */
+export function activeWords(v: StageView, mine: boolean, readable = true): string | null {
+  if (v.facts.done || v.state === "not_run") return null;
+  const { holder, working } = v.facts;
+  if (!readable || holder.length === 0) return "Active";
+  if (mine) return "Active · Needs you";
+  if (working)
+    return v.router !== null && holder[0] === v.router
+      ? `Active · ${v.router} choosing`
+      : `Active · ${holder[0]} writing`;
+  return `Active · waiting for ${namesList(holder)}`;
+}
+
 /** A document read on its own (an option, an archived document): docs/states.md's Not chosen and Archived rows. */
 export function documentWords(state: DocumentState, chosen: string | null): { label: string; detail: string | null } {
   switch (state) {

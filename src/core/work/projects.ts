@@ -389,6 +389,9 @@ async function assemble(db: PrismaClient, projects: ProjectRecord[], v: Visible)
         readable: readableSet,
         view: stageView(facts),
         href: !readableSet ? null : s.setId ? `${href}#stage-${s.setId}` : null,
+        // Waits on the viewer: the same rule as the row's Waiting for me (loader.ts rowState), so the Active pill and
+        // the Needs you box agree.
+        mine: row?.row.state.tab === "waiting",
       };
     });
     const stageList = storedStageList(p.routerAgent?.stages);
