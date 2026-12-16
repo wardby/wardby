@@ -250,6 +250,7 @@ type GrantTx = Pick<
   | "agentSkill"
   | "run"
   | "runDocumentGrant"
+  | "stage"
 >;
 
 /**

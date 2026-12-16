@@ -466,7 +466,10 @@ keeps it. A document in no set is first put in a set of its own, named after it,
 which takes over its issue links: every stage's documents are in a set, so the
 stage reads, parks and ends like any other. Each set a run inside the project
 writes is added as the next stage, and the stage the router acted on records
-the move. A `request_work` start that is refused leaves no project behind, and a
+the move. The router's runs and every agent run below them read the
+project's stage documents that the project's owner can read (read only, while
+those runs go, and only with `documentTools`), so a later stage reads the
+earlier ones without a share. A `request_work` start that is refused leaves no project behind, and a
 project with no stage yet (a request or a router's own run that has written
 nothing) is not listed. A router run that answers comments, continues a run or
 sends a notice works inside existing work and makes no project. Each project has

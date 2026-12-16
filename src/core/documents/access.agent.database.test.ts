@@ -200,4 +200,61 @@ describe.skipIf(!process.env.DATABASE_URL)("agent viewer: access never comes fro
       await db.run.deleteMany({ where: { id: { in: [gp, parent, child, other, `${child}-c`] } } });
     }
   });
+  it("a run inside a project reads the project's stage documents its owner can read, never another project's", async () => {
+    const other = await db.principal.create({ data: { subject: `agdoc-x-${s}` } });
+    const project = (await db.project.create({ data: { ownerId: o.id, triggerKind: "request" } })).id;
+    const elsewhere = (await db.project.create({ data: { ownerId: o.id, triggerKind: "request" } })).id;
+    const mkSet = async (ownerId: string) => (await db.documentSet.create({ data: { ownerId, name: "S" } })).id;
+    const earlier = await mkSet(o.id);
+    const notStage = await mkSet(o.id);
+    const foreign = await mkSet(other.id);
+    const elsewhereSet = await mkSet(o.id);
+    await db.stage.create({ data: { projectId: project, position: 0, label: "Epic", setId: earlier } });
+    await db.stage.create({ data: { projectId: project, position: 1, label: "Foreign", setId: foreign } });
+    await db.stage.create({ data: { projectId: elsewhere, position: 0, label: "Other", setId: elsewhereSet } });
+    const mk = async (ownerId: string, setId: string) =>
+      (await db.document.create({ data: { title: "S", ownerId, setId } })).id;
+    const epic = await mk(o.id, earlier);
+    const loose = await mk(o.id, notStage);
+    const unreadable = await mk(other.id, foreign);
+    const otherProject = await mk(o.id, elsewhereSet);
+    const [router, child, grandchild, outside] = ["ro", "ch", "gc", "ou"].map((n) => `pj-${n}-${s}`);
+    await db.run.create({ data: { id: router, agentId: B, projectId: project } });
+    await db.run.create({ data: { id: child, agentId: B, parentRunId: router } });
+    await db.run.create({ data: { id: grandchild, agentId: C, parentRunId: child } });
+    await db.run.create({ data: { id: outside, agentId: B } });
+    try {
+      const v = (agentId: string, runId: string): Viewer => ({ kind: "agent", agentId, runId });
+      expect(await documentAccess(db, epic, v(B, router))).toBe("read");
+      expect(await documentAccess(db, epic, v(B, child))).toBe("read");
+      // Never more than read, even for an agent whose setting is write.
+      expect(await documentAccess(db, epic, v(A, child))).toBe("read");
+      // An agent without the tool setting still gets nothing.
+      expect(await documentAccess(db, epic, v(C, grandchild))).toBe("none");
+      // Outside the project's run tree, a set that is no stage, another project, and what the owner cannot read.
+      expect(await documentAccess(db, epic, v(B, outside))).toBe("none");
+      expect(await documentAccess(db, loose, v(B, child))).toBe("none");
+      expect(await documentAccess(db, otherProject, v(B, child))).toBe("none");
+      expect(await documentAccess(db, unreadable, v(B, child))).toBe("none");
+      // Shared with the project's owner, it reads.
+      await db.resourceGrant.create({
+        data: {
+          resourceType: "document",
+          resourceId: unreadable,
+          granteeKind: "principal",
+          granteePrincipalId: o.id,
+          granteeKey: principalGranteeKey(o.id),
+          level: "read",
+        },
+      });
+      expect(await documentAccess(db, unreadable, v(B, child))).toBe("read");
+    } finally {
+      await db.resourceGrant.deleteMany({ where: { resourceId: unreadable } });
+      await db.run.deleteMany({ where: { id: { in: [grandchild, child, router, outside] } } });
+      await db.document.deleteMany({ where: { id: { in: [epic, loose, unreadable, otherProject] } } });
+      await db.project.deleteMany({ where: { id: { in: [project, elsewhere] } } });
+      await db.documentSet.deleteMany({ where: { id: { in: [earlier, notStage, foreign, elsewhereSet] } } });
+      await db.principal.delete({ where: { id: other.id } });
+    }
+  });
 });

@@ -42,7 +42,7 @@ export function refuseAgentViewer(viewer: Viewer): asserts viewer is Exclude<Vie
 export type DocumentAccess = "none" | "read" | "comment" | "write" | "owner";
 export type DocumentDb = Pick<
   PrismaClient,
-  "agent" | "document" | "documentShareLink" | "resourceGrant" | "run" | "runDocumentGrant" | "teamMember"
+  "agent" | "document" | "documentShareLink" | "resourceGrant" | "run" | "runDocumentGrant" | "stage" | "teamMember"
 >;
 
 export async function documentAccess(db: DocumentDb, documentId: string, viewer: Viewer): Promise<DocumentAccess> {
@@ -166,8 +166,45 @@ export async function agentDocumentAccess(
   }
   // A routed run (#646) reads the documents its review action covers, via a grant on its run or an ancestor.
   if (runId && (await runTreeGrant(db, runId, doc.id))) best = higher(best, "read");
+  // A run inside a project (#849) reads the project's stage documents that the project's owner can read, so the agents
+  // a router starts for a stage can read the earlier stages without a share.
+  if (best === "none" && runId && full.setId && (await projectStageRead(db, doc.id, full.setId, runId))) best = "read";
   if (setting.access === "read" && accessRank("document", best) > accessRank("document", "read")) best = "read";
   return best;
+}
+
+/**
+ * Whether a run reads a document as one of its project's stage documents (#849): the document's set is a stage of the
+ * project the run works for (its own, or the nearest run above it that has one), and the project's owner can read the
+ * document (the rule a set's inputs follow). Live: a document leaving the project, or its owner losing read, ends it.
+ */
+export async function projectStageRead(
+  db: DocumentDb,
+  documentId: string,
+  setId: string,
+  runId: string,
+): Promise<boolean> {
+  const stage = await db.stage.findUnique({
+    where: { setId },
+    select: { projectId: true, project: { select: { ownerId: true } } },
+  });
+  if (!stage) return false;
+  let id: string | null = runId;
+  let projectId: string | null = null;
+  for (let i = 0; id && i < 32; i++) {
+    const row: { projectId: string | null; parentRunId: string | null } | null = await db.run.findUnique({
+      where: { id },
+      select: { projectId: true, parentRunId: true },
+    });
+    if (!row) break;
+    if (row.projectId) {
+      projectId = row.projectId;
+      break;
+    }
+    id = row.parentRunId;
+  }
+  if (projectId !== stage.projectId) return false;
+  return (await documentAccess(db, documentId, { kind: "principal", principalId: stage.project.ownerId })) !== "none";
 }
 
 /** A routed run's read access (#646): a grant on this run or any run above it in its tree. */

@@ -157,6 +157,8 @@ describe("runSubstrateMode", () => {
   it("fetches its input once named, and runs it with the placeholder only", async () => {
     const { options, recorded, run, name, logged } = setup();
     const { done } = await start(options);
+    // The ready probe can answer before the first read of the name file: wait for the worker to be waiting.
+    await vi.waitFor(() => expect(logged).toHaveLength(1));
     name(NATIVE_NAME);
     await done;
     expect(recorded.calls).toHaveLength(1);
