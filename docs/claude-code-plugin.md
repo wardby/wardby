@@ -27,7 +27,7 @@ later; the pane checks again every few refreshes.
 
 ## Install
 
-The pane needs Claude Code 2.1.299 or later (`claude --version`; update with
+The pane needs Claude Code 2.1.326 or later (`claude --version`; update with
 `claude update`). See [The pane opens nothing](#the-pane-opens-nothing).
 Markdown sync needs 2.1.333 or later (see
 [What sync needs](#what-sync-needs)).
@@ -45,14 +45,14 @@ Code's terminal to its fullscreen view, which the side pane and clicking need
 session; leave out `--fullscreen` if you use only the desktop app or want to
 keep the classic view. Without either flag, install asks about each. Options:
 
-| Option                 | What it does                                                                                                                                            |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--server-url <url>`   | Registers the wardby MCP server at this `https` URL (for example `https://wardby.example.com/mcp`) when Claude Code has none named `wardby`             |
-| `--server-name <name>` | The MCP server the pane uses, as `/mcp` lists it (default `wardby`); the allow rules it adds follow the name, for example `mcp__wardby-prod__list_runs` |
-| `--marketplace <src>`  | Installs from another marketplace: an operator's own repository (`your-org/claude-plugins`) or a local folder                                           |
-| `--allow-tools`        | Allows the pane's read-only tools without asking; `--no-allow-tools` leaves permission rules alone                                                      |
-| `--fullscreen`         | Also switches Claude Code's terminal to its fullscreen view (see [Terminal](#in-the-terminal)); it applies to every session                             |
-| `--yes`                | Answers yes to every question                                                                                                                           |
+| Option                 | What it does                                                                                                                                                |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--server-url <url>`   | Registers the wardby MCP server at this `https` URL (for example `https://wardby.example.com/mcp`) when Claude Code has none named `wardby-mcp`             |
+| `--server-name <name>` | The MCP server the pane uses, as `/mcp` lists it (default `wardby-mcp`); the allow rules it adds follow the name, for example `mcp__wardby-prod__list_runs` |
+| `--marketplace <src>`  | Installs from another marketplace: an operator's own repository (`your-org/claude-plugins`) or a local folder                                               |
+| `--allow-tools`        | Allows the pane's read-only tools without asking; `--no-allow-tools` leaves permission rules alone                                                          |
+| `--fullscreen`         | Also switches Claude Code's terminal to its fullscreen view (see [Terminal](#in-the-terminal)); it applies to every session                                 |
+| `--yes`                | Answers yes to every question                                                                                                                               |
 
 `wardby quickstart` offers the same install once it has connected Claude Code
 (`--claude-plugin` installs it without asking, `--no-claude-plugin` skips it),
@@ -124,7 +124,7 @@ options), or preset them for your users (see
 
 | Option                                                         | Default                                                      | What it does                                                                                                                                                                  |
 | -------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **wardby MCP server** (`server`)                               | `wardby`                                                     | The MCP server the pane and the Markdown sync use, as `/mcp` lists it                                                                                                         |
+| **wardby MCP server** (`server`)                               | `wardby-mcp`                                                 | The Wardby server a folder uses until you pick one there, as `/mcp` lists it (a Claude Desktop connector by its id). See [Choose the server](#choose-the-server)              |
 | **Refresh while a run is active** (`pollSeconds`)              | `10`                                                         | How often the pane asks for runs while one is pending or running                                                                                                              |
 | **Refresh when nothing is active** (`idleSeconds`)             | `60`                                                         | How often the pane asks for runs otherwise                                                                                                                                    |
 | **Markdown sync roots** (`syncRoots`)                          | `.agents/artifacts, .scratch, docs/superpowers (by session)` | The workspace folders whose Markdown syncs to Wardby, comma-separated; `(by session)` groups a folder's files by session. Empty turns sync off. See [Sync roots](#sync-roots) |
@@ -133,18 +133,101 @@ options), or preset them for your users (see
 
 ### The MCP server
 
-The pane needs an MCP server named `wardby` in Claude Code. `wardby quickstart`
-registers one; for a deployed instance, add it with `--server-url` above or:
+The pane and Markdown sync talk to a Wardby MCP server in the session. Install
+registers one named `wardby-mcp` with `--server-url`, or add it yourself:
 
 ```sh
-claude mcp add --transport http --scope user wardby https://wardby.example.com/mcp
+claude mcp add --transport http --scope user wardby-mcp https://wardby.example.com/mcp
 ```
 
-then sign in with `/mcp`. Another name works too: set the plugin's **wardby MCP
-server** option to it. A server added through the Claude apps' **Connectors**
-settings is not a Claude Code MCP server and the pane doesn't use it. With another
-name, install with `--server-name <name>` so the allow rules match it, and the
-pane's own hints name it too.
+then sign in with `/mcp`. `wardby quickstart` registers a local one under the same
+name. A server added through the Claude apps' **Connectors** settings works too:
+Claude Code lists it by its connector id (for example `8db9c29f-…`), not by the
+name you gave it, so let Claude choose it for you (see
+[Choose the server](#choose-the-server)) rather than typing the id.
+
+Don't name the server `wardby`. Claude Code withholds a plugin's own tools while
+an MCP server has the plugin's name, so Claude would lose
+`wardby_choose_server` and `wardby_sync_settings`, and the plugin says so in a
+toast at start. A server named `wardby` (the earlier default name) still works
+for the pane and sync (see [Choose the server](#choose-the-server) for when it
+is used). To rename it, remove it
+(`claude mcp remove wardby`) and add it again as `wardby-mcp`, then run
+`wardby claude-plugin install` again so the allow rules follow the new name.
+
+With any other name, set the plugin's **wardby MCP server** option to it, and
+install with `--server-name <name>` so the allow rules match it.
+
+### Choose the server
+
+Each folder (each worktree) has its own Wardby server: the pane uses it there,
+and `/wardby-sync on` offers it first for the workspace's new document sets. A
+folder where you haven't picked one uses, in this order:
+
+1. the **wardby MCP server** option, when you set it to anything but `wardby-mcp`;
+2. the only Wardby server connected, when there is exactly one (so a single
+   Claude Desktop connector needs no setup);
+3. a server named `wardby-mcp`;
+4. a server named `wardby`, the earlier default name.
+
+A Wardby server here is one with `list_runs`, `list_agents` and `get_run`.
+
+To pick a folder's server, ask Claude, for example "Set up Wardby to use my
+staging connector", or switch in the pane (see
+[More than one server](#more-than-one-server)). Claude does it with the
+`wardby_choose_server` tool. Its arguments are `server` (the one Claude
+suggests) and `labels` (the names Claude knows servers by, such as a
+connector's display name, keyed by server). The call changes nothing by itself:
+it opens one question listing the Wardby servers the plugin found connected, so
+Claude can't offer a server the plugin didn't find:
+
+```text
+Which Wardby server should this folder use? …
+  › wardby-staging (8db9c29f) — Claude's suggestion
+    wardby (1c2d4e5f)
+    Keep wardby-mcp
+```
+
+Claude's suggestion comes first, then the servers Claude named, then the rest;
+**Keep** leaves the folder's server as it is, and is offered only while that
+server is connected (dismissing the question changes nothing either way). The
+question holds four answers at most: further servers are named in the question,
+and you type one (its name, the name Claude gave it, or its short id) under
+**Other**. The tool needs no permission prompt of its own, and it works whether
+or not Markdown sync is on.
+
+| You                                        | What happens                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| Pick a server, or type one under **Other** | It becomes this folder's server, as a switch in the pane does. Claude is told which        |
+| Pick **Keep**, or dismiss the question     | Nothing changes                                                                            |
+| Type something that names no server found  | Nothing changes; Claude is told, and may ask again                                         |
+| Are not there (a headless run)             | Nothing is asked; Claude gets an error and is told to ask you to use `/wardby-runs server` |
+
+With no Wardby server connected, or only the folder's own, nothing is asked.
+Nor when Claude suggests the server the folder already uses: there is nothing
+to change.
+After you answer, the plugin keeps the names Claude gave the servers (one entry
+per server, in its plugin store), and shows them beside each short id in its
+questions, the pane and `/wardby-sync status`, for example
+`wardby-staging (8db9c29f)`. A connector Claude hasn't named yet shows as
+`connector 8db9c29f`, and `/wardby-sync on` says how to name it. A connector you
+renamed keeps its old name there until Claude names it again.
+
+#### Make a server the default for every folder
+
+A plugin can't change its own options, so the plugin never sets the **wardby
+MCP server** option itself. Set it in `/config`, or from a shell:
+
+```sh
+echo '{"server":"8db9c29f-471d-49b4-b11a-615345b7899d"}' | claude plugin configure wardby@wardby --values-stdin
+```
+
+Use the server's full id (`/wardby-runs server` lists it) and your marketplace's
+name after `@`. Then run `/reload-plugins`, or start a new session. After a
+pick, Claude is given this command for the server you picked and may offer to
+run it; it runs only if you approve the command. Changing the option drops the
+server each folder picked, so every folder starts on the new one. It never
+moves Markdown sync: each document set stays on the server it was made on.
 
 ### More than one server
 
@@ -153,19 +236,30 @@ With several wardby servers in Claude Code (for example `wardby` and
 
 - In the desktop app, press the server's button in the pane's header.
 - In the terminal, press `s` for the next server.
-- Anywhere, run `/wardby-runs server wardby-stage`. `/wardby-runs server` alone
-  lists the servers and marks the current one.
+- Anywhere, run `/wardby-runs server wardby-stage`: the server's name, the name
+  Claude gave it, or its short id. `/wardby-runs server` alone lists the servers,
+  by the names Claude gave them with their full ids, marks the current one, and
+  shows the command that makes it the default for every folder.
+- Ask Claude to choose it (see [Choose the server](#choose-the-server)).
 
 The pane lists the connected servers that have `list_runs`, `list_agents` and
-`get_run`, along with the one in the **wardby MCP server** option, and looks again
+`get_run`, along with the folder's fallback server, and looks again
 when it opens and on **Refresh**. The header shows the choice only when there is
 more than one. Switching clears what the other server sent, and is refused while
 **Continue locally** is importing or cloning.
 
 The pane remembers your choice per folder, so each worktree has its own; a folder
-without one starts on the option's server. Changing the option drops the choices
-made under the old value. The pane never changes server by itself: when the chosen
-one can't be reached, it stays selected and shows the error.
+without one uses the order in [Choose the server](#choose-the-server). A server
+that connects after the session starts and becomes that fallback (the only one,
+or `wardby-mcp`) is taken up when the pane looks again, unless the folder has a
+choice. Changing the option drops the choices made under the old value. The pane never changes server by itself: when the chosen
+one can't be reached, it stays selected and shows the error. When that server
+isn't connected and others are, a line under the error names them and says
+"Ask Claude to choose your Wardby server, or press s" (in the desktop app: "or
+pick one under Server").
+
+Switching the pane never moves Markdown sync: each document set keeps syncing
+with the server it was made on.
 
 Each server needs its own allow rules for auto mode. Run the install once per
 server; it keeps the rules already there:
@@ -193,11 +287,11 @@ The pane reads only, with the caller's own access:
 Under Claude Code's auto mode, a plugin's MCP calls go through the same safety
 check as any other, and calls the pane makes on its own timer are refused
 unless allowed. Allow these in `/permissions` (or let `wardby claude-plugin
-install` add them): `mcp__wardby__list_runs`, `mcp__wardby__list_agents`,
-`mcp__wardby__get_run`, `mcp__wardby__get_run_transcript`,
-`mcp__wardby__get_run_steps`, `mcp__wardby__get_run_text`,
-`mcp__wardby__list_agent_links`, `mcp__wardby__get_agent`,
-`mcp__wardby__list_subagents` and `mcp__wardby__list_repositories` (the last
+install` add them): `mcp__wardby-mcp__list_runs`, `mcp__wardby-mcp__list_agents`,
+`mcp__wardby-mcp__get_run`, `mcp__wardby-mcp__get_run_transcript`,
+`mcp__wardby-mcp__get_run_steps`, `mcp__wardby-mcp__get_run_text`,
+`mcp__wardby-mcp__list_agent_links`, `mcp__wardby-mcp__get_agent`,
+`mcp__wardby-mcp__list_subagents` and `mcp__wardby-mcp__list_repositories` (the last
 two only for the Agents tab on a server older than 0.9.14). The pane never
 calls `stop_run` or any other tool that changes something. When a call is
 refused, the pane says which rules to add.
@@ -309,7 +403,7 @@ server the pane shows no steps and checks again every few refreshes. When the
 server has steps off (`WARDBY_RUN_STEPS=off`) the detail says "Steps are off on
 this server." A run with no recorded steps shows none. If you installed the pane
 before run steps, run `wardby claude-plugin install` again (or allow
-`mcp__wardby__get_run_steps` in `/permissions`): under auto mode the pane
+`mcp__wardby-mcp__get_run_steps` in `/permissions`): under auto mode the pane
 otherwise shows which rule to add in place of the steps. `wardby claude-plugin
 status` and `wardby doctor` name the missing rule.
 
@@ -345,16 +439,19 @@ someone changes a document in Wardby, the change comes back into the file.
 ### Turn sync on and off
 
 Nothing syncs until you turn sync on in a workspace. A workspace is one checkout
-or worktree: two worktrees of one repository are two workspaces. Installing or
+or worktree: two worktrees of one repository are two workspaces. It is the
+session's project root as it is now: when the session moves to another folder
+after it starts (the desktop app opening the folder you chose, `/cd`, or a move
+into a worktree), sync follows it and lets go of the folder it left. Installing or
 enabling the plugin publishes nothing.
 
-| Command                                   | What it does                                                                                                                                                            |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/wardby-sync on`                         | Turns sync on for this workspace, starts the folders this session already wrote in, and syncs now. It asks nothing, and says what new sets get. Already on: syncs again |
-| `/wardby-sync off`                        | Turns sync off for this workspace. Sets and documents already in Wardby stay as they are                                                                                |
-| `/wardby-sync status`                     | Lists each set's name, issue, owner and writer agent, then each file's state and link                                                                                   |
-| `/wardby-sync settings`                   | Changes a set's name, issue, owner or writer agent                                                                                                                      |
-| `/wardby-sync`, or anything else after it | Shows the four forms and whether sync is on in this workspace. Changes nothing, so a mistyped command never publishes                                                   |
+| Command                                   | What it does                                                                                                                                                                                                  |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/wardby-sync on`                         | Turns sync on for this workspace, to a Wardby server; asks which when several are connected. Starts the folders this session already wrote in, syncs now, and says what new sets get. Already on: syncs again |
+| `/wardby-sync off`                        | Turns sync off for this workspace. Sets and documents already in Wardby stay as they are                                                                                                                      |
+| `/wardby-sync status`                     | Lists each set's name, issue, owner and writer agent, then each file's state and link                                                                                                                         |
+| `/wardby-sync settings`                   | Changes a set's name, issue, owner or writer agent                                                                                                                                                            |
+| `/wardby-sync`, or anything else after it | Shows the four forms and whether sync is on in this workspace. Changes nothing, so a mistyped command never publishes                                                                                         |
 
 Once on, sync stays on for every session in the workspace, across restarts,
 until someone runs `/wardby-sync off`. Sessions already running pick up another
@@ -379,7 +476,7 @@ A folder no session wrote in is never published; `/wardby-sync status` lists it
 on one line:
 
 ```text
-.agents/artifacts/old-spike/   not synced: no session wrote in this folder (3 files)
+`.agents/artifacts/old-spike/` not synced: no session wrote in this folder (3 files)
 ```
 
 In a by-session root, each file is claimed by the session that writes it (see
@@ -406,13 +503,13 @@ workspace is on.
   Claude Code's plugin store, and needs the versioned store added in 2.1.333. On
   an older release sync turns itself off with one toast, "Markdown sync needs a
   newer Claude Code: run `claude update`, then restart Claude Code.", and the
-  runs pane keeps working (it needs 2.1.299).
-- **A wardby server with document sets** (the `add_to_set` tool), reached as the
-  plugin's **wardby MCP server** option names it. Against an older server sync
-  stays off and one toast says "Markdown sync needs a wardby server with
-  document sets (the add_to_set tool)." A server that connects a few seconds
-  after the session starts, as a connector often does, is fine: sync waits for
-  it.
+  runs pane keeps working (it needs 2.1.326).
+- **A wardby server with document sets** (the `add_to_set` tool). Against an
+  older server sync stays off and one toast says "Markdown sync needs a wardby
+  server with document sets (the add_to_set tool)." A server that connects a few
+  seconds after the session starts, as a connector often does, is fine: sync
+  waits for it. Which server is described in
+  [Each set stays on its server](#each-set-stays-on-its-server).
 - **A session that is shown somewhere.** Sync runs in a Claude Code session that
   a terminal, the desktop app, an IDE or Remote Control shows. A `claude -p` run
   or a plain Agent SDK run never syncs by itself; see
@@ -434,6 +531,34 @@ call, one toast per session names the tools to allow, Claude is told the file
 was not synced (`refused_by_auto_mode`), and `/wardby-sync status` shows the file as
 "changed, not synced yet (last try: refused_by_auto_mode)". Allow the tools in
 `/permissions`; the files sync on their next save.
+
+### Each set stays on its server
+
+Sync is on _to_ a server. `/wardby-sync on` records the workspace's server: the
+folder's server (see [Choose the server](#choose-the-server)), or, when several
+Wardby servers are connected, the one you pick in its question (the folder's
+server first). New sets in the workspace go to that server, and each set records
+it: all its documents stay on that server for good. Changing the folder's server
+or the option, switching the runs pane, or another workspace's choice never
+moves a set. To sync a workspace's new sets elsewhere, run
+`/wardby-sync off`, then `/wardby-sync on` and pick the other server; sets
+already made stay where they are.
+
+A workspace turned on by an earlier version of the plugin takes the folder's
+server, once, and records it; its sets take the workspace's server at their
+next sync.
+
+A task folder Claude wrote in while sync was off may have recorded a server
+before any set or document was made in it. Until its first document is
+created, such a folder follows the workspace's server, so turning sync on
+sends it where the workspace's new sets go.
+
+When a set's server isn't connected, its files wait and sync once it is; other
+sets sync as usual. Claude is told once per session, with the other Wardby
+servers connected, in the runs pane's words: "Ask Claude to choose your Wardby
+server". `/wardby-sync status` shows the workspace's server in its "Defaults for new
+sets" line and, on the settings line of a set on another server, that set's
+server.
 
 ### Sync roots
 
@@ -525,7 +650,7 @@ name that says what the work is, and the issue the files name as the goal.
 
 ### Owner and writer agent of new sets
 
-`/wardby-sync on` asks nothing. The two plugin options say what **new sets** get
+`/wardby-sync on` asks nothing about them. The two plugin options say what **new sets** get
 (a set already made keeps its own):
 
 - **Markdown sync: default owner** (`defaultOwner`): a team you belong to, by
@@ -571,7 +696,10 @@ session applies it with Wardby at once or at its next sync.
   keeps its name, because such a document can't change sets and a rename would
   split the set: the question says so and changes nothing. The plugin asks
   Wardby whether each document is locked (`get_document`) before it renames, so
-  a rename costs one call per document.
+  a rename costs one call per document. When every document of the set is
+  archived because its file was deleted, nothing can move: the rename is
+  refused and nothing is stored, so the name only changes when it changes in
+  Wardby. Put a file back in the folder, or unarchive a document, then rename.
 - **Issue** detaches the old ticket and attaches the new one: **No issue**, the
   issue the files name as the goal when it isn't the current one, or a typed
   Jira key or `github:owner/repo#1`.
@@ -604,24 +732,23 @@ session applies it with Wardby at once or at its next sync.
 
 While sync is on, the plugin gives Claude a `wardby_sync_settings` tool with the
 arguments `set`, `issue`, `owner` (`me` or a team's name), `writerAgent` (a name,
-or `none`), `path` (which folder, when there are several sets) and `defaults`.
+or `none`) and `path` (which folder, when there are several sets).
 A call never changes anything by itself: it opens one Yes/No question, for
 example `Claude proposes to rename the set of <folder> to "Retry budget". Its
 documents move to a set with that name. Go ahead?`, and only Yes applies it. The
 tool therefore needs no permission prompt of its own.
 
 Claude Code refuses a plugin's tool when an MCP server in the session has the
-plugin's own name, and `wardby` is both. When your wardby server is named
-`wardby`, the plugin shows a toast at start and Claude has no
-`wardby_sync_settings`; `/wardby-sync settings` and `/config` still work. To
-give Claude the tool, register the server under another name (for example
-`wardby-api`) and set the plugin's `server` option to it.
+plugin's own name, `wardby`. When your wardby server is named `wardby`, the
+plugin shows one toast at start and Claude has neither `wardby_sync_settings`
+nor `wardby_choose_server`; `/wardby-sync settings` and `/config` still work.
+To give Claude the tools, rename the server to `wardby-mcp` (see
+[The MCP server](#the-mcp-server)).
 
-With `defaults: true`, `owner` and `writerAgent` name what new sets get from now
-on, and no `path`, `set` or `issue` is given. After Yes the plugin writes the
-two options as the `/config` menu does (`wardby.defaultOwner` and
-`wardby.defaultWriterAgent`); a hook that refuses the change leaves them as
-they are.
+The tool changes one set. What new sets get (**Markdown sync: default owner** and
+**Markdown sync: default writer agent**) is yours to set in `/config`: a plugin
+can't change its own options, so a proposal of the defaults is refused with
+that reason.
 
 | The person                            | Claude is told                                                            |
 | ------------------------------------- | ------------------------------------------------------------------------- |
@@ -631,8 +758,8 @@ they are.
 | Is not there (a headless run)         | An error: ask the person to run `/wardby-sync settings`                   |
 
 A proposal that can't be asked (a locked set, a path with no set, nothing to
-change, an owner or writer agent Wardby doesn't list for you, or a default mixed
-with a set field in one call) is refused with its reason and no question opens.
+change, an owner or writer agent Wardby doesn't list for you, or the defaults for
+new sets) is refused with its reason and no question opens.
 
 ### By session: one set per Claude session
 
@@ -703,7 +830,11 @@ publishing, the sync checks whether Wardby has a newer one.
   Wardby's changes into the file, keeping Wardby's side where they disagree. The
   notice gives Claude the two `get_document` calls that read Wardby's version
   and the common base, never the text itself. Once Claude saves the merged file,
-  the next sync publishes it as the version after Wardby's.
+  the next sync publishes it as the version after Wardby's. A conflict found in
+  the background (at session start, at the end of a turn, or in another
+  session's change) reaches Claude with its next tool call, or with
+  `/wardby-sync status`. Until a Claude has the notice, the conflict counts as
+  not yet told: a notice lost with a session that ended first is given again.
 - **The server merged a concurrent edit** into a publish (someone was typing on
   the page): the merged text is written back into the file, and Claude is told
   to re-read it.
@@ -798,42 +929,68 @@ Subagents run inside their session and share its sync.
 The command takes `on`, `off`, `status` or `settings`, in any session of the
 workspace, leading or not.
 
-`/wardby-sync on` asks nothing. It turns sync on for the workspace if it isn't,
-starts the folders this session wrote in while it was off, and syncs now (asking
-Wardby too). Already on, it syncs again. It answers "Markdown sync is on. New
-sets: owner …, writer agent …." with the defaults from the plugin's options (see
-[Owner and writer agent of new sets](#owner-and-writer-agent-of-new-sets)).
+`/wardby-sync on` turns sync on for the workspace if it isn't, starts the folders
+this session wrote in while it was off, and syncs now (asking Wardby too).
+Already on, it syncs again. When the workspace has no server yet and several
+Wardby servers are connected, it first asks which one new sets go to, this
+folder's server first (see
+[Each set stays on its server](#each-set-stays-on-its-server)); dismissing the
+question leaves sync off. It answers "Markdown sync is on. New sets: owner …,
+writer agent …." with the defaults from the plugin's options (see
+[Owner and writer agent of new sets](#owner-and-writer-agent-of-new-sets)), and
+"New sets go to the Wardby server …".
 
-`/wardby-sync status` lists each task folder or session set with its set name,
-issue, owner and writer agent, then each file's state and link. A folder no session
-wrote in is one line:
+`/wardby-sync status` starts with the general lines (sync on, the roots, the
+defaults for new sets). A rule then sets off each task folder or session set,
+shown as the set's name in bold, its folder in a code span, a line with its issue,
+owner and writer agent, and a table of its files. A folder with no set yet is
+headed "No set yet". A
+file's name is the link to its Wardby document. The text is Markdown: the desktop
+app and the terminal both show it as a table with clickable names. A folder no
+session wrote in is one line:
 
 ```text
-Markdown sync is on · 1 file synced, 2 not
-Roots: .agents/artifacts, .scratch, docs/superpowers
-Defaults for new sets: owner PAY team · writer agent pay-doc-writer
+**Markdown sync is on** · 1 file synced, 2 not
+Roots: `.agents/artifacts`, `.scratch`, `docs/superpowers (by session)`
+Defaults for new sets: server wardby-mcp · owner PAY team · writer agent pay-doc-writer
 
-.agents/artifacts/payment-retries
-  Set           Payment retry budget
-  Issue         jira:PROJ-123
-  Owner         PAY team
-  Writer agent  pay-doc-writer
-  04-prd.md  synced v3                      https://wardby.example.com/d/…
-  05-tdd.md  changed, publishes within 15 s https://wardby.example.com/d/…
-  notes/raw.txt  not synced: not a .md file
-  04-prd.md:12: link opens nothing in Wardby: it points at a file that doesn't exist
-.agents/artifacts/old-spike/   not synced: no session wrote in this folder (3 files)
+---
+
+**Payment retry budget**
+`.agents/artifacts/payment-retries`
+Issue jira:PROJ-123 · Owner PAY team · Writer agent pay-doc-writer
+
+| File | State |
+| --- | --- |
+| [04-prd.md](https://wardby.example.com/d/…) | synced v3 |
+| [05-tdd.md](https://wardby.example.com/d/…) | changed, publishes within 15 s |
+| notes/raw.txt | not synced: not a .md file |
+
+- `04-prd.md:12`: link opens nothing in Wardby: it points at a file that doesn't exist
+
+---
+
+`.agents/artifacts/old-spike/` not synced: no session wrote in this folder (3 files)
 
 Change any of these with /wardby-sync settings, or ask Claude.
 ```
 
-A file's state is one of: synced (with its version), changed and not synced yet
-(with the last error code), conflict, not syncing (its document is approved,
+Names that start with a dot are left out, and the files whose documents are
+archived after a delete are one line under the table, for example "2 files
+deleted, their documents are archived." The line says how to restore one: put the
+file back at its path, and the plugin unarchives its document and publishes the
+file; or unarchive the document in Wardby, where the line links the set's page
+(`/d/?work=<set id>`) once a full page link of its documents is known. Neither counts in the "not" figure in the
+first line. A file's state is one of: synced (with its version), changed and not synced yet
+(with the last error code), conflict (with whether Claude was asked to merge
+yet), not syncing (its document is approved,
 rejected or archived), deleted (archived), or not synced with the reason. A
 ticket Wardby refused shows "(not attached: none of your agents track it)". Sync
 off: "Markdown sync is off for this workspace" and how to turn it on. In a
 session that doesn't lead, the list says which session syncs the workspace, and
-asks it to sync now.
+asks it to sync now. Status also hands Claude the sync's notices that are
+waiting for a tool call, and the merge notice of each conflict no Claude has
+been told of yet.
 
 `/wardby-sync settings` changes a task folder's (or this session's) set name,
 issue, owner or writer agent (see
@@ -917,6 +1074,9 @@ When a file doesn't sync, Claude's notice reads
   "Wardby unreachable" toast.
 - `refused_by_auto_mode`: auto mode refused the sync's call, with the toast
   above.
+- `server_not_connected`: the file's set is on a Wardby server that isn't
+  connected. The file waits for it; Claude is told once per session which
+  server, and which others are connected.
 - `bad_reply` or `error`: anything else, such as an answer the sync couldn't
   read, or the file or the plugin store refusing.
 
@@ -925,12 +1085,17 @@ When a file doesn't sync, Claude's notice reads
 - "Markdown sync is off: the syncRoots setting is empty, or the session hasn't
   started." Set **Markdown sync roots**, or start a new session.
 - "Markdown sync is off: it needs a newer Claude Code." Update, as above.
-- "Markdown sync is waiting: the wardby server isn't connected yet." Run it
+- "Markdown sync is waiting: the Wardby server … isn't connected yet." Run it
   again in a moment.
-- "Markdown sync is off: the wardby server isn't connected, or has no document
+- "Markdown sync is off: the Wardby server … isn't connected, or has no document
   sets (the add_to_set tool)." Check the server in `/mcp`, or upgrade it.
+- "Markdown sync wasn't turned on: no Wardby server was chosen." from
+  `/wardby-sync on`: the question of which server was dismissed. Run it again.
 - "Nothing syncs this workspace now: this session runs headless …" Open the
   workspace in a terminal, an IDE or the desktop app.
+- "Can't read `<root>`: …" The root exists, but Claude Code refused to list it
+  for the plugin, so nothing under it syncs. The reason follows; check the
+  folder's permissions and that the session trusts the workspace.
 - "Markdown sync couldn't be turned on: the plugin's store was busy." Run
   `/wardby-sync on` again in a moment.
 - "Nothing changed: Wardby couldn't be asked (`<code>`)." from
@@ -971,15 +1136,12 @@ loads no hooks: install it through managed settings instead.
 
 ### The pane opens nothing
 
-The pane needs Claude Code 2.1.299 or later. An older Claude Code refuses the
-pane's drawing (its text styles and spacing), so the pane stays empty, and
-before about 2.1.290 the plugin does not load at all.
+The pane needs Claude Code 2.1.326 or later. An older Claude Code does not load
+the plugin at all (it reports that its hooks module did not load), so
+`/wardby-runs` does not exist and the pane never opens.
 
-- On a release that loads the plugin, `/wardby-runs` says so instead of
-  opening the pane: "The wardby runs pane needs Claude Code 2.1.299 or later;
-  this is 2.1.295."
-- `wardby claude-plugin install` and `wardby doctor` print the same warning
-  for any older release.
+- `wardby claude-plugin install` and `wardby doctor` say so: "The wardby runs
+  pane needs Claude Code 2.1.326 or later; this is 2.1.325."
 
 Run `claude update` (or update the desktop app), restart Claude Code, then
 run `/wardby-runs` again.

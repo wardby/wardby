@@ -86,15 +86,13 @@ function setup(
     held?: ReturnType<typeof store>;
     folders?: Folder[];
     /** What the sync says of the set's locked documents: none by default. */
-    locked?: { count: number; states: string[] };
+    locked?: { count: number; states: string[]; archivedOnly?: boolean };
     /** What the small model suggests for the set now: nothing by default. */
     suggestion?: { name: string | null; issue: { ref: string } | null };
     /** What the sync says of the set's writer agent: none, and no mix, by default. */
     writer?: { set: { id: string; name: string } | null; isMixed: boolean };
     /** The writer agents Wardby lists for the person. */
     agents?: { id: string; name: string; ownerId: string }[];
-    /** Whether the plugin's options take a change (a hook may refuse it): true by default. */
-    isConfigSettable?: boolean;
     /** Wardby doesn't answer when the lists are asked: the error code it fails with. */
     listError?: string;
     /** The sync itself fails (the store, Wardby): folders() throws this, or applyChoice() does. */
@@ -107,16 +105,9 @@ function setup(
   const appliedSessions: (string | undefined)[] = [];
   const asked: [string, string | undefined][] = [];
   const suggested: [string, string | undefined][] = [];
-  const configured: [string, string][] = [];
   const deps: SetupDeps = {
     ask: who.ask,
     store: kept,
-    config: {
-      set: async (key, value) => {
-        configured.push([key, value]);
-        return over.isConfigSettable ?? true;
-      },
-    },
     remote: {
       whoami: async () => {
         if (over.listError !== undefined) throw Object.assign(new Error(over.listError), { code: over.listError });
@@ -158,7 +149,6 @@ function setup(
     appliedSessions,
     lockAsked: asked,
     suggested,
-    configured,
   };
 }
 
@@ -241,6 +231,24 @@ test("settings: a set name is typed, stored as the folder's choice and applied",
   expect(run.applied).toEqual([TASK.folder]);
   // One model call, over the set's files now.
   expect(run.suggested).toEqual([[TASK.folder, undefined]]);
+});
+
+test("settings: a set whose documents are all archived is refused when Name is chosen, and nothing is stored", async () => {
+  const held = store();
+  const archived = setup(["Name"], {
+    folders: [{ ...TASK, set: "Old" }],
+    held,
+    locked: { count: 0, states: [], archivedOnly: true },
+  });
+
+  expect(await archived.setup.settings()).toEqual({
+    kind: "refused",
+    what: 'Set "Old" keeps its name: all its documents are archived because their files were deleted, so a rename has nothing to move. Put a file back in the folder, or unarchive a document in Wardby, then rename it.',
+  });
+  // No name is asked, stored or applied: it changes in Wardby or not at all.
+  expect(archived.asked.length).toBe(1);
+  expect(held.held.get(CHOICE)).toBeUndefined();
+  expect(archived.applied).toEqual([]);
 });
 
 test("settings: the name the files suggest is offered when it differs; the person's pick makes the name theirs", async () => {
@@ -760,59 +768,19 @@ test("a proposed writer agent of none, No, and what the person types under Other
   expect(await unread.setup.settings({ owner: "PAY team" })).toEqual({ kind: "unread", answer: "nonsense" });
 });
 
-test("defaults: true writes the options only after Yes, as names; No and Esc write nothing", async () => {
-  const yes = setup(["Yes"], { folders: [TASK] });
-  const result = await yes.setup.settings({ defaults: true, owner: "PAY team", writerAgent: "pay-doc-writer" });
-  expect(yes.asked.map((q) => q.question)).toEqual([
-    "Claude proposes to make PAY team the default owner and pay-doc-writer the default writer agent for new sets. Go ahead?",
-  ]);
-  expect(yes.configured).toEqual([
-    ["defaultOwner", "PAY team"],
-    ["defaultWriterAgent", "pay-doc-writer"],
-  ]);
-  expect(result).toEqual({
-    kind: "changed",
-    what: "New sets now get owner PAY team and writer agent pay-doc-writer.",
-    lines: [],
-  });
-  // No set, no choice: the defaults touch no set.
-  expect(yes.store.held.size).toBe(0);
-  expect(yes.applied).toEqual([]);
-
-  const no = setup(["No"], { folders: [TASK] });
-  expect(await no.setup.settings({ defaults: true, owner: "PAY team" })).toEqual({ kind: "kept" });
-  const esc = setup([], { folders: [TASK] });
-  expect(await esc.setup.settings({ defaults: true, owner: "PAY team" })).toEqual({ kind: "dismissed" });
-  expect([...no.configured, ...esc.configured]).toEqual([]);
-});
-
-test("defaults: me and none clear the options; they work with no set yet", async () => {
-  const run = setup(["Yes"]);
-
-  const result = await run.setup.settings({ defaults: true, owner: "me", writerAgent: "none" });
-
-  expect(run.configured).toEqual([
-    ["defaultOwner", ""],
-    ["defaultWriterAgent", ""],
-  ]);
-  expect(result).toMatchObject({ kind: "changed", what: "New sets now get owner you and no writer agent." });
-});
-
-test("defaults: a refused option write is a failure; a mixed-up proposal is refused with its reason", async () => {
-  const refusedWrite = setup(["Yes"], { isConfigSettable: false });
-  expect(await refusedWrite.setup.settings({ defaults: true, owner: "PAY team" })).toEqual({
-    kind: "failed",
-    code: "config_refused",
-  });
+test("defaults are the person's to set in /config: a proposal of them is refused, and nothing is asked (R15)", async () => {
   const run = setup(["Yes"], { folders: [TASK] });
-  expect(await run.setup.settings({ defaults: true, owner: "PAY team", set: "X" })).toMatchObject({ kind: "refused" });
-  expect(await run.setup.settings({ defaults: true })).toMatchObject({ kind: "refused" });
-  expect(await run.setup.settings({ defaults: true, owner: "Nobody team" })).toEqual({
-    kind: "refused",
-    what: '"Nobody team" is not you or one of your teams.',
-  });
+  for (const proposal of [
+    { defaults: true, owner: "PAY team", writerAgent: "pay-doc-writer" },
+    { defaults: true, owner: "PAY team", set: "X" },
+    { defaults: true },
+  ]) {
+    const result = await run.setup.settings(proposal);
+    expect(result).toMatchObject({ kind: "refused" });
+    expect((result as { what: string }).what).toContain("/config (wardby)");
+  }
   expect(run.asked).toEqual([]);
-  expect(run.configured).toEqual([]);
+  expect(run.store.held.size).toBe(0);
 });
 
 test("a writer agent the server can't find, or the person can't use, reads as agent_unavailable; its id is not kept", () => {

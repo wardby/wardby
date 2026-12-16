@@ -26,6 +26,9 @@ const BROWSER_UNSUFFIXED = ["src/mcp/auth/self-hosted/browser.test.ts", "src/ren
 const BROWSER = ["**/*.browser*.test.ts", ...BROWSER_UNSUFFIXED];
 const DATABASE = ["**/*.database.test.{ts,mjs}"];
 const INTEGRATION = ["**/*.{integration,docker,acceptance}.test.ts"];
+// Run only by their own projects (the plugin tests install and spawn real `claude` binaries): "unit" excludes
+// them, as a file in two projects runs twice.
+const PLUGIN_HOST = ["**/*.plugin-gate.test.ts", "**/*.plugin-e2e.test.ts"];
 
 export default defineConfig({
   ssr: { resolve: { conditions: sourceConditions } },
@@ -68,6 +71,18 @@ export default defineConfig({
           exclude: [...NEVER, ...BROWSER, ...DATABASE],
         },
       },
+      // plugin-e2e: real `claude` sessions in a pseudo-terminal, a fake model, the real `wardby mcp` and Postgres
+      // (DATABASE_URL). One test file per scenario; see src/claude-plugin/e2e.
+      {
+        extends: true,
+        test: {
+          name: "plugin-e2e",
+          include: ["src/claude-plugin/e2e/**/*.plugin-e2e.test.ts"],
+          globalSetup: ["./src/claude-plugin/e2e/global-setup.ts"],
+          testTimeout: 180_000,
+          hookTimeout: 900_000,
+        },
+      },
       // The simulators, the deploy modules and the scripts.
       {
         extends: true,
@@ -85,7 +100,18 @@ export default defineConfig({
         test: {
           name: "unit",
           include: ["src/**/*.test.{ts,tsx}"],
-          exclude: [...NEVER, ...BROWSER, ...DATABASE, ...INTEGRATION],
+          exclude: [...NEVER, ...BROWSER, ...DATABASE, ...INTEGRATION, ...PLUGIN_HOST],
+        },
+      },
+      // The Claude Code plugin against real `claude` binaries, installed per version (needs network).
+      // plugin-gate: `claude plugin validate` and `claude plugin test` on the floors and the latest release.
+      {
+        extends: true,
+        test: {
+          name: "plugin-gate",
+          include: ["src/claude-plugin/host/**/*.plugin-gate.test.ts"],
+          testTimeout: 600_000,
+          hookTimeout: 900_000,
         },
       },
     ],

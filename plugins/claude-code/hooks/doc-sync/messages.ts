@@ -35,6 +35,15 @@ export function deadLinksNotice(relpath: string, lines: readonly number[]): stri
   return `${PREFIX} ${relpath} has links that open nothing in Wardby on ${where}: they point at files that aren't synced Markdown (another type, outside the sync roots, or missing).`;
 }
 
+/**
+ * For Claude, once per server a session: a set's server isn't connected, so its files wait (they sync once it is);
+ * other sets sync. `hint` names the other Wardby servers connected, in the runs pane's words.
+ */
+export function serverWaitNotice(server: string, hint: string | null): string {
+  const wait = `${PREFIX} Markdown sync: the Wardby server ${server} isn't connected, so files in its document sets wait and sync once it is. A set stays on the server it was made on.`;
+  return hint ? `${wait} ${hint}` : wait;
+}
+
 /** For Claude, after a file could not be synced: the file and the error code. */
 export function notSyncedNotice(relpath: string, code: string): string {
   return `${PREFIX} ${relpath} was not synced to Wardby: ${code}.`;
@@ -358,6 +367,8 @@ export function syncOnText(defaults: {
   owner: string;
   writerAgent: string | null;
   problems: readonly { option: "owner" | "writerAgent"; value: string }[];
+  /** The Wardby server new sets go to, as the person reads it. */
+  server?: string;
 }): string {
   const problems = defaults.problems.map(
     (problem) =>
@@ -365,6 +376,7 @@ export function syncOnText(defaults: {
   );
   return [
     `Markdown sync is on. New sets: ${defaultsPhrase(defaults)}.`,
+    ...(defaults.server ? [`New sets go to the Wardby server ${defaults.server}.`] : []),
     ...problems,
     "Change the defaults in /config (wardby), or a set's settings with /wardby-sync settings.",
   ].join("\n");
@@ -377,6 +389,10 @@ export const SYNC_OFF_TEXT =
 /** The /wardby-sync off answer when the switch is still on after it: the plugin's store stayed busy. */
 export const SYNC_NOT_OFF_TEXT =
   "Markdown sync couldn't be turned off: the plugin's store was busy. Try /wardby-sync off again in a moment.";
+
+/** The /wardby-sync on answer when the person didn't pick the server to sync to (Esc, or an answer naming none). */
+export const SYNC_SERVER_NOT_CHOSEN_TEXT =
+  "Markdown sync wasn't turned on: no Wardby server was chosen. Run /wardby-sync on again to choose one.";
 
 /** The /wardby-sync on answer when the switch couldn't be written: the plugin's store stayed busy. */
 export const SYNC_NOT_ON_TEXT =
@@ -408,16 +424,6 @@ export function syncSettingsFailedText(code: string): string {
 }
 
 /** What wardby_sync_settings gives Claude when nobody is there to answer its proposal. */
-/**
- * The settings tool couldn't be offered to Claude. The engine refuses a plugin's tool when an MCP server has the
- * plugin's own name, which is the default spelling of the wardby server: that case is named, any other shows the
- * engine's own words (never a value of ours).
- */
-export const settingsToolMissingToast = (reason: string): string =>
-  /already has an MCP server named/.test(reason)
-    ? "Markdown sync: Claude can't change settings: your MCP server is also named wardby. Rename it (and the plugin's server option), or use /wardby-sync settings."
-    : `Markdown sync: Claude can't change settings in this session (${reason.slice(0, 160)}). /wardby-sync settings still works.`;
-
 export const SETTINGS_TOOL_NOBODY_TEXT = "Nobody is here to confirm. Ask the person to run /wardby-sync settings.";
 
 /** What wardby_sync_settings gives Claude when the person kept the settings (No, Esc). */
@@ -430,7 +436,7 @@ export function settingsToolUnreadText(answer: string): string {
 
 /** What wardby_sync_settings tells Claude about itself: the model reads it. */
 export const SETTINGS_TOOL_DESCRIPTION =
-  'Propose a change to Markdown sync to Wardby, when the person asks for one. For one set: its name (set), issue (issue), owner (owner: "me" or a team\'s name) or writer agent (writerAgent: a writer agent\'s name, or "none"), with path when the workspace has several sets. Moving a set to another owner moves all its documents. With defaults: true, owner and writerAgent instead name what new sets get from now on (the plugin\'s Default owner and Default writer agent options). The person is asked in a question and confirms it; nothing changes without their yes. /wardby-sync status lists the sets.';
+  "Propose a change to Markdown sync to Wardby, when the person asks for one. For one set: its name (set), issue (issue), owner (owner: \"me\" or a team's name) or writer agent (writerAgent: a writer agent's name, or \"none\"), with path when the workspace has several sets. Moving a set to another owner moves all its documents. The defaults new sets get are the person's to set in /config (wardby); this tool doesn't change them. The person is asked in a question and confirms it; nothing changes without their yes. /wardby-sync status lists the sets.";
 
 /** The /wardby-sync status answer while sync is off: it lists nothing, and says how to turn it on. */
 export const SYNC_STATUS_OFF_TEXT = "Markdown sync is off for this workspace. /wardby-sync on turns it on.";
@@ -453,7 +459,37 @@ export function offNotice(relpath: string): string {
  */
 export function unstartedFolderLine(relpath: string, count: number): string {
   const folder = relpath.endsWith("/") ? relpath : `${relpath}/`;
-  return `${folder}   not synced: no session wrote in this folder (${count === 1 ? "1 file" : `${count} files`})`;
+  return `${code(folder)} not synced: no session wrote in this folder (${count === 1 ? "1 file" : `${count} files`})`;
+}
+
+/**
+ * Text from the workspace (a file, folder or set name, a host's reason) made safe to sit in the Markdown the status
+ * is written in: line breaks and control characters become a space, and every character that could break a table
+ * cell, end a link or add formatting is backslash-escaped.
+ */
+export function escapeMd(text: string): string {
+  // An underscore inside a word (document_too_large, node_modules) emphasizes nothing, so it keeps its plain look.
+  return text
+    .replace(/\s+|[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/[\\`*[\]()<>|~&!#]|(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])/g, "\\$&");
+}
+
+/** A path or name as a code span: the fence is longer than any run of backticks inside, and line breaks are a space. */
+function code(text: string): string {
+  const flat = text.replace(/\s+|[\u0000-\u001f\u007f]+/g, " ");
+  const longest = Math.max(0, ...(flat.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(longest + 1);
+  const pad = flat.startsWith("`") || flat.endsWith("`") ? " " : "";
+  return `${fence}${pad}${flat}${pad}${fence}`;
+}
+
+/** A link whose label is escaped and whose address can't end the link early: ( ) < > and white space are encoded. */
+function link(label: string, url: string): string {
+  const address = url.replace(
+    /[()<>\s]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`,
+  );
+  return `[${escapeMd(label)}](${address})`;
 }
 
 /** Why a file under a sync root doesn't sync, as /wardby-sync says it. */
@@ -486,7 +522,15 @@ const REASON_TEXT: Record<NotSyncedReason, string> = {
 export type FileStatus =
   | { rel: string; state: "synced"; number: number; url: string }
   | { rel: string; state: "changed"; why: "held" | string; url: string | null }
-  | { rel: string; state: "conflict"; wardbyNumber: number; baseNumber: number; url: string }
+  | {
+      rel: string;
+      state: "conflict";
+      wardbyNumber: number;
+      baseNumber: number;
+      /** No Claude has been told of it yet. */
+      isUntold?: boolean;
+      url: string;
+    }
   | { rel: string; state: "locked"; locked: string; url: string }
   | { rel: string; state: "deleted"; isArchived: boolean; url: string }
   | { rel: string; state: "not synced"; reason: NotSyncedReason | { code: string } };
@@ -495,7 +539,11 @@ export type FileStatus =
 export type FolderStatus = {
   relpath: string;
   /** The folder's set; `isChosen` when its name was chosen with /wardby-sync settings and isn't the folder's own. */
-  set: { name: string; isChosen: boolean } | null;
+  set: {
+    name: string;
+    isChosen: boolean;
+    /** The set's page in Wardby, when its host is known. */ url?: string;
+  } | null;
   /** The set's owner as the store holds it; null: the person. */
   owner: Named | null;
   /** The set's writer agent as the store holds it; null: none. */
@@ -505,6 +553,8 @@ export type FolderStatus = {
   files: FileStatus[];
   /** Links of its synced files that open nothing in Wardby: by file and line, never by their text. */
   deadLinks?: { rel: string; line: number; reason: DeadReason }[];
+  /** The Wardby server the set is on, as the person reads it: only when it isn't the workspace's server. */
+  server?: string;
 };
 
 const DEAD_TEXT: Record<DeadReason, string> = {
@@ -531,11 +581,15 @@ export type StatusReport = {
   unstarted?: { relpath: string; count: number }[];
   loose: { relpath: string; reason: NotSyncedReason }[];
   isUnreachable: boolean;
+  /** The Wardby server new sets go to, as the person reads it. */
+  server?: string;
   /**
    * Roots this session doesn't lead (TDD D9): the session that syncs them (null: none now); whether this session
    * may lead; whether it just asked the leader to sync them.
    */
   handover?: { session: string | null; canLead: boolean; isAsked: boolean };
+  /** Roots that exist but Claude Code wouldn't let the plugin list: the root as configured, and the host's reason. */
+  unreadable?: { root: string; reason: string }[];
 };
 
 /** The /wardby-sync line saying which session syncs the roots this one doesn't lead. */
@@ -561,7 +615,11 @@ function fileRow(file: FileStatus): { rel: string; state: string; url?: string }
     case "conflict":
       return {
         rel: file.rel,
-        state: `conflict: Wardby has v${file.wardbyNumber}, newer than v${file.baseNumber}; Claude was asked to merge`,
+        state: `conflict: Wardby has v${file.wardbyNumber}, newer than v${file.baseNumber}; ${
+          file.isUntold
+            ? "Claude will be asked to merge when it next reads or saves the file"
+            : "Claude was asked to merge"
+        }`,
         url: file.url,
       };
     case "locked":
@@ -580,27 +638,41 @@ function fileRow(file: FileStatus): { rel: string; state: string; url?: string }
   }
 }
 
-/** A folder's file rows, the path and the state padded to columns so the links line up. */
-function fileRows(files: FileStatus[]): string[] {
-  const rows = files.map(fileRow);
-  const relWidth = Math.max(0, ...rows.map((row) => row.rel.length));
-  const stateWidth = Math.max(0, ...rows.filter((row) => row.url).map((row) => row.state.length));
-  return rows.map((row) =>
-    row.url
-      ? `  ${row.rel.padEnd(relWidth)}  ${row.state.padEnd(stateWidth)}  ${row.url}`
-      : `  ${row.rel.padEnd(relWidth)}  ${row.state}`,
-  );
+/** Entries the status leaves out of its table: hidden names, and files deleted whose document is archived. */
+function isQuiet(file: FileStatus): boolean {
+  return (file.state === "not synced" && file.reason === "hidden") || (file.state === "deleted" && file.isArchived);
 }
 
-/** The set's settings, labels padded. */
-function settingsLines(folder: FolderStatus): string[] {
-  if (!folder.set) return [`  Set           not made yet`];
+/** A folder's listed files as a Markdown table: the filename is the link to its document when it has one. */
+function fileTable(files: FileStatus[]): string[] {
+  if (files.length === 0) return [];
   return [
-    `  Set           ${folder.set.name}${folder.set.isChosen ? "  (chosen)" : ""}`,
-    `  Issue         ${folder.issue ? issueLabel(folder.issue) : "none"}`,
-    `  Owner         ${folder.owner?.name ?? "you"}`,
-    `  Writer agent  ${folder.writerAgent?.name ?? "none"}`,
+    "",
+    "| File | State |",
+    "| --- | --- |",
+    ...files
+      .map(fileRow)
+      .map((row) => `| ${row.url ? link(row.rel, row.url) : escapeMd(row.rel)} | ${escapeMd(row.state)} |`),
   ];
+}
+
+/** The one line for the files deleted whose documents are archived. */
+function archivedLine(count: number, setUrl?: string): string {
+  const what =
+    count === 1 ? "1 file deleted, its document is archived." : `${count} files deleted, their documents are archived.`;
+  // Putting the file back at its path unarchives and publishes its document (see unarchivedNotice).
+  const where = setUrl ? `${link("the set in Wardby", setUrl)}` : "Wardby";
+  return `${what} To restore ${count === 1 ? "it" : "one"}, put the file back at its path, or unarchive its document in ${where}.`;
+}
+
+/** The set's settings on one line. */
+function settingsLine(folder: FolderStatus): string {
+  return [
+    `Issue ${folder.issue ? escapeMd(issueLabel(folder.issue)) : "none"}`,
+    `Owner ${escapeMd(folder.owner?.name ?? "you")}`,
+    `Writer agent ${escapeMd(folder.writerAgent?.name ?? "none")}`,
+    ...(folder.server ? [`Server ${escapeMd(folder.server)}`] : []),
+  ].join(" · ");
 }
 
 /** The /wardby-sync text: built from paths, states, numbers, codes and links only, never from file text. */
@@ -609,34 +681,59 @@ export function statusText(report: StatusReport): string {
   const synced = files.filter((file) => file.state === "synced").length;
   const unstarted = report.unstarted ?? [];
   const unstartedFiles = unstarted.reduce((sum, folder) => sum + folder.count, 0);
+  // Hidden names and archived deletions are listed in no table and are not a problem, so "not" leaves them out.
+  const notSynced = files.filter((file) => !isQuiet(file)).length - synced + report.loose.length + unstartedFiles;
   const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
   const head = [
-    `Markdown sync is on · ${count(synced, "file")} synced, ${files.length + report.loose.length + unstartedFiles - synced} not`,
-    `Roots: ${report.roots.join(", ")}`,
+    `**Markdown sync is on** · ${count(synced, "file")} synced${notSynced > 0 ? `, ${notSynced} not` : ""}`,
+    `Roots: ${report.roots.map(code).join(", ")}`,
     ...(report.defaults
       ? [
-          `Defaults for new sets: owner ${report.defaults.owner} · ${report.defaults.writerAgent === null ? "no writer agent" : `writer agent ${report.defaults.writerAgent}`}`,
+          `Defaults for new sets: ${report.server ? `server ${escapeMd(report.server)} · ` : ""}owner ${escapeMd(report.defaults.owner)} · ${report.defaults.writerAgent === null ? "no writer agent" : `writer agent ${escapeMd(report.defaults.writerAgent)}`}`,
         ]
-      : []),
+      : report.server
+        ? [`Server for new sets: ${escapeMd(report.server)}`]
+        : []),
     ...(report.isUnreachable ? ["Wardby can't be reached: changed files sync on a later try."] : []),
     ...(report.handover ? [handoverLine(report.handover)] : []),
+    ...(report.unreadable ?? []).map(
+      (u) => `Can't read ${code(u.root)}: ${escapeMd(u.reason.replace(/[\u0000-\u001f\u007f]+/g, " ").slice(0, 200))}`,
+    ),
   ];
   if (report.folders.length === 0 && unstarted.length === 0 && report.loose.length === 0) {
     return [...head, "No Markdown under the sync roots yet."].join("\n");
   }
-  const body = report.folders.flatMap((folder) => [
-    "",
-    folder.relpath,
-    ...settingsLines(folder),
-    ...fileRows(folder.files),
-    ...(folder.deadLinks ?? []).map(
-      (dead) => `  ${dead.rel}:${dead.line}: link opens nothing in Wardby: ${DEAD_TEXT[dead.reason]}`,
-    ),
-  ]);
+  const body = report.folders.flatMap((folder) => {
+    const archived = folder.files.filter((file) => file.state === "deleted" && file.isArchived).length;
+    const dead = (folder.deadLinks ?? []).map(
+      (d) => `- ${code(`${d.rel}:${d.line}`)}: link opens nothing in Wardby: ${DEAD_TEXT[d.reason]}`,
+    );
+    // A rule sets each set's section off from the general lines above it and from the set before it. It needs a
+    // blank line on each side: right under a line of text, `---` would turn that line into a heading.
+    return [
+      "",
+      "---",
+      "",
+      // The set's name is the heading and its folder follows in a code span; a folder with no set yet has no name.
+      `**${folder.set ? escapeMd(folder.set.name) : "No set yet"}**`,
+      code(folder.relpath),
+      ...(folder.set ? [settingsLine(folder)] : []),
+      ...fileTable(folder.files.filter((file) => !isQuiet(file))),
+      ...(archived > 0
+        ? [...(folder.files.some((file) => !isQuiet(file)) ? [""] : []), archivedLine(archived, folder.set?.url)]
+        : []),
+      ...(dead.length > 0 ? ["", ...dead] : []),
+    ];
+  });
   const quiet = unstarted.map((folder) => unstartedFolderLine(folder.relpath, folder.count));
-  const loose = report.loose.map((entry) => `${entry.relpath}: not synced: ${REASON_TEXT[entry.reason]}`);
+  const loose = report.loose.map((entry) => `${code(entry.relpath)} not synced: ${REASON_TEXT[entry.reason]}`);
   const change = report.folders.some((folder) => folder.set) ? ["", CHANGE_LINE] : [];
-  return [...head, ...body, ...quiet, ...loose, ...change].join("\n");
+  // The folders no session wrote in and the loose files are a section of their own, set off by a rule too. A table
+  // ends at a blank line, so a line after one starts a paragraph of its own.
+  const tail = [...quiet, ...loose];
+  return [...head, ...body, ...(tail.length > 0 && body.length > 0 ? ["", "---", ""] : []), ...tail, ...change].join(
+    "\n",
+  );
 }
 
 /** The last line of /wardby-sync status, once it lists a set. */

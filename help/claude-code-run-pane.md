@@ -3,7 +3,7 @@ id: claude-code-run-pane
 title: See your runs in Claude Code (the wardby plugin)
 summary: Install the wardby Claude Code plugin to see your runs beside the chat, grouped by pull request, with run details and Continue locally.
 audience: operator
-tags: [claude code, plugin, wardby plugin, wardby-runs, /wardby-runs, pane, run steps, get_run_steps, get_run_text, claude update, auto mode, wardby-stage, switch server]
+tags: [claude code, plugin, wardby plugin, wardby-runs, /wardby-runs, pane, run steps, get_run_steps, get_run_text, claude update, auto mode, wardby-stage, switch server, wardby-mcp]
 appliesTo: >=0.8.0
 ---
 
@@ -11,13 +11,15 @@ appliesTo: >=0.8.0
 
 The `wardby` plugin opens a pane in Claude Code that lists your wardby
 runs, grouped by pull request, and shows each run's details. It uses the
-`wardby` MCP server your session already has and only reads.
+Wardby MCP server your session already has (named `wardby-mcp` by default, or a
+Claude Desktop connector) and only reads. To pick the server, ask Claude: see
+[Choose the Wardby server](claude-code-choose-server.md).
 
-The pane needs Claude Code 2.1.299 or later. On an older release
-`/wardby-runs` opens nothing and says "The wardby runs pane needs Claude Code
-2.1.299 or later; this is <version>", and `wardby claude-plugin install` and
-`wardby doctor` warn the same way. Run `claude update`, restart Claude Code,
-and run `/wardby-runs` again.
+The pane needs Claude Code 2.1.326 or later. An older release does not load the
+plugin, so `/wardby-runs` does not exist and the pane never opens; `wardby
+claude-plugin install` and `wardby doctor` warn "The wardby runs pane needs
+Claude Code 2.1.326 or later; this is <version>". Run `claude update`, restart
+Claude Code, and run `/wardby-runs` again.
 
 Install it, allow its read-only tools for auto mode, and switch the terminal
 to the fullscreen view the side pane needs, with:
@@ -30,7 +32,10 @@ Fullscreen applies to every Claude Code session; leave it out if you use only
 the desktop app. Without the flags, install asks about each.
 
 Add `--server-url https://<your wardby host>/mcp` if Claude Code has no MCP
-server named `wardby` yet. Or install it yourself with
+server named `wardby-mcp` yet. Don't name it `wardby`, the plugin's own name:
+Claude Code then withholds the plugin's tools from Claude. A server already
+named `wardby` keeps working while no `wardby-mcp` is connected; rename it and
+run install again for its allow rules. Or install it yourself with
 `/plugin install wardby --marketplace wardby/wardby`. Then run
 `/wardby-runs`.
 
@@ -42,21 +47,29 @@ name. Managed settings keyed to `wardby-runs@<marketplace>` need changing by
 hand, and a server picked with `/wardby-runs server` needs picking again. See
 [Upgrading from `wardby-runs`](../docs/claude-code-plugin.md#upgrading-from-wardby-runs).
 
-If the pane says auto mode refused a call, allow `mcp__wardby__list_runs`,
-`mcp__wardby__list_agents`, `mcp__wardby__get_run`,
-`mcp__wardby__get_run_transcript`, `mcp__wardby__get_run_steps`,
-`mcp__wardby__get_run_text`, `mcp__wardby__list_agent_links`,
-`mcp__wardby__get_agent`, `mcp__wardby__list_subagents` and
-`mcp__wardby__list_repositories` in `/permissions`. Run `wardby claude-plugin install` again to add a rule a newer
+If the pane says auto mode refused a call, allow `mcp__wardby-mcp__list_runs`,
+`mcp__wardby-mcp__list_agents`, `mcp__wardby-mcp__get_run`,
+`mcp__wardby-mcp__get_run_transcript`, `mcp__wardby-mcp__get_run_steps`,
+`mcp__wardby-mcp__get_run_text`, `mcp__wardby-mcp__list_agent_links`,
+`mcp__wardby-mcp__get_agent`, `mcp__wardby-mcp__list_subagents` and
+`mcp__wardby-mcp__list_repositories` in `/permissions`. Run `wardby claude-plugin install` again to add a rule a newer
 pane needs.
 
-To choose between several wardby servers (for example `wardby` and
+To choose between several wardby servers (for example `wardby-mcp` and
 `wardby-stage`), press the server's button in the pane's header (in the terminal,
-`s` for the next one) or run `/wardby-runs server wardby-stage`; `/wardby-runs server`
-lists them. The header shows the servers only when there is more than one. The
-choice is remembered per folder, and the pane never switches by itself: a server
-that can't be reached stays selected with its error. Switching is refused while
-**Continue locally** runs. Allow the pane's tools for each server:
+`s` for the next one) or run `/wardby-runs server wardby-stage` (a server's name,
+the name Claude gave it, or its short id), or ask Claude to choose it;
+`/wardby-runs server` lists them with their full ids, and the command that makes
+the current one every folder's default (`claude plugin configure`). The
+header shows the servers only when there is more than one, by the names Claude
+gave them (`wardby-staging (8db9c29f)`). The choice is remembered per folder
+(a folder with none uses the `server` option, the only Wardby server connected,
+`wardby-mcp` or `wardby`),
+and the pane never switches by itself: a server that can't be reached stays
+selected with its error. When it isn't connected and others are, the pane adds
+"Other Wardby servers are connected: … Ask Claude to choose your Wardby server,
+or press s". Switching is refused while **Continue locally** runs, and never
+moves Markdown sync. Allow the pane's tools for each server:
 `npx @wardby/cli@latest claude-plugin install --server-name wardby-stage --allow-tools`.
 
 The filter box first narrows the runs the pane holds: those still running and
@@ -127,8 +140,9 @@ and a Detail and Flow tab for each agent. It needs wardby 0.9.14 or later. See
 The plugin also syncs the Markdown planning skills write in your workspace
 (task folders, superpowers specs and plans) to read-only Wardby documents in
 document sets. Nothing syncs until you run `/wardby-sync on` in a workspace,
-which asks nothing: the **Default owner** and **Default writer agent** options
-say who owns new sets and which writer agent their documents get.
+which asks only which Wardby server, when several are connected: the
+**Default owner** and **Default writer agent** options say who owns new sets
+and which writer agent their documents get.
 `/wardby-sync status` lists each file's state, `/wardby-sync settings` changes
 a set's name, issue, owner and writer agent, and `/wardby-sync off` turns sync off. See
 `claude-code-doc-sync` (it needs a server with document sets).

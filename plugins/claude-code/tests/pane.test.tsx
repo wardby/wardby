@@ -72,9 +72,11 @@ function fakeServer(on: Parameters<Parameters<typeof test>[1]>[1], state: { stat
 function engine(
   on: Parameters<Parameters<typeof test>[1]>[1],
   toasts: string[],
-  version: { version: string; base?: string } | null = { version: "2.1.322", base: "2.1.322" },
+  version: { version: string; base?: string } | null = { version: "2.1.333", base: "2.1.333" },
 ) {
   on("command.register", () => ({ value: { command: "wardby-runs" } }));
+  // The plugin's Claude tools (wardby_choose_server): registered under the plugin's name.
+  on("tool.register", (_, e) => ({ value: { tool: `mcp__wardby__${String(e.name)}` } }));
   on("ui.open", () => ({ value: { isPlaced: true } }));
   on("ui.toast", (_, e) => {
     toasts.push(String(e.text));
@@ -2923,21 +2925,21 @@ async function openOn(
 }
 
 test("an older Claude Code: /wardby-runs says which version the pane needs and opens nothing", async ($, on) => {
-  const { text, polled } = await openOn($, on, { version: "2.1.295", base: "2.1.295" });
+  const { text, polled } = await openOn($, on, { version: "2.1.325", base: "2.1.325" });
   expect(text).toBe(
-    "The wardby runs pane needs Claude Code 2.1.299 or later; this is 2.1.295. Run `claude update`, restart Claude Code, then run /wardby-runs again.",
+    "The wardby runs pane needs Claude Code 2.1.326 or later; this is 2.1.325. Run `claude update`, restart Claude Code, then run /wardby-runs again.",
   );
   expect(polled).toBe(false);
 });
 
 test("an engine without session.version reads as older than the pane needs", async ($, on) => {
   const { text, polled } = await openOn($, on, null);
-  expect(text).toContain("needs Claude Code 2.1.299 or later; this is an older release.");
+  expect(text).toContain("needs Claude Code 2.1.326 or later; this is an older release.");
   expect(polled).toBe(false);
 });
 
 for (const [version, base] of [
-  ["2.1.299", "2.1.299"],
+  ["2.1.326", "2.1.326"],
   ["2.2.0", "2.2.0"],
   ["2.1.330-dev.20261201.t101500.sha1a2b3c4", "2.1.330-dev"],
 ] as const) {

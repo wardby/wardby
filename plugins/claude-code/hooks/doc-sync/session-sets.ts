@@ -21,6 +21,12 @@ export type SessionSet = {
   issue: string | null;
   /** Its set, once its first document made one; null until then. */
   setId: string | null;
+  /**
+   * The MCP server the set's documents are on (as /mcp names it): the workspace's server at the session's first
+   * sync, and never changed after. Absent in a record from before servers were recorded: the workspace's server
+   * takes it at its next sync.
+   */
+  server?: string;
   /** The set's name as Wardby holds it (with any " (n)"); null until then. */
   name: string | null;
   /** The name the set was last settled for (before any " (n)"); absent: the label. A chosen name differs from it. */
@@ -158,6 +164,13 @@ export function withSessionSet(
     },
     suffixes: { ...entry.suffixes, [record.label]: used },
   };
+}
+
+/** The entry with the session's set on `server`, unless it already records one: a set's server never changes. */
+export function withSessionServer(entry: SessionRootEntry, session: string, server: string): SessionRootEntry {
+  const record = entry.sessions[session];
+  if (!record || record.server) return entry;
+  return { ...entry, sessions: { ...entry.sessions, [session]: { ...record, server } } };
 }
 
 /** The entry with the session's ticket attached (or refused by Wardby). */

@@ -275,7 +275,7 @@ obviously point at its cause:
    one client yourself and have people connect with it explicitly:
 
    ```bash
-   claude mcp add --transport http wardby https://<your-domain>/mcp \
+   claude mcp add --transport http wardby-mcp https://<your-domain>/mcp \
      --client-id <your-client-id> --callback-port 8765
    ```
 

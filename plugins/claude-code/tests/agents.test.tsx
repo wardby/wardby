@@ -214,6 +214,8 @@ export function linksServer(
 /** The engine calls the pane makes. */
 export function engine(on: On, toasts: string[] = []) {
   on("command.register", () => ({ value: { command: "wardby-runs" } }));
+  // The plugin's Claude tools (wardby_choose_server): registered under the plugin's name.
+  on("tool.register", (_, e) => ({ value: { tool: `mcp__wardby__${String(e.name)}` } }));
   on("ui.open", () => ({ value: { isPlaced: true } }));
   on("ui.toast", (_, e) => {
     toasts.push(String(e.text));
@@ -221,7 +223,7 @@ export function engine(on: On, toasts: string[] = []) {
   });
   on("ui.status", () => ({ value: {} }));
   on("session.start", (_, e) => ({ cwd: e.cwd }));
-  on("session.version", () => ({ value: { version: "2.1.322", base: "2.1.322" } }));
+  on("session.version", () => ({ value: { version: "2.1.333", base: "2.1.333" } }));
 }
 
 export const texts = async (ui: { findAll: (q: { type: string }) => Promise<{ text: string }[]> }) =>

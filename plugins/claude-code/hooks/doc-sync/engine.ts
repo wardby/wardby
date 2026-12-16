@@ -53,6 +53,7 @@ import {
   noSessionSetToast,
   noSetNameToast,
   notSyncedNotice,
+  serverWaitNotice,
   OLD_ENGINE_TOAST,
   offNotice,
   overLimitToast,
@@ -75,10 +76,10 @@ import {
   isNeutralised,
   RemoteError,
   remoteOf,
-  type Call,
   type CreatedDocument,
   type JoinedSet,
   type ListedDocument,
+  type Remote,
 } from "./remote.ts";
 import { pairRenames } from "./rename.ts";
 import type { SetFolder } from "./setup.ts";
@@ -107,6 +108,7 @@ import {
   withSessionTicket,
   wantedSetOf,
   withSessionNotice,
+  withSessionServer,
   withSessionSet,
   withSessionSuggestion,
   withSessionOwner,
@@ -160,6 +162,8 @@ import {
   withRenamed,
   withSeen,
   withSetOwner,
+  withSetServer,
+  isUnmade,
   withSetWriterAgent,
   type FileEntry,
   type Conflict,
@@ -173,9 +177,15 @@ import {
 } from "./state.ts";
 import { readSwitch, switchKey, workspaceOf, type Named } from "./switch.ts";
 
+/** A call of `tool` on the MCP server `server` (as /mcp names it): parseResult over $.mcp.call. */
+export type ServerCall = (server: string, tool: string, args: Record<string, unknown>) => Promise<unknown>;
+
 export type SyncDeps = {
-  /** register.tsx's: parseResult over $.mcp.call on the server the pane uses. */
-  call: Call;
+  /**
+   * register.tsx's: parseResult over $.mcp.call. Each set's calls go to the server the set is on, never to whichever
+   * server the runs pane shows.
+   */
+  call: ServerCall;
   fs: {
     read: (path: string) => Promise<unknown>;
     stat: (path: string) => ReturnType<EngineInterface["fs"]["stat"]>;
@@ -201,15 +211,25 @@ export type SyncDeps = {
   roots: SyncRoot[];
   toast: (text: string) => void;
   /**
-   * Whether the server has document sets (an add_to_set tool, TDD D7). Asked before a file's first sync
-   * call, so a server that joins after session start still syncs; it toasts once when the answer is no.
+   * Whether `server` has document sets (an add_to_set tool, TDD D7). Asked before a file's sync call, so a server
+   * that joins after session start still syncs; it toasts once when the answer is no.
    */
-  hasSetTools: () => Promise<boolean>;
+  hasSetTools: (server: string) => Promise<boolean>;
   /**
-   * Whether the server's tools are listed yet: a connector may connect after session start. Until it is, the
-   * start sweep waits and /wardby-sync says so; nothing is toasted. Absent: always up.
+   * Whether `server`'s tools are listed yet: a connector may connect after session start. Until it is, the start
+   * sweep waits, /wardby-sync says so, and the files of its sets wait. Absent: always up.
    */
-  isServerUp?: () => Promise<boolean>;
+  isServerUp?: (server: string) => Promise<boolean>;
+  /**
+   * The server this folder's runs pane uses (its choice, else the fallback, R14): what /wardby-sync on offers first,
+   * and what a workspace turned on before servers were recorded takes, once.
+   */
+  folderServer: () => Promise<string>;
+  /**
+   * How `server` is shown to the person (`name (short id)`), and the line naming the other Wardby servers connected
+   * (null: none); null when no Wardby server is connected at all (they may still be connecting). Absent: the name.
+   */
+  describeServer?: (server: string) => Promise<{ name: string; hint: string | null } | null>;
   /** This session's id ($.session.id()): who holds a sync root's lease (TDD D9). */
   session: string;
   /**
@@ -224,11 +244,11 @@ export type SyncDeps = {
    */
   suggestSet: (files: SetFile[]) => Promise<unknown>;
   /**
-   * What the plugin's two options (Default owner, Default writer agent) come to: asked when sync starts a set. It
-   * rejects when Wardby couldn't be asked (the set is then the person's, with no writer agent, and the next new set
-   * asks again).
+   * What the plugin's two options (Default owner, Default writer agent) come to on `server`: asked when sync starts
+   * a set there. It rejects when Wardby couldn't be asked (the set is then the person's, with no writer agent, and the
+   * next new set asks again).
    */
-  defaults: () => Promise<Defaults>;
+  defaults: (server: string) => Promise<Defaults>;
   /** The two options as the person typed them (empty: none): /wardby-sync status shows them, asking Wardby nothing. */
   optionNames: () => { owner: string; writerAgent: string };
 };
@@ -279,11 +299,17 @@ export type DocSync = {
   afterBash(before?: Snapshot): Promise<string[]>;
   /**
    * /wardby-sync on (TDD D16, D19): starts the task folders of this session's writes made while off, or claims them
-   * in their by-session roots (D18); turns the workspace's switch on (keeping when it was first turned on), leads if
-   * this session may, and syncs everything under the roots, asking Wardby which documents changed and pulling their
-   * newer versions; resolves the context lines. A session that doesn't lead asks the leader to sync.
+   * in their by-session roots (D18); turns the workspace's switch on to `server` (keeping when it was first turned
+   * on, and the server it already records), leads if this session may, and syncs everything under the roots, asking
+   * Wardby which documents changed and pulling their newer versions; resolves the context lines. A session that
+   * doesn't lead asks the leader to sync.
    */
-  turnOn(): Promise<string[]>;
+  turnOn(server?: string): Promise<string[]>;
+  /**
+   * The server the workspace's new sets go to: as its switch records it (`isRecorded`), else this folder's server.
+   * Writes nothing.
+   */
+  server(): Promise<{ server: string; isRecorded: boolean }>;
   /**
    * /wardby-sync off: deletes the workspace's switch, lets go of this session's leases and drops the saves waiting
    * for their batch or for an outage to end. Wardby is left as it is. False when the switch is still on after it (the
@@ -298,7 +324,7 @@ export type DocSync = {
    * How many documents of the task folder `folder`'s set (or of `session`'s by-session set in the root `folder`)
    * Wardby holds locked (approved, rejected or archived), and in which states: such a set keeps its name.
    */
-  locked(folder: string, session?: string): Promise<{ count: number; states: LockState[] }>;
+  locked(folder: string, session?: string): Promise<{ count: number; states: LockState[]; archivedOnly?: boolean }>;
   /**
    * The settings question changed the choice of the task folder `folder` (absolute), or of the by-session set of
    * `session` in the root `folder`: its set name and ticket apply now, by the root's leader, or at the leader's
@@ -318,8 +344,11 @@ export type DocSync = {
   writerAgents(folder: string, session?: string): Promise<{ set: Named | null; isMixed: boolean }>;
   /** At the end of a turn: publishes the saves still batched; their lines come with the next tool call. */
   flush(): Promise<void>;
-  /** The /wardby-sync text: each file under the roots, its state and link, or why it doesn't sync. */
-  status(): Promise<string>;
+  /**
+   * The /wardby-sync text: each file under the roots, its state and link, or why it doesn't sync; and the lines for
+   * Claude it hands over (the notices waiting for a tool call, and each conflict no Claude has been told of yet).
+   */
+  status(): Promise<{ text: string; lines: string[] }>;
   /**
    * At session start: drops the switches of workspaces that are gone (deleted worktrees); then, in a workspace
    * that is on, takes the leases of the roots no session leads; a root taken is swept in the background, Wardby
@@ -412,11 +441,11 @@ async function hashOf(text: string): Promise<string> {
 export function createDocSync(deps: SyncDeps): DocSync {
   // Wardby unreachable: no call until the wait is over; any answer ends the outage (TDD "failures retry").
   const backoff = new Backoff();
-  const call: Call = async (tool, args) => {
+  const call = async (server: string, tool: string, args: Record<string, unknown>): Promise<unknown> => {
     const now = await deps.clock.now();
     if (backoff.isWaiting(now)) throw new RemoteError("unreachable");
     try {
-      const reply = await deps.call(tool, args);
+      const reply = await deps.call(server, tool, args);
       backoff.reached();
       return reply;
     } catch (error) {
@@ -427,7 +456,16 @@ export function createDocSync(deps: SyncDeps): DocSync {
       throw error;
     }
   };
-  const remote = remoteOf(call);
+  // Each server's calls, made once: a set's calls go to the server its documents are on.
+  const remotes = new Map<string, Remote>();
+  function remoteOn(server: string): Remote {
+    let made = remotes.get(server);
+    if (!made) {
+      made = remoteOf((tool, args) => call(server, tool, args));
+      remotes.set(server, made);
+    }
+    return made;
+  }
   // The held saves that are another session's (a leader's quiet sweep held them): their publish is told to no Claude.
   const quietHeld = new Set<string>();
   // Saves of a file within 15 s of its last version wait, and publish as one (TDD D5), another session's too.
@@ -442,6 +480,22 @@ export function createDocSync(deps: SyncDeps): DocSync {
   let isToldOverLimit = false;
   const unsaved = new Unsaved<StoreEntry>();
   const notices: string[] = [];
+  /**
+   * Conflict notices made but not yet given to a Claude, by their text: the conflict each is about, recorded as told
+   * once the notice goes out (`delivered`).
+   */
+  const untoldLines = new Map<
+    string,
+    {
+      owner: string;
+      key: string;
+      wanted: string;
+      rel: string;
+      documentId: string;
+      wardbyNumber: number;
+      localHash: string;
+    }
+  >();
   // Files already toasted as too large this session: one toast each.
   const toldTooLarge = new Set<string>();
   // Set once this Claude Code's store turned out to have no versions: sync stays off, after one toast.
@@ -501,6 +555,8 @@ export function createDocSync(deps: SyncDeps): DocSync {
   // Whether the store answered the switch's last read with a version: one without versions reads as off, for that
   // reason, and a write then gets no off note (TDD D18).
   let hasVersions = true;
+  // The server the workspace's switch recorded at its last read; null when it records none (or is off).
+  let switchServer: string | null = null;
   // Paths this session wrote under a root while the workspace was off (TDD D18), in memory only: its own
   // /wardby-sync on starts their task folders or claims them. Another session's on doesn't see them.
   const wroteWhileOff = new Set<string>();
@@ -534,8 +590,76 @@ export function createDocSync(deps: SyncDeps): DocSync {
     // A store without versions reads as off; /wardby-sync on says why.
     hasVersions =
       typeof held === "object" && held !== null && typeof (held as { version?: unknown }).version === "number";
-    return typeof held === "object" && held !== null && readSwitch((held as { value?: unknown }).value) !== null;
+    const read = typeof held === "object" && held !== null ? readSwitch((held as { value?: unknown }).value) : null;
+    switchServer = read?.server ?? null;
+    return read !== null;
   }
+
+  /**
+   * The server the workspace's new sets go to (R6): the one its switch records. A workspace turned on before servers
+   * were recorded takes this folder's server, written to its switch once that server is connected (so a server still
+   * connecting at session start isn't written in its place).
+   */
+  async function workspaceServer(): Promise<string> {
+    if (switchServer !== null) return switchServer;
+    const server = await deps.folderServer();
+    if (!isOnNow || !(await isServerUp(server))) return server;
+    const written = await updateEntry<unknown>(
+      deps.store,
+      workspaceKey,
+      () => null,
+      (stored) => {
+        const held = readSwitch(stored);
+        return held ? { at: held.at, server: held.server ?? server } : stored;
+      },
+    ).catch(() => null);
+    switchServer = readSwitch(written)?.server ?? null;
+    return switchServer ?? server;
+  }
+
+  /**
+   * The server a task folder's set is on: the one it records once anything of it is made; else (no entry, an entry
+   * from before servers were recorded, or nothing made yet) the server the workspace's new sets go to.
+   */
+  async function setServerOf(entry: FolderEntry | null): Promise<string> {
+    return entry?.set.server !== undefined && !isUnmade(entry) ? entry.set.server : await workspaceServer();
+  }
+
+  /** Whether `server`'s tools are listed (a connector may connect after the start). */
+  const isServerUp = async (server: string): Promise<boolean> =>
+    deps.isServerUp ? deps.isServerUp(server).catch(() => false) : true;
+
+  // Servers whose sets were told to wait this session, while they weren't connected: one notice each.
+  const toldWaiting = new Set<string>();
+
+  /**
+   * Whether calls to `server` can go out now: its tools are listed and it has document sets. A server that isn't
+   * connected while another Wardby server is gets one notice for Claude per session, with the other servers named
+   * (R10); one still connecting with no Wardby server up yet waits quietly. `path`, when given, waits for it.
+   */
+  async function isReady(server: string, path?: string): Promise<boolean> {
+    if (!(await isServerUp(server))) {
+      if (path !== undefined) {
+        lastCode.set(path, "server_not_connected");
+        backoff.waiting.add(path);
+      }
+      if (!toldWaiting.has(server)) {
+        const shown = deps.describeServer
+          ? await deps.describeServer(server).catch(() => null)
+          : { name: server, hint: null };
+        if (shown) {
+          toldWaiting.add(server);
+          notices.push(serverWaitNotice(shown.name, shown.hint));
+        }
+      }
+      return false;
+    }
+    return deps.hasSetTools(server);
+  }
+
+  /** How a server is shown to the person: `name (short id)`, or its name. */
+  const serverShown = async (server: string): Promise<string> =>
+    (deps.describeServer ? await deps.describeServer(server).catch(() => null) : null)?.name ?? server;
 
   /** Lets go of every lease this session holds. */
   async function releaseAll(): Promise<void> {
@@ -595,18 +719,24 @@ export function createDocSync(deps: SyncDeps): DocSync {
    * Turns the workspace's switch on (keeping when it was first turned on). Resolves whether it is on after it. The
    * last owner and router answer an earlier build kept is deleted, if it is there.
    */
-  async function setSwitch(): Promise<boolean> {
+  async function setSwitch(server: string | undefined): Promise<boolean> {
     const held: unknown = await deps.store.get(workspaceKey, { isVersioned: true });
     if (typeof held !== "object" || held === null || typeof (held as { version?: unknown }).version !== "number") {
       throw new StoreUnversioned();
     }
     const at = readSwitch((held as { value: unknown }).value)?.at ?? (await deps.clock.now());
+    const fallback = server ?? (await deps.folderServer());
     const set = await updateEntry<unknown>(
       deps.store,
       workspaceKey,
       () => null,
-      (current) => ({ at: readSwitch(current)?.at ?? at }),
+      // A workspace already on keeps its server: new sets there go where its others went.
+      (current) => {
+        const was = readSwitch(current);
+        return { at: was?.at ?? at, server: was?.server ?? fallback };
+      },
     );
+    switchServer = readSwitch(set)?.server ?? switchServer;
     await dropOldLastChoice().catch(() => {});
     return set !== null;
   }
@@ -733,6 +863,8 @@ export function createDocSync(deps: SyncDeps): DocSync {
     writerAgent?: Named | null;
     /** The owner its choice asks the set to move to; undefined: its choice names none. */
     ownerChoice?: Named;
+    /** The server its set is on (R5): as its entry records it, else the workspace's server. */
+    server: string;
   };
 
   // Tickets refused (issue_not_tracked) this session, by folder and ref: tried again by a later session.
@@ -765,7 +897,24 @@ export function createDocSync(deps: SyncDeps): DocSync {
       issue: wantedIssue(choice, entry?.issue ? { ref: entry.issue.ref, source: entry.issue.source } : null),
       writerAgent: choice?.writerAgent,
       ownerChoice: choice?.owner,
+      server: await setServerOf(entry),
     };
+  }
+
+  /** The server a by-session root's session `claimant` syncs to: as its record holds it, else the workspace's. */
+  async function sessionServer(entry: SessionRootEntry | null, claimant: string | undefined): Promise<string> {
+    const recorded = claimant === undefined ? undefined : entry?.sessions[claimant]?.server;
+    return recorded ?? (await workspaceServer());
+  }
+
+  /** A session's set records its server (R5), the first time it syncs: the workspace's server then. */
+  async function claimSessionServer(key: string, claimant: string): Promise<string> {
+    const entry = await sessionRoot(key);
+    const server = await sessionServer(entry, claimant);
+    if (entry?.sessions[claimant] && entry.sessions[claimant].server === undefined) {
+      await saveSession(key, (e) => withSessionServer(e, claimant, server));
+    }
+    return server;
   }
 
   /** Whether some folder entry of this workspace holds the set `setId`: a set this workspace made. */
@@ -881,7 +1030,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
       const name = suffixedName(f.want, n);
       let joined: JoinedSet;
       try {
-        joined = await remote.addToSet({ documentIds, set: name });
+        joined = await remoteOn(f.server).addToSet({ documentIds, set: name });
       } catch (error) {
         if (error instanceof RemoteError && SET_REFUSED.has(error.code)) continue;
         throw error;
@@ -892,7 +1041,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
         return joined;
       }
       // Someone else's set of that name: back out of it, and try the next name.
-      for (const documentId of documentIds) await remote.removeFromSet(documentId);
+      for (const documentId of documentIds) await remoteOn(f.server).removeFromSet(documentId);
     }
     deps.toast(noSetNameToast(f.relpath, f.want));
     return null;
@@ -910,13 +1059,13 @@ export function createDocSync(deps: SyncDeps): DocSync {
       if (joined && !joined.created) return joined;
       // The stored set is gone, and its id named a new set; or the set refused the document.
       if (joined) {
-        const left = await remote.removeFromSet(documentId);
+        const left = await remoteOn(f.server).removeFromSet(documentId);
         if (left.setDeleted && left.setId) await forgetSet(left.setId, f.key);
       }
       return joinNamed(f, [documentId], 1);
     }
     if (joined && (joined.created || (await isKnownSet(joined.id)))) return joined;
-    if (joined) await remote.removeFromSet(documentId);
+    if (joined) await remoteOn(f.server).removeFromSet(documentId);
     return joinNamed(f, [documentId], 2);
   }
 
@@ -925,7 +1074,10 @@ export function createDocSync(deps: SyncDeps): DocSync {
    * leave its set), and in which states. Archived by the sync (a deleted file) doesn't count. Wardby is asked; its
    * answer failing falls back on what the entry knows.
    */
-  async function lockedAmong(files: readonly FileEntry[]): Promise<{ count: number; states: LockState[] }> {
+  async function lockedAmong(
+    remote: Remote,
+    files: readonly FileEntry[],
+  ): Promise<{ count: number; states: LockState[]; archivedOnly: boolean }> {
     const found = await Promise.all(
       files
         .filter((file) => !file.archived)
@@ -935,7 +1087,12 @@ export function createDocSync(deps: SyncDeps): DocSync {
         }),
     );
     const locks = found.filter((lock): lock is LockState => lock !== null);
-    return { count: locks.length, states: [...new Set(locks)] };
+    return {
+      count: locks.length,
+      states: [...new Set(locks)],
+      // Every document of the set is archived by the sync: a rename has nothing to move.
+      archivedOnly: files.length > 0 && files.every((file) => file.archived),
+    };
   }
 
   /**
@@ -955,7 +1112,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
    * Takes a file's document out of its set (a set it leaves empty is forgotten, `key` aside). Resolves null when it
    * left or was in none, and the lock it is under when Wardby won't let it go.
    */
-  async function leaveSet(file: FileEntry, key: string): Promise<LockState | null> {
+  async function leaveSet(remote: Remote, file: FileEntry, key: string): Promise<LockState | null> {
     try {
       const left = await remote.removeFromSet(file.documentId);
       if (left.setDeleted && left.setId) await forgetSet(left.setId, key);
@@ -975,6 +1132,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
    * Progress is stored as it stands even when a call fails, so a later job moves the rest.
    */
   async function moveSet(f: Folder, entry: FolderEntry): Promise<void> {
+    const remote = remoteOn(f.server);
     const setIds: Record<string, string | null> = {};
     const locks: Record<string, LockState> = {};
     let set: FolderEntry["set"] | null = null;
@@ -986,14 +1144,14 @@ export function createDocSync(deps: SyncDeps): DocSync {
 
     /** Takes the file's document out of its set; a locked one is recorded, and stays. */
     async function leave(rel: string, file: FileEntry): Promise<void> {
-      const lock = await leaveSet(file, f.key);
+      const lock = await leaveSet(remote, file, f.key);
       if (lock === null) setIds[rel] = null;
       else locks[rel] = lock;
     }
 
     // Locked documents can't leave the set, so a new name would split it: the set keeps its name.
     if (f.want !== entry.set.wanted) {
-      const locked = await lockedAmong(Object.values(entry.files));
+      const locked = await lockedAmong(remote, Object.values(entry.files));
       if (locked.count > 0) {
         await keepFolderName(f, entry);
         deps.toast(keepsNameToast(f.relpath, entry.set.name, locked.count, locked.states));
@@ -1054,6 +1212,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
    * `isTold`: the caller tells the person itself (the new-set toast), so no toast of its own.
    */
   async function settleIssue(f: Folder, isTold = false): Promise<void> {
+    const remote = remoteOn(f.server);
     const entry = await current(f.key, f.want);
     const setId = entry?.set.id ?? null;
     if (!entry || setId === null) return;
@@ -1100,6 +1259,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
    * for later, and whether Wardby refused. Any other failure throws, carrying what was linked before it.
    */
   async function linkAgents(
+    remote: Remote,
     docs: readonly (readonly [string, FileEntry])[],
     want: Named | null,
     listed: ReadonlyMap<string, ListedDocument> | null,
@@ -1155,6 +1315,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
    * being sent, so a document can't be unlinked yet); a failure throws, carrying the documents unlinked before it.
    */
   async function moveOwner(
+    remote: Remote,
     docs: readonly (readonly [string, FileEntry])[],
     to: Named,
     where: { relpath: string; set: string },
@@ -1172,7 +1333,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
         if (code === "document_transfer_agent_unavailable" && !isUnlinked) {
           isUnlinked = true;
           const listed = await remote.listOwnDocuments().catch(() => null);
-          const out = await linkAgents(docs, null, listed).catch((failure: unknown) => {
+          const out = await linkAgents(remote, docs, null, listed).catch((failure: unknown) => {
             Object.assign(unlinked, (failure as { linked?: Record<string, string | null> }).linked ?? {});
             throw Object.assign(failure instanceof Error ? failure : new Error("error"), { unlinked });
           });
@@ -1211,7 +1372,10 @@ export function createDocSync(deps: SyncDeps): DocSync {
     }
     let out: Awaited<ReturnType<typeof moveOwner>>;
     try {
-      out = await moveOwner(Object.entries(entry.files), want, { relpath: f.relpath, set: entry.set.name });
+      out = await moveOwner(remoteOn(f.server), Object.entries(entry.files), want, {
+        relpath: f.relpath,
+        set: entry.set.name,
+      });
     } catch (error) {
       const unlinked = (error as { unlinked?: Record<string, string | null> }).unlinked ?? {};
       if (Object.keys(unlinked).length) await save(f.key, f.want, (e) => withFileAgents(e, unlinked));
@@ -1241,10 +1405,11 @@ export function createDocSync(deps: SyncDeps): DocSync {
     if (want === undefined) return;
     const entry = await current(f.key, f.want);
     if (!entry || entry.set.id === null) return;
+    const remote = remoteOn(f.server);
     const listed = await remote.listOwnDocuments().catch(() => null);
     let result: Awaited<ReturnType<typeof linkAgents>>;
     try {
-      result = await linkAgents(Object.entries(entry.files), want, listed);
+      result = await linkAgents(remote, Object.entries(entry.files), want, listed);
     } catch (error) {
       const linked = (error as { linked?: Record<string, string | null> }).linked ?? {};
       if (Object.keys(linked).length) await save(f.key, f.want, (e) => withFileAgents(e, linked));
@@ -1270,6 +1435,11 @@ export function createDocSync(deps: SyncDeps): DocSync {
    * leaves the rest to a later job and never stops the job.
    */
   async function converge(f: Folder): Promise<void> {
+    // A folder from before servers were recorded, or one with nothing made yet: its set is on the workspace's server,
+    // which it now records.
+    if ((await current(f.key, f.want))?.set.server !== f.server) {
+      await save(f.key, f.want, (e) => withSetServer(e, f.server));
+    }
     const entry = await current(f.key, f.want);
     if (!entry || (entry.set.id === null && entry.set.wanted === f.want)) return;
     for (const step of [
@@ -1303,6 +1473,8 @@ export function createDocSync(deps: SyncDeps): DocSync {
     markdown: string;
     facts: FileFacts;
     version: number | undefined;
+    /** The server the file's set is on: every call of the job goes there. */
+    server: string;
   };
 
   /** Stores `file` as the job's file entry (a by-session file keeps its session). */
@@ -1374,11 +1546,17 @@ export function createDocSync(deps: SyncDeps): DocSync {
       if (place.folder && known === null) return [];
       // A Read syncs only a file that already has its document.
       if (trigger.kind === "read" && !known?.files[verdict.rel]) return [];
-      if (trigger.kind === "read" && !(await deps.hasSetTools())) return [];
+      // The server the file's set is on (R5): its calls go there, whatever the runs pane shows. While it isn't
+      // connected the file waits; other sets sync.
+      const session =
+        known && isSessionRoot(known) ? (known.files[verdict.rel]?.session ?? known.claims[verdict.rel]) : undefined;
+      const server = place.folder
+        ? place.folder.server
+        : await sessionServer(known && isSessionRoot(known) ? known : null, session);
+      if (!(await isReady(server, path))) return [];
       if (place.folder) await converge(place.folder);
       else if (known && isSessionRoot(known)) {
         // The session whose set the file belongs to: what the person chose for it applies before the file syncs.
-        const session = known.files[verdict.rel]?.session ?? known.claims[verdict.rel];
         if (session !== undefined && known.sessions[session]) await convergeSession(place.key, place.owner, session);
       }
       const entry = await entryAt(place.key, place.wanted);
@@ -1401,6 +1579,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
         markdown,
         facts: { hash: await hashOf(markdown), size: stat.size, mtimeMs: stat.mtimeMs },
         version: stat.version,
+        server,
       };
       const lines = file
         ? await update(job, file)
@@ -1421,6 +1600,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
     try {
       const f = await folderOf(owner);
       await flush(f.key, f.want);
+      if (!(await isReady(f.server))) return [];
       await converge(f);
       return [];
     } catch (error) {
@@ -1442,8 +1622,9 @@ export function createDocSync(deps: SyncDeps): DocSync {
    * callers then put it in a set by a numbered name, as they do for a document that joined someone else's set.
    */
   async function createOrUnset(
-    args: Parameters<typeof remote.createDocument>[0],
-  ): ReturnType<typeof remote.createDocument> {
+    remote: Remote,
+    args: Parameters<Remote["createDocument"]>[0],
+  ): ReturnType<Remote["createDocument"]> {
     try {
       return await remote.createDocument(args);
     } catch (error) {
@@ -1460,7 +1641,10 @@ export function createDocSync(deps: SyncDeps): DocSync {
    * one: the document is
    * created again without the refused field, each at most once.
    */
-  async function createDoc(args: Parameters<typeof remote.createDocument>[0]): Promise<{
+  async function createDoc(
+    remote: Remote,
+    args: Parameters<Remote["createDocument"]>[0],
+  ): Promise<{
     made: CreatedDocument;
     isOwnerRefused: boolean;
     isAgentRefused: boolean;
@@ -1470,7 +1654,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
     let isAgentRefused = false;
     for (;;) {
       try {
-        return { made: await createOrUnset(current), isOwnerRefused, isAgentRefused };
+        return { made: await createOrUnset(remote, current), isOwnerRefused, isAgentRefused };
       } catch (error) {
         if (!(error instanceof RemoteError)) throw error;
         if (error.code === "document_owner_invalid" && current.ownerId !== undefined) {
@@ -1492,9 +1676,9 @@ export function createDocSync(deps: SyncDeps): DocSync {
   }
 
   /** What the plugin's options come to for a set about to start; none while Wardby can't be asked. */
-  async function defaultsNow(): Promise<Defaults> {
+  async function defaultsNow(server: string): Promise<Defaults> {
     try {
-      return await deps.defaults();
+      return await deps.defaults(server);
     } catch (error) {
       // Auto mode refused the lists: told once, with the tools to allow. Any other failure is tried again at the next set.
       if (errorCode("whoami", error) === "refused_by_auto_mode" && !isToldAutoMode) {
@@ -1621,11 +1805,11 @@ export function createDocSync(deps: SyncDeps): DocSync {
     // and issue stay as they are and the person can change them.
     if (stored === null && f.want === "") f = await suggested(f);
     // The default owner goes only on the document that starts a set; one joining a set gets that set's owner.
-    const defaults = stored === null ? await defaultsNow() : NO_DEFAULTS;
+    const defaults = stored === null ? await defaultsNow(job.server) : NO_DEFAULTS;
     // A document joining a set takes the set's writer agent, not the default.
     const joinerAgent = folder?.set.writerAgent ?? null;
     const agent = stored !== null ? joinerAgent : defaults.writerAgent;
-    const { made, isOwnerRefused, isAgentRefused } = await createDoc({
+    const { made, isOwnerRefused, isAgentRefused } = await createDoc(remoteOn(job.server), {
       title: job.title,
       markdown: form.text,
       readOnly: true,
@@ -1667,6 +1851,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
           id: set.id,
           name: set.name,
           wanted: f.want,
+          server: job.server,
           ...(owner ? { owner } : {}),
           ...(writerAgent ? { writerAgent } : {}),
         });
@@ -1725,6 +1910,8 @@ export function createDocSync(deps: SyncDeps): DocSync {
     let entry = await sessionRoot(job.key);
     let record = entry?.sessions[claimant];
     if (!entry || !record) return [];
+    // The session's set is on the server its record holds, from its first document on.
+    if (record.server === undefined) await saveSession(job.key, (e) => withSessionServer(e, claimant, job.server));
     const stored = record.setId;
     // A session's first document names its set by what the session's files suggest, stored as its choice.
     if (stored === null && (record.choice?.set ?? record.label) === "") {
@@ -1737,10 +1924,10 @@ export function createDocSync(deps: SyncDeps): DocSync {
     const label = record.choice?.set ?? record.label;
     const from = firstSuffix(entry, label);
     // As for a task folder: the default owner goes only on the document that starts the session's set.
-    const defaults = stored === null ? await defaultsNow() : NO_DEFAULTS;
+    const defaults = stored === null ? await defaultsNow(job.server) : NO_DEFAULTS;
     const joinerAgent = record.writerAgent ?? null;
     const agent = stored !== null ? joinerAgent : defaults.writerAgent;
-    const { made, isOwnerRefused, isAgentRefused } = await createDoc({
+    const { made, isOwnerRefused, isAgentRefused } = await createDoc(remoteOn(job.server), {
       title: job.title,
       markdown: form.text,
       readOnly: true,
@@ -1860,13 +2047,13 @@ export function createDocSync(deps: SyncDeps): DocSync {
       if (joined && !joined.created) return { set: joined, isNew: false, n: 0 };
       // The session's set is gone, and its id named a new set (or the set refused the document): out of it, and
       // a set by the label again.
-      if (joined) await remote.removeFromSet(made.documentId);
+      if (joined) await remoteOn(job.server).removeFromSet(made.documentId);
       const entry = await sessionRoot(job.key);
       return probeSessionSet(job, label, made.documentId, entry ? firstSuffix(entry, label) : 0, MAX_SESSION_SET_TRIES);
     }
     if (joined?.created) return { set: joined, isNew: true, n: from };
     // Someone's set had that name: an earlier session's, or one made by hand. Out of it, and the next name.
-    if (joined) await remote.removeFromSet(made.documentId);
+    if (joined) await remoteOn(job.server).removeFromSet(made.documentId);
     return probeSessionSet(job, label, made.documentId, from + 1, MAX_SESSION_SET_TRIES - 1);
   }
 
@@ -1884,13 +2071,13 @@ export function createDocSync(deps: SyncDeps): DocSync {
     for (let n = from; n < from + tries; n++) {
       let joined: JoinedSet;
       try {
-        joined = await remote.addToSet({ documentIds: [documentId], set: sessionSetName(label, n) });
+        joined = await remoteOn(job.server).addToSet({ documentIds: [documentId], set: sessionSetName(label, n) });
       } catch (error) {
         if (error instanceof RemoteError && SET_REFUSED.has(error.code)) continue;
         throw error;
       }
       if (joined.created) return { set: joined, isNew: true, n };
-      await remote.removeFromSet(documentId);
+      await remoteOn(job.server).removeFromSet(documentId);
     }
     if (!toldNoSessionSet.has(job.owner)) deps.toast(noSessionSetToast(workspacePath(job.owner), label));
     toldNoSessionSet.add(job.owner);
@@ -1908,12 +2095,13 @@ export function createDocSync(deps: SyncDeps): DocSync {
     setId: string,
     isTold = false,
   ): Promise<void> {
-    const record = (await sessionRoot(key))?.sessions[claimant];
+    const entry = await sessionRoot(key);
+    const record = entry?.sessions[claimant];
     if (!record?.issue || record.attached || record.setId !== setId) return;
     const tried = `${key}\0${claimant}\0${record.issue}`;
     if (refusedIssues.has(tried)) return;
     try {
-      await remote.attachIssue({ setId, issue: record.issue });
+      await remoteOn(await sessionServer(entry, claimant)).attachIssue({ setId, issue: record.issue });
       await saveSession(key, (e) => withSessionIssue(e, claimant, { attached: true }));
     } catch (error) {
       if (!(error instanceof RemoteError && error.code === "issue_not_tracked")) throw error;
@@ -1937,6 +2125,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
     const entry = await sessionRoot(key);
     const record = entry?.sessions[claimant];
     if (!entry || !record) return;
+    const remote = remoteOn(await sessionServer(entry, claimant));
     // No chosen name: the branch's own.
     const want = record.choice?.set ?? record.label;
     const mine = Object.entries(entry.files).filter(([, file]) => file.session === claimant);
@@ -1948,7 +2137,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
       rel in setIds ? (setIds[rel] ?? null) : (entry.files[rel]?.setId ?? null);
     const movable = () => mine.filter(([rel, file]) => !file.locked && !file.archived && !(rel in locks));
     const leave = async (rel: string, file: FileEntry): Promise<void> => {
-      const lock = await leaveSet(file, key);
+      const lock = await leaveSet(remote, file, key);
       if (lock === null) setIds[rel] = null;
       else locks[rel] = lock;
     };
@@ -1956,7 +2145,10 @@ export function createDocSync(deps: SyncDeps): DocSync {
     let moved: { id: string; name: string } | null = null;
     // Locked documents can't leave the set, so a new name would split it: the set keeps its name.
     if (want !== wantedSetOf(record)) {
-      const locked = await lockedAmong(mine.map(([, file]) => file));
+      const locked = await lockedAmong(
+        remote,
+        mine.map(([, file]) => file),
+      );
       if (locked.count > 0) {
         const kept = wantedSetOf(record);
         await saveSession(key, (e) => {
@@ -2036,6 +2228,8 @@ export function createDocSync(deps: SyncDeps): DocSync {
    * failed call leaves the rest to the next sweep.
    */
   async function convergeSession(key: string, root: string, claimant: string): Promise<void> {
+    // A session's set from before servers were recorded: on the workspace's server, which it now records.
+    const server = await claimSessionServer(key, claimant);
     const isChosen = (await sessionRoot(key))?.sessions[claimant]?.choice !== undefined;
     for (const step of [
       async () => {
@@ -2048,7 +2242,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
         if (ref !== record.issue) {
           if (record.attached && record.issue) {
             try {
-              await remote.detachIssue({ setId: record.setId, issue: record.issue });
+              await remoteOn(server).detachIssue({ setId: record.setId, issue: record.issue });
             } catch (error) {
               if (!(error instanceof RemoteError && error.code === "work_not_found")) throw error;
             }
@@ -2088,7 +2282,10 @@ export function createDocSync(deps: SyncDeps): DocSync {
     const set = record.name ?? record.label;
     let out: Awaited<ReturnType<typeof moveOwner>>;
     try {
-      out = await moveOwner(mine, want, { relpath: workspacePath(root), set });
+      out = await moveOwner(remoteOn(await sessionServer(entry, claimant)), mine, want, {
+        relpath: workspacePath(root),
+        set,
+      });
     } catch (error) {
       const unlinked = (error as { unlinked?: Record<string, string | null> }).unlinked ?? {};
       if (Object.keys(unlinked).length) await saveSession(key, (e) => withFileAgents(e, unlinked));
@@ -2115,10 +2312,11 @@ export function createDocSync(deps: SyncDeps): DocSync {
     const want = record?.choice?.writerAgent;
     if (!entry || !record || record.setId === null || want === undefined) return;
     const mine = Object.entries(entry.files).filter(([, file]) => file.session === claimant);
+    const remote = remoteOn(await sessionServer(entry, claimant));
     const listed = await remote.listOwnDocuments().catch(() => null);
     let result: Awaited<ReturnType<typeof linkAgents>>;
     try {
-      result = await linkAgents(mine, want, listed);
+      result = await linkAgents(remote, mine, want, listed);
     } catch (error) {
       const linked = (error as { linked?: Record<string, string | null> }).linked ?? {};
       if (Object.keys(linked).length) await saveSession(key, (e) => withFileAgents(e, linked));
@@ -2150,6 +2348,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
     try {
       const key = sessionRootKey(root);
       await flush(key, "");
+      if (!(await isReady(await sessionServer(await sessionRoot(key), claimant)))) return [];
       await convergeSession(key, root, claimant);
       return [];
     } catch (error) {
@@ -2197,7 +2396,8 @@ export function createDocSync(deps: SyncDeps): DocSync {
     await flush(f.key, f.want);
     if ((await current(f.key, f.want)) !== null) return false;
     // updateEntry writes emptyFolder(want) when the key is unset; a session that started it meanwhile keeps its own.
-    await save(f.key, f.want, (e) => e);
+    // The folder's set goes to the workspace's server, and stays there (R5).
+    await save(f.key, f.want, (e) => withSetServer(e, f.server));
     return true;
   }
 
@@ -2313,7 +2513,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
       return compare(job, file);
     }
     try {
-      await remote.archiveDocument(held.documentId, false);
+      await remoteOn(job.server).archiveDocument(held.documentId, false);
     } catch (error) {
       // Unarchived in Wardby already.
       if (!(error instanceof RemoteError && error.code === "document_review_state_invalid")) throw error;
@@ -2332,7 +2532,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
       if (job.trigger.kind !== "check")
         return isLocal && job.trigger.kind === "write" ? [notSyncedNotice(job.relpath, "document_locked")] : [];
       if (listed && lockOf(listed.reviewState)) return [];
-      const state = await remote.getDocumentState(file.documentId);
+      const state = await remoteOn(job.server).getDocumentState(file.documentId);
       if (lockOf(state.reviewState)) return [];
       file = withoutLock(file);
       await saveFile(job, file);
@@ -2357,7 +2557,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
     if (job.trigger.kind === "check" && !isLocal && listed && listed.updatedAt === file.syncedAt) {
       return seen(job, file);
     }
-    const state = await remote.getDocumentState(file.documentId);
+    const state = await remoteOn(job.server).getDocumentState(file.documentId);
     pages.set(file.documentId, state.url);
     if (job.trigger.kind === "read") readCheckedAt.set(job.path, now);
     const isWardby = state.currentVersion > file.number;
@@ -2394,7 +2594,9 @@ export function createDocSync(deps: SyncDeps): DocSync {
 
   /**
    * Asks Claude to merge Wardby's version `wardbyNumber` into the file (TDD D6), and records it; the person gets
-   * a toast the first time this version meets these local changes.
+   * a toast the first time this version meets these local changes. The conflict stays untold until its notice
+   * reaches a Claude (`delivered`): a notice that waits for a tool call and is lost, with a session that ended
+   * first, is told again.
    */
   async function conflict(
     job: Job,
@@ -2403,23 +2605,67 @@ export function createDocSync(deps: SyncDeps): DocSync {
     c: { isLocal: boolean; localHash: string },
   ): Promise<string[]> {
     const told = file.conflict;
-    // A quiet sweep's lines reach no Claude: the conflict waits, untold, for the next Claude to touch the file.
     const isQuiet = job.trigger.isQuiet === true;
     const isNew = told?.wardbyNumber !== wardbyNumber;
-    // A conflict some Claude was already told of stays told.
-    const isUntold = isQuiet && (isNew || told.untold === true);
-    const want: Conflict = { wardbyNumber, localHash: c.localHash, ...(isUntold ? { untold: true as const } : {}) };
-    if (isNew || told.localHash !== want.localHash || told.untold !== want.untold) {
-      await saveFile(job, withConflict(file, want));
+    // A Claude already has the notice for this Wardby version and these local changes.
+    const wasTold = !isNew && told.untold !== true && told.localHash === c.localHash;
+    if (!wasTold && (isNew || told.localHash !== c.localHash || told.untold !== true)) {
+      await saveFile(job, withConflict(file, { wardbyNumber, localHash: c.localHash, untold: true }));
       if (isNew || !isQuiet) deps.toast(conflictToast(job.relpath, c.isLocal));
     }
+    // A quiet sweep's lines reach no Claude: the conflict waits, untold, for the next Claude to touch the file.
     if (isQuiet) return [];
     // A sweep (Bash, session start, turn end) meets an unresolved conflict again and again: a Claude already told of
     // this Wardby version and these local changes isn't told again. A Read or save of the file still tells it.
-    const wasTold = !isNew && told.untold !== true && told.localHash === c.localHash;
     if (job.trigger.isSweep === true && wasTold) return [];
     const entry = await entryAt(job.key, job.wanted);
-    return [conflictLines(job.path, job.relpath, job.title, job.owner, entry, file, wardbyNumber, c.isLocal)];
+    const line = conflictLines(job.path, job.relpath, job.title, job.owner, entry, file, wardbyNumber, c.isLocal);
+    if (!wasTold) {
+      untoldLines.set(line, {
+        owner: job.owner,
+        key: job.key,
+        wanted: job.wanted,
+        rel: job.rel,
+        documentId: file.documentId,
+        wardbyNumber,
+        localHash: c.localHash,
+      });
+    }
+    return [line];
+  }
+
+  /**
+   * Records as told each conflict whose notice is among `lines`, now on their way to Claude, unless the file's
+   * conflict moved on meanwhile. Queued on each folder's queue at once, so a later sync of the file sees it told.
+   */
+  function delivered(lines: readonly string[]): Promise<void> {
+    const saves: Promise<void>[] = [];
+    for (const line of lines) {
+      const tell = untoldLines.get(line);
+      if (!tell) continue;
+      untoldLines.delete(line);
+      const told = enqueue(tell.owner, () =>
+        saveAny(tell.key, tell.wanted, (e) => {
+          const now = e.files[tell.rel];
+          const c = now?.conflict;
+          if (!now || now.documentId !== tell.documentId || c?.untold !== true) return e;
+          if (c.wardbyNumber !== tell.wardbyNumber || c.localHash !== tell.localHash) return e;
+          return withEntryFile(
+            e,
+            tell.rel,
+            withConflict(now, { wardbyNumber: c.wardbyNumber, localHash: c.localHash }),
+          );
+        }),
+      );
+      saves.push(told.catch(() => {}));
+    }
+    return Promise.all(saves).then(() => {});
+  }
+
+  /** `lines` as they go to Claude: each conflict among them is recorded as told. */
+  function handed(lines: string[]): string[] {
+    void delivered(lines);
+    return lines;
   }
 
   /**
@@ -2467,6 +2713,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
   ): Promise<string[]> {
     const form = known ?? (await formOf(job.markdown, job.path));
     if (isTooLarge(form.text)) return tooLarge(job);
+    const remote = remoteOn(job.server);
     let number: number;
     try {
       number = await remote.publishVersion({ documentId: file.documentId, baseNumber, markdown: form.text });
@@ -2520,7 +2767,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
    * or null when the file changed meanwhile, or "unwritable" when the text can't be written as Wardby holds it.
    */
   async function writeBack(job: Job, file: FileEntry, number: number): Promise<Written | null | "unwritable"> {
-    const text = await remote.getVersionText(file.documentId, number);
+    const text = await remoteOn(job.server).getVersionText(file.documentId, number);
     if (text === null || isNeutralised(text)) return "unwritable";
     if (job.version === undefined) return null;
     const paths = await documentPaths();
@@ -2761,14 +3008,24 @@ export function createDocSync(deps: SyncDeps): DocSync {
     const now = await deps.clock.now();
     found.missing = found.missing.filter((m) => m.entry.goneAt === undefined || now - m.entry.goneAt > GONE_PRUNE_MS);
     const isIdle = work.length === 0 && sessionWork.length === 0 && found.missing.length === 0;
-    if (isIdle || !(await deps.hasSetTools())) return [];
-    const hasFiles = (entry: HasFiles | null) => entry !== null && Object.keys(entry.files).length > 0;
-    if (trigger.kind === "check" && [...work, ...sessionWork].some((scan) => hasFiles(scan.entry))) {
-      const listed = await remote.listOwnDocuments().catch(() => undefined);
-      if (listed) {
-        trigger.listed = listed;
-        for (const [documentId, row] of listed) pages.set(documentId, row.url);
+    if (isIdle) return [];
+    if (trigger.kind === "check") {
+      // Each connected server that holds documents of these sets is asked which of the person's documents changed.
+      const listed = new Map<string, ListedDocument>();
+      let isListed = false;
+      for (const server of await serversOf(work, sessionWork)) {
+        if (!(await isReady(server))) continue;
+        const rows = await remoteOn(server)
+          .listOwnDocuments()
+          .catch(() => undefined);
+        if (!rows) continue;
+        isListed = true;
+        for (const [documentId, row] of rows) {
+          listed.set(documentId, row);
+          pages.set(documentId, row.url);
+        }
       }
+      if (isListed) trigger.listed = listed;
     }
     // Renames, moves and deletes first, so each folder's job finds its entries where the files are now.
     // A new path paired as a rename is never created as a new document: a move that failed is tried again later.
@@ -2787,8 +3044,24 @@ export function createDocSync(deps: SyncDeps): DocSync {
     return lines;
   }
 
+  /** The servers the documents of these task folders and by-session roots are on. */
+  async function serversOf(folders: readonly FolderScan[], sessions: readonly SessionScan[]): Promise<Set<string>> {
+    const out = new Set<string>();
+    for (const scan of folders) {
+      if (scan.entry && Object.keys(scan.entry.files).length > 0) {
+        out.add(await setServerOf(scan.entry));
+      }
+    }
+    for (const scan of sessions) {
+      for (const file of Object.values(scan.entry?.files ?? {})) out.add(await sessionServer(scan.entry, file.session));
+    }
+    return out;
+  }
+
   /** A followed file a sweep no longer finds: in a task folder still there, or in one that is missing. */
   type GoneFile = {
+    /** The server its document is on. */
+    server: string;
     path: string;
     owner: string;
     key: string;
@@ -2814,8 +3087,16 @@ export function createDocSync(deps: SyncDeps): DocSync {
    */
   async function applyMoves(found: Survey, renamed: Set<string>): Promise<string[]> {
     const gone: GoneFile[] = [];
+    // Whether each server can be called now: a document on one that isn't connected waits, as its file's sync does.
+    const ready = new Map<string, boolean>();
+    const isUp = async (server: string): Promise<boolean> => {
+      if (!ready.has(server)) ready.set(server, await isReady(server));
+      return ready.get(server) === true;
+    };
     for (const scan of found.folders) {
       if (!scan.entry) continue;
+      const server = await setServerOf(scan.entry);
+      if (!(await isUp(server))) continue;
       const present = new Set(scan.files.map((file) => file.rel));
       for (const [rel, file] of Object.entries(scan.entry.files)) {
         if (file.archived || present.has(rel)) continue;
@@ -2827,7 +3108,8 @@ export function createDocSync(deps: SyncDeps): DocSync {
         );
         if (isThere) continue;
         const wanted = scan.entry.set.wanted;
-        gone.push({ path, owner: scan.owner, key: folderKey(scan.owner), wanted, rel, file, isFolderGone: false });
+        const key = folderKey(scan.owner);
+        gone.push({ server, path, owner: scan.owner, key, wanted, rel, file, isFolderGone: false });
       }
     }
     for (const scan of found.sessions) {
@@ -2841,8 +3123,10 @@ export function createDocSync(deps: SyncDeps): DocSync {
           () => false,
         );
         if (isThere) continue;
+        const server = await sessionServer(scan.entry, file.session);
+        if (!(await isUp(server))) continue;
         const key = sessionRootKey(scan.owner);
-        gone.push({ path, owner: scan.owner, key, wanted: "", rel, file, isFolderGone: false });
+        gone.push({ server, path, owner: scan.owner, key, wanted: "", rel, file, isFolderGone: false });
       }
     }
     for (const m of found.missing) {
@@ -2850,7 +3134,11 @@ export function createDocSync(deps: SyncDeps): DocSync {
       for (const [rel, file] of Object.entries<FileEntry>(m.entry.files)) {
         if (file.archived) continue;
         const wanted = wantedOf(m.entry);
-        gone.push({ path: `${m.owner}/${rel}`, owner: m.owner, key: m.key, wanted, rel, file, isFolderGone: true });
+        const server = isSessionRoot(m.entry)
+          ? await sessionServer(m.entry, m.entry.files[rel]?.session)
+          : await setServerOf(m.entry);
+        const path = `${m.owner}/${rel}`;
+        gone.push({ server, path, owner: m.owner, key: m.key, wanted, rel, file, isFolderGone: true });
       }
     }
 
@@ -2906,7 +3194,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
           g.owner === f.owner
             ? () => renameIn(g, f)
             : sessionRoots.includes(f.owner)
-              ? () => moveIntoSession(g, f)
+              ? () => moveIntoSession(g, f, renamed)
               : keeping.has(`${g.owner}\0${f.owner}`)
                 ? () => renameKept(g, f)
                 : () => moveFile(g, f, renamed);
@@ -3002,7 +3290,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
     }));
     await save(g.key, g.wanted, (e) => ({ ...e, set: { ...e.set, id: null } }));
     // A set with locked documents can't be moved if the person later renames it: told once, with the rename.
-    const locked = await lockedAmong(Object.values(old.files));
+    const locked = await lockedAmong(remoteOn(g.server), Object.values(old.files));
     if (locked.count > 0)
       deps.toast(keptOnRenameToast(workspacePath(f.owner), old.set.name, locked.count, locked.states));
     return true;
@@ -3039,10 +3327,13 @@ export function createDocSync(deps: SyncDeps): DocSync {
     const there = await current(target.key, target.want);
     // A folder with no set and no name yet has nowhere to take the document: it counts as deleted, and the new file
     // makes a document when its folder starts its set.
-    if (target.want === "") {
+    // A document can't move to a set on another server: the old file counts as deleted, and the new one syncs to
+    // a new document on its folder's server.
+    if (target.want === "" || target.server !== g.server) {
       renamed.delete(f.path);
       return g.isFolderGone ? [] : archiveGone(g);
     }
+    const remote = remoteOn(g.server);
     const file = (await entryAt(g.key, g.wanted))?.files[g.rel];
     if (!file || file.documentId !== g.file.documentId || file.archived || there?.files[f.rel]) return [];
     const from = workspacePath(g.path);
@@ -3117,7 +3408,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
    * its document and its set (a synced file stays in its set), and becomes a file of the session that claimed its
    * new path.
    */
-  async function moveIntoSession(g: GoneFile, f: FreshFile): Promise<string[]> {
+  async function moveIntoSession(g: GoneFile, f: FreshFile, renamed: Set<string>): Promise<string[]> {
     const key = sessionRootKey(f.owner);
     await flush(key, "");
     await flush(g.key, g.wanted);
@@ -3125,6 +3416,11 @@ export function createDocSync(deps: SyncDeps): DocSync {
     const claimant = there?.claims[f.rel];
     const file = (await entryAt(g.key, g.wanted))?.files[g.rel];
     if (!there || claimant === undefined || there.files[f.rel]) return [];
+    // The claiming session's set is on another server: as a delete and a new file.
+    if ((await sessionServer(there, claimant)) !== g.server) {
+      renamed.delete(f.path);
+      return g.isFolderGone ? [] : archiveGone(g);
+    }
     if (!file || file.documentId !== g.file.documentId || file.archived) return [];
     const { title, stored } = keptTitle(file, g.rel, f.rel);
     const { title: _old, ...rest } = file;
@@ -3141,7 +3437,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
     if (!file || file.documentId !== g.file.documentId || file.archived) return [];
     if (file.locked !== "archived") {
       try {
-        await remote.archiveDocument(file.documentId, true);
+        await remoteOn(g.server).archiveDocument(file.documentId, true);
       } catch (error) {
         // Archived in Wardby already.
         if (!(error instanceof RemoteError && error.code === "document_review_state_invalid")) throw error;
@@ -3181,6 +3477,8 @@ export function createDocSync(deps: SyncDeps): DocSync {
       await flush(f.key, f.want);
       // A folder found missing by an earlier sweep is back: it is followed again.
       if ((await current(f.key, f.want))?.goneAt !== undefined) await save(f.key, f.want, withoutGone);
+      // Its set's server isn't connected: its files wait for a later sweep.
+      if (!(await isReady(f.server))) return lines;
       await converge(f);
       await noticeConfig(f);
       const entry = await current(f.key, f.want);
@@ -3245,7 +3543,9 @@ export function createDocSync(deps: SyncDeps): DocSync {
       const settling = Object.entries(entry.sessions).filter(
         ([, record]) => record.choice !== undefined || record.setId !== null,
       );
-      for (const [id] of settling) await convergeSession(key, scan.owner, id);
+      for (const [id] of settling) {
+        if (await isReady(await sessionServer(entry, id))) await convergeSession(key, scan.owner, id);
+      }
       if (settling.length) entry = (await sessionRoot(key)) ?? entry;
       for (const file of scan.files) {
         const known = entry.files[file.rel];
@@ -3339,8 +3639,13 @@ export function createDocSync(deps: SyncDeps): DocSync {
     try {
       const place = await placeOf(verdict);
       await flush(place.key, place.wanted);
-      const file = (await entryAt(place.key, place.wanted))?.files[verdict.rel];
+      const entry = await entryAt(place.key, place.wanted);
+      const file = entry?.files[verdict.rel];
       if (!file?.pendingLinks?.some((target) => targets.has(target))) return [];
+      const server =
+        place.folder?.server ??
+        (await sessionServer(entry && isSessionRoot(entry) ? entry : null, (file as { session?: string }).session));
+      if (!(await isReady(server))) return [];
       if (file.archived || file.locked || file.conflict) return [];
       const stat = await deps.fs.stat(path).catch(() => null);
       if (!stat || stat.kind !== "file" || stat.isLink) return [];
@@ -3359,6 +3664,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
         markdown,
         facts: { hash: await hashOf(markdown), size: stat.size, mtimeMs: stat.mtimeMs },
         version: stat.version,
+        server,
       };
       if (job.facts.hash !== file.hash) return [];
       const form = await formOf(markdown, path);
@@ -3366,7 +3672,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
         await saveFile(job, withPendingLinks(file, form.pending));
         return [];
       }
-      const state = await remote.getDocumentState(file.documentId);
+      const state = await remoteOn(server).getDocumentState(file.documentId);
       pages.set(file.documentId, state.url);
       if (state.currentVersion > file.number || lockOf(state.reviewState)) return [];
       return await publish(job, file, file.number, state.url, form);
@@ -3560,6 +3866,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
     file: ListedFile,
     entry: HasFiles | null,
     over: { folder: boolean; file: boolean },
+    untold?: string[],
   ): Promise<FileStatus> {
     const known = entry?.files[file.rel];
     if (!known) {
@@ -3578,7 +3885,9 @@ export function createDocSync(deps: SyncDeps): DocSync {
     if (known.locked) return { rel: file.rel, state: "locked", locked: known.locked, url };
     if (known.conflict) {
       const { wardbyNumber } = known.conflict;
-      return { rel: file.rel, state: "conflict", wardbyNumber, baseNumber: known.number, url };
+      const isUntold = known.conflict.untold === true;
+      if (isUntold) untold?.push(file.path);
+      return { rel: file.rel, state: "conflict", wardbyNumber, baseNumber: known.number, isUntold, url };
     }
     if (batcher.isHeld(file.path)) return { rel: file.rel, state: "changed", why: "held", url };
     if (known.size !== file.size || known.mtimeMs !== file.mtimeMs) {
@@ -3591,8 +3900,6 @@ export function createDocSync(deps: SyncDeps): DocSync {
     return { rel: file.rel, state: "synced", number: known.number, url };
   }
 
-  const isServerUp = async (): Promise<boolean> => (deps.isServerUp ? deps.isServerUp() : true);
-
   // A tick still running when the next comes: the next one is skipped.
   let ticking = false;
 
@@ -3601,7 +3908,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
   let startWaited = 0;
   function startSweep(): Promise<void> {
     starting ??= (async () => {
-      if (!(await isServerUp())) {
+      if (!(await isServerUp(await workspaceServer()))) {
         // Later triggers still sync; the start sweep alone gives up, quietly.
         if (startWaited < START_GIVE_UP_MS) {
           startWaited += START_RETRY_MS;
@@ -3636,7 +3943,12 @@ export function createDocSync(deps: SyncDeps): DocSync {
    * A by-session root as /wardby-sync lists it: one group per session, under its set and ticket, then the files
    * no session wrote ("not synced") and what the scan rules skip.
    */
-  async function sessionStatus(scan: SessionScan, over: OverLimits): Promise<FolderStatus[]> {
+  async function sessionStatus(
+    scan: SessionScan,
+    over: OverLimits,
+    workspace: string,
+    untold?: string[],
+  ): Promise<FolderStatus[]> {
     const entry = scan.entry;
     const groups = new Map<string, { files: FileStatus[]; listed: ListedFile[] }>();
     const groupOf = (session: string) => {
@@ -3654,7 +3966,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
       const isOverFolder = over.folders.has(sessionGroup(scan.owner, claimant));
       const isOverFile = over.files.has(`${sessionGroup(scan.owner, claimant)} ${file.rel}`);
       const group = groupOf(claimant);
-      group.files.push(await fileStatus(file, entry, { folder: isOverFolder, file: isOverFile }));
+      group.files.push(await fileStatus(file, entry, { folder: isOverFolder, file: isOverFile }, untold));
       group.listed.push(file);
     }
     for (const skip of scan.skipped)
@@ -3681,12 +3993,22 @@ export function createDocSync(deps: SyncDeps): DocSync {
           }
         : null;
       const deadLinks = await deadLinksOf(group.listed, entry);
+      const server = record?.setId ? (record.server ?? workspace) : workspace;
       out.push({
         relpath,
+        ...(server !== workspace ? { server: await serverShown(server) } : {}),
         set: record?.setId
           ? {
               name: record.name ?? "",
               isChosen: record.choice?.set !== undefined && record.choice.isSuggested !== true,
+              ...setUrlField(
+                setPageOf(
+                  record.setId,
+                  Object.values(entry?.files ?? {})
+                    .filter((f) => f.session === session)
+                    .map((f) => f.documentId),
+                ),
+              ),
             }
           : null,
         owner: record?.owner ?? null,
@@ -3699,8 +4021,31 @@ export function createDocSync(deps: SyncDeps): DocSync {
     return out;
   }
 
-  /** The /wardby-sync text, from a fresh listing of the roots and the store. */
-  async function statusOf(isAsked: boolean): Promise<string> {
+  /**
+   * A set's page in Wardby (`/d/?work=<set id>`), on the host its documents' pages are on. Undefined while none of
+   * those pages is a full URL (the server gave a path only): a path can't be opened from a terminal.
+   */
+  function setPageOf(setId: string, documentIds: string[]): string | undefined {
+    for (const documentId of documentIds) {
+      try {
+        const page = new URL(pageOf(documentId));
+        if (page.protocol === "https:" || page.protocol === "http:") {
+          return `${page.origin}/d/?work=${encodeURIComponent(setId)}`;
+        }
+      } catch {
+        // A path, not a URL: try the next document.
+      }
+    }
+    return undefined;
+  }
+
+  const setUrlField = (url: string | undefined): { url?: string } => (url ? { url } : {});
+
+  /**
+   * The /wardby-sync text, from a fresh listing of the roots and the store; the files in a conflict no Claude has
+   * been told of yet are added to `untold`.
+   */
+  async function statusOf(isAsked: boolean, untold?: string[]): Promise<string> {
     const off = "Markdown sync is off:";
     const oldEngine = `${off} it needs a newer Claude Code. Run \`claude update\`, then restart Claude Code.`;
     if (isStoreUnversioned) return oldEngine;
@@ -3714,11 +4059,13 @@ export function createDocSync(deps: SyncDeps): DocSync {
     // The server matters only to a leader: a follower lists what the store holds.
     const isAny =
       found.folders.length > 0 || found.loose.length > 0 || found.sessions.some((scan) => scan.files.length > 0);
-    if (isAny && leading.size > 0 && !(await isServerUp())) {
-      return "Markdown sync is waiting: the wardby server isn't connected yet. Try /wardby-sync status again in a moment.";
+    // The workspace's server: where new sets go, and what the waiting lines name.
+    const workspace = await workspaceServer();
+    if (isAny && leading.size > 0 && !(await isServerUp(workspace))) {
+      return `Markdown sync is waiting: the Wardby server ${await serverShown(workspace)} isn't connected yet. Try /wardby-sync status again in a moment.`;
     }
-    if (isAny && leading.size > 0 && !(await deps.hasSetTools())) {
-      return `${off} the wardby server isn't connected, or has no document sets (the add_to_set tool).`;
+    if (isAny && leading.size > 0 && !(await deps.hasSetTools(workspace))) {
+      return `${off} the Wardby server ${await serverShown(workspace)} isn't connected, or has no document sets (the add_to_set tool).`;
     }
     // Roots another session leads, or nobody does: who syncs them.
     const other = deps.roots.find((root) => !leads(root));
@@ -3735,7 +4082,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
       const isOverFolder = found.over.folders.has(scan.owner);
       for (const file of scan.files) {
         const isOverFile = found.over.files.has(`${scan.owner}\0${file.rel}`);
-        files.push(await fileStatus(file, scan.entry, { folder: isOverFolder, file: isOverFile }));
+        files.push(await fileStatus(file, scan.entry, { folder: isOverFolder, file: isOverFile }, untold));
       }
       for (const skip of scan.skipped) files.push({ rel: skip.rel, state: "not synced", reason: skip.reason });
       // Followed files that are gone: their documents archived, or not yet.
@@ -3752,11 +4099,22 @@ export function createDocSync(deps: SyncDeps): DocSync {
       const stored = scan.entry?.set;
       const relpath = relativeTo(deps.workspace, scan.owner) ?? scan.owner;
       const choice = await choiceOf(scan.owner);
+      const server = stored?.server ?? workspace;
       folders.push({
         relpath,
+        ...(server !== workspace ? { server: await serverShown(server) } : {}),
         // Chosen: the name was chosen with /wardby-sync settings; the suggestion made with the set isn't a choice.
         set: stored?.id
-          ? { name: stored.name, isChosen: choice?.set !== undefined && choice.isSuggested !== true }
+          ? {
+              name: stored.name,
+              isChosen: choice?.set !== undefined && choice.isSuggested !== true,
+              ...setUrlField(
+                setPageOf(
+                  stored.id,
+                  Object.values(scan.entry?.files ?? {}).map((f) => f.documentId),
+                ),
+              ),
+            }
           : null,
         owner: stored?.owner ?? null,
         writerAgent: stored?.writerAgent ?? null,
@@ -3765,11 +4123,21 @@ export function createDocSync(deps: SyncDeps): DocSync {
         ...(deadLinks.length ? { deadLinks } : {}),
       });
     }
-    for (const scan of found.sessions) folders.push(...(await sessionStatus(scan, found.over)));
+    for (const scan of found.sessions) folders.push(...(await sessionStatus(scan, found.over, workspace, untold)));
     const loose = found.loose.map((entry) => ({
       relpath: `${relativeTo(deps.workspace, entry.path) ?? entry.path}${entry.isDir ? "/" : ""}`,
       reason: entry.reason,
     }));
+    // Roots the scan found empty because listing them failed (not because they are missing): said, with the reason.
+    const unreadable: { root: string; reason: string }[] = [];
+    for (const root of deps.roots) {
+      const reason = await deps.fs.list(resolvePath(deps.workspace, root.path)).then(
+        () => null,
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      if (reason !== null && !/ENOENT|no such file|not found/i.test(reason))
+        unreadable.push({ root: root.path, reason });
+    }
     // The names as the options hold them: status asks Wardby nothing.
     const names = deps.optionNames();
     return statusText({
@@ -3778,9 +4146,29 @@ export function createDocSync(deps: SyncDeps): DocSync {
       folders,
       ...(unstarted.length > 0 ? { unstarted } : {}),
       loose,
+      server: await serverShown(workspace),
       isUnreachable: backoff.isWaiting(await deps.clock.now()),
       ...(handover ? { handover } : {}),
+      ...(unreadable.length > 0 ? { unreadable } : {}),
     });
+  }
+
+  /**
+   * The lines for Claude before its Read of `path`: a synced file that Wardby changed gets Wardby's text first, or
+   * Claude hears of the conflict. Not yet handed to Claude.
+   */
+  async function readLines(path: string): Promise<string[]> {
+    const verdict = scanVerdict(path, deps.workspace, deps.roots);
+    if (!verdict?.isSynced || isStoreUnversioned) return [];
+    await lead();
+    if (!isOnNow) return [];
+    if (!leads(verdict.root)) return follow(path, verdict, "read");
+    // A save still waiting for its batch publishes now, so the Read sees what Wardby holds (TDD D5).
+    batcher.drop(path);
+    quietHeld.delete(path);
+    const trigger: Trigger = { kind: "read", isLate: false };
+    const job = enqueue(verdict.owner, () => syncFile(path, verdict, trigger)).catch(() => []);
+    return within(job, trigger);
   }
 
   return {
@@ -3802,7 +4190,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
         return failed(path, workspacePath(path), error);
       }
       if (!leads(verdict.root)) return follow(path, verdict, "write");
-      if (!(await deps.hasSetTools())) return [];
+      // Whether the file's server is connected and has sets is asked by its sync, per set (R5).
       const trigger: Trigger = { kind: "write", isLate: false, batch: true };
       const written = enqueue(verdict.owner, () => syncFile(path, verdict, trigger)).catch(() => [] as string[]);
       // A folder this write started: its other Markdown files follow, after the written one, on the folder's queue.
@@ -3816,21 +4204,11 @@ export function createDocSync(deps: SyncDeps): DocSync {
       });
       const lines = await within(job, trigger);
       void retryWaiting().catch(() => {});
-      return lines;
+      return handed(lines);
     },
 
     async beforeRead(path) {
-      const verdict = scanVerdict(path, deps.workspace, deps.roots);
-      if (!verdict?.isSynced || isStoreUnversioned) return [];
-      await lead();
-      if (!isOnNow) return [];
-      if (!leads(verdict.root)) return follow(path, verdict, "read");
-      // A save still waiting for its batch publishes now, so the Read sees what Wardby holds (TDD D5).
-      batcher.drop(path);
-      quietHeld.delete(path);
-      const trigger: Trigger = { kind: "read", isLate: false };
-      const job = enqueue(verdict.owner, () => syncFile(path, verdict, trigger)).catch(() => []);
-      return within(job, trigger);
+      return handed(await readLines(path));
     },
 
     async beforeBash() {
@@ -3869,10 +4247,10 @@ export function createDocSync(deps: SyncDeps): DocSync {
         trigger,
       );
       const heard = mine.size > 0 ? await heardWithin(mine).catch(() => []) : [];
-      return [...lines, ...heard, ...(await heardSynced().catch(() => []))];
+      return handed([...lines, ...heard, ...(await heardSynced().catch(() => []))]);
     },
 
-    async turnOn() {
+    async turnOn(server) {
       if (isStoreUnversioned) return [];
       let isSet: boolean;
       try {
@@ -3880,7 +4258,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
         // on: once it is on, a lease taken (by the step below, or by a tick meanwhile) begins the start sweep at
         // once, and a follower's hand-over below has the leader sweep; either must find them.
         await startRemembered();
-        isSet = await setSwitch();
+        isSet = await setSwitch(server);
       } catch (error) {
         // A store without versions: one toast, and /wardby-sync says Claude Code needs an update.
         return error instanceof StoreUnversioned ? failed("", "", error) : [];
@@ -3898,7 +4276,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
         await swept;
         return [];
       }
-      return sweepAll({ kind: "check", isLate: true }).catch(() => []);
+      return handed(await sweepAll({ kind: "check", isLate: true }).catch(() => []));
     },
 
     async turnOff() {
@@ -3919,6 +4297,13 @@ export function createDocSync(deps: SyncDeps): DocSync {
       return readOn().catch(() => false);
     },
 
+    async server() {
+      await readOn().catch(() => false);
+      return switchServer !== null
+        ? { server: switchServer, isRecorded: true }
+        : { server: await deps.folderServer(), isRecorded: false };
+    },
+
     async folders() {
       const out: SetFolder[] = [];
       for (const { owner, key } of await followedEntries()) {
@@ -3934,6 +4319,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
           ownerId: entry.set.owner?.id ?? null,
           writerAgent: entry.set.writerAgent?.name ?? null,
           changedAt: latestChange(Object.values(entry.files)),
+          server: await setServerOf(entry),
         });
       }
       // This session's own sets in the by-session roots; another session's is that session's to change.
@@ -3951,6 +4337,7 @@ export function createDocSync(deps: SyncDeps): DocSync {
           writerAgent: record.writerAgent?.name ?? null,
           changedAt: latestChange(Object.values(rootEntry.files).filter((file) => file.session === deps.session)),
           session: deps.session,
+          server: await sessionServer(rootEntry, deps.session),
         });
       }
       return out.sort((a, b) => (a.relpath < b.relpath ? -1 : a.relpath > b.relpath ? 1 : 0));
@@ -3959,9 +4346,13 @@ export function createDocSync(deps: SyncDeps): DocSync {
     async locked(folder, session) {
       if (session !== undefined) {
         const entry = await sessionRoot(sessionRootKey(folder));
-        return lockedAmong(Object.values(entry?.files ?? {}).filter((file) => file.session === session));
+        return lockedAmong(
+          remoteOn(await sessionServer(entry, session)),
+          Object.values(entry?.files ?? {}).filter((file) => file.session === session),
+        );
       }
-      return lockedAmong(Object.values((await current(folderKey(folder), ""))?.files ?? {}));
+      const entry = await current(folderKey(folder), "");
+      return lockedAmong(remoteOn(await setServerOf(entry)), Object.values(entry?.files ?? {}));
     },
 
     async applyChoice(folder, session) {
@@ -3976,7 +4367,6 @@ export function createDocSync(deps: SyncDeps): DocSync {
         await handOver(root, false).catch(() => {});
         return [];
       }
-      if (!(await deps.hasSetTools())) return [];
       const trigger: Trigger = { kind: "write", isLate: false };
       return within(
         enqueue(folder, () =>
@@ -3999,16 +4389,21 @@ export function createDocSync(deps: SyncDeps): DocSync {
     async writerAgents(folder, session) {
       let set: Named | null = null;
       let files: FileEntry[] = [];
+      let server: string;
       if (session !== undefined) {
         const entry = await sessionRoot(sessionRootKey(folder));
         set = entry?.sessions[session]?.writerAgent ?? null;
         files = Object.values(entry?.files ?? {}).filter((file) => file.session === session);
+        server = await sessionServer(entry, session);
       } else {
         const entry = await current(folderKey(folder), "");
         set = entry?.set.writerAgent ?? null;
         files = Object.values(entry?.files ?? {});
+        server = await setServerOf(entry);
       }
-      const listed = await remote.listOwnDocuments().catch(() => null);
+      const listed = await remoteOn(server)
+        .listOwnDocuments()
+        .catch(() => null);
       const agents = new Set<string | null>();
       for (const file of files) {
         if (file.archived) continue;
@@ -4026,7 +4421,18 @@ export function createDocSync(deps: SyncDeps): DocSync {
     },
 
     async status() {
-      return statusOf(deps.roots.some((root) => !leads(root)));
+      const isAsked = deps.roots.some((root) => !leads(root));
+      const untold: string[] = [];
+      const text = await statusOf(isAsked, untold);
+      // /wardby-sync makes no tool call: it hands Claude the notices waiting for one, and tells it of each conflict
+      // no Claude has been told of yet, as a Read of the file would.
+      const told: string[] = [];
+      for (const path of untold) told.push(...(await readLines(path).catch(() => [] as string[])));
+      const lines = [...new Set([...told, ...notices.splice(0)])];
+      if (lines.length === 0) return { text, lines };
+      await delivered(lines);
+      // The states as they are now that Claude has the notices.
+      return { text: await statusOf(isAsked), lines };
     },
 
     async start() {
@@ -4073,7 +4479,8 @@ export function createDocSync(deps: SyncDeps): DocSync {
     },
 
     takeNotices() {
-      return notices.splice(0);
+      // A sweep can make the same notice again while it waits: each goes out once.
+      return handed([...new Set(notices.splice(0))]);
     },
   };
 }

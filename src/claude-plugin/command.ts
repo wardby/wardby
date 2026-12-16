@@ -22,7 +22,14 @@ export const PLUGIN = "wardby";
 /** The plugin's earlier name. A copy installed under it is reported, and install replaces it. */
 export const OLD_PLUGIN = "wardby-runs";
 export const DEFAULT_MARKETPLACE = "wardby/wardby";
-export const MCP_SERVER = "wardby";
+/**
+ * The MCP server name install registers and the plugin's `server` option starts as. Not `wardby`: Claude Code
+ * refuses a plugin's own tools while an MCP server has the plugin's name. Keep in step with DEFAULT_SERVER in
+ * plugins/claude-code/hooks/server-choice.ts.
+ */
+export const MCP_SERVER = "wardby-mcp";
+/** The earlier default server name: the plugin still uses a server named so while no `wardby-mcp` is configured. */
+export const OLD_MCP_SERVER = "wardby";
 
 /**
  * The pane's read-only tools on a server: what auto mode needs allowed. stop_run is never added: it
@@ -48,11 +55,19 @@ export function paneTools(server: string): string[] {
 export const PANE_TOOLS = paneTools(MCP_SERVER);
 
 /**
- * The first Claude Code release that draws the pane: an older one refuses its tree (Text size, weight, mono
- * and tabular; spacing tokens; Text children in a Button) and shows nothing, and before about 2.1.290 the
- * plugin does not load at all. Keep in step with MIN_CLAUDE_CODE in plugins/claude-code/hooks/register.tsx.
+ * The first Claude Code release that loads the plugin: on an older one the hooks module is refused ("tool.run"
+ * is not an event; 2.1.325 and earlier, checked with real sessions on 2.1.299, 2.1.324 and 2.1.325), so the
+ * pane never opens. The same release draws the pane's tree. Keep in step with MIN_CLAUDE_CODE in
+ * plugins/claude-code/hooks/register.tsx.
  */
-export const PANE_MIN_CLAUDE_CODE = "2.1.299";
+export const PANE_MIN_CLAUDE_CODE = "2.1.326";
+
+/**
+ * The first Claude Code release with the versioned plugin store that Markdown sync keeps its map of files to
+ * documents in. On an older one sync turns itself off and the pane keeps working. The Claude Code plugin tests
+ * (src/claude-plugin/host, src/claude-plugin/e2e) read this and PANE_MIN_CLAUDE_CODE for the versions they run.
+ */
+export const SYNC_MIN_CLAUDE_CODE = "2.1.333";
 
 /** How long one `claude` call may take: `claude mcp get` can check its server, which shouldn't stall doctor. */
 const CLAUDE_TIMEOUT_MS = 20_000;
@@ -279,6 +294,13 @@ export async function installPlugin(
       return 1;
     }
     deps.out(`✓ Added the ${server} MCP server (${url.href}). Sign in with /mcp in Claude Code.`);
+  } else if (server === MCP_SERVER && hasMcpServer(deps, OLD_MCP_SERVER)) {
+    // The earlier default name: the plugin uses it, but Claude Code hides the plugin's own tools while it is there.
+    deps.out(
+      `! Claude Code has an MCP server named ${OLD_MCP_SERVER}, the earlier default name. The pane uses it, but Claude ` +
+        `can't use the plugin's tools (choosing the server, Markdown sync settings) while a server is named ${OLD_MCP_SERVER}. ` +
+        `Rename it: claude mcp remove ${OLD_MCP_SERVER}, then run this again with --server-url <your wardby URL>/mcp.`,
+    );
   } else {
     deps.out(
       `! Claude Code has no MCP server named ${server}. The pane needs one: run this again with ` +

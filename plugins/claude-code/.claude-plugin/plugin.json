@@ -1,6 +1,6 @@
 {
   "name": "wardby",
-  "version": "0.13.0",
+  "version": "0.16.0",
   "description": "A pane listing your wardby agent runs, with pull-request chains, run details and Continue locally",
   "author": {
     "name": "wardby",
@@ -14,8 +14,8 @@
     "server": {
       "type": "string",
       "title": "wardby MCP server",
-      "description": "The name of the wardby MCP server, as /mcp lists it",
-      "default": "wardby"
+      "description": "The Wardby MCP server for folders without their own choice, as /mcp lists it (a Claude Desktop connector by its id). Left at wardby-mcp: the only Wardby server connected, else wardby-mcp, else wardby. Ask Claude to choose a folder's server.",
+      "default": "wardby-mcp"
     },
     "pollSeconds": {
       "type": "number",
