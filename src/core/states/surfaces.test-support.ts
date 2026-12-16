@@ -28,7 +28,8 @@ export interface Observed {
    */
   actions: { owner: string[]; reviewer: string[] };
   work: { label: string; facts: ObservedFacts };
-  projects: { strip: string | null; facts: ObservedFacts };
+  /** `active`: the Active pill on the stage's chip (docs/states.md "The Active pill"), as the owner sees it. */
+  projects: { strip: string | null; active: string | null; facts: ObservedFacts };
   mcp: { code: string; facts: ObservedFacts };
 }
 
@@ -80,11 +81,12 @@ async function observeProjects(db: PrismaClient, stage: Stage, owner: Person): P
       if (!chip) continue;
       return {
         strip: chip.chip ?? "(no chip)",
+        active: chip.active,
         facts: { done: chip.facts.done, holder: namesList(chip.facts.holder) || null, working: chip.facts.working },
       };
     }
   }
-  return { strip: null, facts: { done: null, holder: null, working: null } };
+  return { strip: null, active: null, facts: { done: null, holder: null, working: null } };
 }
 
 /**
@@ -219,7 +221,7 @@ async function observeSetless(db: PrismaClient, stage: Stage, owner: Person): Pr
         actions: { owner: [], reviewer: [] },
         page: none,
         work: { label: NONE, facts: NO_FACTS },
-        projects: { strip: chip.chip ?? "(no chip)", facts },
+        projects: { strip: chip.chip ?? "(no chip)", active: chip.active, facts },
         mcp: { code: chip.code, facts },
       };
     }
@@ -228,7 +230,7 @@ async function observeSetless(db: PrismaClient, stage: Stage, owner: Person): Pr
     actions: { owner: [], reviewer: [] },
     page: none,
     work: { label: NONE, facts: NO_FACTS },
-    projects: { strip: null, facts: NO_FACTS },
+    projects: { strip: null, active: null, facts: NO_FACTS },
     mcp: { code: "(not in get_project)", facts: NO_FACTS },
   };
 }

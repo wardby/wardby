@@ -306,10 +306,16 @@
 .strip-compact .stage-done .stage-name {
   color: var(--ok);
 }
-.strip-compact .stage.here {
+.strip-compact .stage.active {
   border-color: var(--ac);
   background: var(--acbg);
   font-weight: 600;
+}
+.strip-compact a.stage-name {
+  text-decoration: none;
+}
+.strip-compact a.stage-name:hover {
+  text-decoration: underline;
 }
 .strip-compact .stage-todo .stage-name {
   color: var(--mu);

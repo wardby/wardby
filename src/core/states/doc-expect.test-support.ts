@@ -57,6 +57,34 @@ export interface Expected {
   /** null: the doc's strip cell is "—" (not on the Projects strip). */
   strip: string | null;
   actions: { owner: string[]; reviewer: string[]; never: string[] };
+  /** The Active pill row the owner sees on the strip (docs/states.md "The Active pill"), and its words. */
+  active: { row: string; pill: string | null };
+}
+
+/** docs/states.md's Active pill table: who has an open stage, as one viewer sees it. */
+export const ACTIVE_TABLE = (() => {
+  const t = DOC.ruleTables.find((x) => x.header[0] === "Has it" && x.header.includes("Pill"));
+  if (!t) throw new Error("docs/states.md has no Active pill table");
+  return t;
+})();
+
+/**
+ * The Active pill row and words for a stage, as its owner sees it: `hasIt` is the words row's (or a marker's) Has it
+ * cell, `facts` the expected facts.
+ */
+function activeFromDoc(code: string, hasIt: string, facts: Expected["facts"], c: StageContext): Expected["active"] {
+  const pick = (name: string, pill: (cell: string) => string | null) => {
+    const r = row(ACTIVE_TABLE.rows, name, "Active pill");
+    return { row: r.name, pill: r.cells.Pill === "—" ? null : pill(r.cells.Pill) };
+  };
+  if (facts.done !== false || code === "not_run") return pick("a stage not run, or done", () => null);
+  const mine = hasIt === "owner" || (hasIt === "reviewers" && c.waitingFor.includes(c.owner));
+  if (mine) return pick("the viewer", (p) => p);
+  if (hasIt === "agent" && facts.working) return pick("agent", (p) => fill(p, c));
+  if (hasIt === "router" && facts.working) return pick("router", (p) => fill(p, c));
+  const holder = facts.holder;
+  if (holder) return pick("someone else", (p) => p.replace("Lee and Priya", holder));
+  return pick("nobody, or a stage the viewer can't read", (p) => p);
 }
 
 const weekday = (d: Date) => d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
@@ -200,6 +228,7 @@ export function expectFromDoc(name: string, c: StageContext, markers: string[] =
   let detail = d === "—" ? null : d === "the reason, if one was given" ? (c.ended?.reason ?? null) : fill(d, c);
   let strip = s.cells["Projects strip"] === "—" ? null : fill(s.cells["Projects strip"], c);
   if (strip) strip = strip.replace(/^[^·]+·/, `${c.stage} ·`);
+  let hasIt = s.cells["Has it"];
   let facts: Expected["facts"] = {
     done: fact(s.cells.Done),
     holder: holder(s.cells["Has it"], c),
@@ -214,11 +243,13 @@ export function expectFromDoc(name: string, c: StageContext, markers: string[] =
     label = `${label} ${fill(mr.cells["Adds to the label"], c)}`;
     if (mr.cells[DETAIL] !== "—") detail = fill(mr.cells[DETAIL], c);
     if (strip) strip = `${strip} ${mr.cells["Projects strip adds"]}`;
+    const ownHolder = ["the state's own", "—"].includes(mr.cells["Has it"]);
     facts = {
       done: facts.done,
-      holder: ["the state's own", "—"].includes(mr.cells["Has it"]) ? facts.holder : holder(mr.cells["Has it"], c),
+      holder: ownHolder ? facts.holder : holder(mr.cells["Has it"], c),
       working: ["the state's own", "—"].includes(mr.cells.Working) ? facts.working : fact(mr.cells.Working),
     };
+    if (!ownHolder) hasIt = mr.cells["Has it"];
     const ma = actionRowFor(`+ ${m}`);
     if (ma) {
       owner.push(...list(ma.cells["Owner is offered"], c));
@@ -236,8 +267,10 @@ export function expectFromDoc(name: string, c: StageContext, markers: string[] =
   }
   owner = owner.filter((o) => !nev.includes(o));
   nev = nev.filter((n) => !owner.includes(n) && !reviewerOffered.includes(n));
+  const code = s.cells.Code.replace(/`/g, "");
   return {
-    code: s.cells.Code.replace(/`/g, ""),
+    code,
+    active: activeFromDoc(code, hasIt, facts, c),
     facts,
     label,
     detail,

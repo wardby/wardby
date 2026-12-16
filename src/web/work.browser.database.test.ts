@@ -317,7 +317,7 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       .toEqual(["Lead-to-cash", "Quote to order"]);
     const row = p.locator(".work-panel .p-row", { hasText: "Lead-to-cash" });
     expect(await row.locator(".strip").getAttribute("aria-label")).toMatch(
-      /^Concepts · Moved on done, Stories · Being written in progress$/,
+      /^Concepts · Moved on done, Stories · Being written in progress \(Active · .+\)$/,
     );
     expect(await row.locator(".w-meta").textContent()).toMatch(/^Open/);
     // The parent's row counts its child projects.
@@ -349,7 +349,9 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
     expect(await p.locator(".project-view h1").textContent()).toContain("Lead-to-cash");
     expect(await p.locator(".project-view h1").textContent()).toContain(`${projectKey}-1`);
     expect(await p.locator(".project-view .p-state").textContent()).toBe("Open");
-    expect(await p.locator(".project-view .p-strip .here-pill").count()).toBe(1);
+    // Every open stage carries the Active pill; nothing is marked Current.
+    expect(await p.locator(".project-view .p-strip .active-pill").count()).toBeGreaterThan(0);
+    expect(await p.locator(".project-view .p-strip .here-pill").count()).toBe(0);
     // The project's stages in order, then the issue's loose set.
     expect(await p.locator(".project-view .w-row .w-title").allTextContents()).toEqual([
       "Concepts",
@@ -389,10 +391,15 @@ describe.skipIf(!process.env.DATABASE_URL || !existsSync(chromium.executablePath
       "Mark project done…",
       "Stop…",
     ]);
-    expect(await p.locator(".project-view .p-stage-card.here .here-pill").textContent()).toBe("Current");
-    // Current stage and History, as the design lays them out under the stage cards.
-    expect(await p.locator(".project-view .p-current h2").textContent()).toBe("Current stage · Owned stage");
+    // The agent is writing the stage's document: the pill says so.
+    expect(await p.locator(".project-view .p-stage-card .active-pill").textContent()).toMatch(/^Active · .+ writing$/);
+    // The stage's details and History, as the design lays them out under the stage cards.
+    expect(await p.locator(".project-view .p-current h2").textContent()).toBe("Stage · Owned stage");
     expect(await p.locator(".project-view .p-current-title").allTextContents()).toEqual(["Owned doc v1"]);
+    // A click on the card opens its details and names the stage in the address.
+    await p.locator(".project-view .p-stage-card .stage-name").click();
+    await expect.poll(() => new URL(p.url()).hash).toBe(`#stage-${s}`);
+    expect(await p.locator(".project-view .p-stage-card.selected").count()).toBe(1);
     expect(await p.locator(".project-view .p-history-list li").last().textContent()).toContain("Project started");
     // Stop: the reason is focused first; an empty one is refused inside the dialog; Escape cancels.
     const stop = p.getByRole("button", { name: "Stop…" });

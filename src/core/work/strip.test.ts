@@ -86,6 +86,54 @@ describe("buildStrip", () => {
   });
 });
 
+describe("buildStrip: parallel stages", () => {
+  const writing = facts({ counted: [doc("draft")] });
+  const ownersTurn = facts({ counted: [doc("in_review", [{ id: "dana", name: "Dana", verdict: null }])] });
+
+  it("every open stage gets the Active pill, by who has it; a stage not run or done gets none", () => {
+    const notRun = facts({ started: false });
+    const strip = buildStrip({
+      state: "open",
+      stages: [
+        stage(0, "Directions", movedOn),
+        { ...stage(1, "Brief", ownersTurn), mine: true },
+        stage(2, "Stories", inReview),
+        stage(3, "Explore", writing),
+        stage(4, "Hidden", inReview, false),
+        stage(5, "Release", notRun),
+      ],
+    });
+    expect(strip.stages.map((s) => s.active)).toEqual([
+      null,
+      "Active · Needs you",
+      "Active · waiting for Lee",
+      "Active · feature-writer writing",
+      "Active",
+      null,
+    ]);
+  });
+
+  it("here is the earliest open stage that waits on the viewer, else the earliest open stage", () => {
+    const stages = [stage(0, "Brief", inReview), { ...stage(1, "Stories", ownersTurn), mine: true }];
+    expect(buildStrip({ state: "open", stages }).here).toBe("st-1");
+    expect(buildStrip({ state: "open", stages: stages.map((s) => ({ ...s, mine: false })) }).here).toBe("st-0");
+    // An unreadable stage is never picked for the viewer.
+    const hidden = { ...stage(1, "Hidden", ownersTurn, false), mine: true };
+    expect(buildStrip({ state: "open", stages: [stage(0, "Brief", inReview), hidden] }).here).toBe("st-0");
+  });
+
+  it("the working router reads choosing", () => {
+    const approved = facts({ counted: [doc("approved")] });
+    const [s] = buildStrip({ state: "open", stages: [stage(0, "Plan", approved)] }).stages;
+    expect(s.active).toBe("Active · feature-router choosing");
+  });
+
+  it("a done or ended project's stages get no pill", () => {
+    const strip = buildStrip({ state: "ended", stages: [stage(0, "Critique", inReview)] });
+    expect(strip.stages[0].active).toBeNull();
+  });
+});
+
 describe("projectLine", () => {
   it("reads the stored project state (spec section 12)", () => {
     expect(projectLine("open", null)).toBe("Open");

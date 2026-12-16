@@ -5,7 +5,7 @@
  * facts. The project-level line comes from the project's stored state. Nothing here is inferred from set links.
  */
 import { shownFacts, type ProjectState, type ShownFacts, type StageView } from "../states/model.js";
-import { stageWords, type McpCode, type McpMarker } from "../states/words.js";
+import { activeWords, stageWords, type McpCode, type McpMarker } from "../states/words.js";
 
 /** The strip symbol: ✓ done, ● open, ○ not run. `partial` is kept for older block text and is not produced here. */
 export type StageMark = "done" | "progress" | "partial" | "todo";
@@ -24,7 +24,15 @@ export interface StripStage {
   markers: McpMarker[];
   /** Done, who has it, is someone working. `holder` is empty when the viewer cannot read the stage. */
   facts: ShownFacts;
-  /** The project's current open stage. */
+  /**
+   * The Active pill (docs/states.md "The Active pill"): on every open stage, e.g. "Active · Needs you"; null when the
+   * stage is not run or done. An unreadable open stage reads "Active" alone.
+   */
+  active: string | null;
+  /**
+   * Navigation only, never drawn as a pill: the stage the page opens on, the earliest open stage that waits on the
+   * viewer, else the earliest open stage.
+   */
   here: boolean;
   /** Its router stage list entry is optional: the router may skip it. */
   optional: boolean;
@@ -43,13 +51,15 @@ export interface StripInputStage {
   href: string | null;
   /** Its router stage list entry is optional (from the caller's stage list); false when unknown. */
   optional?: boolean;
+  /** The stage waits on the viewer (model.ts waitsOn); false when unknown or unreadable. */
+  mine?: boolean;
 }
 
 export interface Strip {
   stages: StripStage[];
   /** The project is done or ended. */
   done: boolean;
-  /** The current open stage's id, or null. */
+  /** The `here` stage's id, or null. */
   here: string | null;
 }
 
@@ -64,9 +74,10 @@ function markOf(view: StageView): StageMark {
 export function buildStrip(input: { state: ProjectState; stages: StripInputStage[] }, now: Date = new Date()): Strip {
   const ordered = [...input.stages].sort((a, b) => a.position - b.position);
   const finished = input.state === "done" || input.state === "ended";
-  const hereIdx = finished
-    ? -1
-    : ordered.findIndex((s) => !CLOSED.has(s.view.state) && s.view.state !== "not_run" && !s.view.facts.done);
+  const open = (s: StripInputStage) => !CLOSED.has(s.view.state) && s.view.state !== "not_run" && !s.view.facts.done;
+  const mine = (s: StripInputStage) => open(s) && s.readable && (s.mine ?? false);
+  const firstMine = ordered.findIndex(mine);
+  const hereIdx = finished ? -1 : firstMine >= 0 ? firstMine : ordered.findIndex(open);
   const stages = ordered.map((s, i): StripStage => {
     const words = stageWords(s.label, s.view, now);
     return {
@@ -78,6 +89,7 @@ export function buildStrip(input: { state: ProjectState; stages: StripInputStage
       code: words.mcp.code,
       markers: words.mcp.markers,
       facts: s.readable ? shownFacts(s.view.facts) : { ...shownFacts(s.view.facts), holder: [] },
+      active: finished || !open(s) ? null : activeWords(s.view, mine(s), s.readable),
       here: i === hereIdx,
       optional: s.optional ?? false,
       href: s.readable ? s.href : null,

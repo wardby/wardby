@@ -8,7 +8,14 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient } from "../db.js";
-import { actionRowFor, DOC, expectFromDoc, type Expected, type StageContext } from "./doc-expect.test-support.js";
+import {
+  ACTIVE_TABLE,
+  actionRowFor,
+  DOC,
+  expectFromDoc,
+  type Expected,
+  type StageContext,
+} from "./doc-expect.test-support.js";
 import { listArchived } from "../work/rows.js";
 import { knownGap } from "./known-gaps.test-support.js";
 import { observe, observeProject, underItsSet, type Observed, type ObservedProject } from "./surfaces.test-support.js";
@@ -1596,6 +1603,12 @@ const CHECKS: { name: string; pick: (o: Observed) => unknown; want: (e: Expected
   { name: "work.holder", pick: (o) => o.work.facts.holder, want: (e) => e.facts.holder },
   { name: "work.working", pick: (o) => o.work.facts.working, want: (e) => e.facts.working },
   { name: "projects.strip", pick: (o) => o.projects.strip, want: (e) => e.strip },
+  // The Active pill, as the owner sees it on the strip; none checked where the stage is not on the strip.
+  {
+    name: "projects.active",
+    pick: (o) => o.projects.active,
+    want: (e) => (e.strip === null ? undefined : e.active.pill),
+  },
   // Not on the Projects strip (its cell is "—"): no row there, so no facts.
   { name: "projects.done", pick: (o) => o.projects.facts.done, want: (e) => (e.strip === null ? null : e.facts.done) },
   {
@@ -1683,6 +1696,7 @@ describe.skipIf(!process.env.DATABASE_URL)("state scenarios (database)", { timeo
             const observed = await observe(db, stage(stages, e.stage), world.owner, world[e.reviewer ?? "priya"]);
             row.push({ observed, want });
             reached.add(`Words per state › ${e.row}`);
+            if (want.strip !== null && e.surfaces !== "page") reached.add(`${ACTIVE_TABLE.name} › ${want.active.row}`);
             for (const m of e.markers ?? []) reached.add(`Markers › ${m}`);
             const ar = e.surfaces === "strip" ? undefined : actionRowFor(e.row);
             if (ar) reached.add(`Actions per state › ${ar.name}`);

@@ -127,6 +127,9 @@ export interface StageView {
   code: string;
   markers: string[];
   facts: { done: boolean; holder: string[]; working: boolean };
+  /** The Active pill's words on an open stage ("Active · Needs you"); null when not run or done. */
+  active: string | null;
+  /** Navigation only: the stage the project page opens on (never drawn as a pill). */
   here: boolean;
   /** Its router stage list entry is optional: the router may skip it. */
   optional: boolean;
@@ -198,8 +201,8 @@ export interface ProjectDetailView extends ProjectRowView {
   children: ChildView[];
   /** The documents of its sets the viewer may pin or unpin. */
   canPin?: string[];
-  /** The page's Current stage box (projects/page.ts); null when the current stage has nothing you can read. */
-  current?: CurrentStageView | null;
+  /** Every stage's details box you can read (projects/page.ts), in stage order; the page shows one at a time. */
+  stageBoxes?: StageBoxView[];
   /** The newest review events on its documents you can read, then (once none are older) the project's start. */
   history?: ProjectHistoryView[];
   /** Every History entry you can read, the project's start included. */
@@ -208,7 +211,8 @@ export interface ProjectDetailView extends ProjectRowView {
   historyMore?: boolean;
 }
 
-export interface CurrentStageView {
+export interface StageBoxView {
+  setId: string;
   label: string;
   documents: {
     id: string;
@@ -228,8 +232,8 @@ export interface CurrentStageView {
   }[];
 }
 
-/** One document as the Work card peek shows it (core/projects/page.ts documentBoxes, as the Current stage box). */
-export type PeekDocumentView = CurrentStageView["documents"][number];
+/** One document as the Work card peek shows it (core/projects/page.ts documentBoxes, as the stage details). */
+export type PeekDocumentView = StageBoxView["documents"][number];
 
 export interface ProjectHistoryView {
   /** The review event's id (the cursor for older entries); null for the project's start. */
