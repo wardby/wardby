@@ -1,0 +1,686 @@
+/* ---- Parts of this feature: the project's stages with their documents (or a set's documents), left of the page
+   (or atop a design's left panel). Long titles are cut with hover text; state words wrap, never cut. ---- */
+.plan-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0.75rem 0.5rem 1rem;
+  background: var(--side);
+  color: var(--tx);
+  font-size: 0.82rem;
+  line-height: 1.35;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+}
+.plan-rail[hidden] {
+  display: none;
+}
+.parts-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  padding: 0.1rem 0.25rem 0.6rem 0.5rem;
+}
+.parts-head-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.parts-head .p-pinned-line {
+  margin-top: 0.3rem;
+  font-size: 0.72rem;
+  color: var(--mu);
+}
+/* Narrow list: each pinned title keeps to one line and is cut short (its full name is in the card and on hover). */
+.parts-head .p-pinned-line a {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  text-underline-offset: 2px;
+}
+/* The magnifier beside the name: quiet until wanted, pressed while the filter is open. */
+.plan-rail .parts-filter-open {
+  flex: none;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mu);
+  cursor: pointer;
+}
+.plan-rail .parts-filter-open:hover {
+  background: var(--hover);
+  color: var(--tx);
+}
+.plan-rail .parts-filter-open[aria-expanded="true"] {
+  border-color: var(--line2);
+  background: var(--panel);
+  color: var(--tx);
+}
+.plan-rail .parts-filter-open svg,
+.parts-filter-clear svg {
+  width: 15px;
+  height: 15px;
+}
+.parts-filter-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0 0.25rem 0.5rem 0.5rem;
+}
+.parts-filter-field {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.2rem 0 0.5rem;
+  border: 1px solid var(--line2);
+  border-radius: 7px;
+  background: var(--panel);
+}
+.parts-filter-field:focus-within {
+  border-color: var(--ac);
+}
+.parts-filter-input {
+  flex: 1;
+  min-width: 0;
+  height: 1.9rem;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--tx);
+  font: inherit;
+}
+.parts-filter-input:focus-visible {
+  outline: none;
+}
+.parts-filter-input::-webkit-search-cancel-button {
+  appearance: none;
+}
+.parts-filter-clear {
+  flex: none;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--mu);
+  cursor: pointer;
+}
+.parts-filter-clear:hover {
+  background: var(--hover);
+  color: var(--tx);
+}
+.parts-filter-count {
+  font-size: 0.72rem;
+  color: var(--mu);
+}
+.parts-filter-count:empty {
+  display: none;
+}
+.parts-hit {
+  font-weight: 700;
+  color: var(--tx);
+}
+.parts-nomatch {
+  margin: 0.35rem 0.5rem 0;
+  padding: 0.35rem 0.5rem;
+  border: 1px dashed var(--line2);
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-style: italic;
+  color: var(--mu);
+}
+.parts-pin-err {
+  margin: 0 0.5rem 0.5rem;
+  font-size: 0.72rem;
+  color: var(--bad);
+}
+.parts-name {
+  font-size: 0.82rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.parts-summary {
+  font-size: 0.72rem;
+  color: var(--mu);
+}
+.parts-stages,
+.plan-chips {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.parts-stage {
+  display: flex;
+  flex-direction: column;
+}
+.parts-stage + .parts-stage {
+  margin-top: 0.35rem;
+}
+.parts-stage-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  min-height: 1.9rem;
+  padding: 0.2rem 0.5rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--tx);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+}
+button.parts-stage-toggle {
+  cursor: pointer;
+}
+button.parts-stage-toggle:hover {
+  background: var(--hover);
+}
+.parts-stage-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.parts-optional {
+  font-weight: 400;
+  color: var(--mu);
+}
+.parts-fold {
+  flex: none;
+  font-size: 0.7rem;
+  color: var(--mu);
+}
+.parts-mark {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--mu);
+}
+.parts-mark.mark-done {
+  color: var(--ok);
+}
+.parts-mark.mark-progress,
+.parts-mark.mark-partial {
+  color: var(--ac);
+}
+.parts-stage-state,
+.parts-stage-line {
+  padding: 0 0.5rem 0 calc(0.5rem + 14px + 0.4rem);
+  font-size: 0.72rem;
+  color: var(--mu);
+  overflow-wrap: anywhere;
+}
+.parts-stage.mark-done > .parts-stage-state {
+  color: var(--ok);
+}
+/* Who is working on the stage: the working bar's pulsing dot and the agent's name, under the stage's head. */
+.parts-working {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0 0.5rem 0.1rem calc(0.5rem + 14px + 0.4rem);
+  font-size: 0.72rem;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+/* The same dot beside the title of the document the run is writing. */
+.parts-working-dot,
+.parts-doc-dot {
+  flex: none;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: working-bar-pulse 1.6s ease-in-out infinite;
+}
+.parts-choose {
+  align-self: flex-start;
+  margin: 0.2rem 0 0.1rem calc(0.5rem + 14px + 0.4rem);
+  font-size: 0.78rem;
+  color: var(--ac);
+}
+.parts-stage .parts-docs,
+.parts-stage .parts-set {
+  margin-top: 1px;
+  padding-left: 1rem;
+}
+/* A document: its kind, title and (second line) state, all one link. */
+.plan-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 0.3rem 0.5rem;
+  border-radius: 6px;
+  color: var(--tx);
+  text-decoration: none;
+}
+a.plan-chip:hover {
+  background: var(--hover);
+}
+/* You are here: a tint and a bar on the left edge. */
+.plan-chip[aria-current="page"] {
+  background: var(--hover);
+  box-shadow: inset 3px 0 0 var(--ac);
+  font-weight: 600;
+}
+.parts-doc-line {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.plan-chip .plan-kind {
+  flex: none;
+  display: inline-flex;
+  color: var(--tx2);
+}
+.plan-chip[aria-current="page"] .plan-kind {
+  color: var(--ac);
+}
+.plan-chip .plan-kind .icon,
+.plan-chip .plan-kind svg {
+  width: 14px;
+  height: 14px;
+}
+.plan-chip .plan-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-chip .plan-state {
+  padding-left: calc(14px + 0.4rem);
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--mu);
+  overflow-wrap: anywhere;
+}
+.plan-chip .plan-state.state-approved {
+  color: var(--ok);
+}
+.plan-chip .plan-state.state-changes_requested {
+  color: var(--warn);
+}
+.parts-opt-mark {
+  flex: none;
+  font-size: 0.75rem;
+}
+.parts-opt-mark.chosen {
+  color: var(--ok);
+}
+.parts-opt-mark.rejected {
+  color: var(--mu);
+}
+.parts-doc.removed .plan-chip,
+.parts-doc.removed .plan-kind {
+  color: var(--mu);
+}
+.parts-doc.removed .plan-title {
+  text-decoration: line-through;
+}
+.plan-group {
+  margin-top: 0.35rem;
+}
+.plan-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0 0.5rem;
+}
+.plan-group h3 {
+  margin: 0.2rem 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--mu);
+}
+.parts-inputs {
+  margin-top: 0.75rem;
+}
+/* "Inputs" folds like a stage: the head is its toggle; folded, it carries the count ("Inputs · 3"). */
+.plan-group h3.parts-inputs-head {
+  margin: 0.2rem 0;
+}
+.parts-inputs-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  min-height: 1.6rem;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mu);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.parts-inputs-toggle:hover {
+  background: var(--hover);
+  color: var(--tx);
+}
+.parts-inputs-label {
+  flex: 1;
+  min-width: 0;
+}
+.parts-inputs-count {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+/* A stage document's Pin toggle: beside the row on hover or focus, and always while pinned. */
+.parts-doc.pinnable {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+.parts-doc.pinnable > .plan-chip {
+  flex: 1;
+}
+.parts-doc > .w-pin {
+  flex: none;
+  min-height: 1.5rem;
+  margin-top: 0.2rem;
+  padding: 0 0.4rem;
+  font-size: 0.7rem;
+}
+.parts-doc > .w-pin:not(.on) {
+  display: none;
+}
+.parts-doc:hover > .w-pin,
+.parts-doc:focus-within > .w-pin {
+  display: inline-flex;
+}
+.parts-doc > .w-pin svg {
+  width: 12px;
+  height: 12px;
+}
+/* The document card (parts-card.ts): beside the list, in the page's body so the list's scroll never clips it. */
+.parts-card {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  width: 17.5rem;
+  max-width: calc(100vw - 16px);
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--tx);
+  box-shadow: 0 6px 20px var(--shadow);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.parts-card[hidden] {
+  display: none;
+}
+.parts-card-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.parts-card-where {
+  font-size: 0.72rem;
+  color: var(--mu);
+}
+.parts-card-state {
+  margin-top: 0.25rem;
+  padding: 0.3rem 0.45rem;
+  border-radius: 5px;
+  background: var(--hover);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+/* ---- Pinned documents, shared by the Work page and the document page's side bar (pinned-line.ts pinnedLine,
+   work-rows.ts and plan-bar.ts Pin toggle) ---- */
+.p-pinned-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  margin-top: 4px;
+  min-width: 0;
+}
+.p-pinned-line a {
+  color: var(--tx);
+  overflow-wrap: anywhere;
+}
+.p-pinned-line svg,
+.w-pin svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--mu);
+}
+.w-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--tx2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.w-pin.on {
+  color: var(--tx);
+  background: var(--acbg);
+}
+.w-pin.on svg {
+  color: var(--ac);
+}
+
+.plan-rail .plan-pick-open {
+  font-size: 0.75rem;
+  padding: 0.15rem 0.5rem;
+  white-space: nowrap;
+}
+/* A narrow rail keeps the head on one line: the button never wraps, the title gives way. */
+.plan-group-head .plan-pick-slot {
+  flex: none;
+}
+.plan-group-head h3 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-rail .plan-pick {
+  max-width: none;
+  padding: 0.4rem 0.5rem 0.6rem;
+}
+.plan-rail .plan-result {
+  flex-direction: column;
+  gap: 0.25rem;
+}
+/* The document page: list | page | side panel when the document is in a set or a project. */
+.main:has(> .plan-rail:not([hidden])) {
+  grid-template-columns: 240px 1fr 320px;
+}
+.main > .plan-rail {
+  border-right: 1px solid var(--line);
+}
+/* The phone's button to the list, and the sheet it opens (a modal dialog at the bottom of the screen). */
+.parts-sheet-open {
+  display: none;
+}
+.parts-sheet {
+  margin: auto 0 0;
+  width: 100%;
+  max-width: 100%;
+  max-height: 85vh;
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px 12px 0 0;
+  background: var(--side);
+  color: var(--tx);
+  display: flex;
+  flex-direction: column;
+}
+.parts-sheet:not([open]) {
+  display: none;
+}
+.parts-sheet::backdrop {
+  background: var(--scrim);
+}
+.parts-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.9rem;
+  border-bottom: 1px solid var(--line);
+}
+.parts-sheet .plan-rail {
+  overflow-y: auto;
+}
+@media (max-width: 767px) {
+  .main > .plan-rail,
+  .dside.left > .plan-rail {
+    display: none;
+  }
+  .parts-sheet .plan-rail:not([hidden]) {
+    display: flex;
+  }
+  .parts-sheet-open:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.6rem 0.9rem 0;
+    min-height: 40px;
+    padding: 0 0.75rem;
+    border: 1px solid var(--line2);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--tx);
+    font: inherit;
+    text-align: left;
+  }
+  .parts-sheet-open .parts-sheet-more {
+    margin-left: auto;
+  }
+  .main:has(> .plan-rail:not([hidden])) {
+    grid-template-columns: 1fr;
+  }
+}
+.plan-link-missing {
+  border-bottom: 1px dotted var(--warn);
+}
+.plan-warnings {
+  margin: 0.6rem 0.9rem 0;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--warn);
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
+.plan-warnings h2 {
+  margin: 0 0 0.25rem;
+  font-size: 0.9rem;
+  color: var(--warn);
+}
+.plan-warnings ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+.app.archived .stage,
+.app.archived .design-main {
+  filter: grayscale(1);
+  opacity: 0.75;
+}
+.rv-state {
+  margin: 0.25rem 0 0.5rem;
+}
+.rv-verdict textarea,
+.rv-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.rv-actions,
+.rv-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.5rem 0;
+}
+.rv-reviewers,
+.rv-events,
+.rv-pending {
+  list-style: none;
+  padding: 0;
+  margin: 0.25rem 0 0.75rem;
+}
+.rv-reviewers li,
+.rv-events li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.rv-note {
+  flex-basis: 100%;
+  white-space: pre-wrap;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.rv-when {
+  color: var(--muted);
+}
+.rv-race {
+  font-weight: 600;
+  margin: 0.4rem 0;
+}
+.rv-pick {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  margin: 0.2rem 0;
+}
+.rv-panel {
+  padding: 0.7rem 0.9rem;
+}
+.rv-form {
+  margin: 0.5rem 0;
+}
+.rv-form h3 {
+  margin: 0.25rem 0;
+  font-size: 0.95rem;
+}
+.rv-form .rv-search,
+.rv-form .rv-link {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0.25rem 0;
+}

@@ -1,0 +1,597 @@
+/* ---- the project page (work-project.ts) ---- */
+.p-line {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.p-line .p-state {
+  font-size: 13px;
+}
+.p-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+.p-needs {
+  border: 1px solid var(--ac);
+  background: var(--acbg);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 0 0 12px;
+}
+.project-view .p-needs-title {
+  font-size: 13px;
+  margin: 0 0 4px;
+  color: var(--tx);
+}
+.p-needs-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.p-needs-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.p-needs-sentence {
+  font-size: 13px;
+  color: var(--tx);
+}
+.p-stages {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+.p-stage-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 8px 10px;
+  min-width: 0;
+}
+.p-stage-card.here {
+  border-color: var(--ac);
+}
+.p-stage-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+}
+.p-stage-name {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+/* A live run on the stage: the Work row's working marker, wrapping inside the card for a long agent name. */
+.p-stage-card .working {
+  align-items: flex-start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.p-stage-card .working-dot {
+  flex: none;
+  /* Centred on the first line when the name wraps. */
+  margin-top: calc((1lh - 0.5rem) / 2);
+}
+.dlg-warn {
+  color: var(--warn);
+  font-size: 13px;
+}
+
+/* Like the list table: stacked rows when its own space is narrow (it sits in a .wl-wrap). */
+@container wl (max-width: 899px) {
+  .pj-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .pj-table,
+  .pj-table tbody,
+  .pj-table tr,
+  .pj-table td {
+    display: block;
+    width: auto;
+  }
+  .pj-table td {
+    border-bottom: 0;
+    padding: 2px 0;
+  }
+  .pj-table tr.p-row {
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--panel);
+    padding: 8px 9px;
+    margin-bottom: 6px;
+  }
+  .pj-table tr.p-child {
+    margin-left: 16px;
+  }
+  .p-child .p-cell-name,
+  .p-depth-2 .p-cell-name,
+  .p-depth-3 .p-cell-name {
+    padding-left: 0;
+  }
+}
+
+/* ---- Pinned documents (work-project.ts pinnedSection, work-projects.ts pinnedLine, work-rows.ts pin toggle) ---- */
+/* The pinned line and the Pin toggle are shared with the document page's side bar: styles.css. */
+.p-pin-head svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--mu);
+}
+.p-pins {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.p-pin {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  padding: 8px 10px;
+}
+.p-pin-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.p-pin-title {
+  font-weight: 600;
+  color: var(--tx);
+  overflow-wrap: anywhere;
+}
+.p-pin-head .w-pin {
+  margin-left: auto;
+}
+.p-pin-meta {
+  margin: 2px 0 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* ---- Account page: Notifications (account-page.ts notificationsSetting) ---- */
+.account-notify h2 {
+  font-size: 15px;
+  margin: 20px 0 8px;
+}
+.notify-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.notify-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.notify-problem {
+  color: var(--bad);
+  padding: 8px 14px;
+  margin: 0;
+}
+
+/* ---- Project page columns: Current stage and History | Pinned and Child projects (work-project.ts columns) ---- */
+.p-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 24px;
+  margin: 8px 0 12px;
+}
+.project-view {
+  container: pv / inline-size;
+}
+@container pv (max-width: 760px) {
+  .p-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.p-col {
+  min-width: 0;
+}
+.p-box {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+.p-current-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  font-size: 13px;
+}
+.p-current-title {
+  font-weight: 600;
+  color: var(--tx);
+  overflow-wrap: anywhere;
+}
+.p-current-reviewers {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.p-current-reviewers li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+/* History (work-history.ts): one panel like Current stage and Pinned; one line per event, a fixed date column. */
+.p-history-box {
+  padding: 4px 0;
+}
+.p-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+}
+.p-history-list li {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  column-gap: 10px;
+  padding: 5px 12px;
+}
+.p-history-when {
+  color: var(--mu);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.p-history-body {
+  min-width: 0;
+}
+.p-history-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  white-space: nowrap;
+  color: var(--tx2);
+}
+/* Who and what stay whole (the verb is what tells one loop's rows apart); the repeated title gives way to them. */
+.p-history-what {
+  flex: 0 0 auto;
+  max-width: calc(100% - 4em);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.p-history-doc {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 3em;
+  color: var(--tx);
+  text-decoration: none;
+}
+.p-history-doc:hover .p-history-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.p-history-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.p-history-v {
+  flex: none;
+  color: var(--mu);
+  font-variant-numeric: tabular-nums;
+}
+.p-history-note {
+  display: block;
+  max-width: 100%;
+  margin: 1px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mu);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.p-history-note[aria-expanded="true"] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--tx2);
+}
+.p-history-note:hover {
+  color: var(--tx2);
+}
+.p-history-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-top: 4px;
+  padding: 6px 12px 3px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.p-history-foot button {
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ac);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.p-history-foot button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.p-history-foot button.p-history-fewer {
+  color: var(--tx2);
+  font-weight: 400;
+}
+.p-history-foot button:disabled {
+  color: var(--mu);
+  cursor: progress;
+  text-decoration: none;
+}
+.p-history-foot .w-error {
+  margin: 0;
+  padding: 0;
+}
+
+/* ---- the peek (work-peek.ts): one card's row, a column at the page's right edge ---- */
+.work-view {
+  min-width: 0;
+}
+/* While it is open the page makes room for it: the peek sits beside the whole page, top bar included. */
+.work-body:has(.work-panel.peek-open) {
+  margin-right: 380px;
+}
+.peek-host {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 380px;
+  /* Over the page's top bar (z-index 30). */
+  z-index: 35;
+  overflow: auto;
+  background: var(--side);
+  border-left: 1px solid var(--line);
+}
+.w-card[data-row-id],
+.wl-table tr.wl-row {
+  cursor: pointer;
+}
+.w-card:focus-visible,
+.wl-table tr.wl-row:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 1px;
+}
+.w-card.is-selected {
+  border-color: var(--ac);
+  box-shadow: 0 0 0 1px var(--ac);
+  background: var(--acbg);
+}
+.wl-table tr.wl-row.is-selected > td {
+  background: var(--acbg);
+}
+.peek {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  font-size: 13px;
+}
+.peek-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.peek-label {
+  font-size: 12px;
+  color: var(--mu);
+}
+.peek-key {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+  font-size: 11.5px;
+  color: var(--mu);
+}
+button.peek-close {
+  margin-left: auto;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mu);
+}
+button.peek-close:hover {
+  color: var(--tx);
+  background: var(--hover);
+}
+.peek-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.work-main h2.peek-title {
+  font-size: 15px;
+  font-weight: 400;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.peek-title:focus {
+  outline: none;
+}
+.peek-title:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+.peek-title a {
+  color: var(--tx);
+  text-decoration: none;
+}
+.peek-title a:hover strong {
+  text-decoration: underline;
+}
+.peek-title .card-stage {
+  color: var(--mu);
+}
+.peek-meta {
+  margin: 2px 0 0;
+  font-size: 12px;
+}
+.peek-state {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.peek-headline {
+  color: var(--tone);
+}
+.peek-state .st-sentence {
+  color: var(--tx2);
+}
+.peek-state .st-sentence.tone-bad {
+  color: var(--bad);
+}
+.peek-holder {
+  font-size: 12px;
+}
+.peek-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.work-main h3.peek-sub {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--mu);
+  margin: 0;
+}
+.peek-note,
+.peek-doc-name {
+  margin: 0;
+  font-size: 12px;
+}
+.peek-people,
+.peek-docs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.peek-people li,
+.peek-docs li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.peek-avatar {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--line2);
+  color: var(--tx);
+  font-size: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.peek-name,
+.peek-docs a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.peek-chip {
+  margin-left: auto;
+  flex: none;
+  font-size: 12px;
+  color: var(--tone);
+}
+.peek-docs .st-chip {
+  margin-left: auto;
+  flex: none;
+}
+.peek-docs .icon {
+  width: 13px;
+  height: 13px;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+.peek-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.peek-actions .pill {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+button.peek-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--line2);
+  background: transparent;
+  cursor: pointer;
+}
+button.peek-btn:hover {
+  background: var(--hover);
+}
+/* Narrow screens: the peek slides over the page instead of beside it. */
+@media (max-width: 900px) {
+  .work-body:has(.work-panel.peek-open) {
+    margin-right: 0;
+  }
+  .peek-host {
+    width: min(380px, 100vw);
+    box-shadow: -4px 0 16px var(--shadow);
+  }
+}
