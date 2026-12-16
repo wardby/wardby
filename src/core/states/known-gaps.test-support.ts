@@ -56,6 +56,15 @@ export const KNOWN_GAPS: Record<string, string[]> = {
     "coverage › What the message shows, by state › + Parked, date passed",
     "coverage › What the message shows, by state › + Issue to confirm",
   ],
+  // #851: the Active pill on open stages; the change that draws it reaches these rows
+  "851": [
+    "coverage › The Active pill, on each open stage's card on the project page and its chip on the strip, as one viewer sees it › the viewer",
+    "coverage › The Active pill, on each open stage's card on the project page and its chip on the strip, as one viewer sees it › agent",
+    "coverage › The Active pill, on each open stage's card on the project page and its chip on the strip, as one viewer sees it › router",
+    "coverage › The Active pill, on each open stage's card on the project page and its chip on the strip, as one viewer sees it › someone else",
+    "coverage › The Active pill, on each open stage's card on the project page and its chip on the strip, as one viewer sees it › nobody, or a stage the viewer can't read",
+    "coverage › The Active pill, on each open stage's card on the project page and its chip on the strip, as one viewer sees it › a stage not run, or done",
+  ],
   // Task none: Not in the plan: no task reaches these rows yet (reported to the owner)
   none: [
     // Two reviewers cannot both ask before v2: changes go back at once, and the others are offered nothing on v1

@@ -451,6 +451,17 @@ Project states:
 | Done   | `done`   | Done            |
 | Ended  | `ended`  | Ended · by Dana |
 
+The Active pill, on each open stage's card on the project page and its chip on the strip, as one viewer sees it:
+
+| Has it                                   | Working | Pill                               |
+| ---------------------------------------- | ------- | ---------------------------------- |
+| the viewer                               | —       | Active · Needs you                 |
+| agent                                    | yes     | Active · feature-writer writing    |
+| router                                   | yes     | Active · feature-router choosing   |
+| someone else                             | no      | Active · waiting for Lee and Priya |
+| nobody, or a stage the viewer can't read | no      | Active                             |
+| a stage not run, or done                 | —       | —                                  |
+
 ## Actions per state
 
 Only the actions a viewer may use are offered.
