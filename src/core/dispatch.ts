@@ -1495,7 +1495,14 @@ export async function dispatchRun(options: DispatchRunOptions): Promise<Dispatch
         const projectId =
           options.projectId != null
             ? options.projectId
-            : options.newProject && agent.router && !options.parentRunId && !modelFailure && !refusal && ownProjectOwner
+            : options.newProject &&
+                agent.router &&
+                // A router that makes no project (router-project.ts) runs on its own here too.
+                agent.routerProject !== "none" &&
+                !options.parentRunId &&
+                !modelFailure &&
+                !refusal &&
+                ownProjectOwner
               ? await createEmptyProjectIn(tx, {
                   ownerId: ownProjectOwner,
                   routerAgentId: agent.id,

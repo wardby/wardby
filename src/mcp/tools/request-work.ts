@@ -13,6 +13,7 @@ import { textResult } from "./text-result.js";
 import { requireTriggerable } from "./trigger.js";
 import { liveAgentWhere } from "../../core/live-agent.js";
 import { createProject } from "../../core/projects/create.js";
+import { REQUEST_EVENT_PREFIX } from "../../core/router-project.js";
 import { projectStageLines, resolveStartStage } from "../../core/projects/stage-brief.js";
 import { MAX_STAGE_LABEL_CHARS } from "../../core/projects/stage-list.js";
 import { requestDocumentsText, stageListText } from "../../core/review-routing/task.js";
@@ -83,7 +84,8 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
       "For a question a listed tool can answer, call it with call_exposed_tool (inputSchema from list_exposed_tools) instead of starting a router: it runs no agent. " +
       "If one router clearly fits, start it by calling again with router, and tell the person which one; ask the person only when several fit. " +
       "With router: starts it with your request. " +
-      "startAt (only with router): a stage label on that router's stage list (get_agent stages) to start the work there; earlier stages show as Not run. Refused with project_stage_unknown when it is not on the list or the router has none. " +
+      "A router whose routerProject is none makes no project: its work stays in loose sets, which you can read. " +
+      "startAt (only with router): a stage label on that router's stage list (get_agent stages) to start the work there; earlier stages show as Not run. Refused with project_stage_unknown when it is not on the list, the router has none, or the router makes no project. " +
       "documents (only with router; ignored without): up to 20 document ids you can read that the work needs; the router and the agents it starts may read them for this request only, and its task lists them. Refused with document_not_found when you cannot read one. " +
       "issue (only with router; ignored without): the issue the work is for, as jira:PROJ-1 or github:owner/repo#1, tracked by an agent you can read (issue_not_tracked otherwise); the run counts toward it and the sets it makes are linked to it.",
     inputSchema: {
@@ -148,7 +150,15 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
       const agent = await requireTriggerable(ctx, row, routerId, {});
       if (!agent.router || agent.kind !== "native") throw new McpError(400, INVALID_ROUTER);
       // The stage to start at, as the router's list spells it. The label is the caller's: no message repeats it.
+      // A router that makes no project (#846) has no stages to start at.
+      const noProject = agent.routerProject === "none";
       let startStage: string | null = null;
+      if (typeof args.startAt === "string" && noProject) {
+        throw new McpError(
+          400,
+          "project_stage_unknown: startAt needs a project, and this router makes none (routerProject none); call again without startAt.",
+        );
+      }
       if (typeof args.startAt === "string") {
         try {
           startStage = await resolveStartStage(ctx.db, agent.id, args.startAt);
@@ -169,7 +179,7 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
       const workItemId = args.issue === undefined ? null : await trackedRequestIssue(ctx, "request_work", args.issue);
 
       const job = await claimJob(ctx.db, {
-        reviewEventId: `request:${randomUUID()}`,
+        reviewEventId: `${REQUEST_EVENT_PREFIX}${randomUUID()}`,
         documentId: null,
         setId: null,
         routerAgentId: agent.id,
@@ -178,14 +188,17 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
       });
       if (!job) throw new Error("request_work: the request key was already claimed.");
       // A hand-off to a router makes the project, before the run starts (spec section 6); its stages come from
-      // the sets the router's runs make.
-      const { projectId, created } = await createProject(ctx.db, {
-        ownerId: ctx.principal.id,
-        routerAgentId: agent.id,
-        triggerKind: "request",
-        triggerRef: job.id,
-        startStage,
-      });
+      // the sets the router's runs make. A router that makes no project (routerProject none) gets none: its sets
+      // stay loose, and the person asking reads them (core/router-project.ts).
+      const { projectId, created } = noProject
+        ? { projectId: null, created: false }
+        : await createProject(ctx.db, {
+            ownerId: ctx.principal.id,
+            routerAgentId: agent.id,
+            triggerKind: "request",
+            triggerRef: job.id,
+            startStage,
+          });
       // With a stage list on the router, its task carries it after the request (spec section 2).
       const stageLines = stageListText(await projectStageLines(ctx.db, projectId));
       const extra = [...requestDocumentsText(documents), ...stageLines];
@@ -193,7 +206,8 @@ export function registerRequestWorkTool(mcp: WardbyMcpServer): void {
       const selfDefects = { db: ctx.db, issueTrackers: ctx.providers.issueTrackers };
       // The shared router-start path: the job keeps its outcome (started, a refusal code, route_failed).
       // A start that is refused or throws hands nothing over: this request's project (new, and its own) goes with it.
-      const dropProject = () => ctx.db.project.delete({ where: { id: projectId } }).catch(() => undefined);
+      const dropProject = () =>
+        projectId ? ctx.db.project.delete({ where: { id: projectId } }).catch(() => undefined) : Promise.resolve();
       const started = await startRouterRun(
         { db: ctx.db, executor: ctx.providers.executor, cipher: ctx.providers.secrets, selfDefects },
         {

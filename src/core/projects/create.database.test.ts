@@ -67,6 +67,17 @@ describe.skipIf(!process.env.DATABASE_URL)("createProject (database)", { timeout
     expect(await getProject(db, ownerId, { project: routerRun.projectId! })).toBeNull();
   });
 
+  it("a router that makes no project (routerProject none) runs on its own: its own run makes none", async () => {
+    await db.agent.update({ where: { id: router }, data: { routerProject: "none" } });
+    try {
+      const started = await dispatchRun({ db, executor, agentId: router, taskOverride: "sweep", newProject: true });
+      expect(started!.run.status).not.toBe("refused");
+      expect((await db.run.findUniqueOrThrow({ where: { id: started!.run.id } })).projectId).toBeNull();
+    } finally {
+      await db.agent.update({ where: { id: router }, data: { routerProject: "per_request" } });
+    }
+  });
+
   it("the stage the router acted on records the move, not just the last one", async () => {
     const a = (await db.documentSet.create({ data: { ownerId, name: `Acted A ${s}` } })).id;
     const { projectId } = await createProject(db, {

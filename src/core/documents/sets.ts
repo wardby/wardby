@@ -9,6 +9,7 @@
 import { Prisma } from "#prisma";
 import type { PrismaClient } from "#prisma";
 import { routerForRun } from "../review-routing/lineage.js";
+import { requesterForRun } from "../router-project.js";
 import { linkCreatedWork } from "../work/issue-links.js";
 import { ensureStageForRunSet } from "../projects/create.js";
 import { claimStageForSet } from "../projects/stage-claim.js";
@@ -20,7 +21,7 @@ const log = logger.child({ module: "document-sets" });
 export type SetRef = { kind: "plan"; planSetId: string } | { kind: "documents"; setId: string };
 
 type Tx = Prisma.TransactionClient;
-type SetsDb = Pick<PrismaClient, "documentSet" | "run">;
+type SetsDb = Pick<PrismaClient, "agent" | "document" | "documentSet" | "reviewJob" | "run">;
 type ContextDb = Pick<PrismaClient, "commentThread" | "document" | "run" | "runDocumentGrant">;
 
 /**
@@ -77,6 +78,8 @@ export async function ensureNamedSet(
   }
   await claimStageForSet(db, { runId: input.runId, name: input.name });
   const routerAgentId = await routerForRun(db, input.runId);
+  // A router that makes no project: the person who asked reads what its work writes (router-project.ts).
+  const requestedById = await requesterForRun(db, input.runId);
   try {
     const created = await db.documentSet.create({
       data: {
@@ -85,6 +88,7 @@ export async function ensureNamedSet(
         name: input.name,
         createdByRunId: input.runId,
         routerAgentId,
+        requestedById,
       },
       select: { id: true },
     });
@@ -131,8 +135,9 @@ export async function createPlanDocumentSet(
   input: { agentId: string; ownerId: string | null; runId: string },
 ): Promise<string> {
   const routerAgentId = await routerForRun(tx, input.runId);
+  const requestedById = await requesterForRun(tx, input.runId);
   const created = await tx.documentSet.create({
-    data: { agentId: input.agentId, ownerId: input.ownerId, createdByRunId: input.runId, routerAgentId },
+    data: { agentId: input.agentId, ownerId: input.ownerId, createdByRunId: input.runId, routerAgentId, requestedById },
     select: { id: true },
   });
   return created.id;

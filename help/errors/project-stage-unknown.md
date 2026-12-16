@@ -9,7 +9,7 @@ appliesTo: ">=0.12.0"
 
 # project_stage_unknown
 
-`project_stage_unknown` (HTTP 400). Returned by `request_work` when `startAt` is not a label on the chosen router's stage list (labels match ignoring case), or the router has no stage list. Nothing started and no project was made.
+`project_stage_unknown` (HTTP 400). Returned by `request_work` when `startAt` is not a label on the chosen router's stage list (labels match ignoring case), or the router has no stage list, or the router makes no project (`routerProject` `none`, see [A router that answers without a project](../router-project.md)). Nothing started and no project was made.
 
 A router's `delegate_to_<agent>` call gets the same refusal, as its tool result, when its `stage` is not a label on the stage list of the router of the project it works for. No sub-agent started.
 
