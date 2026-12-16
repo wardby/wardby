@@ -17,7 +17,7 @@ const recent = (title: string, feature: string | null, kind = "document"): Recen
 
 describe("the sidebar's views", () => {
   it("lists Waiting for me, Active, Done and Projects with their counts; the current one is aria-current", () => {
-    const side = new WorkSidebar(nav(), document.createElement("span"));
+    const side = new WorkSidebar(nav(), null);
     document.body.append(side.el);
     const links = () => [...side.el.querySelectorAll<HTMLAnchorElement>(".side-link")];
     expect(links().map((a) => a.querySelector(".side-label")?.textContent)).toEqual([
@@ -53,7 +53,7 @@ describe("the sidebar's views", () => {
   });
 
   it("Recently opened shows the stage in full and the feature after it, with the full text as its title", () => {
-    const side = new WorkSidebar(nav(), document.createElement("span"));
+    const side = new WorkSidebar(nav(), null);
     expect(side.el.querySelector<HTMLElement>(".side-recent")?.hidden).toBe(true);
     side.setRecent([recent("Plan", "card checkout"), recent("Directions", "SSO", "design"), recent("Loose", null)]);
     const items = [...side.el.querySelectorAll<HTMLAnchorElement>(".recent-item")];
@@ -72,7 +72,7 @@ describe("the sidebar's views", () => {
 describe("the search box", () => {
   it("emptied while a search is applied (✕, Escape or deleting the text) drops q at once; typing waits for Enter", () => {
     const go = vi.fn();
-    const side = new WorkSidebar(nav(go), document.createElement("span"));
+    const side = new WorkSidebar(nav(go), null);
     document.body.append(side.el);
     side.setRoute("active", "active", { q: "wire", agent: "a1", repo: "" });
     const input = side.searchInput;
@@ -111,7 +111,7 @@ describe("the search box", () => {
   });
 
   it("Ctrl K and ⌘ K focus it", () => {
-    const side = new WorkSidebar(nav(), document.createElement("span"));
+    const side = new WorkSidebar(nav(), null);
     document.body.append(side.el);
     expect(side.el.querySelector(".side-kbd")?.textContent).toBe("Ctrl K");
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));

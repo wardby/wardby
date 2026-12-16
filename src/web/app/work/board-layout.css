@@ -53,6 +53,9 @@
     border: 1px solid var(--line);
     background: var(--panel);
   }
+  .work-page .recent-stage {
+    max-width: 14em;
+  }
   .work-page .recent-feature {
     max-width: 10em;
   }

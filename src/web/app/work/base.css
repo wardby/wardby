@@ -14,6 +14,11 @@
   flex-wrap: wrap;
   row-gap: 0.3rem;
 }
+/* The trail and Live sit together at the left; the account menu (.topbar .account) takes the right end, as on the
+   document and design pages. */
+.work-page .crumbs {
+  margin-right: 0;
+}
 .work-page .crumbs a {
   text-decoration: none;
 }

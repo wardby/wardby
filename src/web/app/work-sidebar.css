@@ -16,6 +16,8 @@
   top: 0;
   height: 100vh;
   overflow-y: auto;
+  /* Nothing in it is wider than the column, and it never scrolls sideways. */
+  overflow-x: hidden;
   font-size: 13px;
 }
 .side-top {
@@ -27,9 +29,6 @@
 .side-brand {
   font-size: 14px;
   color: var(--tx);
-}
-.side-top .account {
-  margin-left: auto;
 }
 .side-search {
   display: flex;
@@ -156,13 +155,17 @@
   height: 13px;
   flex: none;
 }
-/* The stage is never cut; the feature is, with an ellipsis. */
+/* Cut with an ellipsis to fit the column: the feature first (down to a sliver), then the stage. The entry's tooltip
+   has both in full. */
 .recent-stage {
-  flex: none;
-  max-width: 100%;
+  flex: 0 1 auto;
+  min-width: 0;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .recent-feature {
+  flex: 0 1000 auto;
   min-width: 24px;
   color: var(--mu);
   white-space: nowrap;
@@ -215,7 +218,7 @@
     animation: none;
   }
 }
-/* The ✕ sits where the work page has the account menu, as quiet as the sidebar's links. */
+/* The ✕ at the right end of the sidebar's top row, as quiet as the sidebar's links. */
 .nav-drawer-close {
   margin-left: auto;
   width: 28px;
