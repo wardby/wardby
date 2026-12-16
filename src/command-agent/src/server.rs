@@ -28,6 +28,8 @@ pub const AGENT_FAILURE: i32 = 125;
 
 const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
 const WAIT_POLL: Duration = Duration::from_millis(200);
+/// How long a connection that got a failure waits for the client to close its side.
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub struct ServeConfig {
     pub listen: String,
@@ -167,9 +169,36 @@ fn send(w: &Writer, k: u8, payload: &[u8]) -> io::Result<()> {
     frame::write_frame(&mut *s, k, payload)
 }
 
-fn fail(w: &Writer, reason: &str) {
+/// Sends a failure and ends the connection the way a finished command does.
+fn fail(w: &Writer, reader: TcpStream, reason: &str) {
     let _ = send(w, kind::FAILURE, reason.as_bytes());
     let _ = send(w, kind::EXIT, &AGENT_FAILURE.to_be_bytes());
+    let _ = w
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .shutdown(Shutdown::Write);
+    drain(reader);
+}
+
+/// Reads and discards what the client sends until it closes, for at most `DRAIN_TIMEOUT`.
+/// Closing a socket with unread input sends a reset instead of a FIN, and a reset can throw
+/// away the `FAILURE` and `EXIT` frames before the client reads them (the client sends
+/// `STDIN_EOF` without waiting for anything).
+fn drain(mut reader: TcpStream) {
+    let deadline = Instant::now() + DRAIN_TIMEOUT;
+    let mut buf = [0u8; 4096];
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() || reader.set_read_timeout(Some(left)).is_err() {
+            return;
+        }
+        match reader.read(&mut buf) {
+            Ok(0) => return,
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return,
+        }
+    }
 }
 
 fn handle(conn: TcpStream, token: &str, gate: &Gate, reaper: &Reaper) {
@@ -183,7 +212,7 @@ fn handle(conn: TcpStream, token: &str, gate: &Gate, reaper: &Reaper) {
     };
     let h = match Header::decode(&payload) {
         Ok(h) => h,
-        Err(HeaderError::Version(_)) => return fail(&w, "version"),
+        Err(HeaderError::Version(_)) => return fail(&w, reader, "version"),
         // A malformed or unauthenticated header gets nothing back.
         Err(HeaderError::Invalid) => return,
     };
@@ -193,7 +222,7 @@ fn handle(conn: TcpStream, token: &str, gate: &Gate, reaper: &Reaper) {
     let _ = reader.set_read_timeout(None);
     match gate.wait() {
         GateState::Ready => {}
-        GateState::Failed(reason) => return fail(&w, reason),
+        GateState::Failed(reason) => return fail(&w, reader, reason),
         GateState::Pending => unreachable!("gate.wait returns only a settled state"),
     }
     let code = run_command(&h, reader, &w, reaper);
