@@ -5,6 +5,7 @@
  * (DocumentSet.requestedById, documents/access.ts). Ids only; nothing is logged.
  */
 import type { PrismaClient } from "#prisma";
+import { liveAgentWhere } from "./live-agent.js";
 
 export const ROUTER_PROJECTS = ["per_request", "none"] as const;
 export type RouterProject = (typeof ROUTER_PROJECTS)[number];
@@ -18,7 +19,10 @@ type Db = Pick<PrismaClient, "agent" | "run" | "reviewJob" | "documentSet" | "do
 
 /** Whether this agent is a router that makes no project. A missing or deleted agent makes projects as before. */
 export async function routerMakesNoProject(db: Pick<PrismaClient, "agent">, agentId: string): Promise<boolean> {
-  const row = await db.agent.findUnique({ where: { id: agentId }, select: { router: true, routerProject: true } });
+  const row = await db.agent.findUnique({
+    where: liveAgentWhere({ id: agentId }),
+    select: { router: true, routerProject: true },
+  });
   return row?.router === true && row.routerProject === "none";
 }
 
