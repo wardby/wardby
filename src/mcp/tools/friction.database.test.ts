@@ -338,6 +338,7 @@ describe.skipIf(!process.env.DATABASE_URL)("friction report tools (PostgreSQL)",
     const res = await mcp.call("report_friction", {
       ...minimal,
       struggle: `is it ${probe}?`,
+      documentId: probe,
       labels: ["probe-label"],
       agentId: a.id,
     });
@@ -350,6 +351,8 @@ describe.skipIf(!process.env.DATABASE_URL)("friction report tools (PostgreSQL)",
     expect(mine.reports[0]).toMatchObject({ id, textWithheld: true });
     expect(mine.reports[0]).not.toHaveProperty("struggle");
     expect(mine.reports[0]).not.toHaveProperty("labels");
+    expect(mine.reports[0].links).toEqual({ runId: null, agentId: a.id });
+    expect(JSON.stringify(mine)).not.toContain("REDACTED");
     const byLabel = JSON.parse((await mcp.call("list_friction_reports", { label: "probe-label" })).content[0].text) as {
       reports: unknown[];
     };
@@ -401,6 +404,10 @@ describe.skipIf(!process.env.DATABASE_URL)("friction report tools (PostgreSQL)",
     const third = await list({ limit: 2, cursor: second.nextCursor });
     expect(third.reports.map((r) => r.summary)).toEqual(["s0"]);
     expect(third.nextCursor).toBeNull();
+    // A full last page has no cursor either.
+    const exact = await list({ limit: 5 });
+    expect(exact.reports).toHaveLength(5);
+    expect(exact.nextCursor).toBeNull();
     expect((await list({ status: "fixed" })).reports.map((r) => r.summary)).toEqual(["s0"]);
     expect((await list({ outcome: "gave_up" })).reports.map((r) => r.summary)).toEqual(["s3", "s1"]);
     expect((await list({ source: "person" })).reports).toEqual([]);

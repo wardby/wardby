@@ -214,8 +214,11 @@ export interface FrictionListFilter {
 
 export const MAX_LIST_LIMIT = 100;
 
-/** Newest first. */
-export function listFrictionReports(db: FrictionDb, filter: FrictionListFilter): Promise<FrictionReport[]> {
+/** Newest first, with the cursor of the next page (null on the last page). */
+export async function listFrictionReports(
+  db: FrictionDb,
+  filter: FrictionListFilter,
+): Promise<{ reports: FrictionReport[]; nextCursor: string | null }> {
   const where: Prisma.FrictionReportWhereInput = {};
   if (filter.reporterId) where.reporterId = filter.reporterId;
   if (filter.id) where.id = filter.id;
@@ -228,12 +231,15 @@ export function listFrictionReports(db: FrictionDb, filter: FrictionListFilter):
     where.OR = [{ agentId: null }, { agentId: { in: [...filter.textVisibleAgentIds] } }];
   }
   const take = Math.min(Math.max(filter.limit ?? 50, 1), MAX_LIST_LIMIT);
-  return db.frictionReport.findMany({
+  // One extra row tells whether another page follows.
+  const rows = await db.frictionReport.findMany({
     where,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take,
+    take: take + 1,
     ...(filter.cursor ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
   });
+  const reports = rows.slice(0, take);
+  return { reports, nextCursor: rows.length > take ? reports[reports.length - 1].id : null };
 }
 
 export interface FrictionTriage {

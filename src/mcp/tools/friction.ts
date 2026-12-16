@@ -8,8 +8,8 @@
  * values are always redacted. The values themselves never leave this handler.
  *
  * Which [REDACTED] marks appear would tell a caller whether a guess matched one of those values. So the text of a
- * report linked to an agent (summary, labels, struggle, attempts, suggestion, tool name, error code, help article
- * ids, model) is shown only to the agent's owner and to admin:view callers, who already read every owner's run
+ * report linked to an agent (summary, labels, struggle, attempts, suggestion, tool name, error code, document id,
+ * help article ids, model) is shown only to the agent's owner and to admin:view callers, who already read every owner's run
  * records; anyone else, its reporter included, gets its status and triage with `textWithheld: true`. The same goes
  * for the label filter, and report_friction's own result carries no text.
  */
@@ -159,7 +159,8 @@ function view(report: FrictionReport, names: Map<string, string>, showText: bool
     outcome: report.outcome,
     impact: report.impact,
   };
-  const ids = { runId: report.runId, agentId: report.agentId, documentId: report.documentId };
+  // runId and agentId were checked as readable when saved; documentId is caller text, so it is withheld too.
+  const ids = { runId: report.runId, agentId: report.agentId };
   if (!showText) return { ...base, textWithheld: true, links: ids, triage };
   return {
     ...base,
@@ -173,6 +174,7 @@ function view(report: FrictionReport, names: Map<string, string>, showText: bool
       toolName: report.toolName,
       errorCode: report.errorCode,
       ...ids,
+      documentId: report.documentId,
       helpArticleIds: report.helpArticleIds,
     },
     triage,
@@ -328,7 +330,7 @@ export function registerFrictionTools(mcp: WardbyMcpServer): void {
         ];
       }
       try {
-        const reports = await listFrictionReports(ctx.db, {
+        const { reports, nextCursor } = await listFrictionReports(ctx.db, {
           textVisibleAgentIds,
           reporterId: args.all ? undefined : ctx.principal.id,
           id: args.id,
@@ -340,11 +342,7 @@ export function registerFrictionTools(mcp: WardbyMcpServer): void {
           limit: args.limit,
           cursor: args.cursor,
         });
-        const limit = args.limit ?? 50;
-        return textResult({
-          reports: await views(ctx, reports),
-          nextCursor: reports.length === limit ? reports[reports.length - 1].id : null,
-        });
+        return textResult({ reports: await views(ctx, reports), nextCursor });
       } catch (err) {
         throw toMcpError(err);
       }

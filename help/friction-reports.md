@@ -45,7 +45,7 @@ secret, in any letter case, is dropped. If the agent's secrets can't be read,
 the call fails with `secret_check_unavailable` and nothing is saved; try again.
 
 The text of a report linked to an agent (summary, labels, struggle, attempts,
-suggestion, tool name, error code, help article ids, model) is shown only to
+suggestion, tool name, error code, document id, help article ids, model) is shown only to
 that agent's owner and to `admin:view` callers. Anyone else, the reporter
 included, sees the report's status and triage with `textWithheld: true`, and a
 `label` filter skips those reports. This keeps redaction from confirming a
