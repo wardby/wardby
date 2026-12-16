@@ -129,6 +129,8 @@ describe("the pinned line", () => {
       ["PAY-1 · Returning buyer checkout", "/d/p2", "Approved"],
     ]);
     expect(line.textContent).toContain("+1 more");
+    // One pin per line: the separators are decorative and the side bar hides them.
+    expect([...line.querySelectorAll("span:not([aria-hidden])")].map((s) => s.textContent)).toEqual(["+1 more"]);
   });
 
   it("adds nothing when the project has no pins", () => {

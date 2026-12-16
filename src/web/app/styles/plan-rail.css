@@ -29,12 +29,29 @@
   gap: 1px;
   min-width: 0;
 }
+/* Narrow list: one pin per line, the icon once beside the first title, no " · " between them, "+N more" last. */
 .parts-head .p-pinned-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 4px;
+  row-gap: 1px;
   margin-top: 0.3rem;
   font-size: 0.72rem;
   color: var(--mu);
 }
-/* Narrow list: each pinned title keeps to one line and is cut short (its full name is in the card and on hover). */
+.parts-head .p-pinned-line > svg {
+  grid-column: 1;
+  grid-row: 1;
+}
+.parts-head .p-pinned-line > a,
+.parts-head .p-pinned-line > .p-pinned-more {
+  grid-column: 2;
+}
+.parts-head .p-pinned-line > span[aria-hidden="true"] {
+  display: none;
+}
+/* Each pinned title keeps to one line and is cut short (its full name is in the card and on hover). */
 .parts-head .p-pinned-line a {
   max-width: 100%;
   overflow: hidden;
@@ -387,7 +404,7 @@ a.plan-chip:hover {
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
-/* A stage document's Pin toggle: beside the row on hover or focus, and always while pinned. */
+/* A stage document's Pin toggle: beside the row only on hover or focus, pinned or not (the head lists the pins). */
 .parts-doc.pinnable {
   display: flex;
   align-items: flex-start;
@@ -395,16 +412,15 @@ a.plan-chip:hover {
 }
 .parts-doc.pinnable > .plan-chip {
   flex: 1;
+  min-width: 0;
 }
 .parts-doc > .w-pin {
+  display: none;
   flex: none;
   min-height: 1.5rem;
   margin-top: 0.2rem;
   padding: 0 0.4rem;
   font-size: 0.7rem;
-}
-.parts-doc > .w-pin:not(.on) {
-  display: none;
 }
 .parts-doc:hover > .w-pin,
 .parts-doc:focus-within > .w-pin {
