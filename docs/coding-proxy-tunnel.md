@@ -569,6 +569,9 @@ control plane has `CODING_TUNNEL_PORT` set. Every command the run starts gets:
   capability, and it cannot reach the model or registry routes. Setting only
   `HTTPS_PROXY` would leave plain `http://` requests to go direct, or to fail at
   the network, instead of reaching the tunnel.
+- `YARN_HTTPS_PROXY` and `YARN_HTTP_PROXY`, set to the same URL. Yarn 2 and later
+  ignore `HTTPS_PROXY` and read their own `httpsProxy` setting, which these
+  variables provide; Yarn classic uses the standard variables.
 - `NO_PROXY` and `no_proxy`, listing `localhost`, `127.0.0.1`, `::1` and the
   proxy's own address. Registry and model requests go to the proxy's main port
   directly, and would otherwise be sent into the tunnel and refused.

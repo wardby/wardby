@@ -183,7 +183,8 @@ With the Docker or Kubernetes launcher, set `CODING_TUNNEL_PORT`,
 as well as the proxy (the Helm chart does both from `codingProxy.tunnel.*`,
 including `agentHosts`). Each run's commands then get
 `HTTPS_PROXY` and `HTTP_PROXY` (both cases) pointing at the tunnel with a
-tunnel-only token, and `NO_PROXY` for the proxy's own address. On Kubernetes the
+tunnel-only token (plus `YARN_HTTPS_PROXY` and `YARN_HTTP_PROXY`, because Yarn 2+
+ignores the standard ones), and `NO_PROXY` for the proxy's own address. On Kubernetes the
 run's NetworkPolicy also admits the tunnel port. The Substrate launcher does not
 use the tunnel yet. The token is in the variable, so a command that prints its
 environment prints it: it opens the allowlisted hosts and the run's own entries,

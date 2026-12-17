@@ -17,10 +17,25 @@ describe("tunnelProxyEnv", () => {
     expect(env.no_proxy).toBe(env.NO_PROXY);
   });
 
+  it("also points yarn 2+ at the tunnel, which reads its own variables and not HTTPS_PROXY", () => {
+    const env = tunnelProxyEnv({ proxyHost: "wardby-proxy", port: 8789, token });
+    const url = `http://run:${token}@wardby-proxy:8789`;
+    expect(env).toMatchObject({ YARN_HTTPS_PROXY: url, YARN_HTTP_PROXY: url });
+  });
+
   it("sets nothing but the proxy variables", () => {
     const env = tunnelProxyEnv({ proxyHost: "wardby-proxy", port: 8789, token });
     expect(Object.keys(env).sort()).toEqual(
-      ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"].sort(),
+      [
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "NO_PROXY",
+        "YARN_HTTPS_PROXY",
+        "YARN_HTTP_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "no_proxy",
+      ].sort(),
     );
   });
 

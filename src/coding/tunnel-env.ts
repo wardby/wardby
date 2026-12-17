@@ -25,6 +25,10 @@ export function tunnelProxyEnv(input: { proxyHost: string; port: number; token: 
     http_proxy: url,
     NO_PROXY: noProxy,
     no_proxy: noProxy,
+    // Yarn 2+ (berry) ignores HTTP(S)_PROXY and reads only its own settings, which YARN_* variables set; without
+    // these its fetches go direct and fail where the network allows only the tunnel.
+    YARN_HTTPS_PROXY: url,
+    YARN_HTTP_PROXY: url,
   };
 }
 
