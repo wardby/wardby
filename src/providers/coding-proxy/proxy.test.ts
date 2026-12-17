@@ -3288,6 +3288,16 @@ describe("workflow sessions (#582)", () => {
       expect(await off.proxy.requestRefusal(off.session.id)).toBe("tools_not_allowed");
     });
 
+    it("records which field an unsupported request carried, by name only", async () => {
+      const h = await skills(false);
+      await expect(
+        execute(h, "unknown-field", new TestSink(), await body((v) => (v.Some_New_Field = "secret-value"))),
+      ).rejects.toMatchObject({ status: 400, code: "unsupported_anthropic_feature" });
+      const refusal = await h.proxy.requestRefusal(h.session.id);
+      expect(refusal).toBe("unsupported_anthropic_feature__field_some_new_field");
+      expect(refusal).not.toContain("secret");
+    });
+
     it("counts Skill in a workflow session's tool cap, and still refuses a further tool", async () => {
       const h = await skills(true, true);
       await execute(

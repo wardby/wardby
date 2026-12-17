@@ -136,10 +136,19 @@ export class CodingProxyError extends Error {
     public readonly code: string,
     /** Sent as Retry-After: when a client that retries this status should try again. */
     public readonly retryAfterSeconds?: number,
+    /** Names the field or value that was refused (a field name, never a value). Recorded on the run, not sent to the client. */
+    public readonly detail?: string,
   ) {
     super(code);
   }
 }
+
+/** A refusal's detail as a short snake_case token, so it fits the stored code. */
+const refusalDetail = (name: string): string =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .slice(0, 24);
 
 export interface ProxyResponseSink {
   start(status: number, headers: Record<string, string>): void;
@@ -764,8 +773,9 @@ function record(value: unknown, code = "invalid_anthropic_request"): Record<stri
 
 function onlyKeys(value: Record<string, unknown>, keys: readonly string[]): void {
   const allowed = new Set(keys);
-  if (Object.keys(value).some((key) => !allowed.has(key))) {
-    throw new CodingProxyError(400, "unsupported_anthropic_feature");
+  const unknown = Object.keys(value).find((key) => !allowed.has(key));
+  if (unknown !== undefined) {
+    throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, `field_${refusalDetail(unknown)}`);
   }
 }
 
@@ -940,7 +950,7 @@ function validateToolUseBlock(
     history.unpinnedMcpUses.add(value.id);
     return;
   }
-  throw new CodingProxyError(400, "unsupported_anthropic_feature");
+  throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "history_tool_use");
 }
 
 function validateToolResultBlock(value: Record<string, unknown>, history?: ToolHistory): void {
@@ -1042,12 +1052,14 @@ function validateEffortConfig(
   { thinkingMode, efforts }: AnthropicModelShape,
   betas: Set<string>,
 ): void {
-  if (thinkingMode === "manual") throw new CodingProxyError(400, "unsupported_anthropic_feature");
+  if (thinkingMode === "manual") {
+    throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "effort_on_manual_model");
+  }
   requireAnthropicBeta(betas, "effort-2025-11-24");
   const output = record(value);
   onlyKeys(output, ["effort"]);
   if (typeof output.effort !== "string" || !efforts.includes(output.effort)) {
-    throw new CodingProxyError(400, "unsupported_anthropic_feature");
+    throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "effort_level");
   }
 }
 
@@ -1183,7 +1195,9 @@ function parseAnthropicRequest(
       }
     } else {
       onlyKeys(thinking, ["type", ...thinkingKeys]);
-      if (thinking.type !== "adaptive") throw new CodingProxyError(400, "unsupported_anthropic_feature");
+      if (thinking.type !== "adaptive") {
+        throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "thinking_type");
+      }
     }
   }
   if (body.context_management !== undefined) {
@@ -1195,7 +1209,7 @@ function parseAnthropicRequest(
     const edit = record(edits[0]);
     onlyKeys(edit, ["type", "keep"]);
     if (edit.type !== "clear_thinking_20251015" || edit.keep !== "all") {
-      throw new CodingProxyError(400, "unsupported_anthropic_feature");
+      throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "context_edit");
     }
   }
   if (body.output_config !== undefined) validateEffortConfig(body.output_config, shape, beta.values);
@@ -1469,7 +1483,9 @@ export class CodingProxy {
       if (error instanceof CodingProxyError) {
         this.audit({ type: "request.rejected", runId: session.runId, status: error.status, reason: error.code });
         // So a run that fails on it can name the cause (a fixed code, never the request).
-        await this.ledger.recordRequestRefusal(session.id, error.code).catch(() => undefined);
+        await this.ledger
+          .recordRequestRefusal(session.id, error.detail ? `${error.code}__${error.detail}` : error.code)
+          .catch(() => undefined);
       }
       throw error;
     }
