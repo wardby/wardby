@@ -23,6 +23,11 @@ tags:
     CODING_TUNNEL_AGENT_HOSTS,
     playwright,
     browser,
+    python,
+    uv,
+    poetry,
+    lockfile,
+    uv.lock,
   ]
 appliesTo: ">=0.10.2"
 ---
@@ -38,8 +43,22 @@ The tunnel is blind by default: TLS runs end to end, so the proxy sees no URL,
 header or content and adds no credential. It checks the host and the limits, then
 passes bytes. A host with an interception rule is the exception (see below). A plain
 `http://` request sent to it is relayed as `https://` (see below). The registry checks (allowlist, release-age rule, advisory audit,
-lockfile plan) do not apply to anything sent through it. Keep package installs
-on the [registry routes](coding-packages.md).
+lockfile plan) do not apply to anything sent through it. Keep npm installs on
+the [registry routes](coding-packages.md). Python is the exception, below.
+
+## Python lockfiles
+
+A run that has the tunnel leaves `uv.lock`, `pyproject.toml` and `poetry.lock`
+exactly as the repository has them: they are not pointed at the registry proxy,
+no `poetry lock` runs, and the worker's `uv` does not verify or reroute the lock.
+uv and Poetry then reach the index the lock names through the tunnel, so that
+host must be allowed (a private index that needs a credential also needs an
+interception rule), and a public index needs its hosts allowed too, for every run
+or per agent (`codingProfile.tunnelHosts`). A host the run may not tunnel to fails
+with a refused `CONNECT`; there is no fallback to the registry. The registry's
+package checks do not apply to these installs. Without the tunnel the lockfiles
+are rewritten as before. npm, pnpm and yarn are not affected. See
+[coding-packages](coding-packages.md).
 
 ## Settings on the coding proxy
 

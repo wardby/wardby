@@ -22,6 +22,8 @@ alone; every other host stays blind.
 - It does not replace the [registry proxy](coding-packages.md). A run's own npm
   and PyPI installs keep using the registry routes, with the allowlist, the
   release-age rule, the advisory audit and the lockfile checks.
+- Its use for Python changes how a run treats lockfiles: see
+  [Python lockfiles](#python-lockfiles). npm, pnpm and yarn are not affected.
 - None of those package checks apply to traffic through the tunnel. Whatever a
   tunnelled host serves reaches the run as it is. Keep the allowlist short, and
   prefer hosts you control or mirror.
@@ -31,6 +33,33 @@ alone; every other host stays blind.
   [Per-agent tunnel hosts](#per-agent-tunnel-hosts)).
 - Shared hosts widen the allowlist more than they look. Allowing a host that
   serves many unrelated tenants (an object store, a CDN) allows all of them.
+
+## Python lockfiles
+
+Without the tunnel, a run points the project's own `uv.lock` (and Poetry
+sources) at the registry proxy before the agent starts, because the sandbox
+reaches nothing else, and puts the real addresses back before the changes are
+collected (see [Writing a uv.lock back to its real
+registry](coding-packages.md#writing-a-uvlock-back-to-its-real-registry)).
+
+A run that has the tunnel (`CODING_TUNNEL_PORT` is set) does not do this. Its
+`uv.lock`, `pyproject.toml` and `poetry.lock` stay exactly as the repository has
+them, no `poetry lock` runs, and the worker's `uv` runs without verifying or
+rerouting the lock. uv and Poetry then reach the index the lock names through
+the tunnel, so the index host must be allowed (and, for a private index that
+needs a credential, given an [interception rule](#tls-interception-for-a-credentialed-host)):
+a lock that names a host the run may not tunnel to fails with a refused
+`CONNECT`, not a fallback to the registry. A public index needs its hosts
+(for PyPI, `pypi.org` and `files.pythonhosted.org`) allowed too, for every run or
+for an agent through [per-agent tunnel hosts](#per-agent-tunnel-hosts).
+
+Because the traffic is not checked, the registry route's release-age rule,
+advisory audit and lockfile plan do not apply to a tunnelled Python install.
+Turn the tunnel off for a deployment if those checks must apply to every Python
+install. A lock the agent itself re-locks through the registry proxy
+(`UV_DEFAULT_INDEX` still points at it for commands that resolve) is still
+pointed back at real addresses before collection, so a pull request never
+carries a proxy address.
 
 ## Settings
 

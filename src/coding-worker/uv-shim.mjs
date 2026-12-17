@@ -21,6 +21,10 @@
 // a private registry, so those URLs are pointed at it, by asking the proxy,
 // when the run's changes are collected (pypi-lockfiles/session.ts).
 //
+// With the tunnel's proxy variables set (the run has the tunnel, CODING_TUNNEL_PORT: uv reaches the index the lock names
+// through it) the shim does none of that: it neither verifies nor routes, and runs uv on the lock as the repository has it.
+// A lock uv itself writes through the registry proxy is still pointed back when the run's changes are collected.
+//
 // Security does not depend on this file: the proxy verifies every lockfile
 // claim and every download itself. Every failure here is reported and then
 // ignored. Dependency-free on purpose.
@@ -33,6 +37,8 @@ import { lockAfterCommand, planTargets, proxyUrls, routeLock } from "./uv-lock.m
 
 /** Set for the real uv and everything it runs, so a nested uv (inside `uv run`) changes nothing. */
 const ACTIVE = "WARDBY_UV_SHIM_ACTIVE";
+/** The run has the tunnel when its proxy variables are set (tunnelProxyEnv); this file imports nothing from the package. */
+const viaTunnel = () => Boolean(process.env.HTTPS_PROXY || process.env.https_proxy);
 const say = (line) => process.stderr.write(`${line}\n`);
 
 function selfPath() {
@@ -112,7 +118,7 @@ async function main() {
       process.kill(process.pid, signal);
     });
   const proxy = proxyUrls();
-  if (process.env[ACTIVE] !== "1" && proxy) {
+  if (process.env[ACTIVE] !== "1" && !viaTunnel() && proxy) {
     const targets = planTargets(args);
     const access = registryAccess();
     const files = [...(targets.requirements ?? []), ...(typeof targets.lock === "string" ? [targets.lock] : [])];

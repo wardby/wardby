@@ -443,3 +443,66 @@ describe("restoreWorkspacePypiLockfiles", () => {
     expect(await read("notes.txt")).toBe("keep");
   });
 });
+
+describe("when the run has the tunnel (its proxy variables are set)", () => {
+  const viaTunnel = { A: "1", HTTPS_PROXY: "http://run:tok@wardby-proxy:8789" };
+  const project = async (): Promise<void> => {
+    await put("uv.lock", fixture("uv.lock"));
+    await put("svc/uv.lock", fixture("uv.lock"));
+    await put("poetry/pyproject.toml", fixture("poetry-pyproject.toml"));
+    await put("poetry/poetry.lock", fixture("poetry.lock"));
+  };
+  const files = ["uv.lock", "svc/uv.lock", "poetry/pyproject.toml", "poetry/poetry.lock"] as const;
+  const originals = { "poetry/pyproject.toml": "poetry-pyproject.toml", "poetry/poetry.lock": "poetry.lock" } as const;
+  const original = (path: (typeof files)[number]): string =>
+    fixture(path in originals ? originals[path as keyof typeof originals] : "uv.lock");
+
+  it("leaves uv.lock, pyproject.toml and poetry.lock byte for byte, never runs poetry lock and writes no snapshot", async () => {
+    await project();
+    const run = vi.fn<PoetryRunner>();
+    const result = await prepareWorkspacePypiLockfiles({
+      workspace,
+      registryUrl: REGISTRY,
+      token: "tok",
+      env: viaTunnel,
+      run,
+    });
+    expect(result).toEqual({ env: {}, prepared: [], warnings: [] });
+    expect(run).not.toHaveBeenCalled();
+    for (const path of files) expect(await read(path)).toBe(original(path));
+    await expect(stat(join(workspace, SNAPSHOT_PATH))).rejects.toThrow();
+  });
+
+  it("restores nothing and asks the proxy nothing for a workspace that names no proxy address", async () => {
+    await project();
+    await prepareWorkspacePypiLockfiles({ workspace, registryUrl: REGISTRY, token: "tok", env: viaTunnel });
+    const origins = fakeOrigins();
+    expect(await restore(origins.fetch)).toEqual({ restored: [], warnings: [], unresolved: [] });
+    expect(origins.calls).toEqual([]);
+    for (const path of files) {
+      expect(await read(path)).toBe(original(path));
+      expect(await read(path)).not.toContain("wardby-proxy");
+    }
+  });
+
+  it("still points a lock the agent re-locked through the registry proxy back at real addresses", async () => {
+    await put("uv.lock", fixture("uv-proxied.lock"));
+    await prepareWorkspacePypiLockfiles({ workspace, registryUrl: REGISTRY, token: "tok", env: viaTunnel });
+    const result = await restore();
+    expect(result).toMatchObject({ restored: ["uv.lock"], unresolved: [] });
+    expect(await read("uv.lock")).toBe(resolvedFixture());
+    expect(await read("uv.lock")).not.toContain("wardby-proxy");
+  });
+
+  it("is off without the proxy variables, so the registry route is unchanged", async () => {
+    await put("uv.lock", fixture("uv.lock"));
+    const result = await prepareWorkspacePypiLockfiles({
+      workspace,
+      registryUrl: REGISTRY,
+      token: "tok",
+      env: { A: "1" },
+    });
+    expect(result.prepared).toEqual(["uv.lock"]);
+    expect(await read("uv.lock")).toBe(fixture("uv-proxied.lock"));
+  });
+});

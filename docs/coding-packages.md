@@ -1324,6 +1324,12 @@ requirements.txt` (pip has no hook, and in the worker it only exists
   the registry gives for that file, so a committed lock never names the
   registry (see [Writing a uv.lock back to its real
   registry](#writing-a-uvlock-back-to-its-real-registry)).
+- **With the [CONNECT tunnel](coding-proxy-tunnel.md#python-lockfiles) on**,
+  none of the above rewriting happens: the shim neither verifies nor reroutes
+  the lock, and the worker leaves `uv.lock`, `pyproject.toml` and `poetry.lock`
+  as the repository has them, so uv installs from the index the lock names
+  through the tunnel. The registry's package checks do not apply to those
+  installs.
 - **`pip install .`, `uv sync`, `uv run` and other project installs** build
   the project, which installs its build backend (`[build-system] requires`:
   `hatchling`, `setuptools`, `poetry-core`, …) and whatever the backend asks
@@ -1365,7 +1371,8 @@ file claims, like an npm one, with these differences:
 
 #### Writing a uv.lock back to its real registry
 
-Inside a run, an existing `uv.lock` names the registry proxy (the worker
+On a run without the [CONNECT tunnel](coding-proxy-tunnel.md#python-lockfiles),
+an existing `uv.lock` names the registry proxy (the worker
 rewrites it before the agent starts, and uv writes the proxy's URLs for any
 package it adds or upgrades). Before the changes are collected, each of those
 URLs is replaced with the address the proxy itself reads the file from, so the

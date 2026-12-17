@@ -149,6 +149,11 @@ work with either: `pip install -r requirements.txt`, `uv pip install …`.
   when it is configured), so a committed lock never names the registry. If
   an address cannot be found the run fails with
   [`coding_pypi_lockfile_unresolved`](errors/coding-pypi-lockfile-unresolved.md).
+- **With the CONNECT tunnel on**, `uv.lock`, `pyproject.toml` and `poetry.lock`
+  are left as the repository has them and uv's lock is not verified or
+  rerouted: uv installs from the index the lock names through the tunnel (see
+  [coding-proxy-tunnel](coding-proxy-tunnel.md)). The registry's package checks
+  do not apply to those installs.
 - **Project installs** (`pip install .`, `uv sync`, `uv run`) need the build
   backend from `[build-system] requires` (`hatchling`, `setuptools`, …)
   allowlisted, plus what it asks for while building (hatchling: `editables`
