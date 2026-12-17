@@ -1151,14 +1151,10 @@ function parseAnthropicRequest(
     if (message.role === "system") {
       requireAnthropicBeta(beta.values, "mid-conversation-system-2026-04-07");
       if (message.output_config !== undefined) {
-        // An effort-only system message (Claude Opus 5.5's per-turn effort): no content at all, and
-        // the same effort rule as the top-level output_config.
+        // Per-turn effort (per-turn-control): Claude Code puts it on a system message, empty or carrying
+        // that turn's system text, which is then checked like any other system message below.
         requireAnthropicBeta(beta.values, "per-turn-control-2026-07-01");
-        if (!Array.isArray(message.content) || message.content.length !== 0) {
-          throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "effort_message_content");
-        }
         validateEffortConfig(message.output_config, shape, beta.values);
-        continue;
       }
       if (typeof message.content === "string") {
         if (Buffer.byteLength(message.content) > MAX_TOOL_TEXT_BYTES) {

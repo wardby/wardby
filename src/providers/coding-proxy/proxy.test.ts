@@ -783,10 +783,9 @@ describe("model terms from the session", () => {
           "anthropic_beta_required",
         ],
         [
-          "with text alongside the effort",
+          "with a non-text block alongside the effort",
           CAPTURED_BETA,
-          (b: { messages: Array<Record<string, unknown>> }) =>
-            (effortMessage(b).content = [{ type: "text", text: "x" }]),
+          (b: { messages: Array<Record<string, unknown>> }) => (effortMessage(b).content = [{ type: "image" }]),
           "unsupported_anthropic_feature",
         ],
         [
@@ -815,6 +814,18 @@ describe("model terms from the session", () => {
           code,
         });
         expect(h.fetch).not.toHaveBeenCalled();
+      });
+
+      // Claude Code (agent SDK 0.3.286) puts the turn's effort on a system message that also carries
+      // that turn's system text, as blocks or a string, as well as on an empty one.
+      it.each([
+        ["text blocks", [{ type: "text", text: "turn context", cache_control: { type: "ephemeral" } }]],
+        ["a string", "turn context"],
+      ])("forwards it with %s alongside the effort", async (_label, content) => {
+        const h = await opusHarness();
+        const body = await capturedWith((b) => (effortMessage(b).content = content));
+        await run(h, `per-turn-text-${typeof content}`, body, CAPTURED_BETA);
+        expect(h.fetch).toHaveBeenCalledTimes(1);
       });
 
       it("refuses it without the mid-conversation-system beta", async () => {

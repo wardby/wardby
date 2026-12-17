@@ -165,7 +165,8 @@ else.
   names plus the run's own MCP tool names (see
   [Remote MCP tools](#remote-mcp-tools)), the reviewed beta values, the thinking mode the run's model catalog
   entry names, and only effort levels that entry lists in `efforts` (top-level,
-  or on an effort-only system message for models that change effort per turn).
+  or on a mid-conversation system message for models that change effort per
+  turn; that message may also carry text, checked like any system message).
 - **OpenAI Responses** (`parseOpenAiRequest`), built from what the pinned
   Codex CLI actually sends (recorded in
   `src/providers/coding-proxy/fixtures/codex-<version>-responses-requests.json`
