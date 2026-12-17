@@ -766,8 +766,9 @@ function parseOpenAiRequest(rawBody: string): ParsedRequest {
   };
 }
 
-function record(value: unknown, code = "invalid_anthropic_request"): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new CodingProxyError(400, code);
+function record(value: unknown, code = "invalid_anthropic_request", detail?: string): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new CodingProxyError(400, code, undefined, detail);
   return value as Record<string, unknown>;
 }
 
@@ -782,14 +783,15 @@ function onlyKeys(value: Record<string, unknown>, keys: readonly string[]): void
 function validateCacheControl(value: unknown): void {
   const cache = record(value);
   onlyKeys(cache, ["type"]);
-  if (cache.type !== "ephemeral") throw new CodingProxyError(400, "unsupported_anthropic_feature");
+  if (cache.type !== "ephemeral")
+    throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "cache_control_type");
 }
 
 function validateTextBlock(value: unknown): void {
   const block = record(value);
   onlyKeys(block, ["type", "text", "cache_control"]);
   if (block.type !== "text" || typeof block.text !== "string") {
-    throw new CodingProxyError(400, "unsupported_anthropic_feature");
+    throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "text_block");
   }
   if (block.cache_control !== undefined) validateCacheControl(block.cache_control);
 }
@@ -800,14 +802,14 @@ function validateTextBlocks(value: unknown): void {
 }
 
 function validateCommandInput(value: unknown): void {
-  const input = record(value, "unsupported_anthropic_feature");
+  const input = record(value, "unsupported_anthropic_feature", "command_input");
   onlyKeys(input, ["command", "timeout_ms"]);
   if (
     typeof input.command !== "string" ||
     input.command.length < 1 ||
     Buffer.byteLength(input.command) > MAX_HISTORY_COMMAND_BYTES
   ) {
-    throw new CodingProxyError(400, "unsupported_anthropic_feature");
+    throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "command_text");
   }
   if (
     input.timeout_ms !== undefined &&
@@ -816,7 +818,7 @@ function validateCommandInput(value: unknown): void {
       input.timeout_ms < 1_000 ||
       input.timeout_ms > MAX_COMMAND_TIMEOUT_MS)
   ) {
-    throw new CodingProxyError(400, "unsupported_anthropic_feature");
+    throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "command_timeout");
   }
 }
 
@@ -928,25 +930,29 @@ function validateToolUseBlock(
 ): void {
   onlyKeys(value, ["type", "id", "name", "input"]);
   if (typeof value.id !== "string" || value.id.length < 1 || value.id.length > 512) {
-    throw new CodingProxyError(400, "unsupported_anthropic_feature");
+    throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "tool_use_id");
   }
   if (value.name === WARDBY_COMMAND_TOOL) return validateCommandInput(value.input);
-  if (value.name === STRUCTURED_OUTPUT_TOOL) return void record(value.input, "unsupported_anthropic_feature");
+  if (value.name === STRUCTURED_OUTPUT_TOOL)
+    return void record(value.input, "unsupported_anthropic_feature", "tool_use_input");
   if (typeof value.name === "string" && mcpTools.has(value.name)) {
-    return void record(value.input, "unsupported_anthropic_feature");
+    return void record(value.input, "unsupported_anthropic_feature", "tool_use_input");
   }
   // A workflow session's earlier Workflow call, replayed in the conversation history (#582).
-  if (workflow && value.name === WORKFLOW_TOOL) return void record(value.input, "unsupported_anthropic_feature");
+  if (workflow && value.name === WORKFLOW_TOOL)
+    return void record(value.input, "unsupported_anthropic_feature", "tool_use_input");
   // A workflow session's earlier TaskStop call (#657), replayed in the conversation history.
-  if (workflow && value.name === TASK_STOP_TOOL) return void record(value.input, "unsupported_anthropic_feature");
+  if (workflow && value.name === TASK_STOP_TOOL)
+    return void record(value.input, "unsupported_anthropic_feature", "tool_use_input");
   // A skills session's earlier Skill call, replayed in the conversation history.
-  if (skills && value.name === SKILL_TOOL) return void record(value.input, "unsupported_anthropic_feature");
+  if (skills && value.name === SKILL_TOOL)
+    return void record(value.input, "unsupported_anthropic_feature", "tool_use_input");
   // A model's earlier call to an MCP tool the run does not have (#710): a guessed name, typically
   // when the wardby_mcp server did not connect. It never ran, so it is accepted in the history only
   // when its tool_result is an error (parseAnthropicRequest checks), and the model can carry on.
   // The tool definitions are unchanged: the model is still offered only the run's own tools.
   if (history && typeof value.name === "string" && UNPINNED_MCP_TOOL_NAME.test(value.name)) {
-    record(value.input, "unsupported_anthropic_feature");
+    record(value.input, "unsupported_anthropic_feature", "tool_use_input");
     history.unpinnedMcpUses.add(value.id);
     return;
   }
@@ -956,15 +962,16 @@ function validateToolUseBlock(
 function validateToolResultBlock(value: Record<string, unknown>, history?: ToolHistory): void {
   onlyKeys(value, ["type", "tool_use_id", "content", "is_error", "cache_control"]);
   if (typeof value.tool_use_id !== "string" || value.tool_use_id.length < 1 || value.tool_use_id.length > 512) {
-    throw new CodingProxyError(400, "unsupported_anthropic_feature");
+    throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "tool_result_id");
   }
   if (typeof value.content === "string") {
-    if (value.content.length > MAX_TOOL_TEXT_BYTES) throw new CodingProxyError(400, "unsupported_anthropic_feature");
+    if (value.content.length > MAX_TOOL_TEXT_BYTES)
+      throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "tool_result_size");
   } else {
     validateTextBlocks(value.content);
   }
   if (value.is_error !== undefined && typeof value.is_error !== "boolean") {
-    throw new CodingProxyError(400, "unsupported_anthropic_feature");
+    throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "tool_result_is_error");
   }
   if (value.is_error === true) history?.errorResults.add(value.tool_use_id);
   if (value.cache_control !== undefined) validateCacheControl(value.cache_control);
@@ -973,8 +980,34 @@ function validateToolResultBlock(value: Record<string, unknown>, history?: ToolH
 function validateThinkingBlock(value: Record<string, unknown>): void {
   onlyKeys(value, ["type", "thinking", "signature"]);
   if (typeof value.thinking !== "string" || typeof value.signature !== "string") {
-    throw new CodingProxyError(400, "unsupported_anthropic_feature");
+    throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "thinking_block");
   }
+}
+
+/** Content block types the Messages API defines; any other type is named "other", never echoed. */
+const KNOWN_BLOCK_TYPES = new Set([
+  "text",
+  "image",
+  "document",
+  "search_result",
+  "tool_use",
+  "tool_result",
+  "thinking",
+  "redacted_thinking",
+  "server_tool_use",
+  "web_search_tool_result",
+  "web_fetch_tool_result",
+  "code_execution_tool_result",
+  "mcp_tool_use",
+  "mcp_tool_result",
+  "container_upload",
+  "tool_reference",
+]);
+
+/** A refused content block's detail: its role and type, e.g. "user_image". */
+function blockRefusal(role: unknown, type: unknown): string {
+  const known = typeof type === "string" && KNOWN_BLOCK_TYPES.has(type) ? type : "other";
+  return refusalDetail(`${role === "user" || role === "assistant" || role === "system" ? role : "other"}_${known}`);
 }
 
 function validateMessageBlocks(
@@ -997,7 +1030,7 @@ function validateMessageBlocks(
     } else if (block.type === "thinking" && role === "assistant") {
       validateThinkingBlock(block);
     } else {
-      throw new CodingProxyError(400, "unsupported_anthropic_feature");
+      throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, blockRefusal(role, block.type));
     }
   }
 }
@@ -1113,7 +1146,7 @@ function parseAnthropicRequest(
     const message = record(value);
     onlyKeys(message, message.role === "system" ? ["role", "content", "output_config"] : ["role", "content"]);
     if (message.role !== "user" && message.role !== "assistant" && message.role !== "system") {
-      throw new CodingProxyError(400, "unsupported_anthropic_feature");
+      throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "message_role");
     }
     if (message.role === "system") {
       requireAnthropicBeta(beta.values, "mid-conversation-system-2026-04-07");
@@ -1122,14 +1155,14 @@ function parseAnthropicRequest(
         // the same effort rule as the top-level output_config.
         requireAnthropicBeta(beta.values, "per-turn-control-2026-07-01");
         if (!Array.isArray(message.content) || message.content.length !== 0) {
-          throw new CodingProxyError(400, "unsupported_anthropic_feature");
+          throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "effort_message_content");
         }
         validateEffortConfig(message.output_config, shape, beta.values);
         continue;
       }
       if (typeof message.content === "string") {
         if (Buffer.byteLength(message.content) > MAX_TOOL_TEXT_BYTES) {
-          throw new CodingProxyError(400, "unsupported_anthropic_feature");
+          throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "system_message_size");
         }
         continue;
       }
@@ -1140,7 +1173,7 @@ function parseAnthropicRequest(
     // text. An assistant message still needs blocks.
     if (message.role === "user" && typeof message.content === "string") {
       if (Buffer.byteLength(message.content) > MAX_TOOL_TEXT_BYTES) {
-        throw new CodingProxyError(400, "unsupported_anthropic_feature");
+        throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "user_message_size");
       }
       continue;
     }
@@ -1148,7 +1181,7 @@ function parseAnthropicRequest(
   }
   // A call to an unpinned MCP tool stays in the history only as a call that failed (#710).
   for (const id of history.unpinnedMcpUses) {
-    if (!history.errorResults.has(id)) throw new CodingProxyError(400, "unsupported_anthropic_feature");
+    if (!history.errorResults.has(id)) throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "unpinned_tool_result");
   }
   if (body.tools !== undefined) {
     // run_command and StructuredOutput, plus one per pinned MCP tool.
@@ -1178,7 +1211,7 @@ function parseAnthropicRequest(
     const thinking = record(body.thinking);
     // A workflow session's sub-agents also send thinking.display (#582): one of two fixed values.
     if (workflow && thinking.display !== undefined && !WORKFLOW_THINKING_DISPLAY.has(thinking.display as string)) {
-      throw new CodingProxyError(400, "unsupported_anthropic_feature");
+      throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "thinking_display");
     }
     const thinkingKeys = workflow ? ["display"] : [];
     if (manualThinking) {
@@ -1191,7 +1224,7 @@ function parseAnthropicRequest(
         budget < MIN_THINKING_BUDGET_TOKENS ||
         budget >= body.max_tokens
       ) {
-        throw new CodingProxyError(400, "unsupported_anthropic_feature");
+        throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "thinking_budget");
       }
     } else {
       onlyKeys(thinking, ["type", ...thinkingKeys]);
@@ -1205,7 +1238,8 @@ function parseAnthropicRequest(
     const context = record(body.context_management);
     onlyKeys(context, ["edits"]);
     const edits = context.edits;
-    if (!Array.isArray(edits) || edits.length !== 1) throw new CodingProxyError(400, "unsupported_anthropic_feature");
+    if (!Array.isArray(edits) || edits.length !== 1)
+      throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "context_edits");
     const edit = record(edits[0]);
     onlyKeys(edit, ["type", "keep"]);
     if (edit.type !== "clear_thinking_20251015" || edit.keep !== "all") {

@@ -3298,6 +3298,22 @@ describe("workflow sessions (#582)", () => {
       expect(refusal).not.toContain("secret");
     });
 
+    it("names a refused content block by role and known type, and never echoes an unknown type", async () => {
+      const refusalFor = async (type: string) => {
+        const h = await skills(false);
+        const request = await body((v) => {
+          (v.messages as unknown[]).push({ role: "user", content: [{ type }] });
+        });
+        await expect(execute(h, `block-${type}`, new TestSink(), request)).rejects.toMatchObject({
+          status: 400,
+          code: "unsupported_anthropic_feature",
+        });
+        return h.proxy.requestRefusal(h.session.id);
+      };
+      expect(await refusalFor("image")).toBe("unsupported_anthropic_feature__user_image");
+      expect(await refusalFor("secret_value_xyz")).toBe("unsupported_anthropic_feature__user_other");
+    });
+
     it("counts Skill in a workflow session's tool cap, and still refuses a further tool", async () => {
       const h = await skills(true, true);
       await execute(

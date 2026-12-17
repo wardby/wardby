@@ -21,11 +21,13 @@ The control plane's log has one `coding.proxy_refused` line for the run with the
 proxy's code, for example `tools_not_allowed` (the request offered a tool the
 proxy does not accept for this run) or `model_not_allowed` (a model other than
 the run's). The code never includes the request itself. For `unsupported_anthropic_feature`
-it may be followed by `__` and the name of what was refused, for example
+it is followed by `__` and the name of the check that refused it, for example
 `unsupported_anthropic_feature__field_some_new_field` (the request carried a
 field the proxy does not know, which usually means a newer Claude Code than the
-proxy) or `..__thinking_type`, `..__effort_level`, `..__context_edit`. Only the
-field or setting name is recorded, never a value.
+proxy), `..__user_image` (a message carried a content block type the proxy does
+not accept; an unknown type is named `other`), `..__thinking_display`,
+`..__thinking_type`, `..__effort_level` or `..__context_edit`. Only the check's
+name is recorded, never a value from the request.
 
 ## What to do
 
