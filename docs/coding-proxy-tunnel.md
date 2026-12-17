@@ -6,6 +6,10 @@ base image, a tool that downloads a database. The run sets `HTTPS_PROXY` and
 `HTTP_PROXY` to the tunnel, and the proxy opens the connection for it. It is off
 unless you set `CODING_TUNNEL_PORT`.
 
+A plain `http://` request sent to the tunnel (apt-get on an `http://` mirror, for
+one) is relayed to the host over HTTPS on port 443, blind, with the same checks as a
+`CONNECT` (see [Plain http:// requests](#plain-http-requests)).
+
 The tunnel is **blind** by default. TLS runs end to end between the run and the
 host, so the proxy never sees a URL, a header or a byte of content, and it adds no
 credential. It decides only whether the host may be reached, and how much. For the
@@ -21,7 +25,8 @@ alone; every other host stays blind.
 - None of those package checks apply to traffic through the tunnel. Whatever a
   tunnelled host serves reaches the run as it is. Keep the allowlist short, and
   prefer hosts you control or mirror.
-- It is not a general internet proxy: allowlisted hostnames, port 443 only. An
+- It is not a general internet proxy: allowlisted hostnames, port 443 only (a plain
+  `http://` request is relayed to 443 too, never to port 80). An
   agent can be given more hosts, or patterns, only if you allow it (see
   [Per-agent tunnel hosts](#per-agent-tunnel-hosts)).
 - Shared hosts widen the allowlist more than they look. Allowing a host that
@@ -217,10 +222,52 @@ the proxy shuts down.
 Authentication comes first, so a caller without a valid token learns nothing
 about the allowlist.
 
-Anything that is not `CONNECT`, including a plain `http://` request sent to the
-proxy, is answered `405` (`tunnel_connect_only`) and never forwarded: a
-credential is never attached to a plaintext request. Each error code has an
-article in the help index.
+Anything else that is not `CONNECT` or a plain `http://` request is answered `405`
+(`tunnel_connect_only`) and never forwarded. Each error code has an article in the
+help index.
+
+## Plain http:// requests
+
+A client with `HTTP_PROXY` set sends a plain request to the tunnel in absolute form:
+`GET http://deb.example.com/dists/stable/Release`. The proxy relays it to the host
+over TLS on port 443 and passes the answer back over plain HTTP, so a tool whose
+sources are `http://` URLs (apt-get on an `http://` mirror) works through the tunnel.
+Package managers such as apt still check signatures themselves.
+
+It is a blind relay, like a `CONNECT` tunnel:
+
+- **The same checks, in the same order** as a `CONNECT`: token, session, allowlist
+  (the server list and the run's [own entries](#per-agent-tunnel-hosts)), no IP
+  literal, the public-address check, and the run's connection, byte and duration
+  limits. The `Proxy-Authorization` token is never sent to the host.
+- **Port 80 only.** The URL must be `http://host/...` or `http://host:80/...`; any other
+  port is refused (`tunnel_port_not_allowed`). The relay always goes to port 443, with
+  the host's certificate verified normally. A `Host` header that names another host or
+  port than the URL is refused (`tunnel_bad_target`), as is a URL with a user name or
+  password.
+- **No credential is added.** The request's own headers go through, except the tunnel
+  token, hop-by-hop fields and `Expect`. A host with an
+  [interception rule](#tls-interception-for-a-credentialed-host) is relayed the same
+  way, without its credential: only a `CONNECT` is intercepted.
+- **Redirects are passed back, never followed.** A redirect to an `http://` URL comes
+  back to the tunnel as a new request and is relayed again if that host is allowed.
+- **Each request opens its own connection** to the host (`Connection: close`).
+
+Errors reach the client as they happened. An HTTP error from the host (a `404`, a
+`503`) passes through as the host sent it. A failure of the proxy's own (the host did not
+answer, its certificate did not verify, the destination is blocked, a check above
+failed) is the fixed JSON refusal for that case, `tunnel_upstream_failed` for a host
+that could not be reached. If the host's answer is cut off part-way, the connection to
+the client is closed.
+
+Each request writes the same `audit.tunnel` record as a tunnel, with `upgraded: true`
+and the status the host answered, or the refusal code. A refusal also logs `tunnel.refused` with a
+`reason` for an upstream failure: the error's fixed code (`ECONNREFUSED`,
+`CERT_HAS_EXPIRED`), never its message, a URL, a header or a body. A failure after the
+host has answered logs `tunnel.upgrade_failed` the same way.
+
+A host that serves only plain HTTP, with nothing on port 443, cannot be reached this
+way: use an HTTPS source for it.
 
 ## TLS interception for a credentialed host
 
@@ -425,7 +472,7 @@ control plane has `CODING_TUNNEL_PORT` set. Every command the run starts gets:
   from the run's capability and works only on the tunnel port. It is not the
   capability, and it cannot reach the model or registry routes. Setting only
   `HTTPS_PROXY` would leave plain `http://` requests to go direct, or to fail at
-  the network, instead of getting a clear refusal.
+  the network, instead of reaching the tunnel.
 - `NO_PROXY` and `no_proxy`, listing `localhost`, `127.0.0.1`, `::1` and the
   proxy's own address. Registry and model requests go to the proxy's main port
   directly, and would otherwise be sent into the tunnel and refused.
@@ -494,7 +541,7 @@ The browser then sends `CONNECT` for every HTTPS host a page loads, and each is
 allowed or refused like any other tunnel: an agent that browses a web app usually
 needs `*.example.com` (app, sign-in, API and asset hosts) in its
 [tunnel hosts](#per-agent-tunnel-hosts). A page's plain `http://` requests are
-refused (`tunnel_connect_only`). Loopback addresses, where the run's services
+relayed as `https://` like any other plain request, if their host is allowed. Loopback addresses, where the run's services
 listen, are not sent to the proxy. The token is a credential for the tunnel:
 pass it only to the process that needs it, and keep it out of logs and
 screenshots of settings pages.
@@ -571,6 +618,10 @@ Runs that started before the tunnel was enabled were launched without the proxy
 variables, and do not use it.
 
 TLS interception adds no migration and is off unless its settings are set.
+
+The release that relays plain `http://` requests adds no migration and has no
+setting: a tunnel that used to answer them `405` now relays them as `https://` to an
+allowed host.
 
 The release that serves the package registry over TLS adds no migration. Upgrade
 the coding proxy together with the control plane, or before it: a control plane on

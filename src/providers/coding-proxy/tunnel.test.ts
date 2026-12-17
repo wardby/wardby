@@ -262,11 +262,11 @@ describe("coding proxy CONNECT tunnel", () => {
       expect(parseTarget("[2606:2800:220:1::1]:443")).toMatchObject({ kind: "ok", port: 443 });
     });
 
-    it("refuses a plain http:// forward request with 405, never forwarding it", async () => {
+    it("refuses a request that is neither CONNECT nor an absolute http:// URL with 405, never forwarding it", async () => {
       const { port } = await start();
       const reply = await new Promise<{ status: number; body: string; allow?: string }>((resolve, reject) => {
         const request = http.request(
-          { host: "127.0.0.1", port, method: "GET", path: `http://${HOST}/v2/`, headers: { host: HOST } },
+          { host: "127.0.0.1", port, method: "GET", path: "/v2/", headers: { host: HOST } },
           (response) => {
             let body = "";
             response.on("data", (chunk: Buffer) => (body += chunk.toString()));

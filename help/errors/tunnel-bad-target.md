@@ -13,4 +13,6 @@ appliesTo: ">=0.10.1"
 
 The request line did not name a `host:port` the proxy can read: no port, a port that is not digits, an empty or malformed host, or a target over 300 characters.
 
-Fix: use a client that sends a standard `CONNECT host:443`. This usually means something other than an HTTPS client, or a bad URL in the client's configuration.
+For a plain `http://` request it means the URL was not an absolute `http://host/path` (no user name or password), or the `Host` header named another host or port than the URL.
+
+Fix: use a client that sends a standard `CONNECT host:443`, or an `http://` URL that matches its `Host` header. This usually means something other than an HTTPS client, or a bad URL in the client's configuration.

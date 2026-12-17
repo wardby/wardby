@@ -36,7 +36,8 @@ off unless `CODING_TUNNEL_PORT` is set.
 
 The tunnel is blind by default: TLS runs end to end, so the proxy sees no URL,
 header or content and adds no credential. It checks the host and the limits, then
-passes bytes. A host with an interception rule is the exception (see below). The registry checks (allowlist, release-age rule, advisory audit,
+passes bytes. A host with an interception rule is the exception (see below). A plain
+`http://` request sent to it is relayed as `https://` (see below). The registry checks (allowlist, release-age rule, advisory audit,
 lockfile plan) do not apply to anything sent through it. Keep package installs
 on the [registry routes](coding-packages.md).
 
@@ -153,9 +154,20 @@ and nothing else.
 - Send `CONNECT host:443` with the run's tunnel token as the password in
   `Proxy-Authorization` (Basic).
 - Set both `HTTPS_PROXY` and `HTTP_PROXY` to the tunnel, so a plain `http://`
-  request gets a clear refusal. Plain `http://` is never forwarded.
+  request reaches it too (see below).
 - Put the proxy's own address in `NO_PROXY`, or registry and model requests
   will try to go through the tunnel.
+
+## Plain http:// requests
+
+A plain `http://` request sent to the tunnel (apt-get on an `http://` mirror, through
+`HTTP_PROXY`) is relayed to the host as `https://` on port 443, blind: the same checks
+as a `CONNECT`, no credential added, redirects passed back and never followed. The URL
+must be `http://host/...` or port 80, and the host must be allowed. The tunnel token is
+never sent to the host. A host with an interception rule is relayed without its
+credential. An HTTP error from the host reaches the client as sent; a failure of the
+proxy's own is the fixed JSON refusal, logged with the error's reason code (never a
+URL or header). A host with nothing on port 443 cannot be reached this way.
 
 ## Refusal codes
 
