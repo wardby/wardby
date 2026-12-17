@@ -346,6 +346,12 @@ function clientInstalled(command: "codex" | "claude"): boolean {
 }
 
 /**
+ * The MCP server name each client gets. Claude Code's is not `wardby`: Claude Code refuses the wardby plugin's own
+ * tools while an MCP server has the plugin's name. Keep in step with MCP_SERVER in src/claude-plugin/command.ts.
+ */
+export const mcpServerName = (client: "codex" | "claude"): string => (client === "claude" ? "wardby-mcp" : "wardby");
+
+/**
  * Arguments for `<client> mcp add`. The server name comes right after `add`:
  * Claude Code's `-e/--env <env...>` is variadic and would otherwise read the
  * name as another KEY=value ("Invalid environment variable format: wardby").
@@ -353,7 +359,7 @@ function clientInstalled(command: "codex" | "claude"): boolean {
 export function mcpAddArgs(client: "codex" | "claude", projectDir: string, packageSpec: string): string[] {
   const env = `WARDBY_PROJECT_DIR=${projectDir}`;
   const options = client === "codex" ? ["--env", env] : ["--scope", "local", "-e", env];
-  return ["mcp", "add", "wardby", ...options, "--", "npx", "--yes", packageSpec, "mcp"];
+  return ["mcp", "add", mcpServerName(client), ...options, "--", "npx", "--yes", packageSpec, "mcp"];
 }
 
 function configureOneMcpClient(client: "codex" | "claude", paths: QuickstartPaths): boolean {
@@ -362,9 +368,18 @@ function configureOneMcpClient(client: "codex" | "claude", paths: QuickstartPath
     return false;
   }
 
-  const existing = runCommand(client, ["mcp", "get", "wardby"], { cwd: paths.projectDir });
+  const name = mcpServerName(client);
+  const existing = runCommand(client, ["mcp", "get", name], { cwd: paths.projectDir });
   if (existing.status === 0) {
-    console.log(`✓ ${client} already has an MCP server named wardby.`);
+    console.log(`✓ ${client} already has an MCP server named ${name}.`);
+    return true;
+  }
+  // Claude Code configured by an earlier quickstart: the server keeps working under its old name.
+  if (name !== "wardby" && runCommand(client, ["mcp", "get", "wardby"], { cwd: paths.projectDir }).status === 0) {
+    console.log(
+      `✓ ${client} already has an MCP server named wardby. Rename it to ${name} (claude mcp remove wardby -s local, ` +
+        "then run quickstart again) so Claude can use the wardby plugin's own tools.",
+    );
     return true;
   }
 

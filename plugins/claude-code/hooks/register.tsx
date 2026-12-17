@@ -1,5 +1,5 @@
 import { atom, read, update } from "claude-code";
-import type { Register, ToolCallResult, UiCopyArgs } from "claude-code";
+import type { EngineInterface, Register, ToolCallResult, UiCopyArgs } from "claude-code";
 
 import { listsFrom, NO_DEFAULTS, readDefaults, type Defaults } from "./doc-sync/choice.ts";
 import { createDocSync, type DocSync } from "./doc-sync/engine.ts";
@@ -14,12 +14,12 @@ import {
   SETTINGS_TOOL_DESCRIPTION,
   SETTINGS_TOOL_KEPT_TEXT,
   SETTINGS_TOOL_NOBODY_TEXT,
-  settingsToolMissingToast,
   settingsToolUnreadText,
   SYNC_SETTINGS_DISMISSED_TEXT,
   SYNC_SETTINGS_KEPT_TEXT,
   SYNC_SETTINGS_NOTHING_TEXT,
   SYNC_SETTINGS_OFF_TEXT,
+  SYNC_SERVER_NOT_CHOSEN_TEXT,
   syncOnText,
   syncSettingsFailedText,
   syncUsage,
@@ -30,6 +30,30 @@ import { remoteOf } from "./doc-sync/remote.ts";
 import { parseSyncRoots } from "./doc-sync/roots.ts";
 import { createSetup, type SettingsResult } from "./doc-sync/setup.ts";
 import { parseSyncArgs } from "./doc-sync/switch.ts";
+import {
+  cleanName,
+  compatibleServers,
+  defaultCommandLine,
+  defaultServer,
+  extrasLine,
+  unnamedLine,
+  isNameClash,
+  isSameSetting,
+  nameKey,
+  optionSetting,
+  otherServersHint,
+  readName,
+  serverLabel,
+  serverNamed,
+  serverQuestion,
+  SERVER_TOOL_DESCRIPTION,
+  SERVER_TOOL_NOBODY_TEXT,
+  serverToolAnswer,
+  toolMissingToast,
+  toolSpelling,
+  toolsOfServer,
+  type ServerToolResult,
+} from "./server-choice.ts";
 
 import type {
   AgentLinks,
@@ -80,7 +104,7 @@ const TICK_MS = 5000;
 // The first Claude Code release whose pane accepts every prop the pane draws (Text size, weight, mono and
 // tabular; spacing tokens; Text children in a Button). An older engine refuses the whole tree and draws
 // nothing, so /wardby-runs says so instead. Keep in step with PANE_MIN_CLAUDE_CODE in src/claude-plugin/command.ts.
-const MIN_CLAUDE_CODE = "2.1.299";
+const MIN_CLAUDE_CODE = "2.1.326";
 
 /** The x.y.z at the start of a version string, or null when it has none. */
 const versionParts = (version: string): [number, number, number] | null => {
@@ -144,6 +168,13 @@ const serverInUse = atom({ plugin: "wardby", key: "server" } as const, null as s
 const serverSetting = atom({ plugin: "wardby", key: "serverSetting" } as const, null as string | null);
 // The wardby servers last found.
 const servers = atom({ plugin: "wardby", key: "servers" } as const, [] as string[], { shape: "servers-1" });
+// Of those, the ones the tool list holds (by tool-name spelling); the names Claude gave servers, by server (R8).
+const serversListed = atom({ plugin: "wardby", key: "serversListed" } as const, [] as string[], {
+  shape: "servers-listed-1",
+});
+const serverNames = atom({ plugin: "wardby", key: "serverNames" } as const, {} as Record<string, string>, {
+  shape: "server-names-1",
+});
 
 // Change a tag when that value's fields change: it declines what an earlier
 // version stored, which outlives a reload.
@@ -1453,11 +1484,6 @@ function ifCurrent<T>(conn: Connection, fn: (old: T) => T): (old: T) => T {
   return (old) => (conn.isCurrent ? fn(old) : old);
 }
 
-/** A server's name as tool names and permission rules spell it. */
-function toolSpelling(server: string): string {
-  return server.replace(/[^A-Za-z0-9_-]/g, "_");
-}
-
 /**
  * The wardby servers among a session's tools: those with the tools the pane can't do without. The configured
  * one first and the rest by name; the configured and current ones are always listed, as they are spelled.
@@ -2150,8 +2176,135 @@ function bar(cost: number, budget: number | null, width: number): string {
   return "▓".repeat(filled) + "░".repeat(width - filled);
 }
 
+/** The tool names the session lists now; none when there is no list (an older engine, or a refusal). */
+async function toolNamesOf($: { tool: { list: () => Promise<readonly { name: string }[]> } }): Promise<string[]> {
+  try {
+    return (await $.tool.list()).map((tool) => tool.name);
+  } catch {
+    return [];
+  }
+}
+
+/** The names Claude gave these servers (R8), by server; a server with none is left out. */
+async function namesOf(
+  $: { store: { get: (key: string) => Promise<unknown> } },
+  list: readonly string[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const server of new Set(list)) {
+    const name = readName(await $.store.get(nameKey(server)).catch(() => null));
+    if (name) out.set(server, name);
+  }
+  return out;
+}
+
+/** Whether someone can answer a question now: a person attends the session (`isAttended`), or something draws it. */
+async function canAsk($: EngineInterface, isAttended: boolean): Promise<boolean> {
+  return isAttended || (await $.session.surfaces().catch(() => [])).length > 0;
+}
+
+/**
+ * The question of the server Claude proposes for this folder (R7, R13): what the person picked, kept, or typed. A pick
+ * is saved by `save`, as the pane's `s` saves it; `current` is the server the folder's pane uses now.
+ */
+async function chooseServer(
+  $: EngineInterface,
+  input: unknown,
+  current: string,
+  save: (server: string) => Promise<{ ok: boolean; text: string }>,
+): Promise<{ result: ServerToolResult; names: Map<string, string> }> {
+  const args = (typeof input === "object" && input !== null ? input : {}) as { server?: unknown; labels?: unknown };
+  const found = compatibleServers(await toolNamesOf($));
+  const names = await namesOf($, [current, ...found]);
+  if (found.length === 0) return { result: { kind: "none" }, names };
+  // Claude's names for the servers found (and the current one): shown beside each short id, kept once answered.
+  const given = new Map<string, string>();
+  if (typeof args.labels === "object" && args.labels !== null) {
+    for (const [key, value] of Object.entries(args.labels as Record<string, unknown>)) {
+      const server = [current, ...found].find((s) => s === key || toolSpelling(s) === toolSpelling(key));
+      const name = cleanName(value);
+      if (server !== undefined && name !== null) given.set(server, name);
+    }
+  }
+  for (const [server, name] of given) names.set(server, name);
+  const isCurrent = (server: string) => toolSpelling(server) === toolSpelling(current);
+  const others = found.filter((server) => !isCurrent(server));
+  if (others.length === 0) return { result: { kind: "only", server: current }, names };
+  const suggested = typeof args.server === "string" ? args.server : "";
+  // The current server once, whether or not it is connected: twice would make every name of it ambiguous.
+  const known = found.some(isCurrent) ? found : [current, ...found];
+  const suggestion = suggested === "" ? null : (serverNamed(suggested, known, names) ?? null);
+  // Claude suggests the server this folder already uses, and it is connected: nothing to choose, so nothing asked.
+  if (suggestion !== null && isCurrent(suggestion) && found.some(isCurrent)) {
+    return { result: { kind: "current", server: current }, names };
+  }
+  const question = serverQuestion({
+    found: others,
+    names,
+    first: suggestion,
+    note: "Claude's suggestion",
+    // Keep only a server that is connected: keeping one that isn't means nothing, and Esc changes nothing anyway.
+    ...(found.some(isCurrent)
+      ? { keep: { server: current, isFound: true, isSuggested: suggestion !== null && isCurrent(suggestion) } }
+      : {}),
+  });
+  let answer: string;
+  try {
+    answer = await $.ui.ask(
+      `Which Wardby server should this folder use? The runs pane here uses it, and /wardby-sync on offers it first for this workspace's new document sets.${extrasLine(question.extras, names)}`,
+      { options: question.options, header: "Wardby" },
+    );
+  } catch {
+    // Esc, or nobody answered: nothing changes.
+    return { result: { kind: "kept", server: current }, names };
+  }
+  // An answer: the names Claude gave are kept for the next question and the status lines.
+  const at = await $.clock.now().catch(() => 0);
+  for (const [server, name] of given) await $.store.set(nameKey(server), { name, at }).catch(() => {});
+  const pick = question.picks.get(answer) ?? serverNamed(answer, found, names);
+  if (pick === null) return { result: { kind: "unread", answer }, names };
+  if (pick === "keep" || isCurrent(pick)) return { result: { kind: "kept", server: current }, names };
+  // The folder's choice, as pressing s saves it: never the plugin's option (R13).
+  const saved = await save(pick);
+  return { result: saved.ok ? { kind: "chosen", server: pick } : { kind: "busy", server: pick }, names };
+}
+
+/**
+ * The server a workspace's sync goes to, asked at /wardby-sync on (R3, R7): only when several Wardby servers are
+ * connected, this folder's server first. Esc, or an answer that names no server, picks none.
+ */
+async function askSyncServer(
+  $: EngineInterface,
+  folder: string,
+): Promise<{ kind: "picked"; server: string } | { kind: "none" }> {
+  const found = compatibleServers(await toolNamesOf($));
+  if (found.length < 2) return { kind: "picked", server: found.length === 1 && found[0] ? found[0] : folder };
+  const names = await namesOf($, [folder, ...found]);
+  const question = serverQuestion({
+    found,
+    names,
+    first: found.find((server) => toolSpelling(server) === toolSpelling(folder)) ?? null,
+    note: "this folder's server",
+  });
+  let answer: string;
+  try {
+    answer = await $.ui.ask(
+      `Sync this workspace's Markdown to which Wardby server? New document sets here go to it, and stay there.${extrasLine(question.extras, names)}${unnamedLine(found, names)}`,
+      { options: question.options, header: "Wardby sync" },
+    );
+  } catch {
+    return { kind: "none" };
+  }
+  const pick = question.picks.get(answer) ?? serverNamed(answer, found, names);
+  return pick === null || pick === "keep" ? { kind: "none" } : { kind: "picked", server: pick };
+}
+
 export const register: Register = (on, options) => {
-  const configured = String(options.server ?? "wardby");
+  // The server a folder with no choice uses (R14): the option, else the only Wardby server connected, else
+  // wardby-mcp, falling back to wardby. Read from the tool list at each start, and again when the pane looks.
+  let configured = defaultServer(options.server, []);
+  // The option as folders' choices are saved under (R11): only a /config change drops them.
+  const setting = optionSetting(options.server);
   // The server in use; replaced whole on a switch, so nothing learned from one server is used for another.
   let connection: Connection = newConnection(configured, async () => {
     throw new Error("the session has not started");
@@ -2170,24 +2323,65 @@ export const register: Register = (on, options) => {
   let sync: DocSync | null = null;
   // The full name `$.tool.register` gave wardby_sync_settings; null until registered, or when sync is off.
   let settingsTool: string | null = null;
+  // The full name it gave wardby_choose_server; null until registered, or when the engine refused it.
+  let serverTool: string | null = null;
+  // A call of a tool on any server by name, bound at each start: Markdown sync calls each set's own server.
+  let callOn = async (_server: string, _tool: string, _args: Record<string, unknown>): Promise<unknown> => {
+    throw new Error("the session has not started");
+  };
   // Whether a person attends this session (set at its start): nobody is there to answer a proposal when not.
   let isAttended = false;
   // The sync's 5 s tick (lease, and changes other sessions handed over); replaced at each start.
   let syncTimer: { cancel: () => void } | null = null;
+  // The project root `sync` was made for. A host moves a session after its start (the desktop app's spare folder,
+  // `/cd`, a worktree move): each sync call reads the root first, and a new root gets a sync of its own.
+  let syncRoot = "";
+  // Makes the sync for a root, and stops one made by it (its timers); set at the start, null while sync is off.
+  let makeSync: ((workspace: string) => { sync: DocSync; stop: () => void }) | null = null;
+  let stopSync: () => void = () => {};
+  // A move to a new root under way: calls that come meanwhile wait for it, so only one sync is made.
+  let moving: Promise<DocSync | null> | null = null;
+  /**
+   * The sync for the session's root as it is now. When the root moved, the old sync stops (its timers, and its
+   * leases go) and a new one starts at the new root. What the old one stored under the old root stays.
+   */
+  async function syncNow(root: () => Promise<string>): Promise<DocSync | null> {
+    if (moving) return moving;
+    const make = makeSync;
+    if (!sync || !make) return sync;
+    const now = await root().catch(() => syncRoot);
+    if (now === "" || now === syncRoot || moving) return moving ?? sync;
+    const old = sync;
+    moving = (async () => {
+      stopSync();
+      await old.release().catch(() => {});
+      const made = make(now);
+      sync = made.sync;
+      stopSync = made.stop;
+      syncRoot = now;
+      await made.sync.start().catch(() => {});
+      return made.sync;
+    })().finally(() => {
+      moving = null;
+    });
+    return moving;
+  }
   // The plugin's two options as typed; empty: no default. A changed option reloads the plugin with new `options`.
   const optionNames = () => ({
     owner: String(options.defaultOwner ?? ""),
     writerAgent: String(options.defaultWriterAgent ?? ""),
   });
-  // What the options come to against Wardby's lists, read once per session and kept; a failed read is not kept.
-  let resolvedDefaults: Promise<Defaults> | null = null;
-  function defaultsOf(): Promise<Defaults> {
+  // What the options come to against each server's lists, read once per session and kept; a failed read is not kept.
+  const resolvedDefaults = new Map<string, Promise<Defaults>>();
+  function defaultsOf(server: string): Promise<Defaults> {
     const names = optionNames();
     const needsTeams = names.owner.trim() !== "";
     const needsAgents = names.writerAgent.trim() !== "" && names.writerAgent.trim().toLowerCase() !== "none";
     if (!needsTeams && !needsAgents) return Promise.resolve(NO_DEFAULTS);
-    resolvedDefaults ??= (async () => {
-      const remote = remoteOf((tool, args) => connection.call(tool, args));
+    const known = resolvedDefaults.get(server);
+    if (known) return known;
+    const made = (async () => {
+      const remote = remoteOf((tool, args) => callOn(server, tool, args));
       // Only what an option needs is asked of Wardby.
       const [me, teams, agents] = await Promise.all([
         needsTeams ? remote.whoami() : { id: "", name: "you", teamIds: [] as string[] },
@@ -2196,15 +2390,19 @@ export const register: Register = (on, options) => {
       ]);
       return readDefaults(names, listsFrom(me, teams, agents));
     })().catch((error: unknown) => {
-      resolvedDefaults = null;
+      resolvedDefaults.delete(server);
       throw error;
     });
-    return resolvedDefaults;
+    resolvedDefaults.set(server, made);
+    return made;
   }
 
   on("session.start", async ($, e, next) => {
     const connect = (name: string): Connection =>
       newConnection(name, async (tool, args) => parseResult(tool, await $.mcp.call(name, tool, args)));
+    callOn = async (server, tool, args) => parseResult(tool, await $.mcp.call(server, tool, args));
+    // The default as the tool list has it now: wardby-mcp once it is listed (R9).
+    configured = defaultServer(options.server, await toolNamesOf($));
     /** The store's key for this folder's chosen server; null when the folder isn't known. */
     async function savedKey(): Promise<string | null> {
       const cwd = await $.session.cwd().catch(() => "");
@@ -2216,7 +2414,7 @@ export const register: Register = (on, options) => {
       try {
         const key = await savedKey();
         const saved = key ? ((await $.store.get(key)) as { server?: unknown; setting?: unknown } | null) : null;
-        return saved?.setting === configured ? str(saved.server) || null : null;
+        return saved && isSameSetting(saved.setting, setting) ? str(saved.server) || null : null;
       } catch {
         return null;
       }
@@ -2250,7 +2448,7 @@ export const register: Register = (on, options) => {
       await update($, promptOpen, () => null);
       await update($, flowCursor, () => null);
       await update($, serverInUse, () => to);
-      await update($, serverSetting, () => configured);
+      await update($, serverSetting, () => setting);
       $.ui.status(undefined);
       conn.nextAt = 0;
       return conn;
@@ -2262,7 +2460,7 @@ export const register: Register = (on, options) => {
      */
     async function resolveServer(): Promise<void> {
       const inUse = await read($, serverInUse);
-      const isKept = inUse !== null && (await read($, serverSetting)) === configured;
+      const isKept = inUse !== null && isSameSetting(await read($, serverSetting), setting);
       const to = isKept ? inUse : ((await savedServer()) ?? configured);
       if (inUse !== to) {
         await moveTo(to);
@@ -2273,7 +2471,7 @@ export const register: Register = (on, options) => {
         connection.isCurrent = false;
         connection = connect(to);
       }
-      if (!isKept) await update($, serverSetting, () => configured);
+      if (!isKept) await update($, serverSetting, () => setting);
     }
     // One switch at a time, so one's clearing never removes what the next one loaded.
     const resolving = switching.then(resolveServer);
@@ -2281,23 +2479,41 @@ export const register: Register = (on, options) => {
     await resolving;
 
     async function findServers(): Promise<string[]> {
-      let names: string[] = [];
-      try {
-        names = (await $.tool.list()).map((tool) => tool.name);
-      } catch {
-        // No tool list (an older engine, or a refusal): the configured and current servers alone.
+      // No tool list (an older engine, or a refusal): the configured and current servers alone.
+      const names = await toolNamesOf($);
+      // The fallback follows the tool list (R14): a server connected after the start (the only one, or wardby-mcp)
+      // becomes it, and a pane on the old fallback, with no choice of its own in this folder, moves to it. Never to
+      // a server that isn't listed.
+      const resolved = defaultServer(options.server, names);
+      const isUp = toolsOfServer(names, resolved).length > 0;
+      if (resolved !== configured && isUp) {
+        const saved = await savedServer();
+        const was = configured;
+        configured = resolved;
+        if (connection.server === was && saved === null && connection.importing === 0) await moveTo(resolved);
       }
       const found = wardbyServers(names, configured, connection.server);
+      const listed = compatibleServers(names);
       await update($, servers, () => found);
+      await update($, serversListed, () => listed);
+      const named = await namesOf($, [...found, ...listed]);
+      await update($, serverNames, () => Object.fromEntries(named));
       return found;
     }
 
     /** Moves the pane to another server: everything the old one sent is cleared, and its late replies are dropped. */
     async function switchServer(name: string): Promise<{ ok: boolean; text: string }> {
       const found = await findServers();
-      const to = found.find((s) => s === name) ?? found.find((s) => toolSpelling(s) === name);
+      const labels = new Map(Object.entries(await read($, serverNames)));
+      // By its name, its tool-name spelling, or the name Claude gave it (or its short id).
+      const to =
+        found.find((s) => s === name) ??
+        found.find((s) => toolSpelling(s) === name) ??
+        serverNamed(name, found, labels) ??
+        undefined;
       if (to === undefined) {
-        return { ok: false, text: `No wardby server named ${name}. Available: ${found.join(", ")}.` };
+        const available = found.map((s) => serverLabel(s, labels)).join(", ");
+        return { ok: false, text: `No wardby server named ${name}. Available: ${available}.` };
       }
       if (to === connection.server) return { ok: true, text: `The wardby runs pane already uses ${to}.` };
       if (connection.importing > 0) {
@@ -2307,7 +2523,7 @@ export const register: Register = (on, options) => {
       // Only for the next session here; the switch stands without it.
       try {
         const key = await savedKey();
-        if (key) await $.store.set(key, { server: to, setting: configured });
+        if (key) await $.store.set(key, { server: to, setting });
       } catch {
         // No store: the choice lasts for this session.
       }
@@ -3191,9 +3407,12 @@ export const register: Register = (on, options) => {
 
     // Markdown under the sync roots syncs to Wardby documents. A failure here leaves sync off, never the pane.
     sync = null;
-    resolvedDefaults = null;
+    resolvedDefaults.clear();
     syncTimer?.cancel();
     syncTimer = null;
+    stopSync();
+    stopSync = () => {};
+    makeSync = null;
     const sessionId = await $.session.id().catch(() => undefined);
     // Whether a person attends this session, as Claude Code tells the session's own hooks: 1 where the desktop
     // app started it, 0 in a headless run, also one started inside such a session. Only this flag is kept.
@@ -3208,95 +3427,126 @@ export const register: Register = (on, options) => {
         // start, and a session that never writes under a root never hears of it.
         const withSets = new Set<string>();
         let isToldNoSets = false;
-        /** The server's tools as listed now; none while it isn't connected yet, or when there is no list. */
-        const serverTools = async (): Promise<string[]> => {
-          const prefix = `mcp__${toolSpelling(connection.server)}__`;
-          const names = await $.tool.list().then(
-            (tools) => tools.map((tool) => tool.name),
-            () => [] as string[],
-          );
-          return names.filter((name) => name.startsWith(prefix));
-        };
-        sync = createDocSync({
-          call: (tool, args) => connection.call(tool, args),
-          // Bound one call at a time: a mod spells each $ call at its site, never passing a noun on.
-          fs: {
-            read: (path) => $.fs.read(path),
-            stat: (path) => $.fs.stat(path),
-            write: (path, text, options) => $.fs.write(path, text, options),
-            list: (path) => $.fs.list(path),
-          },
-          store: {
-            get: (key, options) => $.store.get(key, options),
-            set: (key, value, options) => $.store.set(key, value, options),
-            keys: () => $.store.keys(),
-            delete: (key, options) => $.store.delete(key, options),
-          },
-          clock: { now: () => $.clock.now(), after: (ms, fn) => $.clock.after(ms, fn) },
-          workspace: await $.session.root(),
-          roots,
-          toast: (text) => $.ui.toast(text),
-          hasSetTools: async () => {
-            const server = connection.server;
-            if (withSets.has(server)) return true;
-            const names = await serverTools();
-            // No tool list, or none of the server's tools yet (a connector that connects after the start):
-            // whether it has sets is unknown, so no sync and no toast.
-            if (names.length === 0) return false;
-            if (names.includes(`mcp__${toolSpelling(server)}__add_to_set`)) {
-              withSets.add(server);
-              return true;
-            }
-            if (!isToldNoSets) $.ui.toast(NO_SET_TOOLS_TOAST);
-            isToldNoSets = true;
-            return false;
-          },
-          isServerUp: async () => withSets.has(connection.server) || (await serverTools()).length > 0,
-          // The lease's owner. Without an id this session still holds its lease under a name of its own.
-          session: sessionId ?? `session-${Math.random().toString(36).slice(2)}`,
-          // Only a session a person works in leads; a headless run hands its changes over (TDD D9). That is a
-          // session something draws, asked at every lease step since surfaces attach and detach, or one Claude
-          // Code marks as attended: the desktop app draws a session only once a mod asks it to.
-          canLead: async () => isAttended || (await $.session.surfaces()).length > 0,
-          defaults: defaultsOf,
-          optionNames,
-          // A new set's name and issue: one small-model call over its files. Any failure (the model didn't answer,
-          // was cut short, timed out, or its reply isn't JSON) reads as no suggestion; nothing of the reply is kept.
-          suggestSet: async (files) => {
-            try {
-              const reply = await $.model.complete({
-                model: "haiku",
-                prompt: suggestPrompt(files),
-                schema: SUGGEST_SCHEMA,
-                maxTokens: 150,
-                timeoutMs: 15_000,
-              });
-              if (!reply.isAnswered) return null;
+        /** A server's tools as listed now; none while it isn't connected yet, or when there is no list. */
+        const serverTools = async (server: string): Promise<string[]> => toolsOfServer(await toolNamesOf($), server);
+        // One sync per project root; its own timers are kept, so a move to another root can stop them.
+        makeSync = (workspace) => {
+          const timers = new Set<{ cancel: () => void }>();
+          const made = createDocSync({
+            // Each set's calls go to the server it is on (R5), never to the one the runs pane shows.
+            call: (server, tool, args) => callOn(server, tool, args),
+            // Bound one call at a time: a mod spells each $ call at its site, never passing a noun on.
+            fs: {
+              read: (path) => $.fs.read(path),
+              stat: (path) => $.fs.stat(path),
+              write: (path, text, options) => $.fs.write(path, text, options),
+              list: (path) => $.fs.list(path),
+            },
+            store: {
+              get: (key, options) => $.store.get(key, options),
+              set: (key, value, options) => $.store.set(key, value, options),
+              keys: () => $.store.keys(),
+              delete: (key, options) => $.store.delete(key, options),
+            },
+            clock: {
+              now: () => $.clock.now(),
+              after: (ms, fn) => {
+                const timer = $.clock.after(ms, () => {
+                  timers.delete(timer);
+                  fn();
+                });
+                timers.add(timer);
+                return timer;
+              },
+            },
+            workspace,
+            roots,
+            toast: (text) => $.ui.toast(text),
+            hasSetTools: async (server) => {
+              if (withSets.has(server)) return true;
+              const names = await serverTools(server);
+              // No tool list, or none of the server's tools yet (a connector that connects after the start):
+              // whether it has sets is unknown, so no sync and no toast.
+              if (names.length === 0) return false;
+              if (names.includes(`mcp__${toolSpelling(server)}__add_to_set`)) {
+                withSets.add(server);
+                return true;
+              }
+              if (!isToldNoSets) $.ui.toast(NO_SET_TOOLS_TOAST);
+              isToldNoSets = true;
+              return false;
+            },
+            isServerUp: async (server) => withSets.has(server) || (await serverTools(server)).length > 0,
+            // This folder's server, as the runs pane has it: /wardby-sync on offers it first (R6, R13).
+            folderServer: async () => connection.server,
+            // How a set's server is named, and the other Wardby servers (R10); nothing while none is connected yet.
+            describeServer: async (server) => {
+              const listed = compatibleServers(await toolNamesOf($));
+              if (listed.length === 0) return null;
+              const labels = await namesOf($, [server, ...listed]);
+              const others = listed.filter((s) => s !== toolSpelling(server));
+              return { name: serverLabel(server, labels), hint: otherServersHint(others, labels) };
+            },
+            // The lease's owner. Without an id this session still holds its lease under a name of its own.
+            session: sessionId ?? `session-${Math.random().toString(36).slice(2)}`,
+            // Only a session a person works in leads; a headless run hands its changes over (TDD D9). That is a
+            // session something draws, asked at every lease step since surfaces attach and detach, or one Claude
+            // Code marks as attended: the desktop app draws a session only once a mod asks it to.
+            canLead: () => canAsk($, isAttended),
+            defaults: defaultsOf,
+            optionNames,
+            // A new set's name and issue: one small-model call over its files. Any failure (the model didn't answer,
+            // was cut short, timed out, or its reply isn't JSON) reads as no suggestion; nothing of the reply is kept.
+            suggestSet: async (files) => {
               try {
-                return JSON.parse(reply.text) as unknown;
+                const reply = await $.model.complete({
+                  model: "haiku",
+                  prompt: suggestPrompt(files),
+                  schema: SUGGEST_SCHEMA,
+                  maxTokens: 150,
+                  timeoutMs: 15_000,
+                });
+                if (!reply.isAnswered) return null;
+                try {
+                  return JSON.parse(reply.text) as unknown;
+                } catch {
+                  return null;
+                }
               } catch {
                 return null;
               }
-            } catch {
-              return null;
-            }
-          },
-        });
+            },
+          });
+          return {
+            sync: made,
+            stop: () => {
+              for (const timer of timers) timer.cancel();
+              timers.clear();
+            },
+          };
+        };
+        syncRoot = await $.session.root();
+        const made = makeSync(syncRoot);
+        sync = made.sync;
+        stopSync = made.stop;
         // One session per workspace syncs: this one, if it takes the lease, sweeps in the background what
         // changed while no session was open, asking Wardby too. The tick renews the lease, takes it when it is
         // free, and as the leader syncs what other sessions handed over.
-        const started = sync;
-        await started.start().catch(() => {});
-        // Every second a leader looks for what followers handed over; every fifth time it is the full tick.
+        await made.sync.start().catch(() => {});
+        // Every second a leader looks for what followers handed over; every fifth time it is the full tick. Each
+        // step reads the root first, so a session the host moved leads at its new root.
         let polls = 0;
         syncTimer = $.clock.every(SYNC_POLL_MS, () => {
           polls += 1;
-          const step = polls % (SYNC_TICK_MS / SYNC_POLL_MS) === 0 ? started.tick() : started.poll();
-          void step.catch(() => {});
+          const isTick = polls % (SYNC_TICK_MS / SYNC_POLL_MS) === 0;
+          void syncNow(() => $.session.root())
+            .then((current) => (isTick ? current?.tick() : current?.poll()))
+            .catch(() => {});
         });
       }
     } catch {
       sync = null;
+      makeSync = null;
     }
     await $.command.register({
       name: "wardby-sync",
@@ -3304,7 +3554,18 @@ export const register: Register = (on, options) => {
         "Turn Markdown sync to Wardby on or off for this workspace, show its status, or change a set's name and issue",
       argumentHint: "on | off | status | settings",
     });
+    // The engine refuses a plugin tool when an MCP server has the plugin's name: said once for both tools.
+    let isToldClash = false;
+    const toldMissing = (error: unknown, what: string, instead: string) => {
+      // Without this the tool just never shows up and nothing says why.
+      const reason = error instanceof Error ? error.message : "the engine refused it";
+      if (isNameClash(reason) && isToldClash) return null;
+      isToldClash ||= isNameClash(reason);
+      $.ui.toast(toolMissingToast(reason, what, instead));
+      return null;
+    };
     // Claude proposes a change with this tool; the person's answer to the question it opens is the confirmation.
+    settingsTool = null;
     if (sync) {
       settingsTool = await $.tool
         .register({
@@ -3318,23 +3579,40 @@ export const register: Register = (on, options) => {
               issue: { type: "string", description: 'A Jira key or GitHub issue ref, or "none"' },
               owner: { type: "string", description: 'The new owner of the set: "me" or a team\'s name' },
               writerAgent: { type: "string", description: 'The set\'s writer agent by name, or "none"' },
-              defaults: {
-                type: "boolean",
-                description: "true: owner and writerAgent are what new sets get from now on (no path, set or issue)",
-              },
             },
           },
           isDeferred: true,
         })
         .then(
           (registered) => registered.tool,
-          (error: unknown) => {
-            // Without this the tool just never shows up and nothing says why.
-            $.ui.toast(settingsToolMissingToast(error instanceof Error ? error.message : "the engine refused it"));
-            return null;
-          },
+          (error: unknown) => toldMissing(error, "change Markdown sync settings", "/wardby-sync settings still works."),
         );
     }
+    // Claude proposes this folder's server with this tool, sync on or off; the person picks in its question (R13).
+    serverTool = await $.tool
+      .register({
+        name: "wardby_choose_server",
+        description: SERVER_TOOL_DESCRIPTION,
+        inputSchema: {
+          type: "object",
+          properties: {
+            server: {
+              type: "string",
+              description: "The MCP server you suggest, as /mcp names it or by a Claude Desktop connector's id",
+            },
+            labels: {
+              type: "object",
+              additionalProperties: { type: "string" },
+              description: "The names you know servers by, keyed by MCP server name (a connector's display name)",
+            },
+          },
+        },
+        isDeferred: true,
+      })
+      .then(
+        (registered) => registered.tool,
+        (error: unknown) => toldMissing(error, "choose the Wardby server", "Pick it with /wardby-runs server."),
+      );
 
     return next(e);
   });
@@ -3363,17 +3641,23 @@ export const register: Register = (on, options) => {
   /** The tool's result with the sync's lines (and any waiting notices) added to its context; a deny unchanged. */
   function withContext<R extends ToolCallResult>(result: R, lines: readonly string[]): R {
     if (result.deny !== undefined) return result;
-    const all = [...lines, ...(sync?.takeNotices() ?? [])];
+    // A notice the hook made can be waiting among the notices too: each goes out once.
+    const all = [...new Set([...lines, ...(sync?.takeNotices() ?? [])])];
     return all.length > 0 ? { ...result, context: [...(result.context ?? []), ...all] } : result;
   }
 
   // Claude's writes of a file under a sync root publish it to its Wardby document, after the write. A sync
   // failure never fails the call: it becomes a line of context, and the tool's own result stands.
-  async function afterWrite<R extends ToolCallResult>(cwd: () => Promise<string>, path: string, result: R): Promise<R> {
+  async function afterWrite<R extends ToolCallResult>(
+    place: { cwd: () => Promise<string>; root: () => Promise<string> },
+    path: string,
+    result: R,
+  ): Promise<R> {
     try {
+      const current = await syncNow(place.root);
       const lines =
-        sync && result.deny === undefined && !result.isError && path !== ""
-          ? await sync.afterWrite(resolvePath(await cwd(), path))
+        current && result.deny === undefined && !result.isError && path !== ""
+          ? await current.afterWrite(resolvePath(await place.cwd(), path))
           : [];
       return withContext(result, lines);
     } catch {
@@ -3381,20 +3665,23 @@ export const register: Register = (on, options) => {
     }
   }
   on("tool.call", { tool: "Write" }, async ($, e, next) =>
-    afterWrite(() => $.session.cwd(), e.file_path, await next(e)),
+    afterWrite({ cwd: () => $.session.cwd(), root: () => $.session.root() }, e.file_path, await next(e)),
   );
   on("tool.call", { tool: "Edit" }, async ($, e, next) =>
-    afterWrite(() => $.session.cwd(), e.file_path, await next(e)),
+    afterWrite({ cwd: () => $.session.cwd(), root: () => $.session.root() }, e.file_path, await next(e)),
   );
   on("tool.call", { tool: "NotebookEdit" }, async ($, e, next) =>
-    afterWrite(() => $.session.cwd(), e.notebook_path, await next(e)),
+    afterWrite({ cwd: () => $.session.cwd(), root: () => $.session.root() }, e.notebook_path, await next(e)),
   );
   // Before Claude reads a synced file, Wardby's newer version is written into it (Wardby leads), or Claude
   // hears of a conflict. A sync failure never stops the Read: the file is read as it stands.
   on("tool.call", { tool: "Read" }, async ($, e, next) => {
     let lines: string[] = [];
     try {
-      if (sync && e.file_path !== "") lines = await sync.beforeRead(resolvePath(await $.session.cwd(), e.file_path));
+      const current = await syncNow(() => $.session.root());
+      if (current && e.file_path !== "") {
+        lines = await current.beforeRead(resolvePath(await $.session.cwd(), e.file_path));
+      }
     } catch {
       lines = [];
     }
@@ -3406,10 +3693,11 @@ export const register: Register = (on, options) => {
   // roots are listed just before it too: Markdown the command wrote starts its task folder (TDD D17), or is this
   // session's in a by-session root (D11).
   on("tool.call", { tool: "Bash" }, async ($, e, next) => {
-    const before = sync ? await sync.beforeBash().catch(() => undefined) : undefined;
+    const current = await syncNow(() => $.session.root()).catch(() => sync);
+    const before = current ? await current.beforeBash().catch(() => undefined) : undefined;
     const result = await next(e);
     try {
-      return withContext(result, sync && result.deny === undefined ? await sync.afterBash(before) : []);
+      return withContext(result, current && result.deny === undefined ? await current.afterBash(before) : []);
     } catch {
       return result;
     }
@@ -3425,18 +3713,31 @@ export const register: Register = (on, options) => {
     if (e.reason !== "clear") {
       syncTimer?.cancel();
       syncTimer = null;
+      await moving?.catch(() => {});
       await sync?.release().catch(() => {});
     }
     return next(e);
   });
-  // The tool Claude proposes settings with: its own question is the confirmation, so no permission prompt first.
+  // The tools Claude proposes with: their own question is the confirmation, so no permission prompt first.
   on("tool.check", async ($, e, next) =>
-    settingsTool !== null && e.tool === settingsTool ? { decision: "allow" } : next(e),
+    (settingsTool !== null && e.tool === settingsTool) || (serverTool !== null && e.tool === serverTool)
+      ? { decision: "allow" }
+      : next(e),
   );
+
   on("tool.run", async ($, e, next) => {
+    if (serverTool !== null && e.tool === serverTool) {
+      // Nobody to ask (a headless run): an error for Claude, and no question.
+      if (!(await canAsk($, isAttended))) return { deny: SERVER_TOOL_NOBODY_TEXT };
+      // The folder's server now; a pick is saved as the folder's choice, as the pane's s does (R13).
+      const { result, names } = await chooseServer($, e, connection.server, (server) => pane.switchServer(server));
+      const answer = serverToolAnswer(result, names);
+      return { result: answer, content: [{ type: "text", text: answer }] };
+    }
     if (settingsTool === null || e.tool !== settingsTool) return next(e);
+    const sync = await syncNow(() => $.session.root()).catch(() => null);
     // Nobody to ask (a headless run): an error for Claude, and no question.
-    if (!sync || !(isAttended || (await $.session.surfaces()).length > 0)) return { deny: SETTINGS_TOOL_NOBODY_TEXT };
+    if (!sync || !(await canAsk($, isAttended))) return { deny: SETTINGS_TOOL_NOBODY_TEXT };
     const result = await createSetup({
       ask: (question, options) => $.ui.ask(question, options),
       store: {
@@ -3444,17 +3745,9 @@ export const register: Register = (on, options) => {
         set: (key, value, options) => $.store.set(key, value, options),
       },
       sync,
-      remote: remoteOf((tool, args) => connection.call(tool, args)),
-      config: {
-        // The plugin's two options, changed as the person does in /config: only after their yes to a proposal.
-        set: async (key, value) => {
-          try {
-            return (await $.config.set({ key: `wardby.${key}`, value })).deny === undefined;
-          } catch {
-            return false;
-          }
-        },
-      },
+      // The lists of the workspace's server, or of the server the set in question is on.
+      remote: remoteOf(async (tool, args) => callOn((await sync?.server())?.server ?? configured, tool, args)),
+      remoteOn: (server) => remoteOf((tool, args) => callOn(server, tool, args)),
     }).settings(e);
     const answer = settingsToolAnswer(result);
     const context = result.kind === "changed" ? [...result.lines, ...sync.takeNotices()] : [];
@@ -3463,13 +3756,18 @@ export const register: Register = (on, options) => {
   // /wardby-sync on turns the workspace's sync on and syncs; status lists the sets and
   // files; off turns it off; anything else shows how to use it and changes nothing (TDD D19). What was typed is never shown back.
   on("command.run", { command: "wardby-sync" }, async ($, e) => {
+    const sync = await syncNow(() => $.session.root()).catch(() => null);
     if (!sync) return { text: "Markdown sync is off: the syncRoots setting is empty, or the session hasn't started." };
     const asked = parseSyncArgs(e.args ?? "");
     if (asked === "usage") return { text: syncUsage(await sync.isOn()) };
     if (asked === "off") {
       return { text: (await sync.turnOff()) ? SYNC_OFF_TEXT : SYNC_NOT_OFF_TEXT };
     }
-    if (asked === "status") return { text: await sync.status() };
+    // Status hands Claude the sync's waiting notices, conflicts included: the command makes no tool call to carry them.
+    if (asked === "status") {
+      const { text, lines } = await sync.status();
+      return { text, ...(lines.length > 0 ? { context: lines } : {}) };
+    }
     if (asked === "settings") {
       if (!(await sync.isOn())) return { text: SYNC_SETTINGS_OFF_TEXT };
       const result = await createSetup({
@@ -3479,17 +3777,9 @@ export const register: Register = (on, options) => {
           set: (key, value, options) => $.store.set(key, value, options),
         },
         sync,
-        remote: remoteOf((tool, args) => connection.call(tool, args)),
-        config: {
-          // The plugin's two options, changed as the person does in /config: only after their yes to a proposal.
-          set: async (key, value) => {
-            try {
-              return (await $.config.set({ key: `wardby.${key}`, value })).deny === undefined;
-            } catch {
-              return false;
-            }
-          },
-        },
+        // The lists of the workspace's server, or of the server the set in question is on.
+        remote: remoteOf(async (tool, args) => callOn((await sync?.server())?.server ?? configured, tool, args)),
+        remoteOn: (server) => remoteOf((tool, args) => callOn(server, tool, args)),
       }).settings();
       if (result.kind === "changed") {
         const context = [...result.lines, ...sync.takeNotices()];
@@ -3502,18 +3792,32 @@ export const register: Register = (on, options) => {
       if (result.kind === "failed") return { text: syncSettingsFailedText(result.code) };
       return { text: SYNC_SETTINGS_KEPT_TEXT };
     }
-    // Nothing is asked: sync turns on, syncs, and says which defaults new sets get.
-    const lines = await sync.turnOn();
+    // Sync is on *to* a server (R6): when several are connected and the workspace records none yet, the person picks
+    // one, the default first. Then sync turns on, syncs, and says which defaults new sets get.
+    // The tool list is read again first: a server connected after the start (wardby-mcp, say) becomes the folder's
+    // fallback even while the pane is closed, as the pane's own look would make it.
+    await pane.findServers().catch(() => []);
+    const now = await sync.server();
+    let chosen: string | undefined;
+    if (!now.isRecorded) {
+      const picked = await askSyncServer($, now.server);
+      if (picked.kind !== "picked") return { text: SYNC_SERVER_NOT_CHOSEN_TEXT };
+      chosen = picked.server;
+    }
+    const lines = await sync.turnOn(chosen);
     if (!(await sync.isOn())) return { text: SYNC_NOT_ON_TEXT };
+    const server = (await sync.server()).server;
     // Wardby couldn't be asked: the options as typed.
-    const defaults = await defaultsOf().catch(() => null);
+    const defaults = await defaultsOf(server).catch(() => null);
     const names = optionNames();
     const context = [...lines, ...sync.takeNotices()];
+    const labels = await namesOf($, [server]);
     return {
       text: syncOnText({
         owner: defaults ? (defaults.owner?.name ?? "you") : names.owner.trim() || "you",
         writerAgent: defaults ? (defaults.writerAgent?.name ?? null) : names.writerAgent.trim() || null,
         problems: defaults?.problems ?? [],
+        server: serverLabel(server, labels),
       }),
       ...(context.length > 0 ? { context } : {}),
     };
@@ -3603,8 +3907,18 @@ export const register: Register = (on, options) => {
       const name = rest.join(" ");
       if (name) return { text: (await pane.switchServer(name)).text };
       const found = await pane.findServers();
+      // By the name Claude gave each server, beside its short id (R8), and its full id when that differs (R16).
+      const labels = new Map(Object.entries(await read($, serverNames)));
+      const line = (s: string) => {
+        const shown = serverLabel(s, labels);
+        return `${shown}${shown === s ? "" : `  ${s}`}${s === connection.server ? " (current)" : ""}`;
+      };
+      const offer = defaultCommandLine(connection.server);
       return {
-        text: found.map((s) => (s === connection.server ? `* ${s} (current)` : `  ${s}`)).join("\n"),
+        text: [
+          ...found.map((s) => (s === connection.server ? `* ${line(s)}` : `  ${line(s)}`)),
+          ...(offer ? ["", `This folder uses ${serverLabel(connection.server, labels)}. ${offer}`] : []),
+        ].join("\n"),
       };
     }
     if ((e.args ?? "").trim() === "close") {
@@ -3739,6 +4053,16 @@ export const register: Register = (on, options) => {
     // in the terminal.
     const known = await read($, servers);
     const current = (await read($, serverInUse)) ?? connection.server;
+    const labels = new Map(Object.entries(await read($, serverNames)));
+    // The server in use isn't listed while others are (R10): the error says which, and how to choose.
+    const listed = await read($, serversListed);
+    const missingHint = listed.includes(toolSpelling(current))
+      ? null
+      : otherServersHint(
+          listed.filter((name) => name !== toolSpelling(current)),
+          labels,
+          isDesktop ? ", or pick one under Server" : ", or press s",
+        );
     const toServer = (name: string) =>
       void pane.switchServer(name).then((result) => {
         if (!result.ok) $.ui.toast(result.text);
@@ -3750,7 +4074,7 @@ export const register: Register = (on, options) => {
           {known.map((name) => (
             <Button
               key={`server-${name}`}
-              label={name}
+              label={serverLabel(name, labels)}
               variant={name === current ? "primary" : "secondary"}
               onPress={() => toServer(name)}
             />
@@ -3766,7 +4090,7 @@ export const register: Register = (on, options) => {
             <Text dimColor>Server: </Text>
             {known.map((name, i) => (
               <Text key={`name-${name}`} bold={name === current} dimColor={name !== current}>
-                {`${i > 0 ? " " : ""}${name === current ? `[${name}]` : name}`}
+                {`${i > 0 ? " " : ""}${name === current ? `[${serverLabel(name, labels)}]` : serverLabel(name, labels)}`}
               </Text>
             ))}
           </Text>
@@ -3799,6 +4123,11 @@ export const register: Register = (on, options) => {
         </Box>
         {serverRow}
         {currentTab === "runs" && status.error && <Text color={FAILED_COLOR}>wardby: {status.error}</Text>}
+        {currentTab === "runs" && status.error && missingHint && (
+          <Text key="server-hint" wrap="wrap">
+            {missingHint}
+          </Text>
+        )}
         {currentTab === "runs" && status.limited && (
           <Box key="limited-notice">
             <Text color={WARN_COLOR} wrap="wrap">

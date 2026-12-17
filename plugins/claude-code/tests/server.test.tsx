@@ -36,6 +36,8 @@ const LEAD = {
 /** The engine calls the pane makes. */
 function engine(on: On, toasts: string[] = [], statuses: unknown[] = []) {
   on("command.register", () => ({ value: { command: "wardby-runs" } }));
+  // The plugin's Claude tools (wardby_choose_server): registered under the plugin's name.
+  on("tool.register", (_, e) => ({ value: { tool: `mcp__wardby__${String(e.name)}` } }));
   on("ui.open", () => ({ value: { isPlaced: true } }));
   on("ui.toast", (_, e) => {
     toasts.push(String(e.text));
@@ -46,7 +48,7 @@ function engine(on: On, toasts: string[] = [], statuses: unknown[] = []) {
     return { value: {} };
   });
   on("session.start", (_, e) => ({ cwd: e.cwd }));
-  on("session.version", () => ({ value: { version: "2.1.322", base: "2.1.322" } }));
+  on("session.version", () => ({ value: { version: "2.1.333", base: "2.1.333" } }));
 }
 
 const texts = async (ui: { findAll: (q: { type: string }) => Promise<{ text: string }[]> }) =>
@@ -158,6 +160,8 @@ function servers(on: On, opts: { status?: Record<string, string>; fail?: Record<
 
 const start = ($: Engine) => $.session.start({ cwd: "/w", surface: "desktop", isInteractive: true });
 const cmd = async ($: Engine, args: string) => (await $.command.run({ command: "wardby-runs", args })).text;
+/** /wardby-runs server's list of servers, without the line that offers the default command. */
+const listed = async ($: Engine) => (await cmd($, "server")).split("\n\n")[0];
 
 async function openRun(
   ui: { press: (t: { key: string; link?: { href: string } }) => Promise<unknown> },
@@ -176,7 +180,7 @@ test("server lists the servers that have the pane's tools, configured first, the
   servers(on);
   toolList(on, [...toolsOf("wardby-stage", "my__stage", "wardby"), "mcp__other__list_runs", "Bash"]);
   await start($);
-  expect(await cmd($, "server")).toBe("* wardby (current)\n  my__stage\n  wardby-stage");
+  expect(await listed($)).toBe("* wardby (current)\n  my__stage\n  wardby-stage");
 });
 
 test(
@@ -188,7 +192,7 @@ test(
     servers(on);
     toolList(on, toolsOf("claude_ai_Wardby", "wardby"));
     await start($);
-    expect(await cmd($, "server")).toBe("* claude.ai Wardby (current)\n  wardby");
+    expect(await listed($)).toBe("* claude.ai Wardby (current)\n  wardby");
   },
 );
 
@@ -213,7 +217,7 @@ test("tool.list failing leaves the configured server", async ($, on) => {
     throw new Error("no tools");
   });
   await start($);
-  expect(await cmd($, "server")).toBe("* wardby (current)");
+  expect(await listed($)).toBe("* wardby (current)");
 });
 
 for (const surface of SURFACES) {
@@ -453,7 +457,7 @@ for (const phase of ["running", "cloning"] as const) {
     }
     await started;
     expect(await cmd($, "server wardby-stage")).toBe("Finish or wait for Continue locally before switching servers.");
-    expect(await cmd($, "server")).toBe("* wardby (current)\n  wardby-stage");
+    expect(await listed($)).toBe("* wardby (current)\n  wardby-stage");
     finish();
     await pressed;
     await clock.settle();
@@ -648,7 +652,7 @@ test("a switch saves the folder, the server and the setting, nothing else", asyn
   await start($);
   await cmd($, "server wardby-stage");
   await clock.settle();
-  expect(saved).toEqual([["server:/w", { server: "wardby-stage", setting: "wardby" }]]);
+  expect(saved).toEqual([["server:/w", { server: "wardby-stage", setting: "wardby-mcp" }]]);
 });
 
 test("a saved server that fails stays current with its error, and no other server is called", async ($, on) => {
@@ -677,10 +681,10 @@ test("the store failing leaves the configured server, and a switch still happens
   on("store.get", () => ({ deny: "no store" }));
   on("store.set", () => ({ deny: "no store" }));
   await start($);
-  expect(await cmd($, "server")).toBe("* wardby (current)\n  wardby-stage");
+  expect(await listed($)).toBe("* wardby (current)\n  wardby-stage");
   expect(await cmd($, "server wardby-stage")).toBe("The wardby runs pane now uses wardby-stage.");
   await clock.settle();
-  expect(await cmd($, "server")).toBe("  wardby\n* wardby-stage (current)");
+  expect(await listed($)).toBe("  wardby\n* wardby-stage (current)");
 });
 
 /** Everything the pane draws, as text. */
@@ -849,7 +853,7 @@ test("another session's saved choice never moves a pane that is in use, when ses
   await clock.advance(70_000);
   expect(new Set(s.calls.map((c) => c.server))).toEqual(new Set(["wardby"]));
   expect(toasts).toEqual([]);
-  expect(await cmd($, "server")).toBe("* wardby (current)\n  wardby-stage");
+  expect(await listed($)).toBe("* wardby (current)\n  wardby-stage");
 });
 
 test("the session's choice stays when session.start runs again and nothing is saved", async ($, on) => {
@@ -862,7 +866,7 @@ test("the session's choice stays when session.start runs again and nothing is sa
   await cmd($, "server wardby-stage");
   await start($);
   await clock.settle();
-  expect(await cmd($, "server")).toBe("  wardby\n* wardby-stage (current)");
+  expect(await listed($)).toBe("  wardby\n* wardby-stage (current)");
 });
 
 /** A reload: the state the session holds names another server in use than the one this start resolves. */

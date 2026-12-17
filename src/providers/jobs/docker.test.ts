@@ -603,7 +603,11 @@ async function harness(
 }
 
 afterEach(async () => {
-  await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  // A launcher creates its state folders in the background from its constructor, so a test that never
+  // awaits it can still be writing into the root while it is removed (ENOTEMPTY); rm retries until it is done.
+  await Promise.all(
+    temporaryRoots.splice(0).map((root) => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })),
+  );
 });
 
 /**

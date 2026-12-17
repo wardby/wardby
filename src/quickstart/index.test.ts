@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mcpAddArgs } from "./index.js";
+import { mcpAddArgs, mcpServerName } from "./index.js";
 
 describe("MCP registration arguments", () => {
   // `claude mcp add`'s `-e/--env <env...>` is variadic: anything between it and
@@ -7,10 +7,15 @@ describe("MCP registration arguments", () => {
   // must come before it ("Invalid environment variable format: wardby").
   it.each(["claude", "codex"] as const)("puts the server name before any env option for %s", (client) => {
     const args = mcpAddArgs(client, "/work/project", "@wardby/cli@1.2.3");
-    expect(args.slice(0, 3)).toEqual(["mcp", "add", "wardby"]);
+    expect(args.slice(0, 3)).toEqual(["mcp", "add", mcpServerName(client)]);
     const separator = args.indexOf("--");
     expect(args.slice(separator)).toEqual(["--", "npx", "--yes", "@wardby/cli@1.2.3", "mcp"]);
     expect(args.slice(3, separator)).toContain("WARDBY_PROJECT_DIR=/work/project");
+  });
+
+  it("names Claude Code's server wardby-mcp, so the plugin's own tools aren't withheld; Codex's stays wardby", () => {
+    expect(mcpAddArgs("claude", "/work/project", "@wardby/cli@1.2.3")[2]).toBe("wardby-mcp");
+    expect(mcpAddArgs("codex", "/work/project", "@wardby/cli@1.2.3")[2]).toBe("wardby");
   });
 
   it("keeps Claude Code's local scope", () => {

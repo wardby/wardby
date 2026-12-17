@@ -32,8 +32,10 @@ const neutralise = (text: string) => text.replace(/<(?=[\s/]*(untrusted|run[_\- 
 
 /** The person, as the fake server's whoami names them; and the owner a switch holds when sync is on for them. */
 const ME = { id: "user-me", name: "you" };
-/** A switch turned on at `at`: what /wardby-sync on writes. */
+/** A switch turned on at `at`, as an earlier build wrote it: no server (the default takes it once). */
 const switchAt = (at: number) => ({ at });
+/** A switch turned on at `at` to the wardby server: what /wardby-sync on writes, and an earlier switch becomes. */
+const switchOn = (at: number) => ({ at, server: "wardby" });
 
 /** The calls that put a set on a ticket or take it off: kept apart, so other tests read the document calls. */
 const TICKET_TOOLS = new Set(["attach_issue", "detach_issue"]);
@@ -146,11 +148,14 @@ function wardby(
   /** Ticket links per set id. */
   const issues = new Map<string, Set<string>>();
   let held: { tool: string; gate: Promise<void>; arrive: () => void } | null = null;
+  // The server each document, set and ticket call went to, in order (as /mcp names it).
+  const via: string[] = [];
   on("mcp.call", async (_, e) => {
     const call = { tool: e.tool, args: JSON.parse(JSON.stringify(e.args)) as Record<string, unknown> };
     // The listing the settings question reads (for "mixed") is a lookup, kept apart from the document calls.
     const isLookup = LOOKUP_TOOLS.has(e.tool) || (e.tool === "list_documents" && isAsking);
     (TICKET_TOOLS.has(e.tool) ? tickets : isLookup ? lookups : calls).push(call);
+    if (!isLookup) via.push(e.server);
     if (!isLookup) all.push(call);
     if (opts.denyAll) return { deny: "MCP server wardby is not connected" };
     if (held && held.tool === e.tool) {
@@ -370,6 +375,7 @@ function wardby(
     lookups,
     tickets,
     all,
+    via,
     docs,
     sets,
     issues,
@@ -445,6 +451,8 @@ function workspace(
      * function of the prompt), or null for no answer. The default is no answer: a set takes the fallback name.
      */
     suggest?: unknown | ((prompt: string) => unknown);
+    /** Folders Claude Code refuses to list (an EPERM), though they exist. */
+    unlistable?: string[];
   } = {},
 ) {
   const toasts: string[] = [];
@@ -456,7 +464,12 @@ function workspace(
   const abs = (path: string) => (path.startsWith("/") ? path : `${W}/${path}`);
   const put = (path: string, text: string) => files.set(abs(path), { text, mtimeMs: NOW + ++tick });
   on("command.register", () => ({ value: { command: "wardby-runs" } }));
-  on("tool.register", (_, e) => ({ value: { tool: `mcp__wardby__${String(e.name)}` } }));
+  // The plugin's Claude tools as it registered them.
+  const registered: Record<string, unknown>[] = [];
+  on("tool.register", (_, e) => {
+    registered.push(e as unknown as Record<string, unknown>);
+    return { value: { tool: `mcp__wardby__${String(e.name)}` } };
+  });
   on("ui.toast", (_, e) => {
     (NEW_SET_TOAST.test(String(e.text)) ? setToasts : toasts).push(String(e.text));
     return { value: {} };
@@ -482,8 +495,10 @@ function workspace(
   on("turn.complete", () => ({ text: "" }));
   on("session.start", (_, e) => ({ cwd: e.cwd }));
   on("session.end", (_, e) => ({ sessionId: e.sessionId }));
-  on("session.cwd", () => ({ value: W }));
-  on("session.root", () => ({ value: W }));
+  // Where the session runs, and its project root: a test moves them as a host's directory change does.
+  const place = { cwd: W, root: W };
+  on("session.cwd", () => ({ value: place.cwd }));
+  on("session.root", () => ({ value: place.root }));
   // This session's id, and what draws it: a terminal, so it leads the workspace (TDD D9) unless a test says not.
   on("session.id", () => ({ value: opts.session ?? "s-me" }));
   const surfaces: string[] = [...(opts.surfaces ?? ["terminal"])];
@@ -529,6 +544,7 @@ function workspace(
   on("fs.list", (_, e) => {
     listed.push(e.path);
     const dir = abs(e.path).replace(/\/+$/, "");
+    if (opts.unlistable?.includes(dir)) return { deny: `list ${e.path} failed: EPERM: operation not permitted` };
     const entries = new Map<string, { name: string; kind: string; size: number; mtimeMs: number; isLink: boolean }>();
     for (const [path, file] of files) {
       if (!path.startsWith(`${dir}/`)) continue;
@@ -579,6 +595,8 @@ function workspace(
     return { result: {} };
   });
   return {
+    registered,
+    place,
     toasts,
     setToasts,
     /** The prompts the small model was sent, in order. */
@@ -694,6 +712,11 @@ const startedEntry = (folder: string) => {
   const name = folder === TASK ? "fix-DEVXP-4476-x" : folder === `${ROOT}/my-spike` ? "my-spike" : "";
   return { set: { id: null, name, wanted: name }, issue: null, files: {} };
 };
+/** A started task folder's entry as this build stores it: its set records the server it goes to. */
+const startedOn = (folder: string) => {
+  const entry = startedEntry(folder);
+  return { ...entry, set: { ...entry.set, server: SERVER } };
+};
 /** Store seed for task folders a session already started, so files put there before a trigger sync. */
 const started = (...folders: string[]) =>
   Object.fromEntries(folders.map((folder) => [`docsync/v1:${folder}`, startedEntry(folder)]));
@@ -770,6 +793,7 @@ test("a second file in the folder joins the folder's set by its stored id; a rel
     id: "set1",
     name: "fix-DEVXP-4476-x",
     wanted: "fix-DEVXP-4476-x",
+    server: SERVER,
   });
   expect(Object.keys(stored.files).sort()).toEqual(["01-request.md", "02-research.md"]);
   expect(stored.files["02-research.md"]).toMatchObject({ documentId: "doc2", setId: "set1", number: 1 });
@@ -1295,7 +1319,7 @@ test("an unreachable server: the Write stands, and Claude hears the file wasn't 
   ]);
   expect(toasts).toEqual(["Wardby unreachable: 1 file waiting to sync."]);
   // The write started the folder; no document is recorded.
-  expect(store.get(`docsync/v1:${TASK}`)).toEqual(startedEntry(TASK));
+  expect(store.get(`docsync/v1:${TASK}`)).toEqual(startedOn(TASK));
 });
 
 test("a Write the engine refused syncs nothing", async ($, on) => {
@@ -1536,7 +1560,7 @@ test("a new set takes the name and the issue the files suggest, kept as the fold
   expect(tools(server.calls).filter((tool) => tool === "add_to_set" || tool === "remove_from_set")).toEqual([]);
   // A name it suggested isn't shown as chosen.
   const status = String((await syncCommand($, "status")).text);
-  expect(status).toContain("Set           Ledger export");
+  expect(status).toContain("**Ledger export**\n");
   expect(status).not.toContain("(chosen)");
 });
 
@@ -1645,6 +1669,7 @@ test("a chosen set name before the first sync names the set", async ($, on) => {
     id: "set1",
     name: "Wardby Document Sync Claude Plugin",
     wanted: "Wardby Document Sync Claude Plugin",
+    server: SERVER,
   });
 });
 
@@ -1670,7 +1695,7 @@ test("a set name changed after the first sync moves every document to a set of t
   expect([...server.sets.keys()]).toEqual(["Nested runs table"]);
   expect(server.tickets.at(-1)).toEqual({ tool: "attach_issue", args: { setId: "set2", issue: "jira:DEVXP-4476" } });
   let entry = entryOf(store, TASK);
-  expect(entry.set).toEqual({ id: "set2", name: "Nested runs table", wanted: "Nested runs table" });
+  expect(entry.set).toEqual({ id: "set2", name: "Nested runs table", wanted: "Nested runs table", server: SERVER });
   expect(Object.values(entry.files).map((f) => f.setId)).toEqual(["set2", "set2"]);
   expect(entry.issue).toMatchObject({ attached: true });
 
@@ -1689,7 +1714,7 @@ test("a set name changed after the first sync moves every document to a set of t
   ]);
   expect(server.calls.at(-1)?.args).toEqual({ documentIds: ["doc1", "doc2", "doc3"], set: "fix-DEVXP-4476-x" });
   entry = entryOf(store, TASK);
-  expect(entry.set).toEqual({ id: "set3", name: "fix-DEVXP-4476-x", wanted: "fix-DEVXP-4476-x" });
+  expect(entry.set).toEqual({ id: "set3", name: "fix-DEVXP-4476-x", wanted: "fix-DEVXP-4476-x", server: SERVER });
   expect(ws.toasts).toEqual([]);
 });
 
@@ -1775,7 +1800,7 @@ test("a set move cut short by an error finishes on the next job in that folder",
   ]);
   expect(contextOf(result)[0]).toContain('(set "New name")');
   entry = entryOf(store, TASK);
-  expect(entry.set).toEqual({ id: "set2", name: "New name", wanted: "New name" });
+  expect(entry.set).toEqual({ id: "set2", name: "New name", wanted: "New name", server: SERVER });
   expect(Object.values(entry.files).map((f) => f.setId)).toEqual(["set2", "set2"]);
 });
 
@@ -1803,6 +1828,7 @@ test("a folder name another of the person's sets has gets ' (2)', with a toast",
     id: "set2",
     name: "fix-DEVXP-4476-x (2)",
     wanted: "fix-DEVXP-4476-x",
+    server: SERVER,
   });
   expect(entryOf(store, TASK).files["04-prd.md"]?.setId).toBe("set2");
 
@@ -1889,37 +1915,46 @@ test("a stored set id Wardby no longer has: the document leaves the set its id n
     { tool: "attach_issue", args: { setId: "set2", issue: "jira:DEVXP-4476" } },
   ]);
   expect([...server.sets.keys()]).toEqual(["fix-DEVXP-4476-x"]);
-  expect(entryOf(store, TASK).set).toEqual({ id: "set2", name: "fix-DEVXP-4476-x", wanted: "fix-DEVXP-4476-x" });
+  expect(entryOf(store, TASK).set).toEqual({
+    id: "set2",
+    name: "fix-DEVXP-4476-x",
+    wanted: "fix-DEVXP-4476-x",
+    server: SERVER,
+  });
   expect(ws.toasts).toEqual([]);
 });
 
-test("a set name changed on a 120-document set: 120 remove_from_set, then add_to_set in chunks of 50", async ($, on) => {
-  mock.clock(on, { now: NOW });
-  const store = fakeStore(on);
-  const ws = workspace(on);
-  const server = wardby(on);
-  await start($);
+test(
+  "a set name changed on a 120-document set: 120 remove_from_set, then add_to_set in chunks of 50",
+  { timeoutMs: 60_000 },
+  async ($, on) => {
+    mock.clock(on, { now: NOW });
+    const store = fakeStore(on);
+    const ws = workspace(on);
+    const server = wardby(on);
+    await start($);
 
-  const task = `${ROOT}/big-plan`;
-  for (let i = 0; i < 120; i++) await write($, `${task}/issues/${String(i).padStart(3, "0")}.md`, `# ${i}\n`);
-  const calls = server.calls.length;
-  await setFolder($, ws, "Name", "Big plan");
+    const task = `${ROOT}/big-plan`;
+    for (let i = 0; i < 120; i++) await write($, `${task}/issues/${String(i).padStart(3, "0")}.md`, `# ${i}\n`);
+    const calls = server.calls.length;
+    await setFolder($, ws, "Name", "Big plan");
 
-  // Each document is asked about twice: by the settings question, and as the move starts.
-  const asks = server.calls.slice(calls).filter((c) => c.tool === "get_document");
-  expect(asks).toHaveLength(240);
-  const moves = server.calls.slice(calls).filter((c) => c.tool !== "get_document");
-  expect(tools(moves).filter((t) => t === "remove_from_set")).toHaveLength(120);
-  const adds = moves.filter((c) => c.tool === "add_to_set");
-  expect(adds.map((c) => [(c.args.documentIds as string[]).length, c.args.set])).toEqual([
-    [50, "Big plan"],
-    [50, "set2"],
-    [20, "set2"],
-  ]);
-  expect(moves).toHaveLength(123);
-  expect(Object.values(entryOf(store, task).files).every((f) => f.setId === "set2")).toBe(true);
-  expect(ws.toasts).toEqual([]);
-});
+    // Each document is asked about twice: by the settings question, and as the move starts.
+    const asks = server.calls.slice(calls).filter((c) => c.tool === "get_document");
+    expect(asks).toHaveLength(240);
+    const moves = server.calls.slice(calls).filter((c) => c.tool !== "get_document");
+    expect(tools(moves).filter((t) => t === "remove_from_set")).toHaveLength(120);
+    const adds = moves.filter((c) => c.tool === "add_to_set");
+    expect(adds.map((c) => [(c.args.documentIds as string[]).length, c.args.set])).toEqual([
+      [50, "Big plan"],
+      [50, "set2"],
+      [20, "set2"],
+    ]);
+    expect(moves).toHaveLength(123);
+    expect(Object.values(entryOf(store, task).files).every((f) => f.setId === "set2")).toBe(true);
+    expect(ws.toasts).toEqual([]);
+  },
+);
 
 test("a ticket none of the person's agents track: documents still sync, one toast per folder, tried again next session", async ($, on) => {
   mock.clock(on, { now: NOW });
@@ -1953,7 +1988,7 @@ test("a ticket none of the person's agents track: documents still sync, one toas
   // /wardby-sync says the ticket isn't attached, and why.
   const status = await syncListed($);
   expect(flat(String(status.text))).toContain(
-    `${TASK_REL}\n  Set fix-DEVXP-4476-x\n  Issue jira:DEVXP-4476 (not attached: none of your agents track it)`,
+    `**fix-DEVXP-4476-x**\n\`${TASK_REL}\`\nIssue jira:DEVXP-4476 \\(not attached: none of your agents track it\\)`,
   );
 });
 
@@ -2051,7 +2086,7 @@ const usage = (state: "on" | "off") =>
     `Sync is ${state} in this workspace.`,
   ].join("\n");
 const ON_TEXT =
-  "Markdown sync is on. New sets: owner you, no writer agent.\nChange the defaults in /config (wardby), or a set's settings with /wardby-sync settings.";
+  "Markdown sync is on. New sets: owner you, no writer agent.\nNew sets go to the Wardby server wardby.\nChange the defaults in /config (wardby), or a set's settings with /wardby-sync settings.";
 const SYNC_OFF =
   "Markdown sync is off for this workspace. Its sets and documents stay in Wardby as they are; /wardby-sync on turns it back on.";
 const SYNC_NOT_OFF =
@@ -2373,64 +2408,74 @@ test("auto mode refusing the sync's calls: one toast naming the tools to allow, 
   expect(contextOf(later).some((line) => line.includes("not synced"))).toBe(false);
 });
 
-test("files a sweep skips aren't synced, and /wardby-sync lists each with its reason", async ($, on) => {
-  const clock = mock.clock(on, { now: NOW });
-  const BIG = `${ROOT}/big-folder`;
-  // Folders a session started (TDD D17): their files sync whole.
-  fakeStore(on, started(TASK, BIG));
-  const ws = workspace(on);
-  const server = wardby(on);
-  await start($);
+// This test and the 120-document one below create hundreds of documents: about 1 s on a laptop and 5 s on a loaded CI
+// agent, which hit the runner's default 5 s limit. Their limit only guards against a hang, well above that.
+test(
+  "files a sweep skips aren't synced, and /wardby-sync lists each with its reason",
+  { timeoutMs: 60_000 },
+  async ($, on) => {
+    const clock = mock.clock(on, { now: NOW });
+    const BIG = `${ROOT}/big-folder`;
+    // Folders a session started (TDD D17): their files sync whole.
+    fakeStore(on, started(TASK, BIG));
+    const ws = workspace(on);
+    const server = wardby(on);
+    await start($);
 
-  ws.put(PRD, "# PRD\n");
-  ws.put(`${TASK}/.hidden/x.md`, "# Hidden\n");
-  ws.put(`${TASK}/node_modules/pkg/README.md`, "# Package\n");
-  ws.put(`${TASK}/linked.md`, "# Linked\n");
-  ws.links.add(`${TASK}/linked.md`);
-  ws.put(`${TASK}/a/b/c/d/e/deep.md`, "# Deep\n");
-  ws.put(`${TASK}/a/b/c/d/ok.md`, "# Four folders down\n");
-  ws.put(`${TASK}/mockup.html`, "<p>mockup</p>\n");
-  ws.put(`${TASK}/huge.md`, "x".repeat(1_000_001));
-  ws.put(`${ROOT}/notes.md`, "# Loose\n");
-  for (let i = 1; i <= 201; i++) ws.put(`${BIG}/f${String(i).padStart(3, "0")}.md`, `# File ${i}\n`);
-  await clock.settle();
+    ws.put(PRD, "# PRD\n");
+    ws.put(`${TASK}/.hidden/x.md`, "# Hidden\n");
+    ws.put(`${TASK}/node_modules/pkg/README.md`, "# Package\n");
+    ws.put(`${TASK}/linked.md`, "# Linked\n");
+    ws.links.add(`${TASK}/linked.md`);
+    ws.put(`${TASK}/a/b/c/d/e/deep.md`, "# Deep\n");
+    ws.put(`${TASK}/a/b/c/d/ok.md`, "# Four folders down\n");
+    ws.put(`${TASK}/mockup.html`, "<p>mockup</p>\n");
+    ws.put(`${TASK}/huge.md`, "x".repeat(1_000_001));
+    ws.put(`${ROOT}/notes.md`, "# Loose\n");
+    for (let i = 1; i <= 201; i++) ws.put(`${BIG}/f${String(i).padStart(3, "0")}.md`, `# File ${i}\n`);
+    await clock.settle();
 
-  const result = await syncListed($);
-  const created = server.calls.filter((c) => c.tool === "create_document").map((c) => c.args.title);
-  expect(created).toHaveLength(202);
-  expect(created).toContain("04-prd");
-  expect(created).toContain("a/b/c/d/ok");
-  expect(created).not.toContain("f201");
-  expect(ws.toasts).toEqual([
-    "1 Markdown file under the sync roots is past the sync's limits (200 files per task folder, 200 task folders per root, 2,000 per workspace) and don't sync. /wardby-sync status lists them.",
-    `${TASK_REL}/huge.md is too large to sync to Wardby (over 1 MB).`,
-  ]);
-  // The two folders sync side by side, so document ids are left out.
-  const text = flat(String(result.text).replace(/\/d\/doc\d+/g, "/d/<id>"));
-  expect(text.split("\n").slice(0, 2)).toEqual([
-    "Markdown sync is on · 202 files synced, 8 not",
-    "Roots: .agents/artifacts, .scratch, docs/superpowers (by session)",
-  ]);
-  expect(text).toContain(
-    [
-      TASK_REL,
-      "  Set fix-DEVXP-4476-x",
-      "  Issue jira:DEVXP-4476",
-      "  Owner you",
-      "  Writer agent none",
-      "  .hidden/ not synced: hidden (its name starts with a dot)",
-      "  04-prd.md synced v1 https://wardby.invalid/d/<id>",
-      "  a/b/c/d/e/ not synced: more than 4 folders below its task folder or by-session root",
-      "  a/b/c/d/ok.md synced v1 https://wardby.invalid/d/<id>",
-      "  huge.md not synced: too large (over 1 MB)",
-      "  linked.md not synced: a symbolic link",
-      "  mockup.html not synced: not a .md file",
-      "  node_modules/ not synced: in node_modules",
-    ].join("\n"),
-  );
-  expect(text).toContain("  f201.md not synced: past the limit of 200 files per task folder or 2,000 per workspace");
-  expect(text).toContain(".agents/artifacts/notes.md: not synced: not in a task folder");
-});
+    const result = await syncListed($);
+    const created = server.calls.filter((c) => c.tool === "create_document").map((c) => c.args.title);
+    expect(created).toHaveLength(202);
+    expect(created).toContain("04-prd");
+    expect(created).toContain("a/b/c/d/ok");
+    expect(created).not.toContain("f201");
+    expect(ws.toasts).toEqual([
+      "1 Markdown file under the sync roots is past the sync's limits (200 files per task folder, 200 task folders per root, 2,000 per workspace) and don't sync. /wardby-sync status lists them.",
+      `${TASK_REL}/huge.md is too large to sync to Wardby (over 1 MB).`,
+    ]);
+    // The two folders sync side by side, so document ids are left out.
+    const text = flat(String(result.text).replace(/\/d\/doc\d+/g, "/d/<id>"));
+    // The hidden .hidden/ is left out of the list and of the "not" count: 7 files and the loose notes.md do not sync.
+    expect(text.split("\n").slice(0, 2)).toEqual([
+      "**Markdown sync is on** · 202 files synced, 7 not",
+      "Roots: `.agents/artifacts`, `.scratch`, `docs/superpowers (by session)`",
+    ]);
+    expect(text).not.toContain(".hidden");
+    expect(text).toContain(
+      [
+        "**fix-DEVXP-4476-x**",
+        `\`${TASK_REL}\``,
+        "Issue jira:DEVXP-4476 · Owner you · Writer agent none",
+        "",
+        "| File | State |",
+        "| --- | --- |",
+        "| [04-prd.md](https://wardby.invalid/d/<id>) | synced v1 |",
+        "| a/b/c/d/e/ | not synced: more than 4 folders below its task folder or by-session root |",
+        "| [a/b/c/d/ok.md](https://wardby.invalid/d/<id>) | synced v1 |",
+        "| huge.md | not synced: too large \\(over 1 MB\\) |",
+        "| linked.md | not synced: a symbolic link |",
+        "| mockup.html | not synced: not a .md file |",
+        "| node_modules/ | not synced: in node_modules |",
+      ].join("\n"),
+    );
+    expect(text).toContain(
+      "| f201.md | not synced: past the limit of 200 files per task folder or 2,000 per workspace |",
+    );
+    expect(text).toContain("`.agents/artifacts/notes.md` not synced: not in a task folder");
+  },
+);
 
 test("/wardby-sync says when sync is off", { options: { syncRoots: "" } }, async ($, on) => {
   mock.clock(on, { now: NOW });
@@ -2463,9 +2508,9 @@ test("fake secrets in files and MCP errors reach no /wardby-sync text, context, 
   // A pull of the secret goes into the file only; the errors read as their codes.
   expect(ws.text(`${TASK}/05-tdd.md`)).toBe(`# TDD\n\n${SECRET_2}\n`);
   const text = flat(String(result.text));
-  expect(text).toContain("  04-prd.md changed, last try: document_too_large https://wardby.invalid/d/doc1");
-  expect(text).toContain("  06-plan.md not synced: error");
-  expect(text).toContain("  05-tdd.md synced v2 https://wardby.invalid/d/doc2");
+  expect(text).toContain("| [04-prd.md](https://wardby.invalid/d/doc1) | changed, last try: document_too_large |");
+  expect(text).toContain("| 06-plan.md | not synced: error |");
+  expect(text).toContain("| [05-tdd.md](https://wardby.invalid/d/doc2) | synced v2 |");
 
   // A later change, synced by a Bash call, and listed again.
   ws.put(PRD, `# PRD\n\n${SECRET_2}\n`);
@@ -2475,7 +2520,7 @@ test("fake secrets in files and MCP errors reach no /wardby-sync text, context, 
   ws.put(`${ROOT}/old-spike/${SECRET}.md`, `# Old\n\n${SECRET_2}\n`);
   const listed = await syncListed($);
   expect(String(listed.text)).toContain(
-    ".agents/artifacts/old-spike/   not synced: no session wrote in this folder (1 file)",
+    "`.agents/artifacts/old-spike/` not synced: no session wrote in this folder (1 file)",
   );
   // A secret typed after the command is never shown back; nor is anything in the files by the off text, and the
   // switch's key and value hold the workspace's path and a time only.
@@ -2486,7 +2531,7 @@ test("fake secrets in files and MCP errors reach no /wardby-sync text, context, 
   expect(off.text).toBe(SYNC_OFF);
   const switched = store.text();
   await syncCommand($, "on");
-  expect(store.get(SWITCH_KEY)).toEqual(switchAt(NOW + BATCH_MS * 2));
+  expect(store.get(SWITCH_KEY)).toEqual(switchOn(NOW + BATCH_MS * 2));
   const shown =
     JSON.stringify([text, result.context ?? [], ws.toasts, contextOf(later)]) +
     JSON.stringify([listed, typed, typedAlone, off]) +
@@ -2518,7 +2563,7 @@ test("a server not connected yet at session start: no toast and no call; the sta
   // /wardby-sync meanwhile says so, and isn't "no document sets".
   const early = await syncListed($);
   expect(early.text).toBe(
-    "Markdown sync is waiting: the wardby server isn't connected yet. Try /wardby-sync status again in a moment.",
+    "Markdown sync is waiting: the Wardby server wardby isn't connected yet. Try /wardby-sync status again in a moment.",
   );
   expect(server.all).toHaveLength(calls);
 
@@ -2616,9 +2661,12 @@ test("rm of a synced file archives its document; the file back at its path unarc
   // Archived once: later sweeps leave it, and /wardby-sync lists it.
   await bashCall($, "ls");
   const status = await syncListed($);
-  expect(flat(String(status.text))).toContain(
-    "  04-prd.md deleted; its document is archived https://wardby.invalid/d/doc1",
+  expect(String(status.text)).toContain("1 file deleted, its document is archived.");
+  // The restore instruction links the set's page, on the host of the documents' pages.
+  expect(String(status.text)).toMatch(
+    /unarchive its document in \[the set in Wardby\]\(https:\/\/wardby\.invalid\/d\/\?work=[^)\s]+\)\./,
   );
+  expect(String(status.text)).not.toContain("04-prd.md");
   expect(tools(server.calls).filter((tool) => tool === "archive_document")).toHaveLength(1);
 
   // Back at the same path: unarchived, then published.
@@ -2910,7 +2958,7 @@ test("fake secrets in renamed and deleted files and in an archive error reach no
   const result = await bashCall($, "mv 04-prd.md 04-prd-2.md && rm 05-tdd.md && mv 06-plan.md ../my-spike/");
   const status = await syncListed($);
   const text = String(status.text);
-  expect(flat(text)).toContain("  05-tdd.md deleted; its document isn't archived yet https://wardby.invalid/d/doc2");
+  expect(text).toContain("| [05-tdd.md](https://wardby.invalid/d/doc2) | deleted; its document isn't archived yet |");
 
   const shown = JSON.stringify([contextOf(result), ws.toasts, text, status.context ?? []]) + store.text();
   expect(shown).toContain("04-prd-2.md");
@@ -2982,6 +3030,8 @@ test("a link to a .md file with no document yet publishes as written, then once 
   const server = wardby(on);
   ws.put(`${TASK}/mockup.html`, "<p>mockup</p>\n");
   await start($);
+  // The start sweep is done before the TDD is there: it stays unsynced until the PRD's link gives it a document.
+  await clock.settle();
   // On disk under the root, not synced yet.
   ws.put(TDD, "# TDD\n");
 
@@ -3155,7 +3205,7 @@ test("a target archived in Wardby still links as /d/<id>; one whose file was del
   expect(contextOf(result)).toEqual([synced("05-tdd.md", "05-tdd", 1, "doc3"), deadLines(TDD_REL, "line 3")]);
 
   const status = String((await syncListed($)).text);
-  expect(status).toContain("  05-tdd.md:3: link opens nothing in Wardby: it points at a file that doesn't exist");
+  expect(status).toContain("- `05-tdd.md:3`: link opens nothing in Wardby: it points at a file that doesn't exist");
 });
 
 test("a conflict notice maps each document of the set to the relative path Claude writes for it", async ($, on) => {
@@ -3216,8 +3266,8 @@ test("a fake secret as a dead link's destination reaches no context, /wardby-syn
   expect(published(server.calls)).toEqual([`# PRD\n\n[key](${SECRET}.txt)\n[token](./${SECRET_2}.md#${SECRET})\n`]);
   expect(contextOf(result)).toEqual([synced("04-prd.md", "04-prd", 1, "doc1"), deadLines(PRD_REL, "lines 3, 4")]);
   const status = String((await syncListed($)).text);
-  expect(status).toContain("  04-prd.md:3: link opens nothing in Wardby: it points at a file that isn't Markdown");
-  expect(status).toContain("  04-prd.md:4: link opens nothing in Wardby: it points at a file that doesn't exist");
+  expect(status).toContain("- `04-prd.md:3`: link opens nothing in Wardby: it points at a file that isn't Markdown");
+  expect(status).toContain("- `04-prd.md:4`: link opens nothing in Wardby: it points at a file that doesn't exist");
 
   const shown = JSON.stringify([contextOf(result), ws.toasts, status]) + store.text();
   expect(shown).not.toContain(SECRET);
@@ -3274,7 +3324,7 @@ test("a session that finds the lease held syncs nothing itself: its Write marks 
   expect(contextOf(result)).toEqual([]);
   expect(store.get(DIRTY)).toEqual({ count: 1, remoteAt: 0 });
   // Its write started the folder (TDD D17), and recorded no document.
-  expect(store.get(ENTRY)).toEqual(startedEntry(TASK));
+  expect(store.get(ENTRY)).toEqual(startedOn(TASK));
   expect(store.get(LEASE)).toEqual({ session: "s-other", until: NOW + 60_000 });
   // The other roots, which nobody led, this session took.
   expect(store.get(`docsync/v1/lease:${W}/.scratch`)).toMatchObject({ session: "s-me" });
@@ -3497,7 +3547,7 @@ test("a follower's Bash call that writes Markdown waits for the leader's sync of
   ws.bash.run = () => ws.put(PRD, "# PRD\n");
   const pending = bashCall($, "cp /tmp/prd.md .agents/artifacts/fix-DEVXP-4476-x/04-prd.md");
   await clock.advance(1_000);
-  expect(store.get(ENTRY)).toEqual(startedEntry(TASK));
+  expect(store.get(ENTRY)).toEqual(startedOn(TASK));
   store.put(ENTRY, syncedByLeader("doc9", NOW + 1_000_000));
   await clock.advance(1_000);
 
@@ -3685,7 +3735,102 @@ test("/wardby-sync in a follower asks the leader to sync and ask Wardby, and say
   expect(result.text).toContain(
     "Another Claude Code session (s-other-) syncs this workspace; this one hands its changes over. It was asked to sync now; the states below are as the store had them.",
   );
-  expect(flat(String(result.text))).toContain("04-prd.md conflict: Wardby has v2");
+  expect(String(result.text)).toMatch(/\| \[04-prd\.md\]\([^)]*\) \| conflict: Wardby has v2/);
+});
+
+/** The stored conflict of 04-prd.md, if any. */
+const storedConflict = (store: { get: (key: string) => unknown }) =>
+  (store.get(ENTRY) as { files: Record<string, { conflict?: Record<string, unknown> }> } | undefined)?.files[
+    "04-prd.md"
+  ]?.conflict;
+
+test("a conflict the start sweep finds stays untold until its notice reaches Claude; /wardby-sync status hands it over", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW });
+  const store = fakeStore(on);
+  const ws = workspace(on);
+  const server = wardby(on);
+  await start($);
+  await write($, PRD, "# PRD\n");
+  await clock.advance(BATCH_MS);
+
+  // While no session is open: the file edited elsewhere, and Wardby moved on.
+  ws.put(PRD, "# PRD, mine\n");
+  server.bump("doc1", "# PRD, theirs\n");
+  await start($);
+  await clock.settle();
+
+  // The start sweep's notice waits for a tool call: no Claude has it yet.
+  expect(storedConflict(store)).toMatchObject({ wardbyNumber: 2, untold: true });
+
+  // /wardby-sync status makes no tool call: it hands the waiting notice over itself, and says so truly.
+  const status = await syncCommand($, "status");
+  expect(status.context).toEqual([conflictNotice(2, 1)]);
+  expect(flat(String(status.text))).toContain("conflict: Wardby has v2, newer than v1; Claude was asked to merge");
+  await clock.settle();
+  expect(storedConflict(store)?.untold).toBeUndefined();
+
+  // Told once: neither status nor a sweep repeats it.
+  expect((await syncCommand($, "status")).context).toBeUndefined();
+  expect(contextOf(await bashCall($))).toEqual([]);
+});
+
+test("a conflict whose notice was lost with its session is told again: by a sweep, or by /wardby-sync status", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW });
+  const store = fakeStore(on);
+  const ws = workspace(on);
+  const server = wardby(on);
+  await start($);
+  await write($, PRD, "# PRD\n");
+  await clock.advance(BATCH_MS);
+  ws.put(PRD, "# PRD, mine\n");
+  server.bump("doc1", "# PRD, theirs\n");
+  // The start sweep finds the conflict, and the session ends before any tool call: its notice is gone.
+  await start($);
+  await clock.settle();
+  await end($);
+  await start($);
+  await clock.settle();
+
+  expect(storedConflict(store)).toMatchObject({ wardbyNumber: 2, untold: true });
+  expect(contextOf(await bashCall($))).toEqual([conflictNotice(2, 1)]);
+  await clock.settle();
+  expect(storedConflict(store)?.untold).toBeUndefined();
+});
+
+test("/wardby-sync status in a follower hands an untold conflict to its Claude, and records it told", async ($, on) => {
+  mock.clock(on, { now: NOW });
+  const store = fakeStore(on, {
+    [LEASE]: { session: "s-other-session", until: NOW + 60_000 },
+    [ENTRY]: entryWith({ wardbyNumber: 2, localHash: "h-local", untold: true }),
+  });
+  const ws = workspace(on);
+  const server = wardby(on);
+  ws.put(PRD, "# PRD, mine\n");
+  await start($);
+
+  const result = await syncCommand($, "status");
+
+  expect(server.all).toEqual([]);
+  expect(result.context).toEqual([conflictNotice(2, 1, { links: [["doc1", "04-prd.md"]] })]);
+  expect(storedConflict(store)?.untold).toBeUndefined();
+  expect(flat(String(result.text))).toContain("conflict: Wardby has v2, newer than v1; Claude was asked to merge");
+});
+
+test("/wardby-sync status says when no Claude has been asked to merge a conflict yet", async ($, on) => {
+  mock.clock(on, { now: NOW });
+  fakeStore(on, { [ENTRY]: entryWith({ wardbyNumber: 2, localHash: "h-local", untold: true }) });
+  const ws = workspace(on);
+  // Wardby can't be asked: the notice can't be made now.
+  wardby(on, { fail: { get_document: "unavailable" } });
+  ws.put(PRD, "# PRD, mine\n");
+  await start($);
+
+  const result = await syncCommand($, "status");
+  const text = flat(String(result.text));
+  expect(text).not.toContain("Claude was asked to merge");
+  expect(text).toContain(
+    "conflict: Wardby has v2, newer than v1; Claude will be asked to merge when it next reads or saves the file",
+  );
 });
 
 test("the leader's tick asks Wardby too when a follower's /wardby-sync asked for it", async ($, on) => {
@@ -3937,7 +4082,7 @@ test("a file no session wrote stays unsynced: session start, a Bash call and /wa
   expect(server.all).toEqual([]);
   expect(store.get(SR_KEY)).toBeUndefined();
   expect(flat(String(result.text))).toContain(
-    `${SR_REL}\n  Set not made yet\n  specs/old-design.md not synced: no Claude session's Write, Edit or Bash call has changed it since sync was turned on`,
+    `**No set yet**\n\`${SR_REL}\`\n\n| File | State |\n| --- | --- |\n| specs/old-design.md | not synced: no Claude session's Write, Edit or Bash call has changed it since sync was turned on |`,
   );
 });
 
@@ -4211,15 +4356,15 @@ test("an entry from before sync needed turning on, workspace off: a Write, Read 
   const result = await syncCommand($, "status");
 
   expect(String(turnedOn.text)).toBe(ON_TEXT);
-  expect(store.get(SWITCH_KEY)).toEqual(switchAt(NOW + BATCH_MS + 5_000 + 30_000));
+  expect(store.get(SWITCH_KEY)).toEqual(switchOn(NOW + BATCH_MS + 5_000 + 30_000));
   expect(store.get(LEASE)).toMatchObject({ session: "s-me" });
   expect(server.calls.slice(calls)).toContainEqual({
     tool: "publish_version",
     args: { documentId: "doc1", baseNumber: 1, markdown: "# PRD, edited\n" },
   });
   expect(ws.text(`${TASK}/05-tdd.md`)).toBe("# TDD\n\nFrom Wardby.\n");
-  expect(flat(String(result.text))).toContain("04-prd.md synced v2 https://wardby.invalid/d/doc1");
-  expect(flat(String(result.text))).toContain("05-tdd.md synced v2 https://wardby.invalid/d/doc2");
+  expect(String(result.text)).toContain("| [04-prd.md](https://wardby.invalid/d/doc1) | synced v2 |");
+  expect(String(result.text)).toContain("| [05-tdd.md](https://wardby.invalid/d/doc2) | synced v2 |");
 });
 
 test("/wardby-sync off in the leader with a save held: switch and leases gone, nothing published or archived after it", async ($, on) => {
@@ -4326,16 +4471,16 @@ test("/wardby-sync reads on and off in any case and spacing; on again keeps when
   await start($);
 
   const result = await syncCommand($, "  on ");
-  expect(store.get(SWITCH_KEY)).toEqual(switchAt(NOW));
+  expect(store.get(SWITCH_KEY)).toEqual(switchOn(NOW));
   expect(tools(server.calls)).toEqual(["create_document"]);
   expect(String(result.text)).toBe(ON_TEXT);
-  expect(flat(String((await syncCommand($, "status")).text))).toContain(
-    "04-prd.md synced v1 https://wardby.invalid/d/doc1",
+  expect(String((await syncCommand($, "status")).text)).toContain(
+    "| [04-prd.md](https://wardby.invalid/d/doc1) | synced v1 |",
   );
 
   await clock.advance(5_000);
   await syncCommand($, "On\n");
-  expect(store.get(SWITCH_KEY)).toEqual(switchAt(NOW));
+  expect(store.get(SWITCH_KEY)).toEqual(switchOn(NOW));
 
   expect((await syncCommand($, "OFF")).text).toBe(SYNC_OFF);
   expect(store.get(SWITCH_KEY)).toBeUndefined();
@@ -4353,10 +4498,10 @@ test("a claude -p run's /wardby-sync on turns sync on with nobody to ask; it tak
   // Turning on asks nothing, so a -p run can do it; this one takes no lease and asks the leader to sweep.
   const turnedOn = await syncCommand($, "on");
   expect(String(turnedOn.text)).toContain("Markdown sync is on.");
-  expect(store.get(SWITCH_KEY)).toEqual(switchAt(NOW));
+  expect(store.get(SWITCH_KEY)).toEqual(switchOn(NOW));
   const result = await syncCommand($, "status");
 
-  expect(store.get(SWITCH_KEY)).toEqual(switchAt(NOW));
+  expect(store.get(SWITCH_KEY)).toEqual(switchOn(NOW));
   expect(leases(store)).toEqual([]);
   expect(server.all).toEqual([]);
   expect(store.get(DIRTY)).toMatchObject({ count: 1 });
@@ -4388,7 +4533,7 @@ test("session start deletes the switch of a workspace that is gone, keeping its 
   expect(store.get(`docsync/v1/workspace:${GONE}`)).toBeUndefined();
   expect(store.get(goneEntry)).toEqual(entryWith({ wardbyNumber: 2, localHash: "h-local" }));
   expect(store.get(`docsync/v1/workspace:${AWAY}`)).toEqual(switchAt(2));
-  expect(store.get(SWITCH_KEY)).toEqual(switchAt(0));
+  expect(store.get(SWITCH_KEY)).toEqual(switchOn(0));
 });
 
 // Started folders (TDD D17): once on, a task folder syncs only after a session writes Markdown in it, so old task
@@ -4397,7 +4542,7 @@ test("session start deletes the switch of a workspace that is gone, keeping its 
 const SPIKE = `${ROOT}/old-spike`;
 const SPIKE_KEY = `docsync/v1:${SPIKE}`;
 const SPIKE_LINE = (count: number) =>
-  `.agents/artifacts/old-spike/   not synced: no session wrote in this folder (${count === 1 ? "1 file" : `${count} files`})`;
+  `\`.agents/artifacts/old-spike/\` not synced: no session wrote in this folder (${count === 1 ? "1 file" : `${count} files`})`;
 /** The titles of the documents created, in order. */
 const createdTitles = (calls: Call[]) => calls.filter((c) => c.tool === "create_document").map((c) => c.args.title);
 
@@ -4508,7 +4653,7 @@ test("on: a follower's Write in a folder no session wrote in stores its entry an
 
   expect(server.all).toEqual([]);
   expect(contextOf(result)).toEqual([]);
-  expect(store.get(SPIKE_KEY)).toEqual(startedEntry(SPIKE));
+  expect(store.get(SPIKE_KEY)).toEqual(startedOn(SPIKE));
   expect(store.get(DIRTY)).toEqual({ count: 1, remoteAt: 0 });
 
   // The leader (played by this session once the other lets go of its lease) creates both files.
@@ -4555,22 +4700,79 @@ test("/wardby-sync on lists a folder no session wrote in on one line, by its pat
 
   const text = flat(String(result.text));
   expect(text.split("\n")).toEqual([
-    "Markdown sync is on · 1 file synced, 3 not",
-    "Roots: .agents/artifacts, .scratch, docs/superpowers (by session)",
-    "Defaults for new sets: owner you · no writer agent",
+    "**Markdown sync is on** · 1 file synced, 3 not",
+    "Roots: `.agents/artifacts`, `.scratch`, `docs/superpowers (by session)`",
+    "Defaults for new sets: server wardby · owner you · no writer agent",
     "",
-    TASK_REL,
-    "  Set fix-DEVXP-4476-x",
-    "  Issue jira:DEVXP-4476",
-    "  Owner you",
-    "  Writer agent none",
-    "  04-prd.md synced v1 https://wardby.invalid/d/doc1",
-    flat(SPIKE_LINE(3)),
+    "---",
+    "",
+    "**fix-DEVXP-4476-x**",
+    `\`${TASK_REL}\``,
+    "Issue jira:DEVXP-4476 · Owner you · Writer agent none",
+    "",
+    "| File | State |",
+    "| --- | --- |",
+    "| [04-prd.md](https://wardby.invalid/d/doc1) | synced v1 |",
+    "",
+    "---",
+    "",
+    SPIKE_LINE(3),
     "",
     "Change any of these with /wardby-sync settings, or ask Claude.",
   ]);
   expect(createdTitles(server.calls)).toEqual(["04-prd"]);
   expect(store.get(SPIKE_KEY)).toBeUndefined();
+});
+
+test("a session the host moves after its start (a spare folder, then the folder opened) syncs the new root, not the old", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW });
+  const store = fakeStore(on, {}, { syncOn: false });
+  const ws = workspace(on);
+  const server = wardby(on);
+  // The desktop app starts the session in a spare folder, then moves it to the folder the person opened.
+  const SPARE = "/Users/me/.claude/spares/spare-1";
+  ws.dirs.add(SPARE);
+  ws.place.cwd = SPARE;
+  ws.place.root = SPARE;
+  await start($);
+  ws.place.cwd = W;
+  ws.place.root = W;
+
+  await syncCommand($, "on");
+  const result = await write($, PRD, "# PRD\n");
+  await clock.advance(5_000);
+  const status = await syncCommand($, "status");
+
+  // The switch, the lease and the folder's entry are the opened folder's; nothing is stored under the spare one.
+  expect(store.get(SWITCH_KEY)).toBeDefined();
+  expect(store.get(LEASE)).toMatchObject({ session: "s-me" });
+  expect(store.get(ENTRY)).toBeDefined();
+  expect(store.text()).not.toContain(SPARE);
+  expect(ws.listed.some((path) => path.startsWith(SPARE))).toBe(false);
+  expect(createdTitles(server.calls)).toEqual(["04-prd"]);
+  expect(contextOf(result)).toHaveLength(1);
+  expect(String(status.text)).toContain("| [04-prd.md](https://wardby.invalid/d/doc1) | synced v1 |");
+});
+
+test("a session moved from a root where sync is on lets go of its lease there, and leads at the new root", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW });
+  const OLD = "/Users/me/old-repo";
+  const OLD_LEASE = `docsync/v1/lease:${OLD}/.agents/artifacts`;
+  const store = fakeStore(on, { [`docsync/v1/workspace:${OLD}`]: switchAt(0) });
+  const ws = workspace(on);
+  wardby(on);
+  ws.dirs.add(OLD);
+  ws.place.cwd = OLD;
+  ws.place.root = OLD;
+  await start($);
+  expect(store.get(OLD_LEASE)).toMatchObject({ session: "s-me" });
+
+  ws.place.cwd = W;
+  ws.place.root = W;
+  await clock.advance(5_000);
+
+  expect(store.get(OLD_LEASE)).toBeUndefined();
+  expect(store.get(LEASE)).toMatchObject({ session: "s-me" });
 });
 
 // Writes while off (TDD D18): the session remembers its own writes under a root, its /wardby-sync on starts them,
@@ -4647,7 +4849,7 @@ test("off: a Write in feat-x/, then /wardby-sync on creates every .md in feat-x/
   const lines = String((await syncCommand($, "status")).text).split("\n");
   expect(lines).toContain(SPIKE_LINE(1));
   expect(lines.filter((line) => line.includes("old-spike"))).toEqual([SPIKE_LINE(1)]);
-  expect(lines.filter((line) => / synced v1 /.test(line))).toHaveLength(2);
+  expect(lines.filter((line) => / \| synced v1 \|$/.test(line))).toHaveLength(2);
 });
 
 test("off: a follower's Write in feat-x/, then its /wardby-sync on stores the folder's entry before marking the root; the leader then creates", async ($, on) => {
@@ -4662,7 +4864,7 @@ test("off: a follower's Write in feat-x/, then its /wardby-sync on stores the fo
   await syncCommand($, "on");
 
   expect(server.all).toEqual([]);
-  expect(store.get(FEAT_KEY)).toEqual(startedEntry(FEAT));
+  expect(store.get(FEAT_KEY)).toEqual(startedOn(FEAT));
   expect(store.get(DIRTY)).toMatchObject({ count: 1 });
   // The start mark is stored before the switch goes on and before the root is marked, so the sweep the leader makes
   // for the mark finds the folder started.
@@ -4767,10 +4969,8 @@ test("/wardby-sync on asks nothing, turns sync on at once, syncs, and says what 
   const result = await syncCommand($, "on");
 
   expect(ws.asked).toEqual([]);
-  expect(store.get(SWITCH_KEY)).toEqual(switchAt(NOW));
-  expect(String(result.text)).toBe(
-    "Markdown sync is on. New sets: owner you, no writer agent.\nChange the defaults in /config (wardby), or a set's settings with /wardby-sync settings.",
-  );
+  expect(store.get(SWITCH_KEY)).toEqual(switchOn(NOW));
+  expect(String(result.text)).toBe(ON_TEXT);
   // No default owner: the document goes without an ownerId, and so does no lookup.
   expect(server.all).toEqual([
     {
@@ -4939,9 +5139,9 @@ test(
       `Synced ${TASK_REL} to set "fix-DEVXP-4476-x" (issue DEVXP-4476), owned by PAY team, writer agent pay-doc-writer. Change it with /wardby-sync settings, or ask Claude.`,
     ]);
     expect(first.context?.[1]).toContain("owned by PAY team, writer agent pay-doc-writer.");
-    const status = flat(String((await syncCommand($, "status")).text));
-    expect(status).toContain("  Writer agent pay-doc-writer");
-    expect(status).toContain("Defaults for new sets: owner PAY team · writer agent pay-doc-writer");
+    const status = String((await syncCommand($, "status")).text);
+    expect(status).toContain(" · Writer agent pay-doc-writer");
+    expect(status).toContain("Defaults for new sets: server wardby · owner PAY team · writer agent pay-doc-writer");
   },
 );
 
@@ -5224,7 +5424,7 @@ test("an earlier build's switch ({ at, owner, router } or { at }) reads as on, a
 
   const result = await syncCommand($, "on");
   expect(ws.asked).toEqual([]);
-  expect(store.get(SWITCH_KEY)).toEqual({ at: 5 });
+  expect(store.get(SWITCH_KEY)).toEqual({ at: 5, server: SERVER });
   expect(String(result.text)).toContain("Markdown sync is on.");
 });
 
@@ -5238,7 +5438,7 @@ test("/wardby-sync on deletes the owner and router answer an earlier build kept"
   await syncCommand($, "on");
 
   expect(store.get("docsync/v1/last-choice")).toBeUndefined();
-  expect(store.get(SWITCH_KEY)).toEqual(switchAt(NOW));
+  expect(store.get(SWITCH_KEY)).toEqual(switchOn(NOW));
 });
 
 test("/wardby-sync on in a workspace that is on asks nothing, keeps when it was first turned on, and syncs", async ($, on) => {
@@ -5252,7 +5452,7 @@ test("/wardby-sync on in a workspace that is on asks nothing, keeps when it was 
   const result = await syncCommand($, "on");
 
   expect(ws.asked).toEqual([]);
-  expect(store.get(SWITCH_KEY)).toEqual(switchAt(7));
+  expect(store.get(SWITCH_KEY)).toEqual(switchOn(7));
   expect(createdTitles(server.calls)).toEqual(["04-prd"]);
   expect(String(result.text)).toContain("Markdown sync is on. New sets: owner you, no writer agent.");
 });
@@ -5278,13 +5478,13 @@ test(
     expect(server.lookups.length).toBe(lookups);
     expect(JSON.stringify(store.get(SWITCH_KEY))).toBe(before);
     expect(String(status.text).split("\n").slice(0, 3)).toEqual([
-      "Markdown sync is on · 1 file synced, 0 not",
-      "Roots: .agents/artifacts, .scratch, docs/superpowers (by session)",
-      "Defaults for new sets: owner PAY team · no writer agent",
+      "**Markdown sync is on** · 1 file synced",
+      "Roots: `.agents/artifacts`, `.scratch`, `docs/superpowers (by session)`",
+      "Defaults for new sets: server wardby · owner PAY team · no writer agent",
     ]);
-    const text = flat(String(status.text));
+    const text = String(status.text);
     expect(text).toContain(
-      `${TASK_REL}\n  Set fix-DEVXP-4476-x\n  Issue jira:DEVXP-4476\n  Owner PAY team\n  Writer agent none\n  04-prd.md`,
+      `**fix-DEVXP-4476-x**\n\`${TASK_REL}\`\nIssue jira:DEVXP-4476 · Owner PAY team · Writer agent none\n\n| File | State |\n| --- | --- |\n| [04-prd.md]`,
     );
     expect(text).not.toContain("Router");
   },
@@ -5302,12 +5502,26 @@ test(
     // Made when no default owner applied: no owner stored.
     await write($, PRD, "# PRD\n");
 
-    const text = flat(String((await syncCommand($, "status")).text));
+    const text = String((await syncCommand($, "status")).text);
 
-    expect(text).toContain("Defaults for new sets: owner PAY team");
-    expect(text).toContain(`${TASK_REL}\n  Set fix-DEVXP-4476-x`);
+    expect(text).toContain("Defaults for new sets: server wardby · owner PAY team");
+    expect(text).toContain(`**fix-DEVXP-4476-x**\n\`${TASK_REL}\``);
   },
 );
+
+test("/wardby-sync status names a root Claude Code won't let the plugin list, with the reason; a missing root says nothing", async ($, on) => {
+  mock.clock(on, { now: NOW });
+  fakeStore(on, {});
+  workspace(on, { unlistable: [ROOT] });
+  wardby(on);
+  await start($);
+
+  const text = String((await syncCommand($, "status")).text);
+  expect(text).toContain("Can't read `.agents/artifacts`: ");
+  expect(text).toContain("EPERM: operation not permitted");
+  // .scratch doesn't exist in this workspace: no line for it.
+  expect(text).not.toContain("Can't read `.scratch`");
+});
 
 test("/wardby-sync status in a workspace that is off says so, and /wardby-sync names status in its usage", async ($, on) => {
   mock.clock(on, { now: NOW });
@@ -5538,6 +5752,37 @@ test("settings: a folder choice is stored for a leader elsewhere, which is hande
   expect(server.calls).toEqual([]);
 });
 
+test("settings: a set whose documents are all archived by deleted files refuses Name and stores nothing", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW });
+  const store = fakeStore(on);
+  const ws = workspace(on);
+  const server = wardby(on);
+  await start($);
+  await write($, PRD, "# PRD\n");
+  await write($, `${TASK}/05-tdd.md`, "# TDD\n");
+  // The folder stays (it holds another file), as the person's does after the Markdown in it is deleted.
+  await write($, `${TASK}/notes.txt`, "not Markdown\n");
+  await clock.advance(BATCH_MS);
+  ws.bash.run = () => ws.remove(PRD);
+  await bashCall($, "rm 04-prd.md");
+  ws.bash.run = () => ws.remove(`${TASK}/05-tdd.md`);
+  await bashCall($, "rm 05-tdd.md");
+  expect(Object.values(entryOf(store, TASK).files).map((f) => f.archived)).toEqual([true, true]);
+  const choice = store.get(`docsync/v1/choice:${TASK}`);
+  const calls = server.calls.length;
+
+  ws.answer("Name", "Never applied");
+  const result = await syncCommand($, "settings");
+
+  expect(result.text).toBe(
+    'Set "fix-DEVXP-4476-x" keeps its name: all its documents are archived because their files were deleted, so a rename has nothing to move. Put a file back in the folder, or unarchive a document in Wardby, then rename it. Nothing changed.',
+  );
+  // Only the first question was asked; no name was stored and Wardby was not changed.
+  expect(ws.asked).toHaveLength(1);
+  expect(store.get(`docsync/v1/choice:${TASK}`)).toEqual(choice);
+  expect(server.calls.slice(calls)).toEqual([]);
+});
+
 test("settings with no task folder that has a set asks nothing and points to the defaults", async ($, on) => {
   mock.clock(on, { now: NOW });
   fakeStore(on);
@@ -5606,7 +5851,7 @@ test("settings: this session's by-session set moves to the chosen name, its docu
     },
   ]);
   // Status marks the name as chosen.
-  expect(String((await syncCommand($, "status")).text)).toContain(`Set           Export work  (chosen)`);
+  expect(String((await syncCommand($, "status")).text)).toContain(`**Export work**\n`);
 });
 
 test("settings: a by-session set takes another name when its chosen one is held, and never joins that set", async ($, on) => {
@@ -5730,12 +5975,14 @@ test("settings: another session's by-session set is not offered and stays as it 
   await syncCommand($, "settings");
 
   expect(server.calls.map((c) => JSON.stringify(c.args))).not.toContain(JSON.stringify({ documentId: "doc9" }));
+  // Only the server it was made on is recorded (an earlier build's set takes the workspace's at its next sync).
   expect(sessionEntryOf(store).sessions["s-other"]).toEqual({
     label: "other-branch",
     issue: null,
     setId: "set9",
     name: "other-branch",
     lastAt: NOW,
+    server: SERVER,
   });
   expect(sessionEntryOf(store).files["other.md"]?.setId).toBe("set9");
 });
@@ -6235,7 +6482,7 @@ test("settings: Owner moves the whole set to the team with one call; the set and
   expect(store.get(`docsync/v1/choice:${TASK}`)).not.toHaveProperty("owner");
   await edit($, PRD, "PRD", "PRD, changed");
   expect(transfersOf(server)).toHaveLength(1);
-  expect(String((await syncCommand($, "status")).text)).toContain("Owner         PAY team");
+  expect(String((await syncCommand($, "status")).text)).toContain(" · Owner PAY team · ");
   expect(ws.toasts).toEqual([]);
 });
 
@@ -6385,7 +6632,7 @@ test("a proposed owner and writer agent: one question; Yes stores both and the s
   expect(ws.configured).toEqual([]);
 });
 
-test("defaults: true writes the two options with config.set, only after Yes", async ($, on) => {
+test("defaults: true is refused: the defaults are the person's to set in /config, and nothing is asked or written (R15)", async ($, on) => {
   mock.clock(on, { now: NOW });
   fakeStore(on);
   const ws = workspace(on);
@@ -6393,34 +6640,241 @@ test("defaults: true writes the two options with config.set, only after Yes", as
   askByDefault(on);
   await start($);
 
-  ws.answer("No");
-  const no = await propose($, { defaults: true, owner: "PAY team", writerAgent: "pay-doc-writer" });
-  expect(no.text).toBe("The person kept the current settings.");
-  expect(ws.configured).toEqual([]);
+  const result = await propose($, { defaults: true, owner: "PAY team", writerAgent: "pay-doc-writer" });
 
-  ws.answer("Yes");
-  const yes = await propose($, { defaults: true, owner: "PAY team", writerAgent: "pay-doc-writer" });
-  expect(ws.asked.at(-1)?.question).toBe(
-    "Claude proposes to make PAY team the default owner and pay-doc-writer the default writer agent for new sets. Go ahead?",
-  );
-  expect(yes.text).toBe("New sets now get owner PAY team and writer agent pay-doc-writer.");
-  expect(ws.configured).toEqual([
-    { key: "wardby.defaultOwner", value: "PAY team" },
-    { key: "wardby.defaultWriterAgent", value: "pay-doc-writer" },
-  ]);
-});
-
-test("defaults: a name Wardby doesn't list is refused with no question and no option written", async ($, on) => {
-  mock.clock(on, { now: NOW });
-  fakeStore(on);
-  const ws = workspace(on);
-  wardby(on, { teams: PAY_TEAMS, agents: PAY_AGENTS });
-  askByDefault(on);
-  await start($);
-
-  const result = await propose($, { defaults: true, owner: "Nobody team" });
-
-  expect(result.text).toBe('"Nobody team" is not you or one of your teams.');
+  expect(result.text).toContain("/config (wardby)");
   expect(ws.asked).toEqual([]);
   expect(ws.configured).toEqual([]);
+});
+
+test("wardby_sync_settings offers no defaults argument", async ($, on) => {
+  mock.clock(on, { now: NOW });
+  fakeStore(on);
+  const ws = workspace(on);
+  wardby(on);
+  await start($);
+  const spec = ws.registered.find((r) => r.name === "wardby_sync_settings");
+  expect(spec).toBeDefined();
+  expect(JSON.stringify(spec)).not.toContain('"defaults"');
+});
+
+// Each set is on one Wardby server (R5, R6): /wardby-sync on picks the workspace's, a set records it, and its calls go
+// there whatever the runs pane shows.
+
+const STAGE = "8db9c29f-471d-49b4-b11a-615345b7899d";
+/** The tools of a Wardby server the plugin offers: the runs pane's and Markdown sync's. */
+const serverTools = (...servers: string[]) =>
+  servers.flatMap((s) =>
+    ["list_runs", "list_agents", "get_run", "add_to_set", "remove_from_set", "create_document"].map(
+      (t) => `mcp__${s}__${t}`,
+    ),
+  );
+const SYNC_SERVER_NOT_CHOSEN =
+  "Markdown sync wasn't turned on: no Wardby server was chosen. Run /wardby-sync on again to choose one.";
+
+test("/wardby-sync on with one Wardby server asks nothing, and records it for new sets", async ($, on) => {
+  mock.clock(on, { now: NOW });
+  const store = fakeStore(on, {}, { syncOn: false });
+  const ws = workspace(on, { tools: serverTools(SERVER) });
+  wardby(on);
+  await start($);
+  expect(String((await syncCommand($, "on")).text)).toBe(ON_TEXT);
+  expect(ws.asked).toEqual([]);
+  expect(store.get(SWITCH_KEY)).toEqual({ at: NOW, server: SERVER });
+});
+
+test("/wardby-sync on with several Wardby servers asks which, this folder's server first; new sets go to the pick", async ($, on) => {
+  mock.clock(on, { now: NOW });
+  const store = fakeStore(on, { [`servername:${STAGE}`]: { name: "wardby-staging", at: 1 } }, { syncOn: false });
+  const ws = workspace(on, { tools: serverTools(SERVER, STAGE) });
+  const server = wardby(on);
+  await start($);
+
+  ws.answer("wardby-staging (8db9c29f)");
+  const result = await syncCommand($, "on");
+
+  expect(ws.asked).toEqual([
+    {
+      question:
+        "Sync this workspace's Markdown to which Wardby server? New document sets here go to it, and stay there.",
+      header: "Wardby sync",
+      options: ["wardby — this folder's server", "wardby-staging (8db9c29f)"],
+    },
+  ]);
+  expect(String(result.text)).toContain("New sets go to the Wardby server wardby-staging (8db9c29f).");
+  expect(store.get(SWITCH_KEY)).toEqual({ at: NOW, server: STAGE });
+  await write($, PRD, "# PRD\n");
+  expect(tools(server.calls)).toEqual(["create_document"]);
+  // The document, and its set's ticket, on the server picked.
+  expect(new Set(server.via)).toEqual(new Set([STAGE]));
+  expect(entryOf(store, TASK).set).toMatchObject({ id: "set1", server: STAGE });
+  // /wardby-sync on again keeps the workspace's server, and asks nothing.
+  await syncCommand($, "on");
+  expect(ws.asked).toHaveLength(1);
+  expect(store.get(SWITCH_KEY)).toEqual({ at: NOW, server: STAGE });
+});
+
+test("/wardby-sync on with several servers and no pick (Esc) leaves sync off", async ($, on) => {
+  mock.clock(on, { now: NOW });
+  const store = fakeStore(on, {}, { syncOn: false });
+  workspace(on, { tools: serverTools(SERVER, STAGE) });
+  const server = wardby(on);
+  await start($);
+  expect(String((await syncCommand($, "on")).text)).toBe(SYNC_SERVER_NOT_CHOSEN);
+  expect(store.get(SWITCH_KEY)).toBeUndefined();
+  expect(server.all).toEqual([]);
+});
+
+test("a set whose server isn't connected waits, with one notice naming the others; other sets sync", async ($, on) => {
+  mock.clock(on, { now: NOW });
+  const MINE = `${ROOT}/my-spike`;
+  const store = fakeStore(on, {
+    [SWITCH_KEY]: { at: 0, server: SERVER },
+    [`docsync/v1:${TASK}`]: {
+      set: { id: "setS", name: "fix-DEVXP-4476-x", wanted: "fix-DEVXP-4476-x", server: STAGE },
+      issue: null,
+      files: {},
+    },
+    ...started(MINE),
+  });
+  const ws = workspace(on, { tools: serverTools(SERVER) });
+  const server = wardby(on);
+  await start($);
+
+  const first = await write($, PRD, "# PRD\n");
+  expect(server.all).toEqual([]);
+  expect(contextOf(first)).toEqual([
+    "wardby: Markdown sync: the Wardby server connector 8db9c29f isn't connected, so files in its document sets wait and sync once it is. A set stays on the server it was made on. Other Wardby servers are connected: wardby. Ask Claude to choose your Wardby server.",
+  ]);
+  // Told once a session.
+  expect(contextOf(await write($, `${TASK}/05-tdd.md`, "# TDD\n"))).toEqual([]);
+  expect(server.all).toEqual([]);
+
+  // Another folder's set is on the connected server: it syncs.
+  await write($, `${MINE}/notes.md`, "# Notes\n");
+  expect(tools(server.calls)).toEqual(["create_document"]);
+  expect(server.via).toEqual([SERVER]);
+  expect(ws.toasts).toEqual([]);
+
+  // The set's server connects: its files sync to it, never to the other.
+  ws.tools.push(...serverTools(STAGE));
+  await write($, PRD, "# PRD, again\n");
+  expect(new Set(server.via.slice(1))).toEqual(new Set([STAGE]));
+  expect(tools(server.calls.slice(1))).toContain("create_document");
+});
+
+test("a switch of the runs pane leaves Markdown sync on the set's server", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW });
+  const store = fakeStore(on, { [SWITCH_KEY]: { at: 0, server: SERVER } });
+  workspace(on, { tools: serverTools(SERVER, STAGE) });
+  const server = wardby(on);
+  await start($);
+  await write($, PRD, "# PRD\n");
+  expect(new Set(server.via)).toEqual(new Set([SERVER]));
+
+  // The pane moves to the other server.
+  expect(String((await $.command.run({ command: "wardby-runs", args: `server ${STAGE}` })).text)).toBe(
+    `The wardby runs pane now uses ${STAGE}.`,
+  );
+  await clock.advance(BATCH_MS);
+  await write($, PRD, "# PRD, changed\n");
+  expect(server.via.every((name) => name === SERVER)).toBe(true);
+  expect(tools(server.calls)).toEqual(["create_document", "get_document", "publish_version"]);
+  expect(entryOf(store, TASK).set).toMatchObject({ server: SERVER });
+});
+
+test("a set from before servers were recorded is claimed by the workspace's server at its next sync", async ($, on) => {
+  mock.clock(on, { now: NOW });
+  const store = fakeStore(on, {
+    [SWITCH_KEY]: { at: 0, server: SERVER },
+    [`docsync/v1:${TASK}`]: {
+      set: { id: "set1", name: "fix-DEVXP-4476-x", wanted: "fix-DEVXP-4476-x" },
+      issue: null,
+      files: {},
+    },
+  });
+  workspace(on, { tools: serverTools(SERVER, STAGE) });
+  const server = wardby(on);
+  await start($);
+  await write($, PRD, "# PRD\n");
+  expect(entryOf(store, TASK).set).toMatchObject({ server: SERVER });
+  expect(server.via.length).toBeGreaterThan(0);
+  expect(server.via.every((name) => name === SERVER)).toBe(true);
+});
+
+/** The tools the plugin registers itself, listed under its own name beside the MCP servers' tools. */
+const OWN_TOOLS = ["mcp__wardby__wardby_sync_settings", "mcp__wardby__wardby_choose_server"];
+
+test("a folder started on the fallback server while off, with no set yet, follows the workspace's server", async ($, on) => {
+  mock.clock(on, { now: NOW });
+  // Started while sync was off, before any Wardby server was listed: the folder took the fallback name.
+  const store = fakeStore(on, {
+    [SWITCH_KEY]: { at: 0, server: STAGE },
+    [`docsync/v1:${TASK}`]: { set: { id: null, name: "", wanted: "", server: SERVER }, issue: null, files: {} },
+  });
+  workspace(on, { tools: [...serverTools(STAGE), ...OWN_TOOLS] });
+  const server = wardby(on);
+  await start($);
+  await write($, PRD, "# PRD\n");
+  expect(tools(server.calls)).toContain("create_document");
+  expect(new Set(server.via)).toEqual(new Set([STAGE]));
+  expect(entryOf(store, TASK).set).toMatchObject({ id: "set1", server: STAGE });
+});
+
+test("the plugin's own tools don't make a server named wardby look connected: its set waits, with the notice", async ($, on) => {
+  mock.clock(on, { now: NOW });
+  const store = fakeStore(on, {
+    [SWITCH_KEY]: { at: 0, server: STAGE },
+    [`docsync/v1:${TASK}`]: {
+      set: { id: "setW", name: "fix-DEVXP-4476-x", wanted: "fix-DEVXP-4476-x", server: SERVER },
+      issue: null,
+      files: {},
+    },
+  });
+  workspace(on, { tools: [...serverTools(STAGE), ...OWN_TOOLS] });
+  const server = wardby(on);
+  await start($);
+  const first = await write($, PRD, "# PRD\n");
+  expect(server.all).toEqual([]);
+  expect(contextOf(first).join("\n")).toContain("the Wardby server wardby isn't connected");
+  expect(entryOf(store, TASK).set).toMatchObject({ id: "setW", server: SERVER });
+});
+
+test("/wardby-sync on offers the server this folder's runs pane uses first", async ($, on) => {
+  mock.clock(on, { now: NOW });
+  const store = fakeStore(on, { [`server:${W}`]: { server: STAGE, setting: "wardby-mcp" } }, { syncOn: false });
+  const ws = workspace(on, { tools: serverTools(SERVER, STAGE) });
+  wardby(on);
+  await start($);
+  ws.answer(`connector 8db9c29f — this folder's server`);
+  await syncCommand($, "on");
+  expect(ws.asked[0]?.options).toEqual(["connector 8db9c29f — this folder's server", "wardby"]);
+  expect(store.get(SWITCH_KEY)).toEqual({ at: NOW, server: STAGE });
+});
+
+test("/wardby-sync on offers wardby-mcp first when it connected after the start, with the runs pane closed", async ($, on) => {
+  mock.clock(on, { now: NOW });
+  fakeStore(on, {}, { syncOn: false });
+  // Nothing listed at the start: both servers are still connecting.
+  const ws = workspace(on, { tools: [] });
+  wardby(on);
+  await start($);
+  ws.tools.push(...serverTools(STAGE, "wardby-mcp"));
+  ws.answer("wardby-mcp — this folder's server");
+  await syncCommand($, "on");
+  expect(ws.asked[0]?.options).toEqual(["wardby-mcp — this folder's server", "connector 8db9c29f"]);
+  expect(ws.asked[0]?.question).toContain(
+    "A connector shows by its id until you ask Claude to choose your Wardby server",
+  );
+});
+
+test("a workspace turned on before servers were recorded takes this folder's server, once", async ($, on) => {
+  mock.clock(on, { now: NOW });
+  const store = fakeStore(on, { [`server:${W}`]: { server: STAGE, setting: "wardby-mcp" } });
+  workspace(on, { tools: serverTools(SERVER, STAGE) });
+  const server = wardby(on);
+  await start($);
+  await write($, PRD, "# PRD\n");
+  expect(store.get(SWITCH_KEY)).toEqual({ at: 0, server: STAGE });
+  expect(new Set(server.via)).toEqual(new Set([STAGE]));
 });

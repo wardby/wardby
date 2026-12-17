@@ -7,6 +7,7 @@ import {
   claudePluginDoctorLines,
   PANE_MIN_CLAUDE_CODE,
   PANE_TOOLS,
+  SYNC_MIN_CLAUDE_CODE,
   type ClaudePluginDeps,
 } from "./command.js";
 
@@ -26,6 +27,8 @@ function fakeDeps(
     settings?: unknown;
     /** What `claude --version` prints (default a release new enough for the pane). */
     version?: string;
+    /** MCP servers `claude mcp get` finds by name, besides every name when `hasServer`. */
+    servers?: string[];
     /** Ids of copies installed under the plugin's earlier name, wardby-runs, listed until uninstalled. */
     oldCopies?: string[];
     /** `claude plugin uninstall` of an old copy fails. */
@@ -50,9 +53,11 @@ function fakeDeps(
       calls.push([command, ...args]);
       const ok = { status: 0, stdout: "", stderr: "" };
       if (opts.hasClaude === false) return { status: 127, stdout: "", stderr: "not found" };
-      if (args[0] === "--version") return { ...ok, stdout: opts.version ?? "2.1.311 (Claude Code)" };
+      if (args[0] === "--version") return { ...ok, stdout: opts.version ?? "2.1.340 (Claude Code)" };
       if (args[0] === "mcp" && args[1] === "get")
-        return opts.hasServer ? ok : { status: 1, stdout: "", stderr: "No MCP server" };
+        return opts.hasServer || opts.servers?.includes(args[2] ?? "")
+          ? ok
+          : { status: 1, stdout: "", stderr: "No MCP server" };
       if (args[0] === "plugin" && args[1] === "install") {
         if (opts.installFails) return { status: 1, stdout: "", stderr: "Marketplace file not found at x" };
         pluginListed = true;
@@ -114,7 +119,7 @@ describe("wardby claude-plugin install", () => {
       hasServer: true,
       settings: {
         theme: "dark",
-        permissions: { allow: ["Bash(git *)", "mcp__wardby__get_run"], deny: ["Read(.env)"] },
+        permissions: { allow: ["Bash(git *)", "mcp__wardby-mcp__get_run"], deny: ["Read(.env)"] },
       },
     });
     expect(await claudePluginCommand(["install", "--allow-tools"], deps)).toBe(0);
@@ -124,10 +129,10 @@ describe("wardby claude-plugin install", () => {
     expect(permissions.deny).toEqual(["Read(.env)"]);
     expect(permissions.allow).toEqual([
       "Bash(git *)",
-      "mcp__wardby__get_run",
-      ...PANE_TOOLS.filter((t) => t !== "mcp__wardby__get_run"),
+      "mcp__wardby-mcp__get_run",
+      ...PANE_TOOLS.filter((t) => t !== "mcp__wardby-mcp__get_run"),
     ]);
-    expect(permissions.allow).not.toContain("mcp__wardby__stop_run");
+    expect(permissions.allow).not.toContain("mcp__wardby-mcp__stop_run");
   });
 
   it("asks before adding rules, and adds none on no", async () => {
@@ -153,7 +158,7 @@ describe("wardby claude-plugin install", () => {
       "http",
       "--scope",
       "user",
-      "wardby",
+      "wardby-mcp",
       "https://wardby.example.com/mcp",
     ]);
     const plain = fakeDeps({ hasServer: false });
@@ -170,7 +175,16 @@ describe("wardby claude-plugin install", () => {
   it("says how to add the MCP server when there is none and no --server-url", async () => {
     const { deps, lines } = fakeDeps({ hasServer: false });
     expect(await claudePluginCommand(["install", "--no-allow-tools"], deps)).toBe(0);
-    expect(lines.join("\n")).toMatch(/no MCP server named wardby.*--server-url/);
+    expect(lines.join("\n")).toMatch(/no MCP server named wardby-mcp\..*--server-url/);
+  });
+
+  it("says to rename a server under the earlier default name wardby, which hides the plugin's own tools", async () => {
+    const { deps, lines, calls } = fakeDeps({ hasServer: false, servers: ["wardby"] });
+    expect(await claudePluginCommand(["install", "--no-allow-tools"], deps)).toBe(0);
+    expect(lines.join("\n")).toMatch(
+      /has an MCP server named wardby, the earlier default name.*claude mcp remove wardby, then run this again with --server-url/,
+    );
+    expect(calls.some((c) => c[1] === "mcp" && c[2] === "add")).toBe(false);
   });
 
   it("fails clearly without claude, or when the plugin install fails", async () => {
@@ -293,13 +307,13 @@ describe("wardby claude-plugin uninstall and status", () => {
   it("removes the plugin and only the rules and view install added", async () => {
     const { deps, calls, settings } = fakeDeps({
       hasServer: true,
-      settings: { permissions: { allow: ["Bash(git *)", "mcp__wardby__get_run"] } },
+      settings: { permissions: { allow: ["Bash(git *)", "mcp__wardby-mcp__get_run"] } },
     });
     await claudePluginCommand(["install", "--allow-tools", "--fullscreen"], deps);
     expect(await claudePluginCommand(["uninstall"], deps)).toBe(0);
     expect(calls).toContainEqual(["claude", "plugin", "uninstall", "wardby"]);
     // get_run was there before install, so it stays; the rest go, and so does the view install switched on.
-    expect(settings()).toEqual({ permissions: { allow: ["Bash(git *)", "mcp__wardby__get_run"] } });
+    expect(settings()).toEqual({ permissions: { allow: ["Bash(git *)", "mcp__wardby-mcp__get_run"] } });
   });
 
   it("reports the plugin, the MCP server and the rules", async () => {
@@ -312,7 +326,7 @@ describe("wardby claude-plugin uninstall and status", () => {
     expect(await claudePluginCommand(["status"], deps)).toBe(0);
     expect(lines).toEqual([
       "✓ wardby plugin installed and on",
-      "✓ wardby MCP server configured",
+      "✓ wardby-mcp MCP server configured",
       expect.stringMatching(/^✓ the pane's tools are allowed in /),
     ]);
   });
@@ -348,14 +362,14 @@ describe("wardby doctor's Claude Code pane lines", () => {
     await claudePluginCommand(["install", "--allow-tools"], ready.deps);
     expect(claudePluginDoctorLines(ready.deps)).toEqual([
       "✓ wardby Claude Code plugin installed",
-      "✓ wardby MCP server configured in Claude Code",
+      "✓ wardby-mcp MCP server configured in Claude Code",
       "✓ the pane's tools are allowed for auto mode",
     ]);
     const bare = fakeDeps({ hasServer: false });
     await claudePluginCommand(["install", "--no-allow-tools"], bare.deps);
     const lines = claudePluginDoctorLines(bare.deps);
     expect(lines[0]).toBe("✓ wardby Claude Code plugin installed");
-    expect(lines[1]).toMatch(/^! Claude Code has no MCP server named wardby/);
+    expect(lines[1]).toMatch(/^! Claude Code has no MCP server named wardby-mcp/);
     expect(lines[2]).toMatch(/^! not allowed for auto mode/);
     expect(lines.some((line) => line.startsWith("✗"))).toBe(false);
   });
@@ -375,7 +389,7 @@ describe("review fixes: broken settings, server names, quickstart's offer", () =
     await claudePluginCommand(["install", "--allow-tools"], deps);
     writeFileSync(join(configDir, "settings.json"), "{ broken");
     expect(await claudePluginCommand(["uninstall"], deps)).toBe(1);
-    expect(lines.join("\n")).toMatch(/isn't valid JSON.*Remove mcp__wardby__list_runs/);
+    expect(lines.join("\n")).toMatch(/isn't valid JSON.*Remove mcp__wardby-mcp__list_runs/);
     expect(readFileSync(join(configDir, "settings.json"), "utf8")).toBe("{ broken");
   });
 
@@ -413,10 +427,10 @@ describe("review fixes: broken settings, server names, quickstart's offer", () =
 
   it("an install from before run steps gains only the get_run_steps rule, and uninstall removes it", async () => {
     const earlier = [
-      "mcp__wardby__list_runs",
-      "mcp__wardby__list_agents",
-      "mcp__wardby__get_run",
-      "mcp__wardby__get_run_transcript",
+      "mcp__wardby-mcp__list_runs",
+      "mcp__wardby-mcp__list_agents",
+      "mcp__wardby-mcp__get_run",
+      "mcp__wardby-mcp__get_run_transcript",
     ];
     const { deps, lines, settings, wardbyDir, configDir } = fakeDeps({
       hasServer: true,
@@ -432,26 +446,26 @@ describe("review fixes: broken settings, server names, quickstart's offer", () =
     lines.length = 0;
     await claudePluginCommand(["status"], deps);
     const status = lines.join("\n");
-    expect(status).toContain("mcp__wardby__get_run_steps");
-    expect(status).not.toContain("mcp__wardby__list_runs,");
+    expect(status).toContain("mcp__wardby-mcp__get_run_steps");
+    expect(status).not.toContain("mcp__wardby-mcp__list_runs,");
     expect(status).toMatch(/Re-run `wardby claude-plugin install --allow-tools`/);
     const doctor = claudePluginDoctorLines(deps).join("\n");
-    expect(doctor).toContain("mcp__wardby__get_run_steps");
+    expect(doctor).toContain("mcp__wardby-mcp__get_run_steps");
     expect(doctor).toMatch(/claude-plugin install --allow-tools/);
 
     await claudePluginCommand(["install", "--allow-tools"], deps);
     expect(lines).toContain(
-      "✓ Allowed mcp__wardby__get_run_steps, mcp__wardby__get_run_text, mcp__wardby__list_agent_links, mcp__wardby__get_agent, mcp__wardby__list_subagents, mcp__wardby__list_repositories.",
+      "✓ Allowed mcp__wardby-mcp__get_run_steps, mcp__wardby-mcp__get_run_text, mcp__wardby-mcp__list_agent_links, mcp__wardby-mcp__get_agent, mcp__wardby-mcp__list_subagents, mcp__wardby-mcp__list_repositories.",
     );
     expect((settings().permissions as { allow: string[] }).allow).toEqual([
       "Bash(git status)",
       ...earlier,
-      "mcp__wardby__get_run_steps",
-      "mcp__wardby__get_run_text",
-      "mcp__wardby__list_agent_links",
-      "mcp__wardby__get_agent",
-      "mcp__wardby__list_subagents",
-      "mcp__wardby__list_repositories",
+      "mcp__wardby-mcp__get_run_steps",
+      "mcp__wardby-mcp__get_run_text",
+      "mcp__wardby-mcp__list_agent_links",
+      "mcp__wardby-mcp__get_agent",
+      "mcp__wardby-mcp__list_subagents",
+      "mcp__wardby-mcp__list_repositories",
     ]);
     // A third run changes nothing.
     await claudePluginCommand(["install", "--allow-tools"], deps);
@@ -465,7 +479,7 @@ describe("review fixes: broken settings, server names, quickstart's offer", () =
   it("uninstall leaves a get_run_steps rule the user added themselves", async () => {
     const { deps, settings, wardbyDir, configDir } = fakeDeps({
       hasServer: true,
-      settings: { permissions: { allow: ["mcp__wardby__get_run_steps"] } },
+      settings: { permissions: { allow: ["mcp__wardby-mcp__get_run_steps"] } },
     });
     writeFileSync(
       join(wardbyDir, "claude-plugin.json"),
@@ -473,13 +487,13 @@ describe("review fixes: broken settings, server names, quickstart's offer", () =
     );
     await claudePluginCommand(["install", "--allow-tools"], deps);
     await claudePluginCommand(["uninstall"], deps);
-    expect((settings().permissions as { allow: string[] }).allow).toEqual(["mcp__wardby__get_run_steps"]);
+    expect((settings().permissions as { allow: string[] }).allow).toEqual(["mcp__wardby-mcp__get_run_steps"]);
   });
 
   it("an install from before run text paging gains only the get_run_text rule", async () => {
-    const earlier = PANE_TOOLS.filter((rule) => rule !== "mcp__wardby__get_run_text");
-    expect(PANE_TOOLS).toContain("mcp__wardby__get_run_text");
-    expect(PANE_TOOLS).not.toContain("mcp__wardby__get_run_packages");
+    const earlier = PANE_TOOLS.filter((rule) => rule !== "mcp__wardby-mcp__get_run_text");
+    expect(PANE_TOOLS).toContain("mcp__wardby-mcp__get_run_text");
+    expect(PANE_TOOLS).not.toContain("mcp__wardby-mcp__get_run_packages");
     const { deps, lines, settings, wardbyDir, configDir } = fakeDeps({
       hasServer: true,
       settings: { permissions: { allow: earlier } },
@@ -489,8 +503,11 @@ describe("review fixes: broken settings, server names, quickstart's offer", () =
       JSON.stringify({ settingsPath: join(configDir, "settings.json"), rules: earlier, tui: false }),
     );
     await claudePluginCommand(["install", "--allow-tools"], deps);
-    expect(lines).toContain("✓ Allowed mcp__wardby__get_run_text.");
-    expect((settings().permissions as { allow: string[] }).allow).toEqual([...earlier, "mcp__wardby__get_run_text"]);
+    expect(lines).toContain("✓ Allowed mcp__wardby-mcp__get_run_text.");
+    expect((settings().permissions as { allow: string[] }).allow).toEqual([
+      ...earlier,
+      "mcp__wardby-mcp__get_run_text",
+    ]);
   });
 
   it("quickstart offers the pane only once Claude Code is connected, and honours its flags", async () => {
@@ -540,22 +557,22 @@ describe("review fixes: broken settings, server names, quickstart's offer", () =
 
 describe("Claude Code older than the pane needs", () => {
   const warning =
-    "! The wardby runs pane needs Claude Code 2.1.299 or later; this is 2.1.295. Run `claude update`, then restart Claude Code.";
+    "! The wardby runs pane needs Claude Code 2.1.326 or later; this is 2.1.325. Run `claude update`, then restart Claude Code.";
 
   it("install warns and still installs", async () => {
-    const { deps, lines } = fakeDeps({ hasServer: true, version: "2.1.295 (Claude Code)" });
+    const { deps, lines } = fakeDeps({ hasServer: true, version: "2.1.325 (Claude Code)" });
     expect(await claudePluginCommand(["install"], deps)).toBe(0);
     expect(lines[0]).toBe(warning);
   });
 
   it("doctor warns once the plugin is installed", async () => {
-    const { deps } = fakeDeps({ hasServer: true, version: "2.1.295 (Claude Code)" });
+    const { deps } = fakeDeps({ hasServer: true, version: "2.1.325 (Claude Code)" });
     await claudePluginCommand(["install"], deps);
     expect(claudePluginDoctorLines(deps)).toContain(warning);
   });
 
   it("says nothing for the minimum, a newer release, or an unreadable version", async () => {
-    for (const version of ["2.1.299 (Claude Code)", "2.2.0 (Claude Code)", "unknown"]) {
+    for (const version of ["2.1.326 (Claude Code)", "2.2.0 (Claude Code)", "unknown"]) {
       const { deps, lines } = fakeDeps({ hasServer: true, version });
       await claudePluginCommand(["install"], deps);
       expect(lines.some((line) => line.includes("needs Claude Code"))).toBe(false);
@@ -566,5 +583,21 @@ describe("Claude Code older than the pane needs", () => {
   it("matches the minimum the plugin itself checks", () => {
     const source = readFileSync(new URL("../../plugins/claude-code/hooks/register.tsx", import.meta.url), "utf8");
     expect(/const MIN_CLAUDE_CODE = "([^"]+)"/.exec(source)?.[1]).toBe(PANE_MIN_CLAUDE_CODE);
+  });
+
+  it("states each Claude Code floor in the docs that cover it", () => {
+    const root = new URL("../../", import.meta.url);
+    // The sync article covers only sync and the pane article only the pane; the guide and the README cover both.
+    const floors: Record<string, string[]> = {
+      "docs/claude-code-plugin.md": [PANE_MIN_CLAUDE_CODE, SYNC_MIN_CLAUDE_CODE],
+      "plugins/claude-code/README.md": [PANE_MIN_CLAUDE_CODE, SYNC_MIN_CLAUDE_CODE],
+      "help/claude-code-doc-sync.md": [SYNC_MIN_CLAUDE_CODE],
+      "help/claude-code-run-pane.md": [PANE_MIN_CLAUDE_CODE],
+    };
+    const missing = Object.entries(floors).flatMap(([doc, wanted]) => {
+      const text = readFileSync(new URL(doc, root), "utf8");
+      return wanted.filter((floor) => !text.includes(floor)).map((floor) => `${doc} does not state ${floor}`);
+    });
+    expect(missing).toEqual([]);
   });
 });

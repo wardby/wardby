@@ -37,6 +37,8 @@ export type SetFolder = {
   writerAgent: string | null;
   changedAt: number;
   session?: string;
+  /** The Wardby server the set is on: its owners and writer agents are that server's. */
+  server?: string;
 };
 
 export type SetupDeps = {
@@ -45,13 +47,16 @@ export type SetupDeps = {
   store: VersionedStore;
   /** Who the person is, their teams and the writer agents they can run: what a question offers. */
   remote: Pick<Remote, "whoami" | "listTeams" | "listWriterAgents">;
-  /** The plugin's options, changed as the person did in /config: true once written. */
-  config: { set: (key: "defaultOwner" | "defaultWriterAgent", value: string) => Promise<boolean> };
+  /** The same lists from the server a set is on, when it isn't `remote`'s. Absent: `remote` for every set. */
+  remoteOn?: (server: string) => Pick<Remote, "whoami" | "listTeams" | "listWriterAgents">;
   sync: {
     /** The task folders that have a set, and this session's by-session sets (`session` is set for those). */
     folders: () => Promise<SetFolder[]>;
     /** How many documents of the set Wardby holds locked, and their states: such a set keeps its name. */
-    locked: (folder: string, session?: string) => Promise<{ count: number; states: readonly string[] }>;
+    locked: (
+      folder: string,
+      session?: string,
+    ) => Promise<{ count: number; states: readonly string[]; archivedOnly?: boolean }>;
     /** The stored choice applies now, or at the leader's next tick; resolves the lines for Claude. */
     applyChoice: (folder: string, session?: string) => Promise<string[]>;
     /** The set's writer agent, and whether its documents differ among themselves ("mixed"). */
@@ -62,8 +67,8 @@ export type SetupDeps = {
 };
 
 /**
- * What Claude proposes with wardby_sync_settings: a set's name, issue, owner or writer agent; or, with `defaults`,
- * the owner and writer agent new sets get (the plugin's two options).
+ * What Claude proposes with wardby_sync_settings: a set's name, issue, owner or writer agent. The defaults new sets
+ * get are the plugin's options, set in /config only: a plugin can't write its own options (R15).
  */
 export type Proposal = {
   path?: string;
@@ -71,7 +76,6 @@ export type Proposal = {
   issue?: string;
   owner?: string;
   writerAgent?: string;
-  defaults?: true;
 };
 
 /** What /wardby-sync settings, or a proposal of Claude's, came to. */
@@ -94,6 +98,9 @@ export type SettingsResult =
   | { kind: "failed"; code: string };
 
 const HEADER = "Wardby sync";
+/** Why a proposal of the defaults new sets get is refused. */
+const DEFAULTS_IN_CONFIG =
+  "The default owner and writer agent of new sets are the person's to set in /config (wardby): the plugin can't change its own options. Propose a set's owner or writer agent instead, or tell the person where to set the default.";
 const KEEP = "Keep as is";
 const FIELD_SET = "Name";
 const FIELD_ISSUE = "Issue";
@@ -242,6 +249,14 @@ export function createSetup(deps: SetupDeps) {
     // Locked documents can't change sets, so a renamed set would be split: refused before the name is asked.
     const locked = await deps.sync.locked(target.folder, target.session);
     if (locked.count > 0) return { kind: "refused", what: keepsNameText(target.set, locked.count, locked.states) };
+    // Every document archived (its file deleted): nothing would move, so the name would change in Wardby at some
+    // later write. Refused, so the name is only ever changed when it changes in Wardby.
+    if (locked.archivedOnly) {
+      return {
+        kind: "refused",
+        what: `Set "${target.set}" keeps its name: all its documents are archived because their files were deleted, so a rename has nothing to move. Put a file back in the folder, or unarchive a document in Wardby, then rename it.`,
+      };
+    }
     const found = (await suggestion(target)).name;
     const suggested = found !== null && found !== target.set && found !== KEEP && found !== CANCEL ? found : null;
     let value: string | null = null;
@@ -309,13 +324,13 @@ export function createSetup(deps: SetupDeps) {
     };
   }
 
-  /** What Wardby lists for the person: who they are, their teams and the writer agents they can run. */
-  async function listed(): Promise<Lists> {
-    const [me, teams, agents] = await Promise.all([
-      deps.remote.whoami(),
-      deps.remote.listTeams(),
-      deps.remote.listWriterAgents(),
-    ]);
+  /**
+   * What Wardby lists for the person: who they are, their teams and the writer agents they can run; for `target`,
+   * as the server its set is on lists them.
+   */
+  async function listed(target?: SetFolder): Promise<Lists> {
+    const remote = target?.server !== undefined && deps.remoteOn ? deps.remoteOn(target.server) : deps.remote;
+    const [me, teams, agents] = await Promise.all([remote.whoami(), remote.listTeams(), remote.listWriterAgents()]);
     return listsFrom(me, teams, agents);
   }
 
@@ -329,7 +344,7 @@ export function createSetup(deps: SetupDeps) {
   ): Promise<SettingsResult> {
     let lists: Lists;
     try {
-      lists = await listed();
+      lists = await listed(target);
     } catch (error) {
       return { kind: "failed", code: (error as { code?: string }).code ?? "error" };
     }
@@ -385,7 +400,7 @@ export function createSetup(deps: SetupDeps) {
   ): Promise<SettingsResult> {
     let lists: Lists;
     try {
-      lists = await listed();
+      lists = await listed(target);
     } catch (error) {
       return { kind: "failed", code: (error as { code?: string }).code ?? "error" };
     }
@@ -491,15 +506,8 @@ export function createSetup(deps: SetupDeps) {
       const value = text(raw[key]);
       if (value !== undefined) p[key] = value;
     }
-    if (raw.defaults === true) {
-      if (p.path !== undefined || p.set !== undefined || p.issue !== undefined) {
-        return refused("Defaults apply to new sets: give owner and writerAgent only, without path, set or issue.");
-      }
-      if (p.owner === undefined && p.writerAgent === undefined) {
-        return refused("Say which default to change: owner or writerAgent.");
-      }
-      return proposeDefaults(p);
-    }
+    // The defaults new sets get are the person's to set in /config: the plugin can't write its own options.
+    if (raw.defaults !== undefined) return refused(DEFAULTS_IN_CONFIG);
     if (p.set === undefined && p.issue === undefined && p.owner === undefined && p.writerAgent === undefined) {
       return refused("Say what to change: a set's name, issue, owner or writer agent.");
     }
@@ -508,71 +516,6 @@ export function createSetup(deps: SetupDeps) {
 
   /** What a proposed value is, once read: the person's pick, or the one thing it is not. */
   const ownerWord = (owner: Named, lists: Lists): string => (owner.id === lists.me.id ? "you" : owner.name);
-
-  /** The defaults new sets get, put to the person as one question; Yes writes the plugin's options. */
-  async function proposeDefaults(p: Proposal): Promise<SettingsResult> {
-    let lists: Lists;
-    try {
-      lists = await listed();
-    } catch (error) {
-      return { kind: "failed", code: (error as { code?: string }).code ?? "error" };
-    }
-    let owner: Named | undefined;
-    let agent: Named | "none" | undefined;
-    const read = (): SettingsResult | null => {
-      if (p.owner !== undefined) {
-        const found = readOwner(p.owner, lists);
-        if (found === null) return refused(`"${echo(p.owner)}" is not you or one of your teams.`);
-        owner = found;
-      }
-      if (p.writerAgent !== undefined) {
-        const found = readWriterAgent(p.writerAgent, lists);
-        if (found === null) return refused(`"${echo(p.writerAgent)}" is not a writer agent you can run.`);
-        agent = found;
-      }
-      return null;
-    };
-    const problem = read();
-    if (problem) return problem;
-    const phrase = (): string => {
-      const parts: string[] = [];
-      if (owner !== undefined) parts.push(`${ownerWord(owner, lists)} the default owner`);
-      if (agent !== undefined)
-        parts.push(agent === "none" ? "no default writer agent" : `${agent.name} the default writer agent`);
-      return parts.join(" and ");
-    };
-    const answer = await ask(`Claude proposes to make ${phrase()} for new sets. Go ahead?`, {
-      header: HEADER,
-      options: [YES, NO],
-    });
-    if (answer === NO) return { kind: "kept" };
-    if (answer !== YES) {
-      // Typed under Other: read as the value of the one thing proposed, or not at all.
-      if (owner !== undefined && agent === undefined) {
-        const typed = readOwner(answer, lists);
-        if (typed === null) return { kind: "unread", answer: echo(answer) };
-        owner = typed;
-      } else if (agent !== undefined && owner === undefined) {
-        const typed = readWriterAgent(answer, lists);
-        if (typed === null) return { kind: "unread", answer: echo(answer) };
-        agent = typed;
-      } else return { kind: "unread", answer: echo(answer) };
-    }
-    // The options hold names: a team's name, or empty for the person; a writer agent's name, or empty for none.
-    if (owner !== undefined) {
-      const value = owner.id === lists.me.id ? "" : owner.name;
-      if (!(await deps.config.set("defaultOwner", value))) return { kind: "failed", code: "config_refused" };
-    }
-    if (agent !== undefined) {
-      if (!(await deps.config.set("defaultWriterAgent", agent === "none" ? "" : agent.name))) {
-        return { kind: "failed", code: "config_refused" };
-      }
-    }
-    const said: string[] = [];
-    if (owner !== undefined) said.push(`owner ${ownerWord(owner, lists)}`);
-    if (agent !== undefined) said.push(agent === "none" ? "no writer agent" : `writer agent ${agent.name}`);
-    return { kind: "changed", what: `New sets now get ${said.join(" and ")}.`, lines: [] };
-  }
 
   /** The proposal for one set's name, issue, owner or writer agent: put to the person as one question. */
   async function proposeSet(p: Proposal): Promise<SettingsResult> {
@@ -604,7 +547,7 @@ export function createSetup(deps: SetupDeps) {
     let agent: Named | "none" | undefined;
     if (p.owner !== undefined || p.writerAgent !== undefined) {
       try {
-        lists = await listed();
+        lists = await listed(target);
       } catch (error) {
         return { kind: "failed", code: (error as { code?: string }).code ?? "error" };
       }

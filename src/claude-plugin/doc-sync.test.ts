@@ -120,6 +120,7 @@ import {
   fromCreate,
   fromPublish,
   fromPull,
+  isUnmade,
   lockOf,
   readFolder,
   Unsaved,
@@ -143,6 +144,7 @@ import {
   withSeen,
   withSet,
   withSetOwner,
+  withSetServer,
   withSetWriterAgent,
   type FileEntry,
   type FolderEntry,
@@ -767,6 +769,18 @@ describe("folder set and ticket helpers", () => {
     expect(sets.files).toEqual({ "a.md": { ...file, setId: null } });
     expect(base.files["a.md"]?.setId).toBe("s1");
   });
+
+  it("keeps a set's server once anything of it is made; a set with nothing made takes the workspace's", () => {
+    const onOld = { ...base, set: { ...base.set, server: "old" } };
+    expect(withSetServer(onOld, "new").set.server).toBe("old");
+    expect(withSetServer({ ...onOld, files: {} }, "new").set.server).toBe("old");
+    const unmade: FolderEntry = { set: { id: null, name: "", wanted: "", server: "wardby" }, issue: null, files: {} };
+    expect(isUnmade(unmade)).toBe(true);
+    expect(withSetServer(unmade, "8db9c29f").set.server).toBe("8db9c29f");
+    expect(withSetServer(emptyFolder("t"), "s").set.server).toBe("s");
+    expect(isUnmade({ ...unmade, files: base.files })).toBe(false);
+    expect(withSetServer({ ...unmade, files: base.files }, "8db9c29f").set.server).toBe("wardby");
+  });
 });
 
 describe("foldersToStart", () => {
@@ -964,16 +978,16 @@ describe("statusText", () => {
 
   it("shows an attached ticket plainly, and says why one isn't attached", () => {
     const issue = (value: { ref: string; attached: boolean; refused?: string } | null) =>
-      lines([task({ issue: value })]).find((line) => line.startsWith("  Issue"));
-    expect(issue({ ref: "jira:PAY-1", attached: true })).toBe("  Issue         jira:PAY-1");
-    expect(issue({ ref: "jira:PAY-1", attached: false, refused: "issue_not_tracked" })).toBe(
-      "  Issue         jira:PAY-1 (not attached: none of your agents track it)",
+      lines([task({ issue: value })]).find((line) => line.startsWith("Issue "));
+    expect(issue({ ref: "jira:PAY-1", attached: true })).toContain("Issue jira:PAY-1 · ");
+    expect(issue({ ref: "jira:PAY-1", attached: false, refused: "issue_not_tracked" })).toContain(
+      "Issue jira:PAY-1 \\(not attached: none of your agents track it\\) · ",
     );
-    expect(issue({ ref: "jira:PAY-1", attached: false })).toBe("  Issue         jira:PAY-1 (not attached yet)");
-    expect(issue(null)).toBe("  Issue         none");
+    expect(issue({ ref: "jira:PAY-1", attached: false })).toContain("Issue jira:PAY-1 \\(not attached yet\\) · ");
+    expect(issue(null)).toContain("Issue none · ");
   });
 
-  it("lists the defaults for new sets, then each set with its settings, its files in columns, and where to change them", () => {
+  it("lists the defaults for new sets, then each set as a heading, one settings line and a table whose filenames are the links", () => {
     const text = lines([
       task({
         relpath: ".agents/artifacts/DEVXP-4521-retry-budget",
@@ -993,32 +1007,174 @@ describe("statusText", () => {
       }),
     ]);
     expect(text).toEqual([
-      "Markdown sync is on · 2 files synced, 1 not",
-      "Roots: .agents/artifacts",
+      "**Markdown sync is on** · 2 files synced, 1 not",
+      "Roots: `.agents/artifacts`",
       "Defaults for new sets: owner PAY team · writer agent pay-doc-writer",
       "",
-      ".agents/artifacts/DEVXP-4521-retry-budget",
-      "  Set           DEVXP-4521-retry-budget",
-      "  Issue         jira:DEVXP-4521",
-      "  Owner         PAY team",
-      "  Writer agent  pay-doc-writer",
-      "  01-request.md   synced v3                       https://x/d/cmx",
-      "  02-research.md  changed, publishes within 15 s  https://x/d/cmw",
+      "---",
       "",
-      ".agents/artifacts/feature-x",
-      "  Set           PAY-4108 payment failure handling  (chosen)",
-      "  Issue         none",
-      "  Owner         you",
-      "  Writer agent  none",
-      "  01-prd.md  synced v1  https://x/d/cmy",
+      "**DEVXP-4521-retry-budget**",
+      "`.agents/artifacts/DEVXP-4521-retry-budget`",
+      "Issue jira:DEVXP-4521 · Owner PAY team · Writer agent pay-doc-writer",
+      "",
+      "| File | State |",
+      "| --- | --- |",
+      "| [01-request.md](https://x/d/cmx) | synced v3 |",
+      "| [02-research.md](https://x/d/cmw) | changed, publishes within 15 s |",
+      "",
+      "---",
+      "",
+      "**PAY-4108 payment failure handling**",
+      "`.agents/artifacts/feature-x`",
+      "Issue none · Owner you · Writer agent none",
+      "",
+      "| File | State |",
+      "| --- | --- |",
+      "| [01-prd.md](https://x/d/cmy) | synced v1 |",
       "",
       "Change any of these with /wardby-sync settings, or ask Claude.",
     ]);
   });
 
+  it("puts each root in its own code span, so a by-session suffix belongs to one root", () => {
+    const text = statusText({
+      ...base,
+      roots: [".agents/artifacts", ".scratch", "docs/superpowers (by session)"],
+      folders: [],
+    }).split("\n");
+    expect(text[1]).toBe("Roots: `.agents/artifacts`, `.scratch`, `docs/superpowers (by session)`");
+  });
+
+  it("leaves hidden entries out, and says in one line how many deleted files have an archived document", () => {
+    const text = lines([
+      task({
+        files: [
+          { rel: ".claude/", state: "not synced", reason: "hidden" },
+          { rel: "01-a.md", state: "deleted", isArchived: true, url: "https://x/d/1" },
+          { rel: "02-b.md", state: "deleted", isArchived: true, url: "https://x/d/2" },
+          { rel: "03-c.md", state: "deleted", isArchived: false, url: "https://x/d/3" },
+          { rel: "04-d.md", state: "synced", number: 1, url: "https://x/d/4" },
+        ],
+      }),
+    ]);
+    const shown = text.join("\n");
+    expect(shown).not.toContain(".claude");
+    expect(shown).not.toContain("01-a.md");
+    expect(text).toContain("| [03-c.md](https://x/d/3) | deleted; its document isn't archived yet |");
+    expect(text).toContain(
+      "2 files deleted, their documents are archived. To restore one, put the file back at its path, or unarchive its document in Wardby.",
+    );
+    // Neither the hidden entry nor an archived deletion is a problem: only the unarchived deletion counts as "not".
+    expect(text[0]).toBe("**Markdown sync is on** · 1 file synced, 1 not");
+  });
+
+  it("says one deleted file in the singular, and drops the not-count when nothing needs a look", () => {
+    const text = lines([
+      task({ files: [{ rel: "01-a.md", state: "deleted", isArchived: true, url: "https://x/d/1" }] }),
+    ]);
+    expect(text).toContain(
+      "1 file deleted, its document is archived. To restore it, put the file back at its path, or unarchive its document in Wardby.",
+    );
+    expect(text).not.toContain("| File | State |");
+    expect(text[0]).toBe("**Markdown sync is on** · 0 files synced");
+  });
+
+  it("links the set in the restore instruction when the set's page is known", () => {
+    const url = "https://wardby.example.com/d/?work=set 1";
+    const text = lines([
+      task({
+        set: { name: "fix-PAY-1-x", isChosen: false, url },
+        files: [{ rel: "01-a.md", state: "deleted", isArchived: true, url: "https://wardby.example.com/d/1" }],
+      }),
+    ]);
+    expect(text).toContain(
+      "1 file deleted, its document is archived. To restore it, put the file back at its path, or unarchive its document in [the set in Wardby](https://wardby.example.com/d/?work=set%201).",
+    );
+  });
+
+  it("writes a row without a link as plain escaped text, and a file with one as a link", () => {
+    const text = lines([
+      task({
+        files: [
+          { rel: "notes/raw.txt", state: "not synced", reason: "not markdown" },
+          { rel: "a.md", state: "changed", why: "held", url: null },
+        ],
+      }),
+    ]);
+    expect(text).toContain("| notes/raw.txt | not synced: not a .md file |");
+    expect(text).toContain("| a.md | changed, publishes within 15 s |");
+  });
+
+  it("keeps a workspace name from breaking the table, adding a link or adding formatting", () => {
+    const hostile = "x|y]\n[z](http://evil.example) `c` *b* _i_ <b>h</b>";
+    const text = statusText({
+      ...base,
+      folders: [
+        task({
+          relpath: `.agents/artifacts/${hostile}`,
+          set: { name: hostile, isChosen: false },
+          files: [
+            { rel: hostile, state: "synced", number: 1, url: "https://x/d/(1) 2" },
+            { rel: hostile, state: "not synced", reason: "hidden" },
+            { rel: `${hostile}.txt`, state: "not synced", reason: "not markdown" },
+          ],
+        }),
+      ],
+      loose: [{ relpath: hostile, reason: "not markdown" }],
+      unstarted: [{ relpath: hostile, count: 1 }],
+    });
+    // A code span shows its text as it is, so the check reads what is left outside the two spans (their fence is
+    // longer than the single backtick in the name). Everywhere else every special character is escaped.
+    const outside = text
+      .split("\n")
+      .filter((line) => !line.startsWith("``") && !line.startsWith("Roots:"))
+      .join("\n")
+      .replace(/\*\*/g, "");
+    expect(outside).not.toMatch(/(^|[^\\])\[z\\?]\\?\(http/);
+    expect(outside).not.toMatch(/(^|[^\\])[`*_<]/);
+    expect(outside).not.toContain("](http://evil");
+    expect(text).toContain("``x|y] [z](http://evil.example) `c` *b* _i_ <b>h</b>``");
+    const rows = text.split("\n").filter((line) => line.startsWith("| ") && !line.startsWith("| File"));
+    for (const row of rows) expect(row.replace(/\\\|/g, "").match(/\|/g)).toHaveLength(3);
+    // A link's address can't end the link early.
+    expect(text).toContain("](https://x/d/%281%29%202)");
+    // Nothing else is left but the names themselves.
+    expect(text.split("\n").every((line) => !line.includes("\r"))).toBe(true);
+  });
+
+  it("lists links that open nothing as a bullet under the folder's table", () => {
+    const text = lines([
+      task({
+        files: [{ rel: "01-a.md", state: "synced", number: 1, url: "https://x/d/1" }],
+        deadLinks: [{ rel: "01-a.md", line: 4, reason: "missing" }],
+      }),
+    ]);
+    expect(text).toContain("- `01-a.md:4`: link opens nothing in Wardby: it points at a file that doesn't exist");
+  });
+
+  it("names the server new sets go to, and a set's own server only when it is another", () => {
+    const text = statusText({
+      ...base,
+      server: "wardby-staging (8db9c29f)",
+      folders: [task({ server: "1c2d4e5f" }), task()],
+    });
+    const shown = text.split("\n");
+    expect(shown[2]).toBe(
+      "Defaults for new sets: server wardby-staging \\(8db9c29f\\) · owner PAY team · writer agent pay-doc-writer",
+    );
+    expect(shown.filter((line) => line.startsWith("Issue ") && line.includes("Server"))).toEqual([
+      "Issue none · Owner PAY team · Writer agent pay-doc-writer · Server 1c2d4e5f",
+    ]);
+    expect(statusText({ ...base, folders: [] })).not.toContain("server ");
+    // With no defaults line, the server keeps a line of its own.
+    expect(statusText({ ...base, defaults: null, server: "wardby-staging", folders: [] }).split("\n")).toContain(
+      "Server for new sets: wardby-staging",
+    );
+  });
+
   it("shows the person as the owner when the set has none stored, and no defaults line when sync has none", () => {
-    expect(lines([task({ owner: null, writerAgent: null })], null)).toEqual(
-      expect.arrayContaining(["  Owner         you", "  Writer agent  none"]),
+    expect(lines([task({ owner: null, writerAgent: null })], null)).toContain(
+      "Issue none · Owner you · Writer agent none",
     );
     expect(lines([task()], null).join("\n")).not.toContain("Defaults for new sets");
     expect(statusText({ ...base, defaults: { owner: "you", writerAgent: null }, folders: [] }).split("\n")).toContain(
@@ -1028,17 +1184,18 @@ describe("statusText", () => {
 
   it("names a folder with no set yet by that alone, and gives no change line when there is no set", () => {
     const text = lines([task({ set: null, owner: null })]);
-    expect(text).toContain("  Set           not made yet");
+    expect(text).toContain("**No set yet**");
+    expect(text).toContain("`.agents/artifacts/fix-PAY-1-x`");
     expect(text.join("\n")).not.toContain("Owner");
     expect(text.join("\n")).not.toContain("/wardby-sync settings");
   });
 
   it("lists a folder no session wrote in on one line, by path and count, and counts its files as not synced", () => {
     expect(unstartedFolderLine(".agents/artifacts/old-spike", 3)).toBe(
-      ".agents/artifacts/old-spike/   not synced: no session wrote in this folder (3 files)",
+      "`.agents/artifacts/old-spike/` not synced: no session wrote in this folder (3 files)",
     );
     expect(unstartedFolderLine(".agents/artifacts/old-spike/", 1)).toBe(
-      ".agents/artifacts/old-spike/   not synced: no session wrote in this folder (1 file)",
+      "`.agents/artifacts/old-spike/` not synced: no session wrote in this folder (1 file)",
     );
     const text = statusText({
       ...base,
@@ -1046,10 +1203,10 @@ describe("statusText", () => {
       unstarted: [{ relpath: ".agents/artifacts/old-spike", count: 3 }],
     });
     expect(text.split("\n")).toEqual([
-      "Markdown sync is on · 0 files synced, 3 not",
-      "Roots: .agents/artifacts",
+      "**Markdown sync is on** · 0 files synced, 3 not",
+      "Roots: `.agents/artifacts`",
       "Defaults for new sets: owner PAY team · writer agent pay-doc-writer",
-      ".agents/artifacts/old-spike/   not synced: no session wrote in this folder (3 files)",
+      "`.agents/artifacts/old-spike/` not synced: no session wrote in this folder (3 files)",
     ]);
   });
 });
@@ -1208,10 +1365,12 @@ describe("delete, rename and gone helpers", () => {
       loose: [],
       isUnreachable: false,
     });
-    expect(text.split("\n").slice(8, 10)).toEqual([
-      "  a.md  deleted; its document is archived         /d/d1",
-      "  b.md  deleted; its document isn't archived yet  /d/d2",
-    ]);
+    const lines = text.split("\n");
+    expect(lines).toContain("| [b.md](/d/d2) | deleted; its document isn't archived yet |");
+    expect(lines).toContain(
+      "1 file deleted, its document is archived. To restore it, put the file back at its path, or unarchive its document in Wardby.",
+    );
+    expect(text).not.toContain("a.md");
   });
 });
 
@@ -1396,10 +1555,13 @@ describe("links: state and messages", () => {
       loose: [],
       isUnreachable: false,
     });
-    expect(text.split("\n").slice(8, 11)).toEqual([
-      "  a.md  synced v1  /d/d1",
-      "  a.md:4: link opens nothing in Wardby: it points at a file that doesn't exist",
-      "  a.md:9: link opens nothing in Wardby: it points at a file that isn't Markdown",
+    expect(text.split("\n").slice(11)).toEqual([
+      "| [a.md](/d/d1) | synced v1 |",
+      "",
+      "- `a.md:4`: link opens nothing in Wardby: it points at a file that doesn't exist",
+      "- `a.md:9`: link opens nothing in Wardby: it points at a file that isn't Markdown",
+      "",
+      "Change any of these with /wardby-sync settings, or ask Claude.",
     ]);
   });
 });
@@ -1697,6 +1859,12 @@ describe("the workspace switch", () => {
     for (const value of [null, undefined, {}, "on", true, 1, { at: "1" }, { at: Number.NaN }]) {
       expect(readSwitch(value)).toBeNull();
     }
+  });
+
+  it("reads the server a switch records for its new sets; an empty or odd one is none", () => {
+    expect(readSwitch({ at: 1, server: "wardby-mcp" })).toEqual({ at: 1, server: "wardby-mcp" });
+    expect(readSwitch({ at: 1, server: "" })).toEqual({ at: 1 });
+    expect(readSwitch({ at: 1, server: 3 })).toEqual({ at: 1 });
   });
 
   it("gives a switch key's workspace, and null for every other key", () => {

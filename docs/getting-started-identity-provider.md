@@ -276,7 +276,7 @@ requests `admin:view`. Wardby needs no setting for this in delegating mode.
 For Claude Code, a fixed callback port makes the redirect URI predictable:
 
 ```sh
-claude mcp add --transport http wardby https://wardby.example.com/mcp \
+claude mcp add --transport http wardby-mcp https://wardby.example.com/mcp \
   --client-id YOUR_PUBLIC_CLIENT_ID \
   --callback-port 8765
 ```

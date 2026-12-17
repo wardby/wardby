@@ -75,6 +75,12 @@ export type FolderEntry = {
     /** The name the folder asks for (the person's choice, else its own name), cut to Wardby's limit. */
     wanted: string;
     /**
+     * The MCP server the set's documents are on (as /mcp names it): the workspace's server when the folder started,
+     * and never changed after. Absent in an entry from before servers were recorded: the workspace's server takes it
+     * at the folder's next sync.
+     */
+    server?: string;
+    /**
      * Who owns the set: the `ownerId` the sync passed when it started the set, with the name shown for it. Absent:
      * the person.
      */
@@ -150,11 +156,36 @@ export function withFolderSet(entry: FolderEntry, set: FolderEntry["set"]): Fold
   // The documents keep their owner and writer agent when they move to another set.
   const owner = set.owner ?? entry.set.owner;
   const writerAgent = set.writerAgent !== undefined ? set.writerAgent : entry.set.writerAgent;
+  // The set stays on its server: a set of another name is made on the same one.
+  const server = set.server ?? entry.set.server;
   return {
     ...entry,
-    set: { ...set, ...(owner ? { owner } : {}), ...(writerAgent ? { writerAgent } : {}) },
+    set: {
+      ...set,
+      ...(owner ? { owner } : {}),
+      ...(writerAgent ? { writerAgent } : {}),
+      ...(server ? { server } : {}),
+    },
     ...(moved && entry.issue ? { issue: { ...entry.issue, attached: false } } : {}),
   };
+}
+
+/**
+ * Whether the folder's set holds nothing on any server yet: no set made and no document. A folder started while sync
+ * was off records the server that was the fallback then, which may be no Wardby server at all; until something is
+ * made, the set goes where the workspace's new sets go.
+ */
+export function isUnmade(entry: FolderEntry): boolean {
+  return entry.set.id === null && Object.keys(entry.files).length === 0;
+}
+
+/**
+ * The entry with its set on `server`, unless it already records one: a set's server never changes once anything of
+ * it is made. A set with nothing made yet (isUnmade) takes `server`.
+ */
+export function withSetServer(entry: FolderEntry, server: string): FolderEntry {
+  if (entry.set.server === server || (entry.set.server && !isUnmade(entry))) return entry;
+  return { ...entry, set: { ...entry.set, server } };
 }
 
 /** The entry with `owner` as the owner of its set. */

@@ -213,6 +213,10 @@ declare module "claude-code" {
       server: string | null;
       serverSetting: string | null;
       servers: Shaped<string[]>;
+      /** The Wardby servers the tool list holds, by tool-name spelling. */
+      serversListed: Shaped<string[]>;
+      /** The names Claude gave servers (wardby_choose_server), by server. */
+      serverNames: Shaped<Record<string, string>>;
       runs: Shaped<RunRow[]>;
       selected: string | null;
       detail: Shaped<RunDetail | null>;
