@@ -907,17 +907,24 @@ function validateApprovedTool(value: unknown, mcpTools: ReadonlySet<string>, wor
 }
 
 /**
- * An MCP-shaped tool name (`mcp__<server>__<tool>`) the run has no pin for. Claude Code answers a
- * model's call to a tool it does not have with an error tool_result and sends both in the history.
+ * A well-formed name of a tool the run does not have: a guessed MCP name or a built-in such as
+ * `bash`. Claude Code answers a model's call to a tool it does not have with an error tool_result
+ * and sends both in the history.
  */
-const UNPINNED_MCP_TOOL_NAME = /^mcp__[A-Za-z0-9_-]{1,200}$/;
+const UNPINNED_TOOL_NAME = /^[A-Za-z0-9_-]{1,200}$/;
+
+/**
+ * Tool names refused in the history even though the run does not have them. Every other well-formed
+ * name is accepted (as long as its result is an error), so add a name here only to block it.
+ */
+export const DENIED_UNPINNED_TOOL_NAMES: Set<string> = new Set();
 
 /**
  * What one request's history says about tool calls (#710): the ids of calls to an MCP tool the run
  * has no pin for, and the ids whose tool_result is an error. Every such call must have failed.
  */
 interface ToolHistory {
-  unpinnedMcpUses: Set<string>;
+  unpinnedUses: Set<string>;
   errorResults: Set<string>;
 }
 
@@ -947,13 +954,16 @@ function validateToolUseBlock(
   // A skills session's earlier Skill call, replayed in the conversation history.
   if (skills && value.name === SKILL_TOOL)
     return void record(value.input, "unsupported_anthropic_feature", "tool_use_input");
-  // A model's earlier call to an MCP tool the run does not have (#710): a guessed name, typically
-  // when the wardby_mcp server did not connect. It never ran, so it is accepted in the history only
+  // A model's earlier call to a tool the run does not have (#710): a guessed MCP name, typically
+  // when the wardby_mcp server did not connect, or a built-in such as `bash`. It never ran, so it is accepted in the history only
   // when its tool_result is an error (parseAnthropicRequest checks), and the model can carry on.
   // The tool definitions are unchanged: the model is still offered only the run's own tools.
-  if (history && typeof value.name === "string" && UNPINNED_MCP_TOOL_NAME.test(value.name)) {
+  if (history && typeof value.name === "string" && UNPINNED_TOOL_NAME.test(value.name)) {
+    if (DENIED_UNPINNED_TOOL_NAMES.has(value.name)) {
+      throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "history_tool_denied");
+    }
     record(value.input, "unsupported_anthropic_feature", "tool_use_input");
-    history.unpinnedMcpUses.add(value.id);
+    history.unpinnedUses.add(value.id);
     return;
   }
   throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "history_tool_use");
@@ -1141,7 +1151,7 @@ function parseAnthropicRequest(
     throw new CodingProxyError(400, "invalid_anthropic_request");
   }
   if (body.system !== undefined) validateTextBlocks(body.system);
-  const history: ToolHistory = { unpinnedMcpUses: new Set(), errorResults: new Set() };
+  const history: ToolHistory = { unpinnedUses: new Set(), errorResults: new Set() };
   for (const value of body.messages) {
     const message = record(value);
     onlyKeys(message, message.role === "system" ? ["role", "content", "output_config"] : ["role", "content"]);
@@ -1175,9 +1185,11 @@ function parseAnthropicRequest(
     }
     validateMessageBlocks(message.content, message.role, mcpTools, workflow, skills, history);
   }
-  // A call to an unpinned MCP tool stays in the history only as a call that failed (#710).
-  for (const id of history.unpinnedMcpUses) {
-    if (!history.errorResults.has(id)) throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "unpinned_tool_result");
+  // A call to an unpinned tool stays in the history only as a call that failed (#710).
+  for (const id of history.unpinnedUses) {
+    if (!history.errorResults.has(id)) {
+      throw new CodingProxyError(400, "unsupported_anthropic_feature", undefined, "unpinned_tool_result");
+    }
   }
   if (body.tools !== undefined) {
     // run_command and StructuredOutput, plus one per pinned MCP tool.
@@ -1511,7 +1523,12 @@ export class CodingProxy {
       // resolved; record the refusal against the run so a smuggling attempt
       // is attributable, then refuse.
       if (error instanceof CodingProxyError) {
-        this.audit({ type: "request.rejected", runId: session.runId, status: error.status, reason: error.code });
+        this.audit({
+          type: "request.rejected",
+          runId: session.runId,
+          status: error.status,
+          reason: error.detail ? `${error.code}__${error.detail}` : error.code,
+        });
         // So a run that fails on it can name the cause (a fixed code, never the request).
         await this.ledger
           .recordRequestRefusal(session.id, error.detail ? `${error.code}__${error.detail}` : error.code)

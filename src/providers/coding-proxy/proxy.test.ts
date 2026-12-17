@@ -6,6 +6,7 @@ import {
   MAX_COMMAND_TIMEOUT_MS,
   CodingProxy,
   CodingProxyError,
+  DENIED_UNPINNED_TOOL_NAMES,
   CLAUDE_CODE_ANTHROPIC_BETAS,
   PROXY_DEFAULT_MAX_OUTPUT_TOKENS,
   capabilityHash,
@@ -3499,16 +3500,21 @@ describe("MCP tool names in the model-request allowlist", () => {
       );
     };
 
-  it("forwards an earlier call to an MCP tool the run does not have when its result is an error (#710)", async () => {
-    for (const pins of [[mcpPin("github__list_issues")], undefined]) {
+  it("forwards an earlier call to a tool the run does not have when its result is an error (#710)", async () => {
+    const cases: [CodingToolPin[] | undefined, string][] = [
+      [[mcpPin("github__list_issues")], "mcp__wardby_tools__sourcebot"],
+      [undefined, "mcp__wardby_tools__sourcebot"],
+      [undefined, "bash"],
+    ];
+    for (const [pins, name] of cases) {
       const h = await claude(pins);
       await execute(
         h,
-        `mcp-guessed-${pins ? "pinned" : "none"}`,
+        `mcp-guessed-${pins ? "pinned" : "none"}-${name}`,
         new TestSink(),
         await body((v) => {
           v.tools = [runCommandTool];
-          withFailedToolTurn("mcp__wardby_tools__sourcebot")(v);
+          withFailedToolTurn(name)(v);
         }),
       );
       expect(h.fetch).toHaveBeenCalledTimes(1);
@@ -3518,12 +3524,28 @@ describe("MCP tool names in the model-request allowlist", () => {
     }
   });
 
-  it("still refuses an earlier unpinned MCP call whose result is not an error, and any non-MCP name", async () => {
+  it("refuses an earlier call to a tool on the deny list, even when its result is an error", async () => {
+    const h = await claude();
+    DENIED_UNPINNED_TOOL_NAMES.add("bash");
+    try {
+      await expect(
+        execute(h, "mcp-denied", new TestSink(), await body(withFailedToolTurn("bash"))),
+      ).rejects.toMatchObject({ status: 400, code: "unsupported_anthropic_feature" });
+    } finally {
+      DENIED_UNPINNED_TOOL_NAMES.delete("bash");
+    }
+    expect(h.fetch).not.toHaveBeenCalled();
+    expect(h.events.at(-1)).toMatchObject({
+      reason: "unsupported_anthropic_feature__history_tool_denied",
+    });
+  });
+
+  it("still refuses an earlier unpinned call whose result is not an error, and a malformed name", async () => {
     const h = await claude([mcpPin("github__list_issues")]);
     for (const [label, change] of [
       ["ok-result", withFailedToolTurn("mcp__wardby_mcp__github__delete_repo", false)],
       ["no-flag", withFailedToolTurn("mcp__wardby_mcp__github__delete_repo", "absent")],
-      ["bash", withFailedToolTurn("Bash")],
+      ["bash-ok-result", withFailedToolTurn("bash", false)],
       ["bad-name", withFailedToolTurn("mcp__wardby mcp")],
     ] as const) {
       await expect(execute(h, `mcp-guessed-${label}`, new TestSink(), await body(change)), label).rejects.toMatchObject(
@@ -3534,6 +3556,11 @@ describe("MCP tool names in the model-request allowlist", () => {
       );
     }
     expect(h.fetch).not.toHaveBeenCalled();
+    // The audit event carries the full code, so Datadog shows the cause (the last case: bad-name).
+    expect(h.events.at(-1)).toMatchObject({
+      type: "request.rejected",
+      reason: "unsupported_anthropic_feature__history_tool_use",
+    });
   });
 
   it("refuses a pinned MCP tool whose definition carries keys Claude Code never sends", async () => {

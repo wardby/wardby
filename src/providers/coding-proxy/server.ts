@@ -508,7 +508,15 @@ export async function startCodingProxyServer(
       closeIfBodyUnread(request, response);
       if (error instanceof CodingProxyError || error instanceof HttpBoundaryError) {
         proxyLog.info(
-          { event: "request.rejected", code: error instanceof CodingProxyError ? error.code : error.message },
+          {
+            event: "request.rejected",
+            code:
+              error instanceof CodingProxyError
+                ? error.detail
+                  ? `${error.code}__${error.detail}`
+                  : error.code
+                : error.message,
+          },
           "coding proxy request rejected",
         );
         sendError(
