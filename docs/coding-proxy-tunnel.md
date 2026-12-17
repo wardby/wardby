@@ -356,10 +356,38 @@ Each request writes the same `audit.tunnel` record as a tunnel, with `upgraded: 
 and the status the host answered, or the refusal code. A refusal also logs `tunnel.refused` with a
 `reason` for an upstream failure: the error's fixed code (`ECONNREFUSED`,
 `CERT_HAS_EXPIRED`), never its message, a URL, a header or a body. A failure after the
-host has answered logs `tunnel.upgrade_failed` the same way.
+host has answered logs `tunnel.upgrade_failed` the same way. Both also log
+`tunnel.upstream_failed` with the phase and timing described in
+[Finding why an upstream request failed](#finding-why-an-upstream-request-failed).
 
 A host that serves only plain HTTP, with nothing on port 443, cannot be reached this
 way: use an HTTPS source for it.
+
+## Finding why an upstream request failed
+
+The fixed `502` a run sees (`tunnel_upstream_failed`, `intercept_upstream_failed`) says that
+the proxy could not get an answer from the host, not why. The proxy logs the cause at
+`warn` level, one line per failure, before it answers:
+
+- `event`: `intercept.upstream_failed` for a TLS-intercepted host, `tunnel.upstream_failed`
+  for any other tunnel or plain `http://` request.
+- `phase`: where it failed. `resolve` (the name lookup or destination check), `connect` (the
+  TCP connection, including the 15 second timeout), `tls` (the handshake with the host:
+  an untrusted or expired certificate, no TLS on port 443), `request` (after the handshake,
+  before the host answered: for example the host reset the connection) or `relay` (a
+  blind tunnel that was already open).
+- `errName` and `code`: the error's class name and its Node code (`ECONNREFUSED`,
+  `ETIMEDOUT`, `ECONNRESET`, `CERT_HAS_EXPIRED`). `code` is left out when the error has none.
+- `elapsedMs`: the time from the start of the request (or the `CONNECT`) to the failure.
+  A value close to the connect timeout points at a network path that drops packets.
+- `host` and `runId`: the host (left out when a `*.domain` or `*` entry allowed it) and the run.
+
+Search the proxy's logs for the event name, or for `phase` and `code` together. A host
+that answers with a `5xx` of its own is not a proxy failure; for an intercepted host the
+proxy logs `intercept.upstream_status` with the `status`, `host`, `runId` and `elapsedMs`
+so a relayed error can be told from one the proxy produced. These lines never carry the
+error's message (which can name an address), a path or query, a header, a body or a
+credential.
 
 ## TLS interception for a credentialed host
 
@@ -450,7 +478,9 @@ host has a rule of its own.
   (400, a `Host` that is not the tunnelled host, a request target that is not a path,
   or an upgrade), `intercept_destination_blocked` (403, the host no longer resolves to
   a public address) or `intercept_upstream_failed` (502, the host could not be
-  reached). Each has an article in the help index.
+  reached; the proxy log says why, see
+  [Finding why an upstream request failed](#finding-why-an-upstream-request-failed)).
+  Each has an article in the help index.
 
 ### Rotating the CA
 

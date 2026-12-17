@@ -496,6 +496,66 @@ describe("coding proxy CONNECT tunnel", () => {
       expect(reply.status).toBe(502);
       expect(reply.code).toBe("tunnel_upstream_failed");
     });
+
+    describe("logs where an upstream failed", () => {
+      // Fake values a real failure could carry in its message.
+      const MESSAGE_SECRET = "fake-message-SECRET-456";
+      const failure = (code: string) =>
+        Object.assign(new Error(`${code} ${HOST} 10.9.8.7:443 ${MESSAGE_SECRET}`), { code });
+
+      /** Runs `act` with the logger's lines captured, and returns them with the `tunnel.upstream_failed` events. */
+      async function logged(act: () => Promise<void>) {
+        const lines: string[] = [];
+        setLogLineFilter((line) => {
+          lines.push(line);
+          return line;
+        });
+        try {
+          await act();
+        } finally {
+          setLogLineFilter((line) => line);
+        }
+        const events = lines
+          .map((line) => JSON.parse(line) as Record<string, unknown>)
+          .filter((event) => event.event === "tunnel.upstream_failed");
+        return { lines, events };
+      }
+
+      it("names the resolve and connect phases, the error's name and code, and the run", async () => {
+        const { lines, events } = await logged(async () => {
+          const unresolved = await start({ resolve: async () => Promise.reject(failure("ENOTFOUND")) });
+          expect((await tunnel(unresolved.port)).code).toBe("tunnel_upstream_failed");
+          connect.mockRejectedValueOnce(failure("ECONNREFUSED"));
+          const { port } = await start();
+          expect((await tunnel(port)).code).toBe("tunnel_upstream_failed");
+        });
+        expect(events).toHaveLength(2);
+        expect(events[0]).toMatchObject({ level: 40, host: HOST, phase: "resolve", code: "ENOTFOUND", runId: "run-1" });
+        expect(events[1]).toMatchObject({ host: HOST, phase: "connect", code: "ECONNREFUSED", runId: "run-1" });
+        for (const event of events) expect(event.elapsedMs).toBeGreaterThanOrEqual(0);
+        for (const secret of [MESSAGE_SECRET, "10.9.8.7", TOKEN, basic(TOKEN)])
+          expect(lines.join("\n")).not.toContain(secret);
+      });
+
+      it("names the relay phase when the host's side of an open tunnel fails", async () => {
+        let upstream: Socket | undefined;
+        connect.mockImplementationOnce(async () => {
+          upstream = net.connect(echoPort, "127.0.0.1");
+          await once(upstream, "connect");
+          return upstream;
+        });
+        const { lines, events } = await logged(async () => {
+          const { port } = await start();
+          expect((await tunnel(port)).status).toBe(200);
+          upstream!.destroy(failure("ECONNRESET"));
+          await vi.waitFor(() => expect(audits).toHaveLength(1));
+        });
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({ host: HOST, phase: "relay", code: "ECONNRESET", runId: "run-1" });
+        expect(audits[0].outcome).toBe("upstream_error");
+        expect(lines.join("\n")).not.toContain(MESSAGE_SECRET);
+      });
+    });
   });
 
   describe("tunnel limits", () => {

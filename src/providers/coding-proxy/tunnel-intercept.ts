@@ -12,7 +12,8 @@
  * unless that host has a rule of its own.
  *
  * Secrets: the credential, every header value, the path and the body stay out of every log line, audit
- * record, metric and error. A failure answers with a fixed code. Only the number of requests and
+ * record, metric and error. A failure answers with a fixed code, and is logged (`intercept.upstream_failed`)
+ * with the phase, the error's class name and Node code, never its message. Only the number of requests and
  * byte counts leave this module.
  */
 import {
@@ -37,6 +38,7 @@ import { HTTP_LIMITS } from "../../mcp/transport/http-limits.js";
 import { FetchPolicyError, normalizeHost, resolveDestination, type Resolver } from "../../sandbox/fetch-policy.js";
 import { connectPinned } from "../../sandbox/safe-fetch.js";
 import { GcpTokenError, gcpAccessTokenSource } from "./gcp-access-token.js";
+import { logUpstreamFailure, type UpstreamFailurePhase } from "./tunnel-upstream-failure.js";
 import { loadInterceptCa, reloadingInterceptCa, type InterceptCa, type InterceptLeaf } from "./tunnel-ca.js";
 import { CODING_PROXY_ALIAS } from "../jobs/docker-isolation.js";
 
@@ -107,6 +109,8 @@ export interface InterceptSession {
   /** Bytes the client sent after the CONNECT head, before the tunnel was up. */
   head: Buffer;
   host: string;
+  /** The run the tunnel belongs to, for the log lines. */
+  runId?: string;
   /** Counts body bytes against the run's cap; the tunnel ends itself when the cap is passed. */
   account(direction: "in" | "out", length: number): void;
 }
@@ -237,7 +241,7 @@ export function createInterceptor(options: InterceptorOptions): Interceptor {
         interceptLog.info({ event: "intercept.refused", code }, `intercept refused: ${STATUS_TEXT[status]}`);
       };
 
-      const handle = async (incoming: IncomingMessage, response: ServerResponse): Promise<void> => {
+      const handle = async (incoming: IncomingMessage, response: ServerResponse, startedAt: number): Promise<void> => {
         requests++;
         const path = incoming.url;
         if (
@@ -253,17 +257,28 @@ export function createInterceptor(options: InterceptorOptions): Interceptor {
 
         const aborted = new AbortController();
         response.once("close", () => aborted.abort());
+        const failed = (phase: UpstreamFailurePhase, error: unknown): void =>
+          logUpstreamFailure(interceptLog, "intercept.upstream_failed", {
+            host,
+            phase,
+            error,
+            startedAt,
+            runId: session.runId,
+          });
         let upstream: TLSSocket;
+        let phase: UpstreamFailurePhase = "resolve";
         try {
           const destination = await resolveDestination(`https://${host}/`, {
             allowedHosts: [...options.allowedHosts],
             restrictToAllowedHosts: true,
             resolve: options.resolve,
           });
+          phase = "connect";
           const raw = await connect(
             destination,
             AbortSignal.any([aborted.signal, AbortSignal.timeout(CONNECT_TIMEOUT_MS)]),
           );
+          phase = "tls";
           upstream = tlsConnect({
             socket: raw,
             servername: host,
@@ -273,11 +288,13 @@ export function createInterceptor(options: InterceptorOptions): Interceptor {
           });
         } catch (error) {
           incoming.resume();
-          return refuse(
-            response,
-            error instanceof FetchPolicyError ? "intercept_destination_blocked" : "intercept_upstream_failed",
-          );
+          if (error instanceof FetchPolicyError) return refuse(response, "intercept_destination_blocked");
+          failed(phase, error);
+          return refuse(response, "intercept_upstream_failed");
         }
+        // A failure before the handshake finished is the TLS's; after it, the request's.
+        let handshaken = false;
+        upstream.once("secureConnect", () => (handshaken = true));
         upstreams.add(upstream);
         upstream.once("close", () => upstreams.delete(upstream));
         upstream.on("error", () => undefined);
@@ -307,13 +324,25 @@ export function createInterceptor(options: InterceptorOptions): Interceptor {
           path,
           headers: forwardedHeaders(incoming.headers, host, credential),
         });
-        outgoing.on("error", () => {
+        outgoing.on("error", (error) => {
+          failed(handshaken ? "request" : "tls", error);
           incoming.unpipe(outgoing);
           incoming.resume();
           refuse(response, "intercept_upstream_failed");
           upstream.destroy();
         });
         outgoing.on("response", (reply) => {
+          if ((reply.statusCode ?? 0) >= 500)
+            interceptLog.warn(
+              {
+                event: "intercept.upstream_status",
+                host,
+                status: reply.statusCode,
+                elapsedMs: Math.round(performance.now() - startedAt),
+                ...(session.runId ? { runId: session.runId } : {}),
+              },
+              "intercepted host answered a server error",
+            );
           response.writeHead(reply.statusCode ?? 502, relayedHeaders(reply.headers));
           reply.on("data", (chunk: Buffer) => session.account("in", chunk.length));
           reply.on("error", () => response.destroy());
@@ -332,7 +361,15 @@ export function createInterceptor(options: InterceptorOptions): Interceptor {
       // durations bound them instead.
       server.requestTimeout = 0;
       server.on("request", (incoming: IncomingMessage, response: ServerResponse) => {
-        handle(incoming, response).catch(() => {
+        const startedAt = performance.now();
+        handle(incoming, response, startedAt).catch((error: unknown) => {
+          logUpstreamFailure(interceptLog, "intercept.upstream_failed", {
+            host,
+            phase: "request",
+            error,
+            startedAt,
+            runId: session.runId,
+          });
           if (!response.headersSent) refuse(response, "intercept_upstream_failed");
           else response.destroy();
         });

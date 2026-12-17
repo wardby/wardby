@@ -210,6 +210,27 @@ credential. An HTTP error from the host reaches the client as sent; a failure of
 proxy's own is the fixed JSON refusal, logged with the error's reason code (never a
 URL or header). A host with nothing on port 443 cannot be reached this way.
 
+## Finding why an upstream request failed
+
+A `502` (`tunnel_upstream_failed`, `intercept_upstream_failed`) says the proxy got no answer
+from the host, not why. Before it answers, the proxy logs one `warn` line:
+`intercept.upstream_failed` for a TLS-intercepted host, `tunnel.upstream_failed` for any other
+tunnel or plain `http://` request. Search the proxy's logs for that event name.
+
+- `phase`: `resolve` (name lookup or destination check), `connect` (TCP, including the 15 second
+  timeout), `tls` (the handshake with the host: untrusted or expired certificate, no TLS on 443),
+  `request` (after the handshake, before the host answered, such as a reset) or `relay` (a blind
+  tunnel that was already open).
+- `errName`, `code`: the error's class name and Node code (`ECONNREFUSED`, `ETIMEDOUT`,
+  `ECONNRESET`, `CERT_HAS_EXPIRED`); `code` is absent when the error has none.
+- `elapsedMs`: time from the start of the request to the failure. A value near the connect
+  timeout suggests dropped packets.
+- `host` (absent when a `*.domain` or `*` entry allowed it) and `runId`.
+
+An intercepted host's own `5xx` is not a proxy failure. The proxy logs it as
+`intercept.upstream_status` with `status`, `host`, `runId` and `elapsedMs`. None of these lines
+carries the error's message, a path or query, a header, a body or a credential.
+
 ## Refusal codes
 
 Every refusal is a JSON body `{"error": {"type": "<code>", "message": "<code>"}}`

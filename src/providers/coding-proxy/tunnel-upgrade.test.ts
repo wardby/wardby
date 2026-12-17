@@ -295,6 +295,24 @@ describe("tunnel http:// to https:// upgrade", () => {
     }
   });
 
+  it("logs where the connection to the host failed, with the same fields as an intercepted host", async () => {
+    const lines: string[] = [];
+    setLogLineFilter((line) => {
+      lines.push(line);
+      return line;
+    });
+    const { port } = await start({}, true);
+    await forward(port, `http://${HOST}/secret-path-789`);
+    const events = lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((event) => event.event === "tunnel.upstream_failed");
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ level: 40, host: HOST, phase: "connect", errName: "Error", runId: "run-1" });
+    expect(events[0].code).toMatch(/^[A-Z0-9_]+$/);
+    expect(events[0].elapsedMs).toBeGreaterThanOrEqual(0);
+    expect(lines.join("\n")).not.toContain("secret-path-789");
+  });
+
   it("refuses with 502 when the host's certificate is not trusted", async () => {
     const other = await generateInterceptCa({ hosts: [HOST] });
     const handle = await startTunnelListener({

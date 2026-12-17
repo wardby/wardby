@@ -46,6 +46,7 @@ import { connectPinned } from "../../sandbox/safe-fetch.js";
 import { matchTunnelHost, tunnelHostKind, tunnelHostsWithinCeiling } from "../../coding/tunnel-hosts.js";
 import type { TunnelAuthenticator, TunnelIdentity } from "./tunnel-auth.js";
 import type { InterceptHandle, Interceptor } from "./tunnel-intercept.js";
+import { errorCode, logUpstreamFailure, type UpstreamFailurePhase } from "./tunnel-upstream-failure.js";
 import { parseForwardTarget, upgradedRequestHeaders, upgradedResponseHeaders } from "./tunnel-upgrade.js";
 
 const tunnelLog = logger.child({ module: "coding-proxy-tunnel" });
@@ -347,20 +348,32 @@ export async function startTunnelListener(options: TunnelListenerOptions): Promi
     // Interception rules are exact server-list hosts: a host allowed only by a run's pattern is never intercepted.
     const intercepting = matchedBy === "server" && options.interceptor?.hosts.has(tunnelHost) === true;
     let upstream: Socket | undefined;
+    const failed = (phase: UpstreamFailurePhase, error: unknown): void =>
+      logUpstreamFailure(tunnelLog, "tunnel.upstream_failed", {
+        ...(recordedHost ? { host: recordedHost } : {}),
+        phase,
+        error,
+        startedAt: t0,
+        runId: identity.runId,
+      });
     if (!intercepting) {
+      let phase: UpstreamFailurePhase = "resolve";
       try {
         const destination = await resolveDestination(`https://${tunnelHost}/`, {
           allowedHosts: [tunnelHost],
           restrictToAllowedHosts: true,
           resolve: options.resolve,
         });
+        phase = "connect";
         upstream = await connect(
           destination,
           AbortSignal.any([aborted.signal, AbortSignal.timeout(CONNECT_TIMEOUT_MS)]),
         );
       } catch (error) {
         release();
-        return refuse(error instanceof FetchPolicyError ? "tunnel_destination_blocked" : "tunnel_upstream_failed");
+        if (error instanceof FetchPolicyError) return refuse("tunnel_destination_blocked");
+        failed(phase, error);
+        return refuse("tunnel_upstream_failed");
       }
     }
     if (client.destroyed) {
@@ -419,12 +432,21 @@ export async function startTunnelListener(options: TunnelListenerOptions): Promi
     client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     if (intercepting && options.interceptor) {
       // The interceptor counts the decrypted bodies; the raw socket belongs to its TLS from here.
-      intercepted = options.interceptor.attach({ client, head, host: tunnelHost, account });
+      intercepted = options.interceptor.attach({
+        client,
+        head,
+        host: tunnelHost,
+        runId: run.runId,
+        account,
+      });
       return;
     }
     if (!upstream) return;
     upstream.setTimeout(config.idleMs, () => finish("idle_timeout"));
-    upstream.on("error", () => finish("upstream_error"));
+    upstream.on("error", (error) => {
+      if (!done) failed("relay", error);
+      finish("upstream_error");
+    });
     client.on("data", (chunk: Buffer) => account("out", chunk.length));
     upstream.on("data", (chunk: Buffer) => account("in", chunk.length));
     if (head.length > 0) {
@@ -560,16 +582,27 @@ export async function startTunnelListener(options: TunnelListenerOptions): Promi
     response.once("close", () => stop(response.writableFinished ? "closed" : "client_error"));
     request.socket.setTimeout(config.idleMs, () => stop("idle_timeout"));
 
+    const failed = (phase: UpstreamFailurePhase, error: unknown): void =>
+      logUpstreamFailure(tunnelLog, "tunnel.upstream_failed", {
+        ...(recordedHost ? { host: recordedHost } : {}),
+        phase,
+        error,
+        startedAt: t0,
+        runId: identity.runId,
+      });
     let raw: Socket;
+    let phase: UpstreamFailurePhase = "resolve";
     try {
       const destination = await resolveDestination(`https://${tunnelHost}/`, {
         allowedHosts: [tunnelHost],
         restrictToAllowedHosts: true,
         resolve: options.resolve,
       });
+      phase = "connect";
       raw = await connect(destination, AbortSignal.any([aborted.signal, AbortSignal.timeout(CONNECT_TIMEOUT_MS)]));
     } catch (error) {
       if (error instanceof FetchPolicyError) return fail("tunnel_destination_blocked");
+      if (!settled) failed(phase, error);
       return fail("tunnel_upstream_failed", errorReason(error));
     }
     if (settled) {
@@ -584,6 +617,9 @@ export async function startTunnelListener(options: TunnelListenerOptions): Promi
       ...options.upstreamTls,
     });
     live.upstream = connection;
+    // A failure before the handshake finished is the TLS's; after it, the request's.
+    let handshaken = false;
+    connection.once("secureConnect", () => (handshaken = true));
     connection.on("error", () => undefined);
     const outgoing = httpRequest({
       // No agent: with one, Node ignores createConnection and would dial the host itself, unpinned.
@@ -594,6 +630,7 @@ export async function startTunnelListener(options: TunnelListenerOptions): Promi
     });
     live.outgoing = outgoing;
     outgoing.on("error", (error) => {
+      if (!settled) failed(handshaken ? "request" : "tls", error);
       request.unpipe(outgoing);
       if (replyStatus === undefined) fail("tunnel_upstream_failed", errorReason(error));
       else finish("upstream_error", errorReason(error));
@@ -684,8 +721,7 @@ export async function startTunnelListener(options: TunnelListenerOptions): Promi
  * message is left out: it can carry a hostname or value that must not reach a log.
  */
 function errorReason(error: unknown): string {
-  const code = error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined;
-  return typeof code === "string" && /^[A-Z0-9_]{1,64}$/.test(code) ? code : errorName(error);
+  return errorCode(error) ?? errorName(error);
 }
 
 /** An error's class name only: its message can carry a value that must not reach a log. */
