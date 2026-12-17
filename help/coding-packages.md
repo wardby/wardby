@@ -3,7 +3,7 @@ id: coding-packages
 title: Approve packages for coding agents
 summary: Let coding workers install vetted npm (also with pnpm or yarn) and PyPI dependencies through Wardby's registry proxy.
 audience: operator
-tags: [coding-agents, packages, npm, pnpm, yarn, ERR_PNPM_FETCH_401, pypi, uv, poetry, supply-chain, refusals, lockfile, extras, pip-extras, malware, security placeholder, 0.0.1-security, acceptedAdvisories]
+tags: [coding-agents, packages, npm, pnpm, yarn, ERR_PNPM_FETCH_401, pypi, uv, poetry, supply-chain, refusals, lockfile, extras, pip-extras, malware, security placeholder, 0.0.1-security, acceptedAdvisories, tunnel, CODING_TUNNEL_PORT, connect-tunnel]
 appliesTo: >=0.2.1
 ---
 
@@ -14,6 +14,16 @@ proxy can allow `npm install` (or `pnpm`/`yarn`) and `pip install` from a
 per-agent npm or PyPI allowlist. The proxy records what was fetched and applies
 supply-chain checks, including package graph validation, release-age policy,
 and vulnerability filtering.
+
+**With the CONNECT tunnel on (`CODING_TUNNEL_PORT`), the registry checks do not run
+for JavaScript installs or Python lockfile installs.** A run that has the tunnel
+sets no registry, token or npmrc for npm, pnpm, yarn or corepack, sends no lockfile
+plan, and installs from the registries the project's `.npmrc` and lockfile name,
+through the tunnel (those hosts must be allowed; see
+[coding-proxy-tunnel](coding-proxy-tunnel.md)). The allowlist, release-age rule and
+advisory audit do not apply, so neither do `acceptedAdvisories`, the **Accepted
+advisories** section of a pull request or `get_run_packages`. Everything below
+describes a run without the tunnel.
 
 An empty allowlist keeps registry mode off. Approve only top-level packages;
 Wardby validates and permits the required transitive dependency graph for the
@@ -217,6 +227,8 @@ with `create_agent` or `update_agent` (needs `packages:approve` or
   from npm's security-holder repository, with no dependencies, install scripts,
   binaries or native build). Every other malware match stays blocked even if
   listed. See [npm security placeholders](../docs/coding-packages.md#npm-security-placeholders).
+- A run that has the CONNECT tunnel installs without the registry, so a waiver
+  changes nothing for it and is not recorded.
 - Waivers show as `acceptedAdvisories` per package in `get_run_packages` and in an
   **Accepted advisories** section of the pull request. The policy is fixed
   when a run starts.

@@ -3,11 +3,19 @@ id: errors/package-refusals
 title: Package registry refused an install
 summary: When a package refusal blocks a run and when it is only a warning, what each refusal code means, and how to unblock a run.
 audience: operator
-tags: [error, packages, allowlist, refused, blocked, run_blocked, warning, lockfile, wardby_graph_incomplete, wardby_graph_limit, wardby_package_not_allowed, wardby_package_not_allowed_pending, wardby_version_filtered, wardby_file_not_allowed, wardby_lockfile_entry_unsupported]
+tags: [error, packages, allowlist, refused, blocked, run_blocked, warning, lockfile, wardby_graph_incomplete, wardby_graph_limit, wardby_package_not_allowed, wardby_package_not_allowed_pending, wardby_version_filtered, wardby_file_not_allowed, wardby_lockfile_entry_unsupported, tunnel, CODING_TUNNEL_PORT, tunnel_limit]
 appliesTo: >=0.2.1
 ---
 
 # Package registry refused an install
+
+These refusals come from the registry proxy. A run that has the CONNECT tunnel
+(`CODING_TUNNEL_PORT`) installs npm, pnpm, yarn and Python lockfile packages
+through the tunnel instead, so none of the codes below can occur for those installs and
+none of the registry's checks ran. A host the run may not tunnel to fails with a
+refused `CONNECT`, a private registry that needs a credential answers `401` unless
+the host has an interception rule, and a download over the connection limit is
+refused with `tunnel_limit`. See [coding-proxy-tunnel](../coding-proxy-tunnel.md).
 
 A coding run can finish successfully after restoring its changes because a
 needed package was refused. GitHub and Jira status comments then say

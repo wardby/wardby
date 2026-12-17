@@ -390,54 +390,64 @@ export function createNpmAdapter(jfrog?: JfrogRegistryConfig): RegistryAdapter {
       return meta.versions.get(route.version)?.files.find((file) => file.filename === route.filename) ?? null;
     },
 
-    workerConfig({ registryUrl, token, cacheDir }) {
+    workerConfig({ registryUrl, token, cacheDir, tunnel }) {
       const npmrc = `${cacheDir}/npmrc`;
       // yarn Berry and corepack append paths to a registry without a trailing slash.
       const registryServer = registryUrl.replace(/\/+$/, "");
       const proxy = new URL(registryUrl);
+      // Everything that is not about where packages come from: caches, no install scripts, no telemetry or prompts.
+      const safe = {
+        // npm, and pnpm 10 and earlier (which read the same npm_config_*
+        // settings and npmrc). Only settings npm knows: npm warns about any other on
+        // every command, so pnpm's store and cache and yarn classic's cache
+        // folder are set by the shim for that tool alone (npm-shim.mjs),
+        // under npm_config_cache.
+        npm_config_ignore_scripts: "true",
+        npm_config_cache: cacheDir,
+        npm_config_audit: "false",
+        npm_config_fund: "false",
+        npm_config_update_notifier: "false",
+        // pnpm 11 and later read none of the npm_config_* settings above (only
+        // npm_config_userconfig, for the token): their own pnpm_config_* names,
+        // which npm ignores. No install scripts, and the store and cache where
+        // the shim puts them for an older pnpm.
+        pnpm_config_ignore_scripts: "true",
+        pnpm_config_store_dir: `${cacheDir}/pnpm-store`,
+        pnpm_config_cache_dir: `${cacheDir}/pnpm-cache`,
+        // yarn classic (1.x): its own switch for install scripts. Nothing here
+        // is a YARN_ setting yarn Berry would reject as unknown.
+        YARN_IGNORE_SCRIPTS: "true",
+        // yarn Berry (2+) ignores npm's settings. Its global folder holds its
+        // shared cache; the per-project cacheFolder is left alone, so a
+        // repository that commits its cache (zero-install) keeps it.
+        YARN_ENABLE_TELEMETRY: "0",
+        YARN_ENABLE_SCRIPTS: "false",
+        YARN_GLOBAL_FOLDER: `${cacheDir}/yarn-berry`,
+        // corepack, which downloads the pnpm or yarn release a project pins.
+        COREPACK_HOME: `${cacheDir}/corepack`,
+        COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
+        COREPACK_ENABLE_AUTO_PIN: "0",
+        COREPACK_DEFAULT_TO_LATEST: "0",
+      };
+      // The run has the tunnel: every package manager reaches the registry its project names through it, so the
+      // proxy's registry route, its token and its lockfile plan are not set up. The project's own .npmrc and lockfile
+      // decide the source.
+      if (tunnel) return { env: safe, files: [] };
       return {
         env: {
-          // npm, and pnpm 10 and earlier (which read the same npm_config_*
-          // settings and npmrc). Only settings npm knows: npm warns about any other on
-          // every command, so pnpm's store and cache and yarn classic's cache
-          // folder are set by the shim for that tool alone (npm-shim.mjs),
-          // under npm_config_cache.
+          ...safe,
           npm_config_registry: registryUrl,
           npm_config_userconfig: npmrc,
-          npm_config_ignore_scripts: "true",
-          npm_config_cache: cacheDir,
-          npm_config_audit: "false",
-          npm_config_fund: "false",
-          npm_config_update_notifier: "false",
-          // pnpm 11 and later read none of the npm_config_* settings above (only
-          // npm_config_userconfig, for the token): their own pnpm_config_* names,
-          // which npm ignores. The same registry, no install scripts, and the
-          // store and cache where the shim puts them for an older pnpm.
+          // The same registry for pnpm 11 and later.
           pnpm_config_registry: registryUrl,
-          pnpm_config_ignore_scripts: "true",
-          pnpm_config_store_dir: `${cacheDir}/pnpm-store`,
-          pnpm_config_cache_dir: `${cacheDir}/pnpm-cache`,
-          // yarn classic (1.x): the registry and token from the npm settings
-          // above, and its own switch for install scripts. Nothing here is a
-          // YARN_ setting yarn Berry would reject as unknown.
-          YARN_IGNORE_SCRIPTS: "true",
-          // yarn Berry (2+) ignores npm's settings. Its global folder holds its
-          // shared cache; the per-project cacheFolder is left alone, so a
-          // repository that commits its cache (zero-install) keeps it.
+          // yarn classic: the registry and token from the npm settings above.
+          // yarn Berry: its own.
           YARN_NPM_REGISTRY_SERVER: registryServer,
           YARN_NPM_AUTH_TOKEN: token,
           YARN_NPM_ALWAYS_AUTH: "true",
           ...(proxy.protocol === "http:" ? { YARN_UNSAFE_HTTP_WHITELIST: proxy.hostname } : {}),
-          YARN_ENABLE_TELEMETRY: "0",
-          YARN_ENABLE_SCRIPTS: "false",
-          YARN_GLOBAL_FOLDER: `${cacheDir}/yarn-berry`,
-          // corepack, which downloads the pnpm or yarn release a project pins.
           COREPACK_NPM_REGISTRY: registryServer,
           COREPACK_NPM_TOKEN: token,
-          COREPACK_HOME: `${cacheDir}/corepack`,
-          COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
-          COREPACK_ENABLE_AUTO_PIN: "0",
-          COREPACK_DEFAULT_TO_LATEST: "0",
           // The only registry the package-manager shim (npm-shim.mjs) sends a lockfile to.
           WARDBY_NPM_PLAN_REGISTRY: registryUrl,
         },

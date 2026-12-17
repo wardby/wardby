@@ -1803,6 +1803,9 @@ async function rebuild({ workspace, path, env, npmPath, npmArgs = [], timeouts, 
 /** The registry auth `prepareDependencies` and `sealUploadWindow` use: the
  *  environment's (registryAuth), with `proxyUrl` / `token` overriding it. */
 async function resolveAuth(env, proxyUrl, token) {
+  // The run has the tunnel (its proxy variables are set): npm reaches its registry through it and the registry proxy
+  // does no npm work, so there is nothing to plan or seal; every project is skipped as `no_registry`.
+  if (env.HTTPS_PROXY || env.https_proxy) return undefined;
   let auth = await registryAuth(env);
   if (proxyUrl && (auth || token)) auth = { token: auth?.token, base: new URL("/registry/npm/", proxyUrl).toString() };
   if (auth && token) auth = { ...auth, token };

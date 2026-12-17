@@ -27,6 +27,8 @@ export function registryWorkerSetup(input: {
   tlsProxyBaseUrl?: string;
   token: string;
   cacheRoot: string;
+  /** The run has the tunnel: npm reaches its registry through it, so none of its registry settings are set (npm.ts). */
+  tunnel?: boolean;
   /** Default: the public registries' adapters. */
   adapters?: ReadonlyMap<EcosystemId, RegistryAdapter>;
 }): {
@@ -44,6 +46,7 @@ export function registryWorkerSetup(input: {
       ),
       token,
       cacheDir: `${input.cacheRoot}/${adapter.id}`,
+      ...(input.tunnel ? { tunnel: true } : {}),
     });
     Object.assign(env, config.env);
     for (const file of config.files) {

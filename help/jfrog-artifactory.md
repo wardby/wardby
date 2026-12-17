@@ -13,6 +13,11 @@ Set these on the coding proxy (and the first three also on the launcher host)
 to install private packages in Claude Code runs. Nothing set means public npm
 and PyPI, as before.
 
+These settings are for runs that use the registry proxy. A run that has the
+CONNECT tunnel (`CODING_TUNNEL_PORT`) does not use them for npm: its `.npmrc` names
+the Artifactory host, and the host needs a `basic` interception rule so the proxy adds
+the credential (see [coding-proxy-tunnel](coding-proxy-tunnel.md)).
+
 | Setting                         | Meaning                                                                     |
 | ------------------------------- | --------------------------------------------------------------------------- |
 | `REGISTRY_JFROG_URL`            | HTTPS base URL with the context path, e.g. `https://your-org.jfrog.io/ctx`. |

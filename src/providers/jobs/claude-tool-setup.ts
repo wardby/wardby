@@ -87,6 +87,7 @@ export function claudeToolSetup(spec: JobSpec, capability: string, options: Clau
       : {}),
     token: deriveRegistryToken(capability),
     cacheRoot: `${TOOL_WORKSPACE}/.cache`,
+    ...(spec.tunnelPort ? { tunnel: true } : {}),
     // Only the non-secret JFrog settings are read; the upstream credential is the proxy's alone.
     adapters: configuredRegistryAdapters(options.env ?? process.env),
   });

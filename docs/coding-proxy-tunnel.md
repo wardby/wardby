@@ -19,11 +19,14 @@ alone; every other host stays blind.
 
 ## What it is not
 
-- It does not replace the [registry proxy](coding-packages.md). A run's own npm
-  and PyPI installs keep using the registry routes, with the allowlist, the
-  release-age rule, the advisory audit and the lockfile checks.
-- Its use for Python changes how a run treats lockfiles: see
-  [Python lockfiles](#python-lockfiles). npm, pnpm and yarn are not affected.
+- It does not replace the [registry proxy](coding-packages.md) for a run
+  without it. With no tunnel, a run's npm and PyPI installs use the registry
+  routes, with the allowlist, the release-age rule, the advisory audit and the
+  lockfile checks.
+- A run that has the tunnel installs packages through it instead, and treats
+  lockfiles differently: see [Package installs and
+  lockfiles](#package-installs-and-lockfiles). That covers Python lockfiles (uv,
+  Poetry) and JavaScript (npm, pnpm, yarn, corepack).
 - None of those package checks apply to traffic through the tunnel. Whatever a
   tunnelled host serves reaches the run as it is. Keep the allowlist short, and
   prefer hosts you control or mirror.
@@ -34,32 +37,92 @@ alone; every other host stays blind.
 - Shared hosts widen the allowlist more than they look. Allowing a host that
   serves many unrelated tenants (an object store, a CDN) allows all of them.
 
-## Python lockfiles
+## Package installs and lockfiles
 
-Without the tunnel, a run points the project's own `uv.lock` (and Poetry
-sources) at the registry proxy before the agent starts, because the sandbox
-reaches nothing else, and puts the real addresses back before the changes are
-collected (see [Writing a uv.lock back to its real
-registry](coding-packages.md#writing-a-uvlock-back-to-its-real-registry)).
+Without the tunnel, a run reaches package registries only through the registry
+proxy: it points the project's own `uv.lock` (and Poetry sources) at the proxy
+before the agent starts, because the sandbox reaches nothing else, and puts the
+real addresses back before the changes are collected (see [Writing a uv.lock back
+to its real registry](coding-packages.md#writing-a-uvlock-back-to-its-real-registry)).
+For npm, pnpm and yarn it sets the registry, a registry token and an npmrc, and
+the shim sends each lockfile to the proxy for a plan (see [pnpm and
+yarn](coding-packages.md#pnpm-and-yarn)).
 
-A run that has the tunnel (`CODING_TUNNEL_PORT` is set) does not do this. Its
-`uv.lock`, `pyproject.toml` and `poetry.lock` stay exactly as the repository has
-them, no `poetry lock` runs, and the worker's `uv` runs without verifying or
-rerouting the lock. uv and Poetry then reach the index the lock names through
-the tunnel, so the index host must be allowed (and, for a private index that
-needs a credential, given an [interception rule](#tls-interception-for-a-credentialed-host)):
-a lock that names a host the run may not tunnel to fails with a refused
-`CONNECT`, not a fallback to the registry. A public index needs its hosts
-(for PyPI, `pypi.org` and `files.pythonhosted.org`) allowed too, for every run or
-for an agent through [per-agent tunnel hosts](#per-agent-tunnel-hosts).
+A run that has the tunnel (`CODING_TUNNEL_PORT` is set) does none of this. The
+worker's package managers reach whatever the project names, through the tunnel:
 
-Because the traffic is not checked, the registry route's release-age rule,
-advisory audit and lockfile plan do not apply to a tunnelled Python install.
-Turn the tunnel off for a deployment if those checks must apply to every Python
-install. A lock the agent itself re-locks through the registry proxy
+- **Python.** `uv.lock`, `pyproject.toml` and `poetry.lock` stay exactly as the
+  repository has them, no `poetry lock` runs, and the worker's `uv` runs without
+  verifying or rerouting the lock.
+- **JavaScript.** No registry URL, registry token or npmrc is set for npm, pnpm,
+  yarn or corepack, the shim sends no lockfile plan and does not rewrite a classic
+  `yarn.lock`, and a dependency cache is not used (every project is skipped as
+  `no_registry`). The project's own `.npmrc` and lockfile decide where packages
+  come from, and `package-lock.json`, `pnpm-lock.yaml` and `yarn.lock` stay as the
+  repository has them. The settings that are not about the source stay on:
+  install scripts are still off (`npm_config_ignore_scripts`,
+  `pnpm_config_ignore_scripts`, `YARN_ENABLE_SCRIPTS=false`), and so are audit,
+  fund and update-check, with the caches under the workspace's `.cache`. A project
+  that pins pnpm or yarn through `packageManager` still gets it from corepack, which
+  downloads the release through the tunnel from the npm registry.
+
+The hosts those tools reach must be allowed (and, for a private index or registry
+that needs a credential, given an [interception rule](#tls-interception-for-a-credentialed-host)):
+a lock or `.npmrc` that names a host the run may not tunnel to fails with a refused
+`CONNECT`, not a fallback to the registry. A public registry needs its hosts allowed
+too, for every run or for an agent through [per-agent tunnel
+hosts](#per-agent-tunnel-hosts): `pypi.org` and `files.pythonhosted.org` for PyPI,
+`registry.npmjs.org` for npm (and `registry.yarnpkg.com` for a classic `yarn.lock`
+that names it).
+
+Because the traffic is not checked, **a tunnel deployment skips the registry's
+checks for every JavaScript install and Python lockfile install**: the allowlist, the release-age rule, the advisory audit
+and the lockfile plan do not apply to a tunnelled JavaScript install or Python
+lockfile install.
+`packagePolicy.acceptedAdvisories`, the **Accepted advisories** section of a pull
+request and the packages `get_run_packages` lists do not cover them either: the
+registry served nothing, so nothing is recorded. Turn the tunnel off for a
+deployment if those checks must apply to every install. The tunnel is global, not
+per agent.
+
+A Python lock the agent itself re-locks through the registry proxy
 (`UV_DEFAULT_INDEX` still points at it for commands that resolve) is still
 pointed back at real addresses before collection, so a pull request never
-carries a proxy address.
+carries a proxy address. No npm lockfile is rewritten on a run with the tunnel,
+so none needs putting back.
+
+### A private npm registry (JFrog Artifactory)
+
+The registry proxy's own JFrog settings (`REGISTRY_JFROG_*`, see [Private packages
+from JFrog Artifactory](coding-packages.md#private-packages-from-jfrog-artifactory))
+are not used by a run with the tunnel. To install private packages there:
+
+1. Name the Artifactory host in the project's `.npmrc` (`registry=` or a
+   `@scope:registry=` line) without a credential in the file, and make sure the
+   lockfile's `resolved` URLs point at it.
+2. Allow that host in `CODING_TUNNEL_ALLOWED_HOSTS` and give it a `basic` (user name
+   and token) or `bearer` [interception rule](#tls-interception-for-a-credentialed-host)
+   on the proxy, with the CA trusted by runs. The proxy then adds the credential
+   to each request and drops the run's own `Authorization` header, so the run never
+   holds it. Without a rule the run reaches the host with no credential, and a
+   private repository answers `401`.
+3. If the repository redirects a download to an object store, allow that host too
+   (see [Things to know](#things-to-know)).
+
+### Many connections
+
+Each concurrent connection counts against `CODING_TUNNEL_MAX_CONNECTIONS` (default
+16, per run, counted by each proxy process), and the same budget covers everything
+else the run tunnels at the time: a second install, a container build, a tool that
+downloads a binary. A connection over the limit is refused with `tunnel_limit` (429),
+which the package manager reports as a failed request or retries, depending on the
+tool. npm's default of 15 sockets per host (`maxsockets`) sits just under the default
+limit, so one npm install alone fits, but pnpm's and yarn's own concurrency and
+parallel work in the run do not have that margin. If installs of a large dependency
+tree fail with `429` or `tunnel_limit`, raise the limit on the proxy, and keep it as
+low as the largest install allows. A host with an interception rule also opens a
+new upstream connection for each request, which costs some time on an install of
+many packages.
 
 ## Settings
 
@@ -429,6 +492,10 @@ verify against the old certificate. Running runs are then unaffected, but the ke
 itself never rotates.
 
 ### The package registry over TLS
+
+This applies to runs that use the registry route for npm, which a run that has the
+tunnel does not (see [Package installs and lockfiles](#package-installs-and-lockfiles)):
+its npm clients set no registry at all, so nothing there uses the TLS registry.
 
 Some package managers send the registry token only over HTTPS or to a loopback
 address: pnpm 11.29 and later refuse to send it with a tarball download over plain

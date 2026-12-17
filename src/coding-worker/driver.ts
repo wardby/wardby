@@ -426,6 +426,7 @@ export async function runCodingWorker(options: WorkerRunOptions): Promise<Coding
     ...(options.tlsProxyBaseUrl ? { tlsProxyBaseUrl: options.tlsProxyBaseUrl } : {}),
     token: runRegistryToken(options),
     cacheRoot: workspaceCacheRoot(options.workspace),
+    ...(options.input.tunnel ? { tunnel: true } : {}),
   });
   for (const file of registry.files) {
     await mkdir(dirname(file.path), { recursive: true });
