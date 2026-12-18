@@ -8,6 +8,10 @@
  * files come back from the snapshot. See uv-lockfile.ts and poetry-sources.ts
  * for the file formats.
  *
+ * None of that happens when the run has the tunnel (CODING_TUNNEL_PORT; `pythonViaTunnel`: its proxy variables are set), through which Python reaches the
+ * index its lockfiles name: `prepare` then leaves every file as the repository has it and writes no snapshot. `restore` still
+ * runs, because a lock the agent itself re-locked through the registry proxy names it; with none it finds nothing to do.
+ *
  * `prepare` is best effort: a failure leaves the files as found and becomes a
  * warning. `restore` is not: a uv.lock that still names the proxy afterwards is
  * reported as unresolved, and the caller fails the run.
@@ -72,6 +76,13 @@ export type PoetryRunner = (input: {
   env: Record<string, string>;
   timeoutMs: number;
 }) => Promise<PoetryLockResult>;
+
+/**
+ * Whether the run has the tunnel: both launchers put the proxy variables in the agent's environment exactly then
+ * (tunnelProxyEnv), and a service cannot set them. Python reaches its index through the tunnel, so nothing is rewritten.
+ */
+const pythonViaTunnel = (env: Record<string, string | undefined>): boolean =>
+  Boolean(env.HTTPS_PROXY || env.https_proxy);
 
 const sha256 = (content: string): string => createHash("sha256").update(content).digest("hex");
 const base = (registryUrl: string): string => (registryUrl.endsWith("/") ? registryUrl : `${registryUrl}/`);
@@ -250,6 +261,7 @@ export async function prepareWorkspacePypiLockfiles(input: {
   run?: PoetryRunner;
   lockTimeoutMs?: number;
 }): Promise<{ env: Record<string, string>; prepared: string[]; warnings: string[] }> {
+  if (pythonViaTunnel(input.env)) return { env: {}, prepared: [], warnings: [] };
   const warnings: string[] = [];
   const kept = new Map<string, SnapshotFile>();
   let known: SnapshotFile[] = [];

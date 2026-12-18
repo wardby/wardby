@@ -6,6 +6,10 @@ base image, a tool that downloads a database. The run sets `HTTPS_PROXY` and
 `HTTP_PROXY` to the tunnel, and the proxy opens the connection for it. It is off
 unless you set `CODING_TUNNEL_PORT`.
 
+A plain `http://` request sent to the tunnel (apt-get on an `http://` mirror, for
+one) is relayed to the host over HTTPS on port 443, blind, with the same checks as a
+`CONNECT` (see [Plain http:// requests](#plain-http-requests)).
+
 The tunnel is **blind** by default. TLS runs end to end between the run and the
 host, so the proxy never sees a URL, a header or a byte of content, and it adds no
 credential. It decides only whether the host may be reached, and how much. For the
@@ -15,17 +19,110 @@ alone; every other host stays blind.
 
 ## What it is not
 
-- It does not replace the [registry proxy](coding-packages.md). A run's own npm
-  and PyPI installs keep using the registry routes, with the allowlist, the
-  release-age rule, the advisory audit and the lockfile checks.
+- It does not replace the [registry proxy](coding-packages.md) for a run
+  without it. With no tunnel, a run's npm and PyPI installs use the registry
+  routes, with the allowlist, the release-age rule, the advisory audit and the
+  lockfile checks.
+- A run that has the tunnel installs packages through it instead, and treats
+  lockfiles differently: see [Package installs and
+  lockfiles](#package-installs-and-lockfiles). That covers Python lockfiles (uv,
+  Poetry) and JavaScript (npm, pnpm, yarn, corepack).
 - None of those package checks apply to traffic through the tunnel. Whatever a
   tunnelled host serves reaches the run as it is. Keep the allowlist short, and
   prefer hosts you control or mirror.
-- It is not a general internet proxy: allowlisted hostnames, port 443 only. An
+- It is not a general internet proxy: allowlisted hostnames, port 443 only (a plain
+  `http://` request is relayed to 443 too, never to port 80). An
   agent can be given more hosts, or patterns, only if you allow it (see
   [Per-agent tunnel hosts](#per-agent-tunnel-hosts)).
 - Shared hosts widen the allowlist more than they look. Allowing a host that
   serves many unrelated tenants (an object store, a CDN) allows all of them.
+
+## Package installs and lockfiles
+
+Without the tunnel, a run reaches package registries only through the registry
+proxy: it points the project's own `uv.lock` (and Poetry sources) at the proxy
+before the agent starts, because the sandbox reaches nothing else, and puts the
+real addresses back before the changes are collected (see [Writing a uv.lock back
+to its real registry](coding-packages.md#writing-a-uvlock-back-to-its-real-registry)).
+For npm, pnpm and yarn it sets the registry, a registry token and an npmrc, and
+the shim sends each lockfile to the proxy for a plan (see [pnpm and
+yarn](coding-packages.md#pnpm-and-yarn)).
+
+A run that has the tunnel (`CODING_TUNNEL_PORT` is set) does none of this. The
+worker's package managers reach whatever the project names, through the tunnel:
+
+- **Python.** `uv.lock`, `pyproject.toml` and `poetry.lock` stay exactly as the
+  repository has them, no `poetry lock` runs, and the worker's `uv` runs without
+  verifying or rerouting the lock.
+- **JavaScript.** No registry URL, registry token or npmrc is set for npm, pnpm,
+  yarn or corepack, the shim sends no lockfile plan and does not rewrite a classic
+  `yarn.lock`, and a dependency cache is not used (every project is skipped as
+  `no_registry`). The project's own `.npmrc` and lockfile decide where packages
+  come from, and `package-lock.json`, `pnpm-lock.yaml` and `yarn.lock` stay as the
+  repository has them. The settings that are not about the source stay on:
+  install scripts are still off (`npm_config_ignore_scripts`,
+  `pnpm_config_ignore_scripts`, `YARN_ENABLE_SCRIPTS=false`), and so are audit,
+  fund and update-check, with the caches under the workspace's `.cache`. A project
+  that pins pnpm or yarn through `packageManager` still gets it from corepack, which
+  downloads the release through the tunnel from the npm registry.
+
+The hosts those tools reach must be allowed (and, for a private index or registry
+that needs a credential, given an [interception rule](#tls-interception-for-a-credentialed-host)):
+a lock or `.npmrc` that names a host the run may not tunnel to fails with a refused
+`CONNECT`, not a fallback to the registry. A public registry needs its hosts allowed
+too, for every run or for an agent through [per-agent tunnel
+hosts](#per-agent-tunnel-hosts): `pypi.org` and `files.pythonhosted.org` for PyPI,
+`registry.npmjs.org` for npm (and `registry.yarnpkg.com` for a classic `yarn.lock`
+that names it).
+
+Because the traffic is not checked, **a tunnel deployment skips the registry's
+checks for every JavaScript install and Python lockfile install**: the allowlist, the release-age rule, the advisory audit
+and the lockfile plan do not apply to a tunnelled JavaScript install or Python
+lockfile install.
+`packagePolicy.acceptedAdvisories`, the **Accepted advisories** section of a pull
+request and the packages `get_run_packages` lists do not cover them either: the
+registry served nothing, so nothing is recorded. Turn the tunnel off for a
+deployment if those checks must apply to every install. The tunnel is global, not
+per agent.
+
+A Python lock the agent itself re-locks through the registry proxy
+(`UV_DEFAULT_INDEX` still points at it for commands that resolve) is still
+pointed back at real addresses before collection, so a pull request never
+carries a proxy address. No npm lockfile is rewritten on a run with the tunnel,
+so none needs putting back.
+
+### A private npm registry (JFrog Artifactory)
+
+The registry proxy's own JFrog settings (`REGISTRY_JFROG_*`, see [Private packages
+from JFrog Artifactory](coding-packages.md#private-packages-from-jfrog-artifactory))
+are not used by a run with the tunnel. To install private packages there:
+
+1. Name the Artifactory host in the project's `.npmrc` (`registry=` or a
+   `@scope:registry=` line) without a credential in the file, and make sure the
+   lockfile's `resolved` URLs point at it.
+2. Allow that host in `CODING_TUNNEL_ALLOWED_HOSTS` and give it a `basic` (user name
+   and token) or `bearer` [interception rule](#tls-interception-for-a-credentialed-host)
+   on the proxy, with the CA trusted by runs. The proxy then adds the credential
+   to each request and drops the run's own `Authorization` header, so the run never
+   holds it. Without a rule the run reaches the host with no credential, and a
+   private repository answers `401`.
+3. If the repository redirects a download to an object store, allow that host too
+   (see [Things to know](#things-to-know)).
+
+### Many connections
+
+Each concurrent connection counts against `CODING_TUNNEL_MAX_CONNECTIONS` (default
+16, per run, counted by each proxy process), and the same budget covers everything
+else the run tunnels at the time: a second install, a container build, a tool that
+downloads a binary. A connection over the limit is refused with `tunnel_limit` (429),
+which the package manager reports as a failed request or retries, depending on the
+tool. npm's default of 15 sockets per host (`maxsockets`) sits just under the default
+limit, so one npm install alone fits, but pnpm's and yarn's own concurrency and
+parallel work in the run do not have that margin. If installs of a large dependency
+tree fail with `429` or `tunnel_limit`, raise the limit on the proxy, and keep it as
+low as the largest install allows. A host with an interception rule also opens a
+new upstream connection for each request, which costs some time on an install of
+many packages.
 
 ## Settings
 
@@ -217,10 +314,80 @@ the proxy shuts down.
 Authentication comes first, so a caller without a valid token learns nothing
 about the allowlist.
 
-Anything that is not `CONNECT`, including a plain `http://` request sent to the
-proxy, is answered `405` (`tunnel_connect_only`) and never forwarded: a
-credential is never attached to a plaintext request. Each error code has an
-article in the help index.
+Anything else that is not `CONNECT` or a plain `http://` request is answered `405`
+(`tunnel_connect_only`) and never forwarded. Each error code has an article in the
+help index.
+
+## Plain http:// requests
+
+A client with `HTTP_PROXY` set sends a plain request to the tunnel in absolute form:
+`GET http://deb.example.com/dists/stable/Release`. The proxy relays it to the host
+over TLS on port 443 and passes the answer back over plain HTTP, so a tool whose
+sources are `http://` URLs (apt-get on an `http://` mirror) works through the tunnel.
+Package managers such as apt still check signatures themselves.
+
+It is a blind relay, like a `CONNECT` tunnel:
+
+- **The same checks, in the same order** as a `CONNECT`: token, session, allowlist
+  (the server list and the run's [own entries](#per-agent-tunnel-hosts)), no IP
+  literal, the public-address check, and the run's connection, byte and duration
+  limits. The `Proxy-Authorization` token is never sent to the host.
+- **Port 80 only.** The URL must be `http://host/...` or `http://host:80/...`; any other
+  port is refused (`tunnel_port_not_allowed`). The relay always goes to port 443, with
+  the host's certificate verified normally. A `Host` header that names another host or
+  port than the URL is refused (`tunnel_bad_target`), as is a URL with a user name or
+  password.
+- **No credential is added.** The request's own headers go through, except the tunnel
+  token, hop-by-hop fields and `Expect`. A host with an
+  [interception rule](#tls-interception-for-a-credentialed-host) is relayed the same
+  way, without its credential: only a `CONNECT` is intercepted.
+- **Redirects are passed back, never followed.** A redirect to an `http://` URL comes
+  back to the tunnel as a new request and is relayed again if that host is allowed.
+- **Each request opens its own connection** to the host (`Connection: close`).
+
+Errors reach the client as they happened. An HTTP error from the host (a `404`, a
+`503`) passes through as the host sent it. A failure of the proxy's own (the host did not
+answer, its certificate did not verify, the destination is blocked, a check above
+failed) is the fixed JSON refusal for that case, `tunnel_upstream_failed` for a host
+that could not be reached. If the host's answer is cut off part-way, the connection to
+the client is closed.
+
+Each request writes the same `audit.tunnel` record as a tunnel, with `upgraded: true`
+and the status the host answered, or the refusal code. A refusal also logs `tunnel.refused` with a
+`reason` for an upstream failure: the error's fixed code (`ECONNREFUSED`,
+`CERT_HAS_EXPIRED`), never its message, a URL, a header or a body. A failure after the
+host has answered logs `tunnel.upgrade_failed` the same way. Both also log
+`tunnel.upstream_failed` with the phase and timing described in
+[Finding why an upstream request failed](#finding-why-an-upstream-request-failed).
+
+A host that serves only plain HTTP, with nothing on port 443, cannot be reached this
+way: use an HTTPS source for it.
+
+## Finding why an upstream request failed
+
+The fixed `502` a run sees (`tunnel_upstream_failed`, `intercept_upstream_failed`) says that
+the proxy could not get an answer from the host, not why. The proxy logs the cause at
+`warn` level, one line per failure, before it answers:
+
+- `event`: `intercept.upstream_failed` for a TLS-intercepted host, `tunnel.upstream_failed`
+  for any other tunnel or plain `http://` request.
+- `phase`: where it failed. `resolve` (the name lookup or destination check), `connect` (the
+  TCP connection, including the 15 second timeout), `tls` (the handshake with the host:
+  an untrusted or expired certificate, no TLS on port 443), `request` (after the handshake,
+  before the host answered: for example the host reset the connection) or `relay` (a
+  blind tunnel that was already open).
+- `errName` and `code`: the error's class name and its Node code (`ECONNREFUSED`,
+  `ETIMEDOUT`, `ECONNRESET`, `CERT_HAS_EXPIRED`). `code` is left out when the error has none.
+- `elapsedMs`: the time from the start of the request (or the `CONNECT`) to the failure.
+  A value close to the connect timeout points at a network path that drops packets.
+- `host` and `runId`: the host (left out when a `*.domain` or `*` entry allowed it) and the run.
+
+Search the proxy's logs for the event name, or for `phase` and `code` together. A host
+that answers with a `5xx` of its own is not a proxy failure; for an intercepted host the
+proxy logs `intercept.upstream_status` with the `status`, `host`, `runId` and `elapsedMs`
+so a relayed error can be told from one the proxy produced. These lines never carry the
+error's message (which can name an address), a path or query, a header, a body or a
+credential.
 
 ## TLS interception for a credentialed host
 
@@ -311,7 +478,9 @@ host has a rule of its own.
   (400, a `Host` that is not the tunnelled host, a request target that is not a path,
   or an upgrade), `intercept_destination_blocked` (403, the host no longer resolves to
   a public address) or `intercept_upstream_failed` (502, the host could not be
-  reached). Each has an article in the help index.
+  reached; the proxy log says why, see
+  [Finding why an upstream request failed](#finding-why-an-upstream-request-failed)).
+  Each has an article in the help index.
 
 ### Rotating the CA
 
@@ -353,6 +522,10 @@ verify against the old certificate. Running runs are then unaffected, but the ke
 itself never rotates.
 
 ### The package registry over TLS
+
+This applies to runs that use the registry route for npm, which a run that has the
+tunnel does not (see [Package installs and lockfiles](#package-installs-and-lockfiles)):
+its npm clients set no registry at all, so nothing there uses the TLS registry.
 
 Some package managers send the registry token only over HTTPS or to a loopback
 address: pnpm 11.29 and later refuse to send it with a tarball download over plain
@@ -425,7 +598,10 @@ control plane has `CODING_TUNNEL_PORT` set. Every command the run starts gets:
   from the run's capability and works only on the tunnel port. It is not the
   capability, and it cannot reach the model or registry routes. Setting only
   `HTTPS_PROXY` would leave plain `http://` requests to go direct, or to fail at
-  the network, instead of getting a clear refusal.
+  the network, instead of reaching the tunnel.
+- `YARN_HTTPS_PROXY` and `YARN_HTTP_PROXY`, set to the same URL. Yarn 2 and later
+  ignore `HTTPS_PROXY` and read their own `httpsProxy` setting, which these
+  variables provide; Yarn classic uses the standard variables.
 - `NO_PROXY` and `no_proxy`, listing `localhost`, `127.0.0.1`, `::1` and the
   proxy's own address. Registry and model requests go to the proxy's main port
   directly, and would otherwise be sent into the tunnel and refused.
@@ -494,7 +670,7 @@ The browser then sends `CONNECT` for every HTTPS host a page loads, and each is
 allowed or refused like any other tunnel: an agent that browses a web app usually
 needs `*.example.com` (app, sign-in, API and asset hosts) in its
 [tunnel hosts](#per-agent-tunnel-hosts). A page's plain `http://` requests are
-refused (`tunnel_connect_only`). Loopback addresses, where the run's services
+relayed as `https://` like any other plain request, if their host is allowed. Loopback addresses, where the run's services
 listen, are not sent to the proxy. The token is a credential for the tunnel:
 pass it only to the process that needs it, and keep it out of logs and
 screenshots of settings pages.
@@ -571,6 +747,10 @@ Runs that started before the tunnel was enabled were launched without the proxy
 variables, and do not use it.
 
 TLS interception adds no migration and is off unless its settings are set.
+
+The release that relays plain `http://` requests adds no migration and has no
+setting: a tunnel that used to answer them `405` now relays them as `https://` to an
+allowed host.
 
 The release that serves the package registry over TLS adds no migration. Upgrade
 the coding proxy together with the control plane, or before it: a control plane on

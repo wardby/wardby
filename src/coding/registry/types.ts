@@ -314,6 +314,10 @@ export interface WorkerConfigInput {
   token: string;
   /** e.g. "/workspace/.cache/npm"; always inside a collection-excluded folder. */
   cacheDir: string;
+  /** The run has the CONNECT tunnel (CODING_TUNNEL_PORT): the client reaches its upstream through it, so an adapter
+   *  that can leaves out the registry URL, the token and anything that exists only to route through the proxy's
+   *  registry route, and keeps its safe settings. */
+  tunnel?: boolean;
 }
 
 export interface WorkerConfig {

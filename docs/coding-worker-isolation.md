@@ -165,7 +165,8 @@ else.
   names plus the run's own MCP tool names (see
   [Remote MCP tools](#remote-mcp-tools)), the reviewed beta values, the thinking mode the run's model catalog
   entry names, and only effort levels that entry lists in `efforts` (top-level,
-  or on an effort-only system message for models that change effort per turn).
+  or on a mid-conversation system message for models that change effort per
+  turn; that message may also carry text, checked like any system message).
 - **OpenAI Responses** (`parseOpenAiRequest`), built from what the pinned
   Codex CLI actually sends (recorded in
   `src/providers/coding-proxy/fixtures/codex-<version>-responses-requests.json`
@@ -300,11 +301,16 @@ The proxy can reach the gateway's HTTP port. It holds no gateway credentials,
 and each route authenticates separately. The Anthropic allowlist accepts the
 run's own MCP tools as plain client tools named
 `mcp__wardby_mcp__<server>__<tool>`, and only those the run pinned. In the
-conversation history it also accepts an earlier call to an `mcp__...` name the
-run has no pin for, but only when that call's `tool_result` is an error. That is
-how Claude Code answers a model that calls a tool it doesn't have, so the model
-can carry on. The tool definitions sent to the model still include only the
-run's own tools.
+conversation history it also accepts an earlier call to any well-formed tool
+name the run does not have (an unpinned `mcp__...` name, or a built-in such as
+`bash`), but only when that call's `tool_result` is an error. That is how
+Claude Code answers a model that calls a tool it doesn't have, so the model can
+carry on. Such a call never ran, and the tool definitions sent to the model
+still include only the run's own tools. A history call that breaks these rules
+is refused with `unsupported_anthropic_feature__history_tool_use` or
+`unsupported_anthropic_feature__unpinned_tool_result`; every refusal detail is
+listed in
+[the coding proxy refusal article](../help/errors/coding-proxy-refused.md#refusal-details).
 
 A Claude Code run's attached native Wardby tools
 ([Native tools on Claude Code agents](mcp-servers.md#native-tools-on-claude-code-agents)) use the

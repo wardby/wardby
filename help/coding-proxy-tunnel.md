@@ -23,6 +23,16 @@ tags:
     CODING_TUNNEL_AGENT_HOSTS,
     playwright,
     browser,
+    python,
+    uv,
+    poetry,
+    lockfile,
+    uv.lock,
+    npm,
+    package-lock.json,
+    jfrog,
+    tunnel_limit,
+    acceptedAdvisories,
   ]
 appliesTo: ">=0.10.2"
 ---
@@ -36,9 +46,40 @@ off unless `CODING_TUNNEL_PORT` is set.
 
 The tunnel is blind by default: TLS runs end to end, so the proxy sees no URL,
 header or content and adds no credential. It checks the host and the limits, then
-passes bytes. A host with an interception rule is the exception (see below). The registry checks (allowlist, release-age rule, advisory audit,
-lockfile plan) do not apply to anything sent through it. Keep package installs
-on the [registry routes](coding-packages.md).
+passes bytes. A host with an interception rule is the exception (see below). A plain
+`http://` request sent to it is relayed as `https://` (see below). The registry checks (allowlist, release-age rule, advisory audit,
+lockfile plan) do not apply to anything sent through it, and a run that has the
+tunnel installs its npm, pnpm and yarn packages through it (see below).
+
+## Package installs and lockfiles
+
+A run that has the tunnel leaves its lockfiles exactly as the repository has them
+and installs from the registries the project names, through the tunnel. Without
+the tunnel they are pointed at the registry proxy as before.
+
+- **Python.** `uv.lock`, `pyproject.toml` and `poetry.lock` are not pointed at the
+  registry proxy, no `poetry lock` runs, and the worker's `uv` does not verify or
+  reroute the lock.
+- **JavaScript.** npm, pnpm, yarn and corepack get no registry URL, registry token
+  or npmrc, the shim sends no lockfile plan and does not rewrite a classic
+  `yarn.lock`, and the dependency cache skips every project (`no_registry`). The
+  project's own `.npmrc` and lockfile decide the source. Install scripts stay off.
+  No npm, pnpm or yarn lockfile is ever rewritten.
+
+The hosts must be allowed (a private index or registry that needs a credential also
+needs an interception rule, for a JFrog Artifactory a `basic` rule on its host), and
+a public registry needs its hosts allowed too (`registry.npmjs.org`, `pypi.org`,
+`files.pythonhosted.org`), for every run or per agent (`codingProfile.tunnelHosts`).
+A host the run may not tunnel to fails with a refused `CONNECT`; there is no
+fallback to the registry. A large install can reach `CODING_TUNNEL_MAX_CONNECTIONS`
+(16 per run by default); raise it if downloads are refused with `tunnel_limit`.
+
+**A tunnel deployment skips the registry's package checks** for every JavaScript
+install and Python lockfile install: the allowlist, release-age rule, advisory audit
+and lockfile plan. `acceptedAdvisories`, the **Accepted advisories** section of a
+pull request and `get_run_packages` do not cover them. Turn the tunnel off if those
+checks must apply to every install. See [coding-packages](coding-packages.md) and
+the [guide](../docs/coding-proxy-tunnel.md#package-installs-and-lockfiles).
 
 ## Settings on the coding proxy
 
@@ -142,7 +183,8 @@ With the Docker or Kubernetes launcher, set `CODING_TUNNEL_PORT`,
 as well as the proxy (the Helm chart does both from `codingProxy.tunnel.*`,
 including `agentHosts`). Each run's commands then get
 `HTTPS_PROXY` and `HTTP_PROXY` (both cases) pointing at the tunnel with a
-tunnel-only token, and `NO_PROXY` for the proxy's own address. On Kubernetes the
+tunnel-only token (plus `YARN_HTTPS_PROXY` and `YARN_HTTP_PROXY`, because Yarn 2+
+ignores the standard ones), and `NO_PROXY` for the proxy's own address. On Kubernetes the
 run's NetworkPolicy also admits the tunnel port. The Substrate launcher does not
 use the tunnel yet. The token is in the variable, so a command that prints its
 environment prints it: it opens the allowlisted hosts and the run's own entries,
@@ -153,9 +195,41 @@ and nothing else.
 - Send `CONNECT host:443` with the run's tunnel token as the password in
   `Proxy-Authorization` (Basic).
 - Set both `HTTPS_PROXY` and `HTTP_PROXY` to the tunnel, so a plain `http://`
-  request gets a clear refusal. Plain `http://` is never forwarded.
+  request reaches it too (see below).
 - Put the proxy's own address in `NO_PROXY`, or registry and model requests
   will try to go through the tunnel.
+
+## Plain http:// requests
+
+A plain `http://` request sent to the tunnel (apt-get on an `http://` mirror, through
+`HTTP_PROXY`) is relayed to the host as `https://` on port 443, blind: the same checks
+as a `CONNECT`, no credential added, redirects passed back and never followed. The URL
+must be `http://host/...` or port 80, and the host must be allowed. The tunnel token is
+never sent to the host. A host with an interception rule is relayed without its
+credential. An HTTP error from the host reaches the client as sent; a failure of the
+proxy's own is the fixed JSON refusal, logged with the error's reason code (never a
+URL or header). A host with nothing on port 443 cannot be reached this way.
+
+## Finding why an upstream request failed
+
+A `502` (`tunnel_upstream_failed`, `intercept_upstream_failed`) says the proxy got no answer
+from the host, not why. Before it answers, the proxy logs one `warn` line:
+`intercept.upstream_failed` for a TLS-intercepted host, `tunnel.upstream_failed` for any other
+tunnel or plain `http://` request. Search the proxy's logs for that event name.
+
+- `phase`: `resolve` (name lookup or destination check), `connect` (TCP, including the 15 second
+  timeout), `tls` (the handshake with the host: untrusted or expired certificate, no TLS on 443),
+  `request` (after the handshake, before the host answered, such as a reset) or `relay` (a blind
+  tunnel that was already open).
+- `errName`, `code`: the error's class name and Node code (`ECONNREFUSED`, `ETIMEDOUT`,
+  `ECONNRESET`, `CERT_HAS_EXPIRED`); `code` is absent when the error has none.
+- `elapsedMs`: time from the start of the request to the failure. A value near the connect
+  timeout suggests dropped packets.
+- `host` (absent when a `*.domain` or `*` entry allowed it) and `runId`.
+
+An intercepted host's own `5xx` is not a proxy failure. The proxy logs it as
+`intercept.upstream_status` with `status`, `host`, `runId` and `elapsedMs`. None of these lines
+carries the error's message, a path or query, a header, a body or a credential.
 
 ## Refusal codes
 

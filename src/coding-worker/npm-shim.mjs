@@ -24,6 +24,11 @@
 // and afterwards the file is put back (or, if yarn rewrote it, its proxy URLs
 // are mapped back to the host the original used).
 //
+// With the tunnel's proxy variables set (the run has the tunnel, CODING_TUNNEL_PORT: npm, pnpm, yarn and corepack
+// reach the registry their project names through it) the shim neither plans nor routes: it runs the tool on the
+// lockfile as the repository has it, still finding a pinned pnpm or yarn for corepack and setting the tools' cache
+// folders.
+//
 // Security does not depend on this file: the proxy verifies every lockfile
 // claim itself, and a failed or skipped plan only means the install goes
 // through the registry's usual checks. So every failure here is reported
@@ -110,6 +115,8 @@ const ACTIVE = "WARDBY_NPM_SHIM_ACTIVE";
 /** The public registry hosts yarn classic writes into a yarn.lock. */
 const YARN_HOSTS = ["https://registry.yarnpkg.com/", "https://registry.npmjs.org/"];
 
+/** The run has the tunnel when its proxy variables are set (tunnelProxyEnv); this file imports nothing from the package. */
+const viaTunnel = () => Boolean(process.env.HTTPS_PROXY || process.env.https_proxy);
 const say = (line) => process.stderr.write(`wardby: ${line}\n`);
 
 function selfPath() {
@@ -379,8 +386,10 @@ function toolSettings(tool) {
   if (tool === "yarn")
     return {
       // yarn classic sends the npmrc's token only with always-auth (or for
-      // a scoped package). yarn Berry reads none of npm's settings.
-      npm_config_always_auth: "true",
+      // a scoped package). yarn Berry reads none of npm's settings. Not set
+      // through the tunnel: there is no registry token, and the project's own
+      // .npmrc decides where its credentials go.
+      ...(viaTunnel() ? {} : { npm_config_always_auth: "true" }),
       ...(cache ? { npm_config_cache_folder: join(cache, "yarn-classic") } : {}),
     };
   return {};
@@ -406,7 +415,7 @@ async function main() {
       process.removeAllListeners(signal);
       process.kill(process.pid, signal);
     });
-  if (process.env[ACTIVE] !== "1" && TOOLS[tool].installs.has(commandOf(args, tool))) {
+  if (process.env[ACTIVE] !== "1" && !viaTunnel() && TOOLS[tool].installs.has(commandOf(args, tool))) {
     const lockfile = findLockfile(project, tool);
     const auth = lockfile && registryAuth();
     if (lockfile && auth) {

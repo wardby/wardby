@@ -282,6 +282,44 @@ describe("runCodingWorker", () => {
     expect(await readFile(join(workspace, ".cache", "npm", "npmrc"), "utf8")).toContain("_authToken=rrg_");
   });
 
+  it("sets no npm registry, token or npmrc when the tunnel is on, and keeps the safe settings", async () => {
+    const workspace = await tempWorkspace();
+    const capability = "rrp_worker_capability";
+    const capture: { config?: WorkerClientConfig } = {};
+    const output = JSON.stringify({
+      schemaVersion: 1,
+      runId: input.runId,
+      outcome: "no_changes",
+      summary: "None.",
+      tests: [],
+    });
+    await runCodingWorker({
+      input: { ...input, tunnel: { port: 8789 } },
+      workspace,
+      proxyBaseUrl: "http://proxy:8080",
+      capability,
+      signal: new AbortController().signal,
+      createClient: clientFor([{ type: "item.completed", item: { type: "agent_message", text: output } }], capture),
+    });
+
+    const env = capture.config!.environment;
+    const token = deriveRegistryToken(capability);
+    for (const name of ["npm_config_registry", "npm_config_userconfig", "YARN_NPM_AUTH_TOKEN", "COREPACK_NPM_TOKEN"]) {
+      expect(env).not.toHaveProperty(name);
+    }
+    expect(env).not.toHaveProperty("WARDBY_NPM_PLAN_REGISTRY");
+    expect(env).toMatchObject({ npm_config_ignore_scripts: "true", YARN_ENABLE_SCRIPTS: "false" });
+    expect(existsSync(join(workspace, ".cache", "npm", "npmrc"))).toBe(false);
+    // Only Python's index settings still carry the registry token.
+    expect(
+      Object.entries(env)
+        .filter(([, value]) => value.includes(token))
+        .map(([name]) => name)
+        .sort(),
+    ).toEqual(["PIP_INDEX_URL", "UV_DEFAULT_INDEX"]);
+    expect(JSON.stringify(env)).not.toContain(capability);
+  });
+
   it("Substrate header mode: npm and pip get the given registry token, and the client the header", async () => {
     const workspace = await tempWorkspace();
     const registryToken = `rrg_${"F".repeat(43)}`;

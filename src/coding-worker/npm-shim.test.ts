@@ -484,3 +484,61 @@ describe("package-manager shim for yarn", () => {
     expect(await readFile(join(project, "yarn.lock"), "utf8")).toBe(original);
   });
 });
+
+describe("package-manager shim with the tunnel", () => {
+  const PROXY = "http://run:tunnel_token@wardby-proxy:8789";
+  const classicLock = [
+    "# yarn lockfile v1",
+    "",
+    '"@s/a@^1.0.0":',
+    '  version "1.0.0"',
+    '  resolved "https://registry.yarnpkg.com/@s/a/-/a-1.0.0.tgz#0123456789abcdef0123456789abcdef01234567"',
+    "  integrity sha512-a",
+    "",
+  ].join("\n");
+
+  it("neither plans nor routes, for npm with its registry settings present, and runs the tool", async () => {
+    const { shim, project, env, calls } = await layout();
+    await writeFile(join(project, "package-lock.json"), '{"lockfileVersion":3}');
+    for (const name of ["HTTPS_PROXY", "https_proxy"]) {
+      const result = await run(shim, ["ci"], { cwd: project, env: { ...env, [name]: PROXY } });
+      expect(result.code).toBe(0);
+      expect(result.stderr).toBe("");
+    }
+    expect(plans).toEqual([]);
+    expect(await calls()).toHaveLength(2);
+    expect(await readFile(join(project, "package-lock.json"), "utf8")).toBe('{"lockfileVersion":3}');
+  });
+
+  it("leaves a classic yarn.lock as the repository has it, and sets no always-auth", async () => {
+    const { shim, project, env, calls } = await toolLayout("yarn", ["yarn"]);
+    await writeFile(join(project, "yarn.lock"), classicLock);
+    const result = await run(shim, ["install", "--frozen-lockfile"], {
+      cwd: project,
+      env: { ...env, HTTPS_PROXY: PROXY },
+    });
+    expect(result.code).toBe(0);
+    expect(plans).toEqual([]);
+    const [call] = await calls();
+    // yarn saw the lock byte-identical, and it is byte-identical afterwards.
+    expect(call.lock).toBe(classicLock);
+    expect(await readFile(join(project, "yarn.lock"), "utf8")).toBe(classicLock);
+    expect(call.alwaysAuth).toBeUndefined();
+  });
+
+  it("still finds a pinned pnpm through corepack and gives pnpm its store and cache folders, with no registry settings", async () => {
+    const { shim, project, env, calls } = await toolLayout("pnpm", ["corepack", "pnpm"]);
+    await writeFile(join(project, "package.json"), JSON.stringify({ packageManager: "pnpm@9.1.0" }));
+    await writeFile(join(project, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    const tunnelEnv = { ...env, HTTPS_PROXY: PROXY, npm_config_cache: join(root, "cache") };
+    delete (tunnelEnv as Record<string, unknown>).npm_config_registry;
+    delete (tunnelEnv as Record<string, unknown>).WARDBY_NPM_PLAN_REGISTRY;
+    expect((await run(shim, ["install"], { cwd: project, env: tunnelEnv })).code).toBe(0);
+    expect(plans).toEqual([]);
+    const [call] = await calls();
+    expect(call.name).toBe("corepack");
+    expect(call.args).toEqual(["pnpm", "install"]);
+    expect(call.storeDir).toBe(join(root, "cache", "pnpm-store"));
+    expect(call.cacheDir).toBe(join(root, "cache", "pnpm-cache"));
+  });
+});

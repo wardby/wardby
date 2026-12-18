@@ -6,6 +6,7 @@ import {
   MAX_COMMAND_TIMEOUT_MS,
   CodingProxy,
   CodingProxyError,
+  DENIED_UNPINNED_TOOL_NAMES,
   CLAUDE_CODE_ANTHROPIC_BETAS,
   PROXY_DEFAULT_MAX_OUTPUT_TOKENS,
   capabilityHash,
@@ -783,10 +784,9 @@ describe("model terms from the session", () => {
           "anthropic_beta_required",
         ],
         [
-          "with text alongside the effort",
+          "with a non-text block alongside the effort",
           CAPTURED_BETA,
-          (b: { messages: Array<Record<string, unknown>> }) =>
-            (effortMessage(b).content = [{ type: "text", text: "x" }]),
+          (b: { messages: Array<Record<string, unknown>> }) => (effortMessage(b).content = [{ type: "image" }]),
           "unsupported_anthropic_feature",
         ],
         [
@@ -815,6 +815,18 @@ describe("model terms from the session", () => {
           code,
         });
         expect(h.fetch).not.toHaveBeenCalled();
+      });
+
+      // Claude Code (agent SDK 0.3.286) puts the turn's effort on a system message that also carries
+      // that turn's system text, as blocks or a string, as well as on an empty one.
+      it.each([
+        ["text blocks", [{ type: "text", text: "turn context", cache_control: { type: "ephemeral" } }]],
+        ["a string", "turn context"],
+      ])("forwards it with %s alongside the effort", async (_label, content) => {
+        const h = await opusHarness();
+        const body = await capturedWith((b) => (effortMessage(b).content = content));
+        await run(h, `per-turn-text-${typeof content}`, body, CAPTURED_BETA);
+        expect(h.fetch).toHaveBeenCalledTimes(1);
       });
 
       it("refuses it without the mid-conversation-system beta", async () => {
@@ -3288,6 +3300,32 @@ describe("workflow sessions (#582)", () => {
       expect(await off.proxy.requestRefusal(off.session.id)).toBe("tools_not_allowed");
     });
 
+    it("records which field an unsupported request carried, by name only", async () => {
+      const h = await skills(false);
+      await expect(
+        execute(h, "unknown-field", new TestSink(), await body((v) => (v.Some_New_Field = "secret-value"))),
+      ).rejects.toMatchObject({ status: 400, code: "unsupported_anthropic_feature" });
+      const refusal = await h.proxy.requestRefusal(h.session.id);
+      expect(refusal).toBe("unsupported_anthropic_feature__field_some_new_field");
+      expect(refusal).not.toContain("secret");
+    });
+
+    it("names a refused content block by role and known type, and never echoes an unknown type", async () => {
+      const refusalFor = async (type: string) => {
+        const h = await skills(false);
+        const request = await body((v) => {
+          (v.messages as unknown[]).push({ role: "user", content: [{ type }] });
+        });
+        await expect(execute(h, `block-${type}`, new TestSink(), request)).rejects.toMatchObject({
+          status: 400,
+          code: "unsupported_anthropic_feature",
+        });
+        return h.proxy.requestRefusal(h.session.id);
+      };
+      expect(await refusalFor("image")).toBe("unsupported_anthropic_feature__user_image");
+      expect(await refusalFor("secret_value_xyz")).toBe("unsupported_anthropic_feature__user_other");
+    });
+
     it("counts Skill in a workflow session's tool cap, and still refuses a further tool", async () => {
       const h = await skills(true, true);
       await execute(
@@ -3462,16 +3500,21 @@ describe("MCP tool names in the model-request allowlist", () => {
       );
     };
 
-  it("forwards an earlier call to an MCP tool the run does not have when its result is an error (#710)", async () => {
-    for (const pins of [[mcpPin("github__list_issues")], undefined]) {
+  it("forwards an earlier call to a tool the run does not have when its result is an error (#710)", async () => {
+    const cases: [CodingToolPin[] | undefined, string][] = [
+      [[mcpPin("github__list_issues")], "mcp__wardby_tools__sourcebot"],
+      [undefined, "mcp__wardby_tools__sourcebot"],
+      [undefined, "bash"],
+    ];
+    for (const [pins, name] of cases) {
       const h = await claude(pins);
       await execute(
         h,
-        `mcp-guessed-${pins ? "pinned" : "none"}`,
+        `mcp-guessed-${pins ? "pinned" : "none"}-${name}`,
         new TestSink(),
         await body((v) => {
           v.tools = [runCommandTool];
-          withFailedToolTurn("mcp__wardby_tools__sourcebot")(v);
+          withFailedToolTurn(name)(v);
         }),
       );
       expect(h.fetch).toHaveBeenCalledTimes(1);
@@ -3481,12 +3524,28 @@ describe("MCP tool names in the model-request allowlist", () => {
     }
   });
 
-  it("still refuses an earlier unpinned MCP call whose result is not an error, and any non-MCP name", async () => {
+  it("refuses an earlier call to a tool on the deny list, even when its result is an error", async () => {
+    const h = await claude();
+    DENIED_UNPINNED_TOOL_NAMES.add("bash");
+    try {
+      await expect(
+        execute(h, "mcp-denied", new TestSink(), await body(withFailedToolTurn("bash"))),
+      ).rejects.toMatchObject({ status: 400, code: "unsupported_anthropic_feature" });
+    } finally {
+      DENIED_UNPINNED_TOOL_NAMES.delete("bash");
+    }
+    expect(h.fetch).not.toHaveBeenCalled();
+    expect(h.events.at(-1)).toMatchObject({
+      reason: "unsupported_anthropic_feature__history_tool_denied",
+    });
+  });
+
+  it("still refuses an earlier unpinned call whose result is not an error, and a malformed name", async () => {
     const h = await claude([mcpPin("github__list_issues")]);
     for (const [label, change] of [
       ["ok-result", withFailedToolTurn("mcp__wardby_mcp__github__delete_repo", false)],
       ["no-flag", withFailedToolTurn("mcp__wardby_mcp__github__delete_repo", "absent")],
-      ["bash", withFailedToolTurn("Bash")],
+      ["bash-ok-result", withFailedToolTurn("bash", false)],
       ["bad-name", withFailedToolTurn("mcp__wardby mcp")],
     ] as const) {
       await expect(execute(h, `mcp-guessed-${label}`, new TestSink(), await body(change)), label).rejects.toMatchObject(
@@ -3497,6 +3556,11 @@ describe("MCP tool names in the model-request allowlist", () => {
       );
     }
     expect(h.fetch).not.toHaveBeenCalled();
+    // The audit event carries the full code, so Datadog shows the cause (the last case: bad-name).
+    expect(h.events.at(-1)).toMatchObject({
+      type: "request.rejected",
+      reason: "unsupported_anthropic_feature__history_tool_use",
+    });
   });
 
   it("refuses a pinned MCP tool whose definition carries keys Claude Code never sends", async () => {

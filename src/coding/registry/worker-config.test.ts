@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { deriveRegistryToken } from "./token.js";
+import { createNpmAdapter } from "./npm.js";
 import { registryWorkerSetup } from "./worker-config.js";
 
 describe("registryWorkerSetup", () => {
@@ -81,6 +82,62 @@ describe("registryWorkerSetup", () => {
           mode: 0o600,
         },
       ],
+    });
+  });
+
+  describe("with the tunnel", () => {
+    const token = deriveRegistryToken("rrp_fake_capability_for_tunnel_test");
+    const npmOnly = new Map([[createNpmAdapter().id, createNpmAdapter()]]);
+    const setup = (tunnel: boolean) =>
+      registryWorkerSetup({
+        proxyBaseUrl: "http://wardby-proxy:8787",
+        tlsProxyBaseUrl: "https://wardby-proxy:8788",
+        token,
+        cacheRoot: "/workspace/.cache",
+        adapters: npmOnly,
+        ...(tunnel ? { tunnel: true } : {}),
+      });
+
+    it("sets no npm registry, token, npmrc or plan registry, and keeps the safe settings", () => {
+      const { env, files } = setup(true);
+      expect(files).toEqual([]);
+      expect(JSON.stringify({ env, files })).not.toContain(token);
+      expect(JSON.stringify(env)).not.toContain("wardby-proxy");
+      for (const name of [
+        "npm_config_registry",
+        "npm_config_userconfig",
+        "pnpm_config_registry",
+        "YARN_NPM_REGISTRY_SERVER",
+        "YARN_NPM_AUTH_TOKEN",
+        "YARN_NPM_ALWAYS_AUTH",
+        "YARN_UNSAFE_HTTP_WHITELIST",
+        "COREPACK_NPM_REGISTRY",
+        "COREPACK_NPM_TOKEN",
+        "WARDBY_NPM_PLAN_REGISTRY",
+      ]) {
+        expect(env).not.toHaveProperty(name);
+      }
+      expect(env).toMatchObject({
+        npm_config_ignore_scripts: "true",
+        npm_config_audit: "false",
+        npm_config_fund: "false",
+        npm_config_update_notifier: "false",
+        npm_config_cache: "/workspace/.cache/npm",
+        pnpm_config_ignore_scripts: "true",
+        pnpm_config_store_dir: "/workspace/.cache/npm/pnpm-store",
+        pnpm_config_cache_dir: "/workspace/.cache/npm/pnpm-cache",
+        YARN_IGNORE_SCRIPTS: "true",
+        YARN_ENABLE_SCRIPTS: "false",
+        YARN_GLOBAL_FOLDER: "/workspace/.cache/npm/yarn-berry",
+        COREPACK_HOME: "/workspace/.cache/npm/corepack",
+      });
+    });
+
+    it("changes nothing without it", () => {
+      const { env, files } = setup(false);
+      expect(env.npm_config_registry).toBe("https://wardby-proxy:8788/registry/npm/");
+      expect(env.YARN_NPM_AUTH_TOKEN).toBe(token);
+      expect(files).toHaveLength(1);
     });
   });
 });

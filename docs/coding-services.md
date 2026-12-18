@@ -429,6 +429,11 @@ downloads needs `--build-arg HTTPS_PROXY --build-arg HTTP_PROXY` (the CLI
 takes the values from the shell), and, for an intercepted host, the CA in the
 image being built.
 
+A build container receives only the standard proxy variables, and Yarn 2 and later
+ignore them. A `RUN` step that runs `yarn` there sets `YARN_HTTP_PROXY=$HTTP_PROXY
+YARN_HTTPS_PROXY=$HTTPS_PROXY` on the command itself (not as `ARG` or `ENV`, which
+would record the token in the image).
+
 ### With a toolchain
 
 A Claude Code run that declares a toolchain and a `docker` service runs its

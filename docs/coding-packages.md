@@ -64,7 +64,18 @@ None of the checks in this guide apply to traffic a run sends through the
 optional [CONNECT tunnel](coding-proxy-tunnel.md): it carries TLS end to end (or,
 for a host you configure for interception, ends it at the proxy to add a
 credential), so the proxy does no package, version or lockfile checking there. Keep the tunnel's
-allowlist short, and keep package installs on the registry routes.
+allowlist short.
+
+**A deployment that sets `CODING_TUNNEL_PORT` skips these checks for every JavaScript
+install, and for Python installs from a lockfile, in every run.** A run that has the
+tunnel does not point npm, pnpm, yarn or corepack at the registry route, and leaves
+`uv.lock` and `poetry.lock` alone: the packages come from the registries the
+project's own `.npmrc` and lockfiles name, through the tunnel
+(see [Package installs and lockfiles](coding-proxy-tunnel.md#package-installs-and-lockfiles)).
+The allowlist, the release-age rule, the advisory audit and the lockfile plan do not
+run for them, and `packagePolicy.acceptedAdvisories`, the **Accepted advisories**
+section of a pull request and `get_run_packages` do not cover them, because the
+registry served nothing to record. Leave the tunnel off where those checks must apply.
 
 ## Enabling packages on an agent
 
@@ -229,6 +240,9 @@ rule rejects the policy and fails that run's package requests.
 - **Malware is never waivable**, with one exception below. An advisory that is
   malware (a `MAL-…` id or alias, or CWE-506) is withheld even if its id is
   listed, on every version except npm's own empty security placeholder.
+- A run that has the [CONNECT tunnel](coding-proxy-tunnel.md#package-installs-and-lockfiles)
+  installs without the registry, so a waiver changes nothing for it and nothing is
+  recorded.
 - Each served version that needed a waiver is recorded with the reason
   `accepted advisories: <ids>`. `get_run_packages` shows `acceptedAdvisories`
   per package, and the pull request body gets an **Accepted advisories** section
@@ -457,7 +471,11 @@ agent's PyPI allowlist and the registry serves wheels only.
 
 pnpm and yarn install from the same npm allowlist and the same registry
 route as npm, with the same safeguards. The worker configures each of them
-to reach only the proxy, with the run's registry token:
+to reach only the proxy, with the run's registry token. (A run that has the
+[CONNECT tunnel](coding-proxy-tunnel.md#package-installs-and-lockfiles) gets none
+of the registry, token and npmrc settings in this table: it keeps only the
+settings that turn off install scripts, audit, fund and the update check and put
+the caches under `.cache`, and the shim sends no plan.)
 
 | Client                  | How the worker points it at the proxy                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1008,6 +1026,9 @@ before the agent starts.
 - A folder that already has a `node_modules` is left alone.
 - The agent needs a package allowlist (registry mode): the restore is approved
   by the lockfile plan.
+- Not on a run that has the [CONNECT tunnel](coding-proxy-tunnel.md#package-installs-and-lockfiles):
+  there is no registry route and no plan, so every project is skipped as
+  `no_registry`.
 - Codex and Claude Code runs on the `node` and `node-python` toolchains, on the
   Docker, Kubernetes and Substrate launchers, with worker images from a Wardby
   release that includes the cache. See [Worker images](#worker-images) before you turn it on.
@@ -1222,36 +1243,36 @@ Codex run's worker log records the code as `hit_rejected` or
 `restore_phase` events (`stage` is `download`, `scan`, `extract`,
 `verify_links` or `check_consistency`, with `ms`), for finding a slow restore.
 
-| Reason                                                        | Meaning and what to do                                                                                                                                                                                           |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `no_lockfile`, `lockfile_unreadable`, `no_package_json`       | Nothing eligible in that folder. Expected for repositories without npm.                                                                                                                                          |
-| `lockfile_version`                                            | The lockfile is below `lockfileVersion` 2. Regenerate it with npm 7 or later.                                                                                                                                    |
-| `workspaces`, `workspace_member`, `shrinkwrap_present`        | An npm workspaces root, a folder inside one, or an `npm-shrinkwrap.json`: not supported. The agent installs for itself.                                                                                          |
-| `node_modules_present`                                        | The checkout already has a `node_modules` there. It is left alone.                                                                                                                                               |
-| `no_dependencies`                                             | The lockfile installs nothing.                                                                                                                                                                                   |
-| `too_many_projects`                                           | More than 4 projects were found. The rest are skipped.                                                                                                                                                           |
-| `cache_dir_unsafe`                                            | `.cache` in the checkout isn't a plain folder (for example a committed symlink). Remove it from the repository.                                                                                                  |
-| `no_registry`                                                 | The worker got no registry settings: the agent has no package allowlist. Enable registry mode first.                                                                                                             |
-| `plan_failed`                                                 | The lockfile plan didn't answer properly. See [Error codes](#error-codes); retry.                                                                                                                                |
-| `plan_refused` (result `refused`)                             | The plan refused at least one package under the agent's current policy (not allowlisted, too new, advisory). Fix the allowlist or policy; no snapshot is used.                                                   |
-| `cache_unavailable`                                           | The proxy has no cache for this run: the switch is off, there is no blob store, or the run's flag or image is missing. Check `WARDBY_DEPENDENCY_CACHE` and `BLOB_STORE` on the proxy.                            |
-| `plan_required`, `sealed`                                     | The proxy refused a lookup because the lockfile wasn't approved by a plan, or the window was already sealed. Usually the preparation was cut short.                                                              |
-| `lookup_failed`, `download_failed`                            | The proxy or the blob store answered unexpectedly. Check the proxy log and the store's permissions.                                                                                                              |
-| `size_mismatch`, `sha_mismatch`                               | The download didn't match its recorded size or digest. It is not used, and the proxy deletes the damaged snapshot. Repeats point at the blob store.                                                              |
-| `too_large`                                                   | A snapshot is larger than the maximum the proxy reported. Raise `WARDBY_DEPENDENCY_CACHE_MAX_SNAPSHOT_MB` if that is intended.                                                                                   |
-| `unsafe_archive`                                              | The archive failed a safety rule or its extracted tree didn't verify. Runs install `cold` instead until it ages out and is rebuilt. A package shipping two files that differ only in case is not cached.         |
-| `over_budget`                                                 | The unpacked snapshot is larger than the disk budget. Raise the agent's `workspaceDiskMb`.                                                                                                                       |
-| `inconsistent`                                                | The tree doesn't match the committed lockfile. A restored one is discarded and the project installs `cold`; a `cold` one is kept for the agent but not stored.                                                   |
-| `install_failed`                                              | `npm ci`, or the `npm install` that updates a nearest snapshot, exited non-zero. The agent installs for itself and sees the real error.                                                                          |
-| `budget_unknown`, `budget_too_small`                          | The run's workspace disk couldn't be measured, under 64 MiB would remain, or too little is left for an install (see "Other bounds" above). The workspace is unchanged. Raise `workspaceDiskMb`.                  |
-| `timeout`, `cancelled`                                        | A step or the preparation's bound (20 minutes, or half the time left before the run's deadline) ran out, or the run was cancelled.                                                                               |
-| `internal_error`, `worker_error`                              | Something unexpected in the worker, including a full disk or inode table. The run continues without the cache; check the worker's log.                                                                           |
-| `tool_unavailable`                                            | Claude Code only: the tool-runner image predates the cache or is a custom image without it. Rebuild it `FROM` the current tool-runner image. The proxy still seals the window on the run's first model request.  |
-| `report_invalid`                                              | The worker's report was malformed and was replaced by this code.                                                                                                                                                 |
-| `already_started`                                             | A command ran before preparation finished. Not expected in normal operation.                                                                                                                                     |
-| `invalid_deadline`                                            | Claude Code only: the worker passed the tool runner a deadline it couldn't read. Not expected; the worker and tool runner images are from different releases.                                                    |
-| `reused_workspace`                                            | A Substrate warm round resumed the previous round's workspace, which already has its `node_modules`. Nothing is restored or stored. Expected; no action.                                                         |
-| `worker_input_failed` (the run's error, not a project reason) | The run failed before the agent started: a Codex or Claude Code worker image older than the cache, or a `workerImageRef` image not rebuilt from a release that includes it. See [Worker images](#worker-images). |
+| Reason                                                        | Meaning and what to do                                                                                                                                                                                                              |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `no_lockfile`, `lockfile_unreadable`, `no_package_json`       | Nothing eligible in that folder. Expected for repositories without npm.                                                                                                                                                             |
+| `lockfile_version`                                            | The lockfile is below `lockfileVersion` 2. Regenerate it with npm 7 or later.                                                                                                                                                       |
+| `workspaces`, `workspace_member`, `shrinkwrap_present`        | An npm workspaces root, a folder inside one, or an `npm-shrinkwrap.json`: not supported. The agent installs for itself.                                                                                                             |
+| `node_modules_present`                                        | The checkout already has a `node_modules` there. It is left alone.                                                                                                                                                                  |
+| `no_dependencies`                                             | The lockfile installs nothing.                                                                                                                                                                                                      |
+| `too_many_projects`                                           | More than 4 projects were found. The rest are skipped.                                                                                                                                                                              |
+| `cache_dir_unsafe`                                            | `.cache` in the checkout isn't a plain folder (for example a committed symlink). Remove it from the repository.                                                                                                                     |
+| `no_registry`                                                 | The worker got no registry settings: the agent has no package allowlist (enable registry mode first), or the run has the [CONNECT tunnel](coding-proxy-tunnel.md#package-installs-and-lockfiles) and installs without the registry. |
+| `plan_failed`                                                 | The lockfile plan didn't answer properly. See [Error codes](#error-codes); retry.                                                                                                                                                   |
+| `plan_refused` (result `refused`)                             | The plan refused at least one package under the agent's current policy (not allowlisted, too new, advisory). Fix the allowlist or policy; no snapshot is used.                                                                      |
+| `cache_unavailable`                                           | The proxy has no cache for this run: the switch is off, there is no blob store, or the run's flag or image is missing. Check `WARDBY_DEPENDENCY_CACHE` and `BLOB_STORE` on the proxy.                                               |
+| `plan_required`, `sealed`                                     | The proxy refused a lookup because the lockfile wasn't approved by a plan, or the window was already sealed. Usually the preparation was cut short.                                                                                 |
+| `lookup_failed`, `download_failed`                            | The proxy or the blob store answered unexpectedly. Check the proxy log and the store's permissions.                                                                                                                                 |
+| `size_mismatch`, `sha_mismatch`                               | The download didn't match its recorded size or digest. It is not used, and the proxy deletes the damaged snapshot. Repeats point at the blob store.                                                                                 |
+| `too_large`                                                   | A snapshot is larger than the maximum the proxy reported. Raise `WARDBY_DEPENDENCY_CACHE_MAX_SNAPSHOT_MB` if that is intended.                                                                                                      |
+| `unsafe_archive`                                              | The archive failed a safety rule or its extracted tree didn't verify. Runs install `cold` instead until it ages out and is rebuilt. A package shipping two files that differ only in case is not cached.                            |
+| `over_budget`                                                 | The unpacked snapshot is larger than the disk budget. Raise the agent's `workspaceDiskMb`.                                                                                                                                          |
+| `inconsistent`                                                | The tree doesn't match the committed lockfile. A restored one is discarded and the project installs `cold`; a `cold` one is kept for the agent but not stored.                                                                      |
+| `install_failed`                                              | `npm ci`, or the `npm install` that updates a nearest snapshot, exited non-zero. The agent installs for itself and sees the real error.                                                                                             |
+| `budget_unknown`, `budget_too_small`                          | The run's workspace disk couldn't be measured, under 64 MiB would remain, or too little is left for an install (see "Other bounds" above). The workspace is unchanged. Raise `workspaceDiskMb`.                                     |
+| `timeout`, `cancelled`                                        | A step or the preparation's bound (20 minutes, or half the time left before the run's deadline) ran out, or the run was cancelled.                                                                                                  |
+| `internal_error`, `worker_error`                              | Something unexpected in the worker, including a full disk or inode table. The run continues without the cache; check the worker's log.                                                                                              |
+| `tool_unavailable`                                            | Claude Code only: the tool-runner image predates the cache or is a custom image without it. Rebuild it `FROM` the current tool-runner image. The proxy still seals the window on the run's first model request.                     |
+| `report_invalid`                                              | The worker's report was malformed and was replaced by this code.                                                                                                                                                                    |
+| `already_started`                                             | A command ran before preparation finished. Not expected in normal operation.                                                                                                                                                        |
+| `invalid_deadline`                                            | Claude Code only: the worker passed the tool runner a deadline it couldn't read. Not expected; the worker and tool runner images are from different releases.                                                                       |
+| `reused_workspace`                                            | A Substrate warm round resumed the previous round's workspace, which already has its `node_modules`. Nothing is restored or stored. Expected; no action.                                                                            |
+| `worker_input_failed` (the run's error, not a project reason) | The run failed before the agent started: a Codex or Claude Code worker image older than the cache, or a `workerImageRef` image not rebuilt from a release that includes it. See [Worker images](#worker-images).                    |
 
 For `rebuild`, `failed`, `timeout` and `unsealed` mean native add-ons may be
 unbuilt; the agent can run `npm rebuild` itself.
@@ -1324,6 +1345,12 @@ requirements.txt` (pip has no hook, and in the worker it only exists
   the registry gives for that file, so a committed lock never names the
   registry (see [Writing a uv.lock back to its real
   registry](#writing-a-uvlock-back-to-its-real-registry)).
+- **With the [CONNECT tunnel](coding-proxy-tunnel.md#package-installs-and-lockfiles) on**,
+  none of the above rewriting happens: the shim neither verifies nor reroutes
+  the lock, and the worker leaves `uv.lock`, `pyproject.toml` and `poetry.lock`
+  as the repository has them, so uv installs from the index the lock names
+  through the tunnel. The registry's package checks do not apply to those
+  installs.
 - **`pip install .`, `uv sync`, `uv run` and other project installs** build
   the project, which installs its build backend (`[build-system] requires`:
   `hatchling`, `setuptools`, `poetry-core`, …) and whatever the backend asks
@@ -1365,7 +1392,8 @@ file claims, like an npm one, with these differences:
 
 #### Writing a uv.lock back to its real registry
 
-Inside a run, an existing `uv.lock` names the registry proxy (the worker
+On a run without the [CONNECT tunnel](coding-proxy-tunnel.md#package-installs-and-lockfiles),
+an existing `uv.lock` names the registry proxy (the worker
 rewrites it before the agent starts, and uv writes the proxy's URLs for any
 package it adds or upgrades). Before the changes are collected, each of those
 URLs is replaced with the address the proxy itself reads the file from, so the
@@ -1488,7 +1516,9 @@ credential stays in the proxy process: the worker and tool runner never hold
 it and still reach only the proxy. With none of the settings below, behaviour
 is unchanged.
 
-**Scope.** Claude Code runs. Codex runs install through the proxy as usual,
+**Scope.** Runs without the [CONNECT tunnel](coding-proxy-tunnel.md#a-private-npm-registry-jfrog-artifactory):
+a run that has the tunnel does not use these settings, and reaches Artifactory
+through the tunnel instead. Claude Code runs. Codex runs install through the proxy as usual,
 and a `uv.lock` is written back to the Artifactory addresses for both
 (see [Writing a uv.lock back to its real
 registry](#writing-a-uvlock-back-to-its-real-registry)). The Codex driver

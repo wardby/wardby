@@ -78,6 +78,8 @@ async function startUpstream(certificate: { certificatePem: string; privateKeyPe
           response.writeHead(302, { location: "https://other.example.com/blob" }).end();
         } else if (request.url === "/fail") {
           request.socket.destroy();
+        } else if (request.url === "/unavailable") {
+          response.writeHead(503).end("busy");
         } else if (request.url === "/big") {
           response.writeHead(200).end(Buffer.alloc(2 * 1024 * 1024, 97));
         } else {
@@ -380,6 +382,128 @@ describe("tunnel TLS interception", () => {
     expect(reply.status).toBe(502);
     expect(JSON.parse(reply.body)).toEqual({
       error: { type: "intercept_upstream_failed", message: "intercept_upstream_failed" },
+    });
+  });
+
+  describe("logs why an upstream failed", () => {
+    // Fake values a real failure could carry: in the error message, the request path and the client's header.
+    const MESSAGE_SECRET = "fake-message-SECRET-456";
+    const PATH_SECRET = "/v2/secret-path-xyz/blobs";
+    const failure = (code: string) =>
+      Object.assign(new Error(`${code} ${HOST} 10.9.8.7:443 ${MESSAGE_SECRET}`), { code });
+
+    /** Runs one request with the logger's lines captured; resolves with the reply and the parsed events. */
+    async function logged(path: string, options: Parameters<typeof createInterceptor>[0] | undefined = undefined) {
+      if (options) interceptor = createInterceptor(options);
+      const lines: string[] = [];
+      setLogLineFilter((line) => {
+        lines.push(line);
+        return line;
+      });
+      try {
+        const { port } = await start();
+        const reply = await request(await secureTo(port), [
+          `GET ${path} HTTP/1.1`,
+          `Host: ${HOST}`,
+          `Authorization: ${CLIENT_CREDENTIAL}`,
+          "Connection: close",
+        ]);
+        await handles.at(-1)!.close();
+        return { reply, lines, events: lines.map((line) => JSON.parse(line) as Record<string, unknown>) };
+      } finally {
+        setLogLineFilter((line) => line);
+      }
+    }
+
+    async function interceptorWith(overrides: Partial<Parameters<typeof createInterceptor>[0]>) {
+      return {
+        ca: await loadInterceptCa({ ...runCaPair, hosts: [HOST] }),
+        rules: [{ host: HOST, authorization: `Bearer ${CREDENTIAL}` }],
+        allowedHosts: config.allowedHosts,
+        resolve: publicResolver,
+        connect: async () => {
+          const socket = net.connect((upstream.address() as AddressInfo).port, "127.0.0.1");
+          await once(socket, "connect");
+          return socket;
+        },
+        upstreamTls: { ca: upstreamCaPem },
+        ...overrides,
+      };
+    }
+
+    const failedEvent = (events: Record<string, unknown>[]) =>
+      events.filter((event) => event.event === "intercept.upstream_failed");
+
+    it.each([
+      ["resolve", () => ({ resolve: async () => Promise.reject(failure("ENOTFOUND")) }), "ENOTFOUND"],
+      ["connect", () => ({ connect: async () => Promise.reject(failure("ECONNREFUSED")) }), "ECONNREFUSED"],
+    ])("names the %s phase, the error's name and code, and the run", async (phase, overrides, code) => {
+      const { reply, events } = await logged(PATH_SECRET, await interceptorWith(overrides()));
+      expect(reply.status).toBe(502);
+      const [event, ...rest] = failedEvent(events);
+      expect(rest).toHaveLength(0);
+      expect(event).toMatchObject({
+        level: 40,
+        host: HOST,
+        phase,
+        errName: "Error",
+        code,
+        runId: "run-1",
+      });
+      expect(event.elapsedMs).toBeGreaterThanOrEqual(0);
+    });
+
+    it("names the tls phase when the host's certificate does not verify", async () => {
+      const other = await generateInterceptCa({ hosts: [HOST] });
+      const { reply, events } = await logged(
+        PATH_SECRET,
+        await interceptorWith({ upstreamTls: { ca: other.certificatePem } }),
+      );
+      expect(reply.status).toBe(502);
+      const [event, ...rest] = failedEvent(events);
+      expect(rest).toHaveLength(0);
+      expect(event).toMatchObject({ host: HOST, phase: "tls", runId: "run-1" });
+      expect(event.code).toMatch(/^[A-Z0-9_]+$/);
+    });
+
+    it("names the request phase when the host drops the connection after the handshake", async () => {
+      const { reply, events } = await logged("/fail", await interceptorWith({}));
+      expect(reply.status).toBe(502);
+      const [event, ...rest] = failedEvent(events);
+      expect(rest).toHaveLength(0);
+      expect(event).toMatchObject({ host: HOST, phase: "request", code: "ECONNRESET", runId: "run-1" });
+    });
+
+    it("logs the status and time of a server error it relays", async () => {
+      const { reply, events } = await logged("/unavailable");
+      expect(reply.status).toBe(503);
+      expect(failedEvent(events)).toHaveLength(0);
+      const status = events.find((event) => event.event === "intercept.upstream_status");
+      expect(status).toMatchObject({ host: HOST, status: 503, runId: "run-1" });
+      expect(status?.elapsedMs).toBeGreaterThanOrEqual(0);
+    });
+
+    it("never writes the error message, address, path or a credential", async () => {
+      const outcomes = [
+        await logged(PATH_SECRET, await interceptorWith({ resolve: async () => Promise.reject(failure("ENOTFOUND")) })),
+        await logged(
+          PATH_SECRET,
+          await interceptorWith({ connect: async () => Promise.reject(failure("ECONNREFUSED")) }),
+        ),
+        await logged("/fail", await interceptorWith({})),
+      ];
+      const observed = outcomes.map((outcome) => outcome.lines.join("\n")).join("\n");
+      expect(observed).toContain("intercept.upstream_failed");
+      for (const secret of [
+        MESSAGE_SECRET,
+        "10.9.8.7",
+        "secret-path-xyz",
+        CREDENTIAL,
+        "client-supplied",
+        Buffer.from(CREDENTIAL).toString("base64"),
+      ]) {
+        expect(observed).not.toContain(secret);
+      }
     });
   });
 

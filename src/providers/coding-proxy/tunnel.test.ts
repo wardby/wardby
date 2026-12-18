@@ -262,11 +262,11 @@ describe("coding proxy CONNECT tunnel", () => {
       expect(parseTarget("[2606:2800:220:1::1]:443")).toMatchObject({ kind: "ok", port: 443 });
     });
 
-    it("refuses a plain http:// forward request with 405, never forwarding it", async () => {
+    it("refuses a request that is neither CONNECT nor an absolute http:// URL with 405, never forwarding it", async () => {
       const { port } = await start();
       const reply = await new Promise<{ status: number; body: string; allow?: string }>((resolve, reject) => {
         const request = http.request(
-          { host: "127.0.0.1", port, method: "GET", path: `http://${HOST}/v2/`, headers: { host: HOST } },
+          { host: "127.0.0.1", port, method: "GET", path: "/v2/", headers: { host: HOST } },
           (response) => {
             let body = "";
             response.on("data", (chunk: Buffer) => (body += chunk.toString()));
@@ -495,6 +495,66 @@ describe("coding proxy CONNECT tunnel", () => {
       const reply = await tunnel(port);
       expect(reply.status).toBe(502);
       expect(reply.code).toBe("tunnel_upstream_failed");
+    });
+
+    describe("logs where an upstream failed", () => {
+      // Fake values a real failure could carry in its message.
+      const MESSAGE_SECRET = "fake-message-SECRET-456";
+      const failure = (code: string) =>
+        Object.assign(new Error(`${code} ${HOST} 10.9.8.7:443 ${MESSAGE_SECRET}`), { code });
+
+      /** Runs `act` with the logger's lines captured, and returns them with the `tunnel.upstream_failed` events. */
+      async function logged(act: () => Promise<void>) {
+        const lines: string[] = [];
+        setLogLineFilter((line) => {
+          lines.push(line);
+          return line;
+        });
+        try {
+          await act();
+        } finally {
+          setLogLineFilter((line) => line);
+        }
+        const events = lines
+          .map((line) => JSON.parse(line) as Record<string, unknown>)
+          .filter((event) => event.event === "tunnel.upstream_failed");
+        return { lines, events };
+      }
+
+      it("names the resolve and connect phases, the error's name and code, and the run", async () => {
+        const { lines, events } = await logged(async () => {
+          const unresolved = await start({ resolve: async () => Promise.reject(failure("ENOTFOUND")) });
+          expect((await tunnel(unresolved.port)).code).toBe("tunnel_upstream_failed");
+          connect.mockRejectedValueOnce(failure("ECONNREFUSED"));
+          const { port } = await start();
+          expect((await tunnel(port)).code).toBe("tunnel_upstream_failed");
+        });
+        expect(events).toHaveLength(2);
+        expect(events[0]).toMatchObject({ level: 40, host: HOST, phase: "resolve", code: "ENOTFOUND", runId: "run-1" });
+        expect(events[1]).toMatchObject({ host: HOST, phase: "connect", code: "ECONNREFUSED", runId: "run-1" });
+        for (const event of events) expect(event.elapsedMs).toBeGreaterThanOrEqual(0);
+        for (const secret of [MESSAGE_SECRET, "10.9.8.7", TOKEN, basic(TOKEN)])
+          expect(lines.join("\n")).not.toContain(secret);
+      });
+
+      it("names the relay phase when the host's side of an open tunnel fails", async () => {
+        let upstream: Socket | undefined;
+        connect.mockImplementationOnce(async () => {
+          upstream = net.connect(echoPort, "127.0.0.1");
+          await once(upstream, "connect");
+          return upstream;
+        });
+        const { lines, events } = await logged(async () => {
+          const { port } = await start();
+          expect((await tunnel(port)).status).toBe(200);
+          upstream!.destroy(failure("ECONNRESET"));
+          await vi.waitFor(() => expect(audits).toHaveLength(1));
+        });
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({ host: HOST, phase: "relay", code: "ECONNRESET", runId: "run-1" });
+        expect(audits[0].outcome).toBe("upstream_error");
+        expect(lines.join("\n")).not.toContain(MESSAGE_SECRET);
+      });
     });
   });
 

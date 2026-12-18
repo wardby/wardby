@@ -611,6 +611,13 @@ describe("prepareDependencies", () => {
     expect(state.calls).toEqual([]);
   });
 
+  it("skipped: with the tunnel's proxy variables set, even if the registry settings are present", async () => {
+    env.HTTPS_PROXY = "http://run:tunnel_token@wardby-proxy:8789";
+    expect(await prepare()).toEqual({ result: "skipped", reason: "no_registry" });
+    expect(state.calls).toEqual([]);
+    expect(await npmCalls()).toEqual([]);
+  });
+
   it("skipped: the cold install failed; partial node_modules removed", async () => {
     env.FAKE_NPM_MODE = "fail";
     expect(await prepare()).toEqual({ result: "skipped", reason: "install_failed" });
