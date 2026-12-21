@@ -5,7 +5,7 @@
   "dependencies": {
     "fast-xml-parser": "5.12.1",
     "node-html-parser": "9.0.3",
-    "papaparse": "5.7.0",
+    "papaparse": "5.7.1",
     "pino": "9.14.0",
     "quickjs-emscripten": "0.32.0",
     "zod": "4.6.7"
