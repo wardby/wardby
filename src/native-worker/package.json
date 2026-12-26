@@ -4,7 +4,7 @@
   "type": "module",
   "dependencies": {
     "fast-xml-parser": "5.12.1",
-    "node-html-parser": "9.0.3",
+    "node-html-parser": "9.0.23",
     "papaparse": "5.7.0",
     "pino": "9.14.0",
     "quickjs-emscripten": "0.32.0",
